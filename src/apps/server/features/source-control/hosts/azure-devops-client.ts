@@ -96,7 +96,7 @@ export function createAzureDevOpsClient(): AzureDevOpsClient {
       const { status, body } = await hostGet(url, {
         authorization: `Bearer ${accessToken}`,
       });
-      if (status === 401) forgetToken();
+      if (status === 401 && token?.value === accessToken) token = undefined;
       if (status < 200 || status >= 300) throw unavailable;
       return body;
     },
