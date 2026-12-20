@@ -58,7 +58,8 @@ export async function* streamRepositoryHistory(
     )) {
       for (const commit of commits) {
         frontier.delete(commit.oid);
-        for (const parent of commit.parents) frontier.add(parent);
+        for (const parent of commit.parents)
+          if (!known.has(parent)) frontier.add(parent);
       }
       yield await restoreShallowCommitParents(
         git,
