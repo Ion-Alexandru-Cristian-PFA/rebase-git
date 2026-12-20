@@ -9,8 +9,13 @@ import {
   historyCommit,
   historyOid,
   historyScope,
+  historyUpdates,
   linearHistory,
 } from "#tests-support/history.ts";
+import {
+  openRepository,
+  readTopology,
+} from "#web/features/repository-history/history-database.ts";
 import type { HistorySnapshot } from "#web/features/repository-history/history-worker-protocol.ts";
 import { HistoryReplica } from "#web/features/repository-history/worker/history-replica.ts";
 import type { EnvironmentSocket } from "#web/platform/environment/environment-connection.ts";
@@ -69,6 +74,21 @@ describe("history replica in browser storage", () => {
       synchronization: "complete",
       commitCount: 24_576,
     });
+  });
+
+  it("keeps no topology for a partial history so a resumed synchronization stores each commit once", async () => {
+    const f = fixture();
+    await f.fail(tips(["c2"]), [
+      historyCommit("c2", ["c1"], 2),
+      historyCommit("c1", [], 1),
+    ]);
+    await f.replica.close();
+    const reopened = fixture(f.environmentId);
+    await expect.poll(() => reopened.snapshot().status).toBe("ready");
+    await reopened.replica.close();
+
+    const record = await openRepository(f.environmentId, repositoryId);
+    await expect(readTopology(record.id)).resolves.toBeUndefined();
   });
 
   it("follows a force push and keeps replaced commits out of the new scope", async () => {
@@ -233,8 +253,11 @@ function fixture(environmentId: string = crypto.randomUUID()) {
     afterUpdate: (next: (index: number) => Promise<void>) => {
       afterUpdate = next;
     },
-    fail: async (next: RepositoryHistoryUpdate) => {
-      updates = [next];
+    fail: async (
+      next: RepositoryHistoryUpdate,
+      commits: readonly RepositoryCommit[] = [],
+    ) => {
+      updates = historyUpdates(next, commits);
       rejection = { _tag: "Unanswered" };
       replica.synchronize({ socket, repositoryId });
       await expect.poll(() => snapshot().synchronization).toBe("stale");
@@ -245,16 +268,7 @@ function fixture(environmentId: string = crypto.randomUUID()) {
     ) => {
       const count = requests.length;
       rejection = undefined;
-      updates = [
-        next,
-        ...Array.from(
-          { length: Math.ceil(commits.length / 512) },
-          (_, index) => ({
-            _tag: "RepositoryHistoryCommits" as const,
-            commits: commits.slice(index * 512, (index + 1) * 512),
-          }),
-        ),
-      ];
+      updates = historyUpdates(next, commits);
       replica.synchronize({ socket, repositoryId });
       await expect.poll(() => requests.length).toBe(count + 1);
       await expect.poll(() => snapshot().synchronization).toBe("complete");

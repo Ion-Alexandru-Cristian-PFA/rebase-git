@@ -3,6 +3,18 @@ import {
   historyCommit as commit,
   historyGraph,
 } from "#tests-support/history.ts";
+import { HistoryGraph } from "#web/features/repository-history/history-graph.ts";
+
+describe("history graph order", () => {
+  it("keeps the newest rank of a commit added again with an older one", () => {
+    const graph = new HistoryGraph();
+    graph.add(commit("retried"), 1);
+    graph.add(commit("older"), 2);
+    graph.add(commit("retried"), 3);
+
+    expect(graph.topology().oids).toEqual(["retried", "older"]);
+  });
+});
 
 describe("history graph relation", () => {
   const graph = historyGraph([

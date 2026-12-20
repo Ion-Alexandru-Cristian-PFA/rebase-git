@@ -370,7 +370,7 @@ export class HistoryReplica {
   private saveTopology() {
     const record = this.record;
     if (
-      record === undefined ||
+      record?.tips === undefined ||
       this.graph.size === 0 ||
       (this.savedTopology &&
         this.recentTopology * recentTopologyShare < this.graph.size)
