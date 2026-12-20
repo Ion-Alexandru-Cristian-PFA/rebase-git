@@ -143,16 +143,19 @@ export function cacheByGitEntry<Value>(
 ) {
   const entries = new Map<
     string,
-    { readonly identity: string; readonly value: Value }
+    { readonly identity: string; readonly value: Promise<Value> }
   >();
   return {
     read: async (directory: string) => {
       const identity = await readGitEntryIdentity(directory);
+      if (identity === undefined) return read(directory);
       const cached = entries.get(directory);
-      if (identity !== undefined && cached?.identity === identity)
-        return cached.value;
-      const value = await read(directory);
-      if (identity !== undefined) entries.set(directory, { identity, value });
+      if (cached?.identity === identity) return cached.value;
+      const value = read(directory);
+      entries.set(directory, { identity, value });
+      value.catch(() => {
+        if (entries.get(directory)?.value === value) entries.delete(directory);
+      });
       return value;
     },
     forget: (directory: string) => {

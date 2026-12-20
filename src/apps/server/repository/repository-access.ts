@@ -89,7 +89,10 @@ export function createRepositoryAccess(
       const owner = await locations
         .read(entry.path)
         .catch(() => Promise.reject(worktreesUnreadable()));
-      const worktree = await worktreeLocation(scope.worktreePath);
+      const worktree =
+        scope.worktreePath === entry.path
+          ? owner
+          : await worktreeLocation(scope.worktreePath);
       if (
         worktree?.root !== scope.worktreePath ||
         worktree.commonDirectory !== owner.commonDirectory
