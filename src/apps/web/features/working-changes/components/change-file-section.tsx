@@ -5,6 +5,7 @@ import {
   IconPlus,
   IconTrash,
 } from "@tabler/icons-react";
+import { useMemo } from "react";
 import type { ChangeSection } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { Action } from "#web/components/ui/action-menu.tsx";
 import { Button } from "#web/components/ui/button.tsx";
@@ -100,13 +101,16 @@ export function ChangeFileSection({
   const stashMenu = useStashMenu();
   const fileHistory = useFileHistoryAction();
   const blame = useBlameAction();
+  const byPath = useMemo(
+    () => new Map(files.map((file) => [file.path, file])),
+    [files],
+  );
+  const statusOf = (path: string) => byPath.get(path)?.status;
   const committed = (paths: readonly string[]) =>
-    paths.filter((path) =>
-      changes?.[section].some(
-        (file) =>
-          file.path === path && file.status !== "?" && file.status !== "A",
-      ),
-    );
+    paths.filter((path) => {
+      const status = statusOf(path);
+      return status !== undefined && status !== "?" && status !== "A";
+    });
   const largeFiles = useLargeFiles(files);
   const lfsReason = (paths: readonly string[]) =>
     largeFiles.blocked(paths) ? { reason: missingReason } : {};
@@ -118,11 +122,11 @@ export function ChangeFileSection({
     const blocked = largeFiles.blocked(paths);
     const stashable =
       changes !== undefined &&
-      paths.every((path) =>
-        changes[section].some(
-          (file) => file.path === path && file.status !== "U",
-        ),
-      );
+      paths.every((path) => {
+        const status = statusOf(path);
+        return status !== undefined && status !== "U";
+      });
+    const tracked = committed(paths);
     return [
       {
         id: action,
@@ -136,13 +140,9 @@ export function ChangeFileSection({
           ? { revision: changes.revision, section, paths }
           : undefined,
       ),
-      ...fileHistory(committed(paths)),
+      ...fileHistory(tracked),
       ...blame(
-        committed(paths).filter((path) =>
-          changes?.[section].some(
-            (file) => file.path === path && file.status !== "D",
-          ),
-        ),
+        tracked.filter((path) => statusOf(path) !== "D"),
         null,
       ),
       view.ignore.actionFor(ignored, !disabled),

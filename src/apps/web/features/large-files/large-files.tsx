@@ -1,5 +1,6 @@
 import { IconCloudDownload, IconLock } from "@tabler/icons-react";
 import { skipToken, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
 import type { ChangedFile } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   type LfsLock,
@@ -52,11 +53,18 @@ export function useLargeFiles(files: readonly LargeFile[]) {
     used && read?.installed === true && input !== undefined ? input : skipToken,
     { changes: "refs", enabled: active },
   );
+  const byPath = useMemo(
+    () => new Map(files.map((file) => [file.path, file])),
+    [files],
+  );
+  const lockByPath = useMemo(
+    () => new Map(locks.data?.map((lock) => [lock.path, lock])),
+    [locks.data],
+  );
   const errorToast = useErrorToast();
   const setTracked = useCommand(RepositoryLfsApi.setTracked);
   const setLock = useCommand(RepositoryLfsApi.setLock);
-  const lockOf = (path: string) =>
-    locks.data?.find((lock) => lock.path === path);
+  const lockOf = (path: string) => lockByPath.get(path);
   const track = (pattern: string, tracked: boolean) =>
     void setTracked
       .run({ pattern, tracked })
@@ -80,10 +88,10 @@ export function useLargeFiles(files: readonly LargeFile[]) {
     missing: used && read?.installed === false,
     blocked: (paths: readonly string[]) =>
       read?.installed === false &&
-      files.some((file) => file.lfs && paths.includes(file.path)),
+      paths.some((path) => byPath.get(path)?.lfs === true),
     lockOf,
     actions: (paths: readonly string[]): readonly Action[] => {
-      const file = files.find((candidate) => candidate.path === paths[0]);
+      const file = paths[0] === undefined ? undefined : byPath.get(paths[0]);
       if (read?.installed !== true || paths.length !== 1 || file === undefined)
         return [];
       if (!file.lfs)

@@ -195,20 +195,20 @@ export function FileListSection<File extends { readonly path: string }>({
                 })}
               </div>
             );
-            const actions = menu?.(row) ?? [];
-            return actions.length === 0 ? (
+            return menu === undefined ? (
               element
             ) : (
               <ContextMenu
                 key={row.key}
-                onOpenChange={(open) => {
-                  if (open) onMenuOpen?.(row);
-                  else onMenuClose?.();
+                onOpenChange={(open, details) => {
+                  if (!open) onMenuClose?.();
+                  else if (menu(row).length === 0) details.cancel();
+                  else onMenuOpen?.(row);
                 }}
               >
                 <ContextMenuTrigger render={element} />
                 <ContextMenuContent className="w-max min-w-48 max-w-md">
-                  <ActionMenuItems actions={actions} />
+                  <ActionMenuItems actions={() => menu(row)} />
                 </ContextMenuContent>
               </ContextMenu>
             );

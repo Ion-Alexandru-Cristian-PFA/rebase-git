@@ -27,12 +27,13 @@ export interface Action<Id extends string = string> {
 }
 
 export function ActionMenuItems({
-  actions,
+  actions: listed,
   onRun,
 }: {
-  readonly actions: readonly Action[];
+  readonly actions: readonly Action[] | (() => readonly Action[]);
   readonly onRun?: (action: Action) => void;
 }) {
+  const actions = typeof listed === "function" ? listed() : listed;
   return actions.map((action, index) => {
     const previous = actions[index - 1];
     const hint = action.enabled

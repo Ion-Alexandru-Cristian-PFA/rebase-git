@@ -12,7 +12,7 @@ import type { RebaseActionId } from "#web/features/rebase/rebase-actions.ts";
 import {
   type BranchTarget,
   type RefDeletion,
-  upstreamBranch,
+  upstreamBranches,
 } from "#web/features/refs/ref-deletion.ts";
 import type { RefEditing } from "#web/features/refs/ref-editing.ts";
 import {
@@ -349,10 +349,11 @@ function branchDeleteMenu(
   },
   editing: RefActionHandlers["editing"],
 ): readonly RefAction[] {
+  const upstreamOf = upstreamBranches(refs);
   const pairs = branches.map((branch) => {
     const upstream = branch.upstream?.gone
       ? undefined
-      : upstreamBranch(refs, branch.upstream?.name);
+      : upstreamOf(branch.upstream?.name);
     return {
       branch,
       counterpart: upstream?.name === branch.name ? upstream : undefined,

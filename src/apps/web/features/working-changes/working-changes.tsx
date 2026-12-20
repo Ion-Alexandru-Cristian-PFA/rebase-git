@@ -1,5 +1,5 @@
 import { IconAlertTriangle, IconCopy, IconX } from "@tabler/icons-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { Button, buttonVariants } from "#web/components/ui/button.tsx";
 import { IconSwitch } from "#web/components/ui/icon-switch.tsx";
 import {
@@ -50,10 +50,11 @@ export function WorkingChanges({
 }) {
   const view = useWorkingChangesView(target);
   const [area, setArea] = useState<"diff" | "files">("diff");
-  const largeFiles = useLargeFiles([
-    ...(view.changes?.unstaged ?? []),
-    ...(view.changes?.staged ?? []),
-  ]);
+  const changed = useMemo(
+    () => [...(view.changes?.unstaged ?? []), ...(view.changes?.staged ?? [])],
+    [view.changes],
+  );
+  const largeFiles = useLargeFiles(changed);
   const [hunk, setHunk] = useState<{
     readonly file: string;
     readonly index: number;

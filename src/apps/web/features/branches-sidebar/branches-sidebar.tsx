@@ -317,31 +317,19 @@ export function BranchesSidebar({
     );
   });
 
-  const selection = rows.filter(
-    (row): row is BranchesSidebarRefRow =>
-      row.kind === "ref" && selectedRows.has(row.id),
-  );
-  const selectedNames = selection.map(({ name }) => name);
-  const selectionActions =
-    refs === undefined || selection.length < 2
-      ? undefined
-      : selection[0]?.target._tag === "Tag"
-        ? selectedTagActions(
-            selectedNames,
-            refs,
-            { writable: editing.writable },
-            tagPush,
-          )
-        : selectedBranchActions(
-            selectedNames,
-            refs,
-            { writable: editing.writable },
-            { editing, settle },
-          );
-  const actionsFor = (row: BranchesSidebarRefRow) =>
-    selectionActions !== undefined && selectedRows.has(row.id)
-      ? selectionActions
-      : refActionsFor(row);
+  const actionsFor = (row: BranchesSidebarRefRow) => {
+    const selection = rows.filter(
+      (candidate): candidate is BranchesSidebarRefRow =>
+        candidate.kind === "ref" && selectedRows.has(candidate.id),
+    );
+    if (refs === undefined || selection.length < 2 || !selectedRows.has(row.id))
+      return refActionsFor(row);
+    const names = selection.map(({ name }) => name);
+    const access = { writable: editing.writable };
+    return selection[0]?.target._tag === "Tag"
+      ? selectedTagActions(names, refs, access, tagPush)
+      : selectedBranchActions(names, refs, access, { editing, settle });
+  };
 
   const moveActive = (rowId: string | undefined) => {
     setSelectedRows(noSelectedRows);
@@ -494,7 +482,7 @@ export function BranchesSidebar({
       );
     return (
       <RefRow
-        actions={actionsFor(row)}
+        actions={() => actionsFor(row)}
         active={row.id === activeRowId}
         card={row.target._tag === "LocalBranch" ? branchCard : undefined}
         key={row.id}
