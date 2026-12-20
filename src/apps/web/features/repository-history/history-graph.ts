@@ -35,6 +35,7 @@ export class HistoryGraph {
   private added: number[] = [];
   private reranked = false;
   private positions: Int32Array | undefined;
+  private topological: boolean | undefined;
   private newestOrder: Int32Array | undefined;
 
   static fromTopology(topology: StoredTopology) {
@@ -174,13 +175,13 @@ export class HistoryGraph {
     const head = this.ids.get(headOid);
     const onto = this.ids.get(ontoOid);
     if (head === undefined || onto === undefined) return undefined;
-    const painted: number[] = [];
-    const moving = this.paint(head, onto, (id, mark) => {
-      if (mark === 1) painted.push(id);
-      return true;
-    })
-      ? painted
-      : this.unreachable(head, onto);
+    let moving: number[] = [];
+    if (this.isTopological())
+      this.paint(head, onto, (id, mark) => {
+        if (mark === 1) moving.push(id);
+        return true;
+      });
+    else moving = this.unreachable(head, onto);
     return {
       moving: moving.slice(0, rangeOids).map((id) => this.oid(id)),
       count: moving.length,
@@ -324,11 +325,8 @@ export class HistoryGraph {
       const mark = marks[id] ?? 0;
       if (mark !== 3) open -= 1;
       if (!visit(id, mark)) return false;
-      for (const parent of this.parentIds(id)) {
-        if (parent < 0) continue;
-        if ((positions[parent] ?? 0) <= (positions[id] ?? 0)) return false;
-        paint(parent, mark);
-      }
+      for (const parent of this.parentIds(id))
+        if (parent >= 0) paint(parent, mark);
     }
     return true;
   }
@@ -419,6 +417,7 @@ export class HistoryGraph {
     this.added = [];
     this.reranked = false;
     this.positions = undefined;
+    this.topological = undefined;
     return this.sorted;
   }
 
@@ -432,6 +431,17 @@ export class HistoryGraph {
       this.positions = positions;
     }
     return this.positions;
+  }
+
+  private isTopological() {
+    const positions = this.positionsOf();
+    this.topological ??= this.oids.every((_, id) =>
+      this.parentIds(id).every(
+        (parent) =>
+          parent < 0 || (positions[parent] ?? 0) > (positions[id] ?? 0),
+      ),
+    );
+    return this.topological;
   }
 }
 

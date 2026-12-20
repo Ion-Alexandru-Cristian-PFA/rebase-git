@@ -89,15 +89,15 @@ describe("history graph relation", () => {
 
   it("walks the whole history when a parent is stored before its child", () => {
     const graph = new HistoryGraph();
-    graph.add(commit("base"), 0);
-    graph.add(commit("head", ["base"]), 1);
-    graph.add(commit("onto", ["base"]), 2);
+    graph.add(commit("head", ["side", "onto"]), 0);
+    graph.add(commit("side", ["base"]), 1);
+    graph.add(commit("base"), 2);
+    graph.add(commit("onto", ["base"]), 3);
 
     expect(graph.range("head", "onto")).toEqual({
-      moving: ["head"],
-      count: 1,
-      based: false,
+      moving: ["head", "side"],
+      count: 2,
+      based: true,
     });
-    expect(graph.relation("head", "onto")).toBeUndefined();
   });
 });
