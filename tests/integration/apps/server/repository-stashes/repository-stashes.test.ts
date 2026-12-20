@@ -204,24 +204,30 @@ describe("repository stashes", () => {
     );
   });
 
-  it("refuses changes that overlap the target stash and leaves everything in place", async () => {
-    const worktreePath = await fixture();
-    await edit(worktreePath, "a.txt", lines("one", "two stashed", "three"));
-    await git(worktreePath, "stash", "push", "-m", "Target");
-    const target = await stashOid(worktreePath, "Target");
-    await edit(worktreePath, "a.txt", lines("one", "two again", "three"));
+  it.each([
+    { kind: "tracked", path: "a.txt", status: "M a.txt" },
+    { kind: "untracked", path: "notes.md", status: "?? notes.md" },
+  ])(
+    "refuses $kind changes that overlap the target stash and leaves everything in place",
+    async ({ path, status }) => {
+      const worktreePath = await fixture();
+      await edit(worktreePath, path, lines("one", "two stashed", "three"));
+      await git(worktreePath, "stash", "push", "-u", "-m", "Target");
+      const target = await stashOid(worktreePath, "Target");
+      await edit(worktreePath, path, lines("one", "two again", "three"));
 
-    await expect(
-      save(worktreePath, "unstaged", ["a.txt"], { into: target }),
-    ).rejects.toMatchObject({
-      _tag: "StashRejected",
-      reason: "DoesNotFit",
-    });
-    await expect(names(worktreePath)).resolves.toEqual(["Target"]);
-    await expect(git(worktreePath, "diff", "--name-only")).resolves.toBe(
-      "a.txt",
-    );
-  });
+      await expect(
+        save(worktreePath, "unstaged", [path], { into: target }),
+      ).rejects.toMatchObject({
+        _tag: "StashRejected",
+        reason: "DoesNotFit",
+      });
+      await expect(names(worktreePath)).resolves.toEqual(["Target"]);
+      await expect(git(worktreePath, "status", "--porcelain")).resolves.toBe(
+        status,
+      );
+    },
+  );
 });
 
 async function fixture() {

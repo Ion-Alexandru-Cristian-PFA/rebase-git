@@ -214,13 +214,15 @@ describe("working changes through Git", () => {
       "unstaged\n",
     );
   });
-  it("preserves a replaced untracked file when the discard patch is applied", async () => {
-    const f = await fixture(false, undefined, async (command) => {
-      if (command.arguments.includes("apply"))
-        await writeFile(join(command.directory, "file.txt"), "replacement\n");
+  it("keeps an untracked file that was replaced while the discard was prepared", async () => {
+    let replaced = false;
+    const f = await fixture(false, async (command) => {
+      if (replaced || !command.arguments.includes("write-tree")) return;
+      replaced = true;
+      await writeFile(join(command.directory, "file.txt"), "replacement\n");
     });
     await expect(f.mutate("discard", "unstaged")).rejects.toMatchObject({
-      reason: "Conflict",
+      reason: "Stale",
     });
     expect(await readFile(join(f.directory, "file.txt"), "utf8")).toBe(
       "replacement\n",
@@ -239,6 +241,22 @@ describe("working changes through Git", () => {
       expect((await f.read()).unstaged).toEqual([]);
     },
   );
+  it("discards untracked files and removes the folders they leave empty", async () => {
+    const f = await fixture();
+    await mkdir(join(f.directory, "new", "nested"), { recursive: true });
+    await writeFile(join(f.directory, "new", "nested", "a.txt"), "a\n");
+    await writeFile(join(f.directory, "new", "b.txt"), "b\n");
+    await mkdir(join(f.directory, "kept"));
+    await writeFile(join(f.directory, "kept", "c.txt"), "c\n");
+    await f.mutate("discard", "unstaged", {
+      _tag: "Files",
+      paths: ["new/nested/a.txt", "new/b.txt"],
+    });
+    expect((await f.read()).unstaged.map((file) => file.path)).toEqual([
+      "kept/c.txt",
+    ]);
+    await expect(readdir(f.directory)).resolves.not.toContain("new");
+  });
   it("applies selected lines to filenames with spaces, quotes and Unicode", async () => {
     const f = await fixture();
     const path =
