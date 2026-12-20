@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { uninterruptible } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   decodeHostJson,
   hostCommandOutput,
@@ -15,11 +16,33 @@ export interface AzureDevOpsClient {
 }
 
 const azureDevOpsResource = "499b84ac-1321-427f-aa17-267ca6975798";
+const tokenRenewalMargin = 300_000;
 const decodeVersion = decodeHostJson(z.object({ "azure-cli": z.string() }));
 
 export function createAzureDevOpsClient(): AzureDevOpsClient {
   const az = (args: readonly string[]) =>
     hostCommandOutput("az", args, { shim: true });
+  let token: { readonly value: string; readonly renewAt: number } | undefined;
+  let reading: Promise<string> | undefined;
+  const readToken = async () => {
+    const [value = "", expiresOn = ""] = (
+      await az([
+        "account",
+        "get-access-token",
+        "--resource",
+        azureDevOpsResource,
+        "--query",
+        "[accessToken, expires_on]",
+        "--output",
+        "tsv",
+      ])
+    )
+      .trim()
+      .split(/\s+/);
+    if (value === "") throw unavailable;
+    token = { value, renewAt: Number(expiresOn) * 1_000 - tokenRenewalMargin };
+    return value;
+  };
   return {
     version: async () => {
       try {
@@ -46,21 +69,13 @@ export function createAzureDevOpsClient(): AzureDevOpsClient {
         return undefined;
       }
     },
-    accessToken: async () => {
-      const token = (
-        await az([
-          "account",
-          "get-access-token",
-          "--resource",
-          azureDevOpsResource,
-          "--query",
-          "accessToken",
-          "--output",
-          "tsv",
-        ])
-      ).trim();
-      if (token === "") throw unavailable;
-      return token;
+    accessToken: () => {
+      if (token !== undefined && Date.now() < token.renewAt)
+        return Promise.resolve(token.value);
+      reading ??= uninterruptible(readToken).finally(() => {
+        reading = undefined;
+      });
+      return reading;
     },
     get: async (url, accessToken) => {
       const { status, body } = await hostGet(url, {
