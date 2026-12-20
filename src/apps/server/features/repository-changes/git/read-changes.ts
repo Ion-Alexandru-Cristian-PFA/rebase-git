@@ -132,26 +132,6 @@ export async function readComparisonBase(
   return comparisonBase(git, directory, head === "" ? null : head, scope.amend);
 }
 
-export async function readStagedPreviousPath(
-  git: GitCommandRunner,
-  directory: string,
-  base: string,
-  path: string,
-) {
-  const output = await runRepositoryGit(git, directory, [
-    "diff",
-    "--cached",
-    "--find-renames",
-    `-l${renameLimit}`,
-    "--raw",
-    "-z",
-    base,
-  ]);
-  return (
-    stagedFiles(output).find((file) => file.path === path)?.previousPath ?? null
-  );
-}
-
 async function readHeadAndIndexPath(git: GitCommandRunner, directory: string) {
   const output = await runRepositoryGit(
     git,

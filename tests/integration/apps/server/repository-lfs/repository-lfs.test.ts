@@ -67,6 +67,7 @@ describe("Git LFS repositories", () => {
       amend: false,
       section: "unstaged",
       path: "logo.png",
+      previousPath: null,
     });
     expect(diff).toMatchObject({
       kind: "image",

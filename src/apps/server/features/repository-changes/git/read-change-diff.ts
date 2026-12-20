@@ -26,9 +26,11 @@ import {
 export async function readChangeDiff(
   git: GitCommandRunner,
   command: ReadChangeDiff,
-  { base, previousPath }: { base: string; previousPath: string | null },
+  base: string,
   index: GitCommandOptions = {},
 ) {
+  const previousPath =
+    command.section === "staged" ? command.previousPath : null;
   await safeChangePath(command.worktreePath, command.path);
   const [before, after] = await Promise.all([
     objectFile(

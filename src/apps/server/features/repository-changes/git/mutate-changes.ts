@@ -93,8 +93,13 @@ async function applyMutation(
   if (selection._tag === "Lines") {
     const diff = await readChangeDiff(
       git,
-      { ...command, path: selection.path, whole: true },
-      { base, previousPath: sources[0] ?? null },
+      {
+        ...command,
+        path: selection.path,
+        previousPath: sources[0] ?? null,
+        whole: true,
+      },
+      base,
       index,
     );
     if (diff.revision !== selection.revision)

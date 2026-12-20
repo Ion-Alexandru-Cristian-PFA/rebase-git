@@ -29,8 +29,17 @@ function changesScope({
 function changeDiffInput(
   scope: ChangesScope,
   { section, path }: ViewedChange,
-): ReadChangeDiff {
-  return { ...changesScope(scope), section, path };
+  changes: RepositoryChanges | undefined,
+): ReadChangeDiff | undefined {
+  const file = changes?.[section].find((file) => file.path === path);
+  return (
+    file && {
+      ...changesScope(scope),
+      section,
+      path,
+      previousPath: file.previousPath,
+    }
+  );
 }
 
 const refreshMilliseconds = 10_000;
@@ -80,20 +89,14 @@ export function useChangeDiff(
   enabled: boolean,
   keepPrevious = false,
 ) {
-  const listed =
-    viewed !== null &&
-    changes?.[viewed.section].some((file) => file.path === viewed.path);
-  return useDiffRead(
-    RepositoryChangesApi.diff,
-    listed ? changeDiffInput(scope, viewed) : skipToken,
-    {
-      enabled,
-      changes: "none",
-      gcTime: 0,
-      keepPrevious,
-      ...(changes === undefined ? {} : { version: changes.revision }),
-    },
-  );
+  const input = viewed && changeDiffInput(scope, viewed, changes);
+  return useDiffRead(RepositoryChangesApi.diff, input ?? skipToken, {
+    enabled,
+    changes: "none",
+    gcTime: 0,
+    keepPrevious,
+    ...(changes === undefined ? {} : { version: changes.revision }),
+  });
 }
 
 type WrittenScope = ChangesScope & { readonly viewed?: ViewedChange };
@@ -135,12 +138,14 @@ function changesAnswers(scope: WrittenScope, written: ChangesWritten) {
     changesScope(scope),
     written.changes,
   );
-  if (scope.viewed === undefined || written.diff === null) return [changes];
+  const input =
+    scope.viewed && changeDiffInput(scope, scope.viewed, written.changes);
+  if (input === undefined || written.diff === null) return [changes];
   return [
     changes,
     answer(
       RepositoryChangesApi.diff,
-      changeDiffInput(scope, scope.viewed),
+      input,
       written.diff,
       written.changes.revision,
     ),
