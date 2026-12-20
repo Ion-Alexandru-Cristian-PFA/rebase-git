@@ -39,7 +39,9 @@ export async function licenseSourceLinks(
   const licenses: readonly ThirdPartyLicense[] = await readFile(
     join(dirname(renderer.path), thirdPartyLicensesFile),
     "utf8",
-  ).then(JSON.parse, () => []);
+  )
+    .then(JSON.parse)
+    .catch(() => []);
   return new Set(
     licenses.flatMap(({ sourceUrl }) =>
       sourceUrl === null ? [] : [sourceUrl],

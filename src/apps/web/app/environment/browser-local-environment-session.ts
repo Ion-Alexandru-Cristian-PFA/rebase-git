@@ -93,9 +93,7 @@ async function createBrowserSession(
     : unavailable;
 }
 
-export function readPairingMaterial(
-  location: Pick<Location, "hash" | "pathname">,
-) {
+function readPairingMaterial(location: Pick<Location, "hash" | "pathname">) {
   if (location.pathname !== "/pair" || location.hash.length <= 1) {
     return undefined;
   }

@@ -73,11 +73,11 @@ async function start() {
   registerRepositoryFilesystemIpc(trusted);
   const activate = () =>
     openWindow(connectDesktop(launch), renderer, trusted, appUpdates);
-  await activate();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0)
       void activate().catch(reportStartupFailure);
   });
+  await activate();
   if (appUpdates) void (await updater()).start();
 }
 
@@ -153,7 +153,7 @@ async function openWindow(
         : window.loadFile(renderer.path),
     ]);
   } catch (error) {
-    window.destroy();
+    if (!window.isDestroyed()) window.destroy();
     throw error;
   }
 }
