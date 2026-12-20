@@ -97,7 +97,8 @@ export function repositoryRefsFeature(
         (input) =>
           withRemoteLock(
             branchPolicy,
-            input.branches.some(({ remote }) => remote !== undefined),
+            !input.force ||
+              input.branches.some(({ remote }) => remote !== undefined),
           ),
         (input, git) => deleteBranches(git, access, input),
       ),

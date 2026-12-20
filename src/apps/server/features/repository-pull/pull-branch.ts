@@ -55,20 +55,21 @@ export async function prefetchUpstreamLargeFiles(
   git: GitCommandRunner,
   lfs: GitLfs,
   directory: string,
-  branch: string,
+  { branch, strategy }: PullBranch,
 ) {
   if (!(await lfs.installed())) return undefined;
   const tracked = await readTrackedBranch(git, directory, branch);
   const upstreamTarget = await resolveUpstream(git, directory, tracked);
-  if (upstreamTarget === tracked.target) return undefined;
+  if (strategy !== undefined && strategy.upstream !== upstreamTarget)
+    throw { _tag: "UpstreamMoved" } satisfies PullFailure;
+  if (upstreamTarget === tracked.target) return upstreamTarget;
   const { behind } = await countDivergence(
     git,
     directory,
     tracked.target,
     upstreamTarget,
   );
-  if (behind === 0) return undefined;
-  await fetchLargeFiles(lfs, git, directory, upstreamTarget);
+  if (behind > 0) await fetchLargeFiles(lfs, git, directory, upstreamTarget);
   return upstreamTarget;
 }
 
