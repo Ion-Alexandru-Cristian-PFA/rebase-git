@@ -1,6 +1,6 @@
 import { IconArrowsLeftRight } from "@tabler/icons-react";
 import { skipToken } from "@tanstack/react-query";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   CompareApi,
   type Comparison,
@@ -32,9 +32,9 @@ import {
   useRepositoryScope,
 } from "#web/platform/query/repository-scope.tsx";
 
-const CommitDiff = lazy(
-  () => import("#web/features/commit-inspection/commit-diff.tsx"),
-);
+const loadCommitDiff = () =>
+  import("#web/features/commit-inspection/commit-diff.tsx");
+const CommitDiff = lazy(loadCommitDiff);
 
 export function ComparisonPanel({
   history,
@@ -105,6 +105,9 @@ function ComparisonBody({
     { ...target, from: input.from, to: input.to },
     { changes: "none", enabled: active },
   );
+  useEffect(() => {
+    void loadCommitDiff();
+  }, []);
   const { refs } = useScopedRepositoryRefs();
   if (comparison.isError || comparison.data === undefined)
     return (

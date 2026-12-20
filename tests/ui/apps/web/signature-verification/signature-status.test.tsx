@@ -99,4 +99,39 @@ describe("signature status", () => {
       screen.getByRole("button", { name: /^Signature: / }).elements(),
     ).toHaveLength(1);
   });
+
+  it("checks a commit again only when the window regains focus", async () => {
+    const checked: string[] = [];
+    const requests = fakeRequests(
+      respond(SignatureVerificationApi.verify, ({ object }): SignatureCheck => {
+        checked.push(object);
+        return { _tag: "Verified", signer: "Ana Pop", key };
+      }),
+    );
+    const shown = (oid: string) => (
+      <RepositoryScopeProvider scope={repositoryScope()}>
+        <CommitMetadata
+          key={oid}
+          details={commitInspection({ oid, message: `Commit ${oid[0]}` })}
+        />
+      </RepositoryScopeProvider>
+    );
+    const screen = await render(shown("a".repeat(40)), {
+      environment: { requests },
+    });
+    const glyph = screen.getByRole("button", { name: "Signature: Verified" });
+    await expect.element(glyph).toBeVisible();
+
+    await screen.rerender(shown("b".repeat(40)));
+    await expect.element(screen.getByText("Commit b")).toBeVisible();
+    await expect.element(glyph).toBeVisible();
+    await screen.rerender(shown("a".repeat(40)));
+    await expect.element(screen.getByText("Commit a")).toBeVisible();
+    await expect.element(glyph).toBeVisible();
+    expect(checked).toEqual(["a".repeat(40), "b".repeat(40)]);
+
+    window.dispatchEvent(new Event("focus"));
+    await expect.poll(() => checked).toHaveLength(3);
+    expect(checked[2]).toBe("a".repeat(40));
+  });
 });

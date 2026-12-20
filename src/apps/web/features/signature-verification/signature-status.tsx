@@ -56,14 +56,14 @@ const looks: Record<
   },
 };
 
-export function SignatureStatus({
-  kind,
-  object,
-}: Pick<VerifySignature, "kind" | "object">) {
-  const scope = useRepositoryScope();
-  const check = useEnvironmentQuery(
+export function useSignatureCheck(
+  scope: Pick<VerifySignature, "repositoryId" | "worktreePath"> | undefined,
+  kind: VerifySignature["kind"],
+  object: string | undefined,
+) {
+  return useEnvironmentQuery(
     SignatureVerificationApi.verify,
-    scope === undefined
+    scope === undefined || object === undefined
       ? skipToken
       : {
           repositoryId: scope.repositoryId,
@@ -71,8 +71,15 @@ export function SignatureStatus({
           kind,
           object,
         },
-    { changes: "none", staleTime: 0 },
+    { changes: "none", refetchOnWindowFocus: "always" },
   );
+}
+
+export function SignatureStatus({
+  kind,
+  object,
+}: Pick<VerifySignature, "kind" | "object">) {
+  const check = useSignatureCheck(useRepositoryScope(), kind, object);
   const result: SignatureCheck | undefined = check.isError
     ? { _tag: "CantCheck", reason: "Unreadable" }
     : check.data;

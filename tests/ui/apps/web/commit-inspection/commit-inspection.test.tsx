@@ -11,6 +11,7 @@ import {
   type RestoreOverwrites,
 } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
+import { SignatureVerificationApi } from "#contracts/signature-verification/signature-verification.contract.ts";
 import {
   CommitGraphFixture,
   history,
@@ -101,9 +102,14 @@ async function fixture(
   };
   const restores: RestoreFiles[] = [];
   const previews: PreviewRestore[] = [];
+  const verified: string[] = [];
   const overwrites: RestoreOverwrites[] = [];
   const requests = fakeRequests(
     respond(CommitInspectionApi.inspect, (command) => client.inspect(command)),
+    respond(SignatureVerificationApi.verify, ({ object }) => {
+      verified.push(object);
+      return { _tag: "Unsigned" } as const;
+    }),
     respond(CommitInspectionApi.inspectDiff, (command) => client.diff(command)),
     respond(CommitInspectionApi.previewRestore, (command) => {
       previews.push(command);
@@ -175,6 +181,7 @@ async function fixture(
     restores,
     previews,
     overwrites,
+    verified,
     grid: screen.getByRole("grid"),
     panelScope,
     connect: (connected: boolean) => screen.rerender(tree(connected)),
@@ -182,6 +189,16 @@ async function fixture(
 }
 
 describe("commit inspection", () => {
+  it("checks the signature while the commit is still being read", async () => {
+    const { grid, client, verified } = await fixture({
+      inspect: () => new Promise(() => {}),
+    });
+    await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
+
+    await expect.poll(() => client.inspect.mock.calls.length).toBe(1);
+    await expect.poll(() => verified).toEqual([historyOid(0)]);
+  });
+
   it("renders a root commit's text patch through the shared viewer", async () => {
     const { screen, grid } = await fixture({
       inspect: (command) => ({

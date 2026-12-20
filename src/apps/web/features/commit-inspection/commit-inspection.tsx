@@ -1,6 +1,6 @@
 import { IconCode, IconX } from "@tabler/icons-react";
 import { skipToken } from "@tanstack/react-query";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   type CommitInspection as CommitDetails,
   CommitInspectionApi,
@@ -27,12 +27,13 @@ import { DiffWorkerPool } from "#web/features/file-diff/diff-worker-pool.tsx";
 import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
 import { useDiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
 import { useFileHistoryAction } from "#web/features/file-history/file-history.ts";
+import { useSignatureCheck } from "#web/features/signature-verification/signature-status.tsx";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 
-const CommitDiff = lazy(
-  () => import("#web/features/commit-inspection/commit-diff.tsx"),
-);
+const loadCommitDiff = () =>
+  import("#web/features/commit-inspection/commit-diff.tsx");
+const CommitDiff = lazy(loadCommitDiff);
 
 interface SelectedFile {
   readonly oid: string;
@@ -54,6 +55,10 @@ export function CommitInspection({
   const input = isCommitInput(feature?.input) ? feature.input : undefined;
   const oid = commitInputOid(input);
   const inspection = useCommitInspection(scope, oid, active);
+  useSignatureCheck(scope, "commit", active ? oid : undefined);
+  useEffect(() => {
+    void loadCommitDiff();
+  }, []);
   const [widened, setWidened] = useState<unknown>();
   const match =
     typeof input === "object" && "match" in input && widened !== input
