@@ -6,14 +6,16 @@ import {
 } from "#contracts/author-avatars/author-avatars.contract.ts";
 import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import {
+  currentRequest,
   type EnvironmentFeature,
   type RepositoryDependencies,
   route,
 } from "#server/adapters/environment-transport/environment-routes.ts";
+import { isGitFailed } from "#server/adapters/local-git/git-commands.ts";
 import {
-  isGitFailed,
-  runRepositoryGit,
-} from "#server/adapters/local-git/git-commands.ts";
+  type AuthorLookups,
+  authorLookupsByDirectory,
+} from "#server/features/author-avatars/author-lookups.ts";
 import {
   type AvatarSource,
   foundAvatar,
@@ -51,33 +53,25 @@ export function authorAvatarsFeature({
   readonly sourceControl: SourceControl;
 }) {
   const withLookup = createLimiter(lookupsAtOnce);
+  const sharingLookups = authorLookupsByDirectory(git, sourceControl);
 
   const hostAnswer = async (
-    directory: string,
+    lookups: AuthorLookups,
     email: string,
   ): Promise<HostAvatar> => {
     const noreply = githubNoreplySource(email);
     if (noreply !== undefined) return foundAvatar(noreply.url);
-    const found = await sourceControl.hostedRepository(directory);
+    const found = await lookups.hostedRepository();
     if (found === undefined) return unanswered;
-    const commit = (
-      await runRepositoryGit(git, directory, [
-        "log",
-        `--remotes=${found.remote}`,
-        "-1",
-        "--format=%H",
-        "--fixed-strings",
-        "--regexp-ignore-case",
-        `--author=<${email}>`,
-      ])
-    ).trim();
-    return commit === ""
+    const commit = await lookups.latestCommit(found.remote, email);
+    return commit === undefined
       ? unanswered
       : found.repository.avatar({ commit, email });
   };
 
-  const lookup = async (directory: string, email: string) => {
-    const host = await hostAnswer(directory, email);
+  const lookup = async (lookups: AuthorLookups, email: string) => {
+    currentRequest()?.signal.throwIfAborted();
+    const host = await hostAnswer(lookups, email);
     const hosted =
       host.answered && host.source !== undefined
         ? await avatarImages.download(host.source)
@@ -95,8 +89,9 @@ export function authorAvatarsFeature({
           const key = email.trim().toLowerCase();
           const cached = await readCached(context, key);
           if (cached !== undefined) return cached;
-          const { image, answered } = await withLookup(() =>
-            lookup(repository.path, key),
+          const { image, answered } = await sharingLookups(
+            repository.path,
+            (lookups) => withLookup(() => lookup(lookups, key)),
           );
           if (answered) await save(context, key, image);
           return image;

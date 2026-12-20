@@ -30,8 +30,10 @@ async function avatarsFixture(
   const repositoryId = (await environment.remember(repositoryPath)).id;
   const service = environment.routes(AuthorAvatarsApi);
   return {
+    repositoryPath,
     commit: await git(repositoryPath, "rev-parse", "HEAD"),
-    read: () => service.read({ repositoryId, email: "Rebase@Example.test" }),
+    read: (email = "Rebase@Example.test") =>
+      service.read({ repositoryId, email }),
   };
 }
 
@@ -56,6 +58,40 @@ describe("author avatars", () => {
       { owner: "octo", name: "private", oid: f.commit },
     ]);
     expect(downloads).toEqual([{ url }]);
+  });
+
+  it("asks the host about each author's latest pushed commit when looked up together", async () => {
+    const { github, requests } = fakeGitHub({});
+    const f = await avatarsFixture(
+      "git@github.com:octo/private.git",
+      { github },
+      fakeAvatarImages({}).avatarImages,
+    );
+    await git(
+      f.repositoryPath,
+      "commit",
+      "--allow-empty",
+      "--author=Grace <grace@example.test>",
+      "-m",
+      "Grace",
+    );
+    await git(
+      f.repositoryPath,
+      "update-ref",
+      "refs/remotes/origin/main",
+      "HEAD",
+    );
+    const grace = await git(f.repositoryPath, "rev-parse", "HEAD");
+
+    await Promise.all([f.read(), f.read("grace@example.test")]);
+
+    expect(requests).toEqual(
+      expect.arrayContaining([
+        { owner: "octo", name: "private", oid: f.commit },
+        { owner: "octo", name: "private", oid: grace },
+      ]),
+    );
+    expect(requests).toHaveLength(2);
   });
 
   it("downloads an Azure DevOps avatar with the signed-in account", async () => {

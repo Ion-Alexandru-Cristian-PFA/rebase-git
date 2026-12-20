@@ -126,10 +126,8 @@ export function createSourceControl(
       const urls = remoteUrls(remotes);
       const remote = primaryRemote(urls);
       const remoteUrl = remote === undefined ? undefined : urls.get(remote);
-      const found =
-        remote === undefined || remoteUrl === undefined
-          ? undefined
-          : await repositoryFor(await enabledHosts(), remoteUrl);
+      if (remote === undefined || remoteUrl === undefined) return undefined;
+      const found = await repositoryFor(await enabledHosts(), remoteUrl);
       return found && { ...found, remote, urls };
     },
     cloneable: async () => {
