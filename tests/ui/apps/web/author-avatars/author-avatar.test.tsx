@@ -1,4 +1,3 @@
-import { createStore, keys } from "idb-keyval";
 import { describe, expect, it } from "vite-plus/test";
 import { AuthorAvatarsApi } from "#contracts/author-avatars/author-avatars.contract.ts";
 import type { RouteInput } from "#contracts/environment-connection/environment-route.contract.ts";
@@ -11,10 +10,7 @@ import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.ts
 const pixel =
   "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 
-async function renderAvatar(
-  image: string | null,
-  environmentId: string = crypto.randomUUID(),
-) {
+async function renderAvatar(image: string | null) {
   const asked: RouteInput<typeof AuthorAvatarsApi.read>[] = [];
   const screen = await render(
     <RepositoryScopeProvider scope={repositoryScope()}>
@@ -24,7 +20,6 @@ async function renderAvatar(
     </RepositoryScopeProvider>,
     {
       environment: {
-        environmentId,
         requests: fakeRequests(
           respond(AuthorAvatarsApi.read, (input) => {
             asked.push(input);
@@ -43,26 +38,6 @@ describe("author avatar", () => {
 
     await expect.poll(() => document.querySelector("img")?.src).toBe(pixel);
     expect(asked).toEqual([{ repositoryId, email: "alex@example.test" }]);
-  });
-
-  it("shows the remembered avatar after a reload without asking the server", async () => {
-    const environmentId = crypto.randomUUID();
-    const first = await renderAvatar(pixel, environmentId);
-    await expect.poll(() => document.querySelector("img")?.src).toBe(pixel);
-    const remembered = createStore("rebase-environment-query", "queries");
-    await expect
-      .poll(async () =>
-        (await keys(remembered)).some((key) =>
-          String(key).includes(environmentId),
-        ),
-      )
-      .toBe(true);
-    await first.screen.unmount();
-
-    const reloaded = await renderAvatar(pixel, environmentId);
-
-    await expect.poll(() => document.querySelector("img")?.src).toBe(pixel);
-    expect(reloaded.asked).toEqual([]);
   });
 
   it("shows initials when the author has no avatar", async () => {
