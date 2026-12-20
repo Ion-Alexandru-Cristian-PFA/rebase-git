@@ -12,6 +12,7 @@ import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
+import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import { useCommand } from "#web/platform/query/use-command.ts";
@@ -28,24 +29,26 @@ export const missingReason = "Needs Git LFS";
 
 function useLargeFilesState() {
   const scope = useRepositoryScope();
+  const active = usePanelFeature()?.active ?? true;
   const input =
     scope === undefined
       ? undefined
       : { repositoryId: scope.repositoryId, worktreePath: scope.worktreePath };
   const read = useEnvironmentQuery(RepositoryLfsApi.read, input ?? skipToken, {
     changes: "index",
+    enabled: active,
   });
-  return { input, read: read.data };
+  return { input, active, read: read.data };
 }
 
 export function useLargeFiles(files: readonly LargeFile[]) {
-  const { input, read } = useLargeFilesState();
+  const { input, active, read } = useLargeFilesState();
   const used =
     (read?.patterns.length ?? 0) > 0 || files.some((file) => file.lfs);
   const locks = useEnvironmentQuery(
     RepositoryLfsApi.locks,
     used && read?.installed === true && input !== undefined ? input : skipToken,
-    { changes: "refs" },
+    { changes: "refs", enabled: active },
   );
   const errorToast = useErrorToast();
   const setTracked = useCommand(RepositoryLfsApi.setTracked);

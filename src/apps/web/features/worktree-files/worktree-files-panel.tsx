@@ -135,6 +135,7 @@ function WorktreeFiles({
               query={kind === "names" ? query.trim() : ""}
               selected={open?.path ?? null}
               hidden={searchingText}
+              active={active}
               onOpen={(path) => setOpen({ path })}
             />
             {searchingText ? (
