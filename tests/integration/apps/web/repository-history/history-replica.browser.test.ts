@@ -59,7 +59,7 @@ describe("history replica in browser storage", () => {
       f.snapshots
         .filter(({ synchronization }) => synchronization === "syncing")
         .map(({ commitCount }) => commitCount),
-    ).toEqual([0, 0, 512, 4_608, 8_704, 12_800, 16_896, 24_576]);
+    ).toEqual([0, 0, 512, 4_608, 8_704, 12_800, 16_896, 20_992, 24_576]);
     expect(found).toEqual({ index: 20_000, expanded: [] });
     expect(f.snapshot()).toMatchObject({
       synchronization: "complete",

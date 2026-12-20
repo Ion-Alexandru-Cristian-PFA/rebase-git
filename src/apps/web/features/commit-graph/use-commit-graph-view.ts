@@ -189,7 +189,11 @@ export function useCommitGraphView({
       .ask({ _tag: "Locate", scope: current.scope, oids: [pending.oid] })
       .then(
         ([index]) => {
-          if (index === undefined || intent !== navigationIntent.current)
+          if (
+            index === undefined ||
+            index >= current.total ||
+            intent !== navigationIntent.current
+          )
             return;
           setPending(undefined);
           selectLocated(pending.oid, index, pending.mode);

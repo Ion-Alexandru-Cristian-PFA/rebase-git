@@ -54,6 +54,7 @@ export class HistoryReplica {
   private synchronization: HistorySnapshot["synchronization"] = "idle";
   private failure: HistoryFailure | undefined;
   private revision = 0;
+  private announced = -1;
   private views = new Map<string, CachedView>();
   private savedTopology = false;
   private recentTopology = 0;
@@ -177,6 +178,7 @@ export class HistoryReplica {
 
   async find(scope: HistoryScopeQuery, oid: string) {
     await this.loading;
+    if (this.announced !== this.revision) this.announce();
     return findInHistory(this.graph, this.refTargets, scope, oid, (next) =>
       this.cachedView(next),
     );
@@ -438,6 +440,7 @@ export class HistoryReplica {
   }
 
   private announce() {
+    this.announced = this.revision;
     this.publish(this.snapshot());
   }
 }
