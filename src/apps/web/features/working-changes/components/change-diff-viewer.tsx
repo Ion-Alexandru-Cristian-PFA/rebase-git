@@ -1,7 +1,7 @@
 import type { Hunk, SelectedLineRange } from "@pierre/diffs";
 import { IconCheck, IconChevronDown, IconChevronUp } from "@tabler/icons-react";
-import { skipToken } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
+import type { IgnoreRule } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   DiffContent,
@@ -17,10 +17,7 @@ import type {
   ChangeAction,
   WorkingChangesView,
 } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
-import {
-  IgnoreRuleLine,
-  useIgnoreRule,
-} from "#web/features/working-changes/ignore-paths.tsx";
+import { IgnoreRuleLine } from "#web/features/working-changes/ignore-paths.tsx";
 
 type DiffView = Pick<
   WorkingChangesView,
@@ -32,8 +29,6 @@ type DiffView = Pick<
   | "busy"
   | "loading"
   | "ignore"
-  | "scope"
-  | "active"
 >;
 
 export default function ChangeDiffViewer({
@@ -42,8 +37,10 @@ export default function ChangeDiffViewer({
   act,
   hunk,
   onHunk,
+  ignoreRule,
 }: {
   readonly view: DiffView;
+  readonly ignoreRule: IgnoreRule | null;
   readonly writable: boolean;
   readonly act: ChangeAction;
   readonly hunk: number | null;
@@ -57,24 +54,9 @@ export default function ChangeDiffViewer({
     (entry) => entry.path === viewedChange(selection)?.path,
   );
   const previousPath = file?.previousPath ?? null;
-  const ignoreRule = useIgnoreRule(
-    view.active &&
-      file !== undefined &&
-      file.status !== "?" &&
-      file.status !== "U" &&
-      !(section === "staged" && file.status === "D")
-      ? {
-          repositoryId: view.scope.repositoryId,
-          worktreePath: view.scope.worktreePath,
-          path: file.path,
-          includeTracked: true,
-        }
-      : skipToken,
-    changes?.revision,
-  );
-  const { metadata, hasHiddenContext } = createChangeDiffModel(
-    diff,
-    previousPath,
+  const { metadata, hasHiddenContext } = useMemo(
+    () => createChangeDiffModel(diff, previousPath),
+    [diff, previousPath],
   );
   const lineActions = diff?.kind === "text";
   const hunks = useMemo(

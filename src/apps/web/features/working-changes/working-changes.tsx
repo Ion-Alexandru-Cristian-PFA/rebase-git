@@ -25,7 +25,10 @@ import {
   type WorkingChangesTarget,
   type WorkingChangesView,
 } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
-import { IgnoreConfirmation } from "#web/features/working-changes/ignore-paths.tsx";
+import {
+  IgnoreConfirmation,
+  useChangeIgnoreRule,
+} from "#web/features/working-changes/ignore-paths.tsx";
 import { isShowChangeInput } from "#web/features/working-changes/show-change.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 import { cn } from "#web/lib/utils.ts";
@@ -58,6 +61,7 @@ export function WorkingChanges({
   const { selection } = view;
   const viewed = viewedChange(selection);
   const file = `${viewed?.section}:${viewed?.path}`;
+  const ignoreRule = useChangeIgnoreRule(view, viewed);
   return (
     <section
       className="@container/changes flex h-full min-h-0 flex-col"
@@ -136,6 +140,7 @@ export function WorkingChanges({
                   view={view}
                   writable={writable}
                   act={view.act}
+                  ignoreRule={ignoreRule}
                   hunk={hunk?.file === file ? hunk.index : null}
                   onHunk={(index) =>
                     setHunk(index === null ? null : { file, index })

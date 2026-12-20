@@ -1,5 +1,6 @@
-import type { SkipToken } from "@tanstack/react-query";
+import { type SkipToken, skipToken } from "@tanstack/react-query";
 import { useState } from "react";
+import type { ViewedChange } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   type IgnorePaths,
   type IgnoreRule,
@@ -13,6 +14,7 @@ import { fileName } from "#web/features/file-diff/file-row-name.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
 import type { useChangeActions } from "#web/features/working-changes/hooks/use-working-changes.ts";
+import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 
 type IgnoreCommand = ReturnType<typeof useChangeActions>["ignore"];
@@ -104,6 +106,35 @@ export function IgnoreConfirmation({
           : `${action} ${count} files?`
       }
     />
+  );
+}
+
+export function useChangeIgnoreRule(
+  {
+    changes,
+    scope,
+    active,
+  }: Pick<WorkingChangesView, "changes" | "scope" | "active">,
+  viewed: ViewedChange | null,
+) {
+  const file = viewed
+    ? changes?.[viewed.section].find((entry) => entry.path === viewed.path)
+    : undefined;
+  return useIgnoreRule(
+    active &&
+      viewed !== null &&
+      file !== undefined &&
+      file.status !== "?" &&
+      file.status !== "U" &&
+      !(viewed.section === "staged" && file.status === "D")
+      ? {
+          repositoryId: scope.repositoryId,
+          worktreePath: scope.worktreePath,
+          path: file.path,
+          includeTracked: true,
+        }
+      : skipToken,
+    changes?.revision,
   );
 }
 
