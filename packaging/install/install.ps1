@@ -55,42 +55,44 @@ $versionPattern = '^[0-9]+\.[0-9]+\.[0-9]+(-nightly\.[0-9]+\.[0-9]+)?\z'
 if ($version -notmatch $versionPattern) { throw "Invalid release version." }
 
 $archive = "rebase-$version-win32-$arch.zip"
-$temporary = Join-Path ([System.IO.Path]::GetTempPath()) ("rebase-" + [guid]::NewGuid())
-$staging = Join-Path $versions ".$version-$([guid]::NewGuid())"
-New-Item -ItemType Directory -Path $temporary | Out-Null
-try {
-  Write-Host "Downloading Rebase $version for Windows $arch..."
-  $archivePath = Join-Path $temporary $archive
-  $checksumsPath = Join-Path $temporary "SHA256SUMS"
-  Invoke-WebRequest -UseBasicParsing -Uri "$releases/download/v$version/$archive" -OutFile $archivePath
-  Invoke-WebRequest -UseBasicParsing -Uri "$releases/download/v$version/SHA256SUMS" -OutFile $checksumsPath
+$target = Join-Path $versions $version
+New-Item -ItemType Directory -Force -Path $versions, $binDir | Out-Null
+if (-not (Test-RebaseCommand $target)) {
+  $temporary = Join-Path ([System.IO.Path]::GetTempPath()) ("rebase-" + [guid]::NewGuid())
+  $staging = Join-Path $versions ".$version-$([guid]::NewGuid())"
+  New-Item -ItemType Directory -Path $temporary | Out-Null
+  try {
+    Write-Host "Downloading Rebase $version for Windows $arch..."
+    $archivePath = Join-Path $temporary $archive
+    $checksumsPath = Join-Path $temporary "SHA256SUMS"
+    Invoke-WebRequest -UseBasicParsing -Uri "$releases/download/v$version/$archive" -OutFile $archivePath
+    Invoke-WebRequest -UseBasicParsing -Uri "$releases/download/v$version/SHA256SUMS" -OutFile $checksumsPath
 
-  $expected = Get-Content $checksumsPath | ForEach-Object {
-    $hash, $file = $_ -split "\s+\*?", 2
-    if ($file -eq $archive) { $hash }
-  } | Select-Object -First 1
-  if (-not $expected) { throw "SHA256SUMS has no $archive." }
-  if ((Get-FileHash -Algorithm SHA256 $archivePath).Hash -ne $expected) {
-    throw "The checksum of $archive does not match SHA256SUMS."
-  }
+    $expected = Get-Content $checksumsPath | ForEach-Object {
+      $hash, $file = $_ -split "\s+\*?", 2
+      if ($file -eq $archive) { $hash }
+    } | Select-Object -First 1
+    if (-not $expected) { throw "SHA256SUMS has no $archive." }
+    if ((Get-FileHash -Algorithm SHA256 $archivePath).Hash -ne $expected) {
+      throw "The checksum of $archive does not match SHA256SUMS."
+    }
 
-  New-Item -ItemType Directory -Force -Path $versions, $binDir | Out-Null
-  New-Item -ItemType Directory -Path $staging | Out-Null
-  Add-Type -AssemblyName System.IO.Compression.FileSystem
-  [System.IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $staging)
-  if (-not (Test-RebaseCommand $staging)) { throw "The downloaded rebase command does not run." }
-  $target = Join-Path $versions $version
-  if (-not (Test-Path -LiteralPath $target)) {
-    Move-RebaseDirectory $staging $target
-  } elseif (-not (Test-RebaseCommand $target)) {
-    $replaced = "$staging.old"
-    Move-RebaseDirectory $target $replaced
-    try { Move-RebaseDirectory $staging $target }
-    catch { Move-RebaseDirectory $replaced $target; throw }
-    Remove-Item -LiteralPath $replaced -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Path $staging | Out-Null
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $staging)
+    if (-not (Test-RebaseCommand $staging)) { throw "The downloaded rebase command does not run." }
+    if (-not (Test-Path -LiteralPath $target)) {
+      Move-RebaseDirectory $staging $target
+    } else {
+      $replaced = "$staging.old"
+      Move-RebaseDirectory $target $replaced
+      try { Move-RebaseDirectory $staging $target }
+      catch { Move-RebaseDirectory $replaced $target; throw }
+      Remove-Item -LiteralPath $replaced -Recurse -Force -ErrorAction SilentlyContinue
+    }
+  } finally {
+    Remove-Item -LiteralPath $temporary, $staging -Recurse -Force -ErrorAction SilentlyContinue
   }
-} finally {
-  Remove-Item -LiteralPath $temporary, $staging -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 $launcher = Join-Path $binDir "rebase.cmd"
