@@ -1,12 +1,9 @@
-import type { FileTreeBatchOperation, GitStatusEntry } from "@pierre/trees";
+import type { GitStatusEntry } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
 import type { RepositoryChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
-import {
-  WorktreeFilesApi,
-  type WorktreeFolder,
-} from "#contracts/worktree-files/worktree-files.contract.ts";
+import { WorktreeFilesApi } from "#contracts/worktree-files/worktree-files.contract.ts";
 import {
   type Action,
   ActionMenuItems,
@@ -23,6 +20,12 @@ import { useBlameAction } from "#web/features/file-blame/file-blame.ts";
 import { useFileHistoryAction } from "#web/features/file-history/file-history.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { useShowChangeAction } from "#web/features/working-changes/show-change.ts";
+import {
+  folderAncestors,
+  pathUpdates,
+  readTreePaths,
+  withFolders,
+} from "#web/features/worktree-files/worktree-paths.ts";
 import { useEnvironmentQueries } from "#web/platform/query/environment-query.ts";
 import { describeFailure } from "#web/platform/query/request-failure.ts";
 
@@ -74,13 +77,11 @@ export function WorktreeTree({
     },
   );
   const sources = folders.map((folder) => folder.data);
-  const [tree, setTree] = useState(() => ({
-    sources,
-    matches,
-    ...treePaths(loaded, sources, matches),
-  }));
-  if (tree.matches !== matches || !sameItems(tree.sources, sources))
-    setTree({ sources, matches, ...treePaths(loaded, sources, matches) });
+  const [tree, setTree] = useState(() =>
+    readTreePaths(undefined, loaded, sources, matches),
+  );
+  const nextTree = readTreePaths(tree, loaded, sources, matches);
+  if (nextTree !== tree) setTree(nextTree);
   const { paths, ignored } = tree;
   const status = useMemo(
     () => treeStatus(changes, ignored),
@@ -237,53 +238,6 @@ function useRowActions(
   };
 }
 
-function withFolders(
-  loaded: readonly string[],
-  folders: readonly string[],
-): readonly string[] {
-  const known = new Set(loaded);
-  const added = folders.filter((folder) => !known.has(folder));
-  return added.length === 0 ? loaded : [...loaded, ...added];
-}
-
-function sameItems<Item>(left: readonly Item[], right: readonly Item[]) {
-  return (
-    left.length === right.length &&
-    left.every((item, index) => item === right[index])
-  );
-}
-
-function treePaths(
-  loaded: readonly string[],
-  sources: readonly (WorktreeFolder | undefined)[],
-  matches: readonly string[],
-) {
-  const listed = new Map(
-    loaded.flatMap((folder, index) => {
-      const data = sources[index];
-      return data === undefined ? [] : [[folder, data] as const];
-    }),
-  );
-  const paths = new Set<string>();
-  const ignored: string[] = [];
-  const visit = (folder: string) => {
-    for (const entry of listed.get(folder)?.entries ?? []) {
-      const path = folder === "" ? entry.name : `${folder}/${entry.name}`;
-      const treePath = entry.kind === "folder" ? `${path}/` : path;
-      paths.add(treePath);
-      if (entry.ignored) ignored.push(treePath);
-      if (entry.kind === "folder" && listed.has(path)) visit(path);
-    }
-  };
-  visit("");
-  for (const match of matches) {
-    for (const folder of folderAncestors(match).slice(1))
-      paths.add(`${folder}/`);
-    paths.add(match);
-  }
-  return { paths: [...paths], ignored };
-}
-
 function treeStatus(
   changes: RepositoryChanges | undefined,
   ignored: readonly string[],
@@ -307,49 +261,9 @@ function treeStatus(
   ];
 }
 
-function folderAncestors(path: string) {
-  const parts = path.split("/");
-  return parts.map((_, index) => parts.slice(0, index).join("/"));
-}
-
 function rowPath(path: readonly EventTarget[]) {
   for (const node of path)
     if (node instanceof HTMLElement && node.dataset.itemPath)
       return node.dataset.itemPath;
   return null;
-}
-
-function pathUpdates(
-  previous: readonly string[],
-  next: readonly string[],
-): FileTreeBatchOperation[] {
-  const before = new Set(previous);
-  const after = new Set(next);
-  const removedFolders = new Set<string>();
-  const updates: FileTreeBatchOperation[] = [];
-  for (const path of byDepth(previous.filter((path) => !after.has(path)))) {
-    if (
-      folderAncestors(path.endsWith("/") ? path.slice(0, -1) : path)
-        .slice(1)
-        .some((folder) => removedFolders.has(`${folder}/`))
-    )
-      continue;
-    const folder = path.endsWith("/");
-    updates.push({
-      type: "remove",
-      path,
-      ...(folder ? { recursive: true } : {}),
-    });
-    if (folder) removedFolders.add(path);
-  }
-  for (const path of byDepth(next.filter((path) => !before.has(path))))
-    updates.push({ type: "add", path });
-  return updates;
-}
-
-function byDepth(paths: readonly string[]) {
-  return paths
-    .map((path) => ({ path, depth: path.split("/").filter(Boolean).length }))
-    .sort((left, right) => left.depth - right.depth)
-    .map(({ path }) => path);
 }
