@@ -1,9 +1,11 @@
 export type EnvironmentChangeScope = "refs" | "index" | "terminals" | "none";
 
+export type EnvironmentQueryPersistence = "snapshot" | "query";
+
 export type EnvironmentQueryMeta = {
   readonly changes: EnvironmentChangeScope;
   readonly repositoryId: string | null;
-  readonly persist?: boolean;
+  readonly persist?: EnvironmentQueryPersistence | undefined;
 };
 
 declare module "@tanstack/react-query" {

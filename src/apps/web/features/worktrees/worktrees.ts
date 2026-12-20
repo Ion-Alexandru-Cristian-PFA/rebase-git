@@ -76,7 +76,7 @@ function useWorktreeQueries(enabled: boolean) {
     enabled,
     staleTime: 0,
     refetchOnMount: true,
-    persist: true,
+    persist: "query",
     gcTime: Number.POSITIVE_INFINITY,
   });
   const folder = useEnvironmentQuery(RepositoryWorktreesApi.folder, input, {

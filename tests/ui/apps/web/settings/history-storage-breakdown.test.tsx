@@ -49,6 +49,7 @@ async function renderBreakdown() {
     />,
     {
       environment: {
+        environmentId,
         requests: fakeRequests(
           respond(RepositoryCatalogApi.list, () => ({
             repositories: [

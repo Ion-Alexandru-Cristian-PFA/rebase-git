@@ -73,7 +73,7 @@ export function testEnvironment(
   environment: Partial<Environment> = {},
 ): Environment {
   return {
-    environmentId: "00000000-0000-4000-8000-000000000100",
+    environmentId: crypto.randomUUID(),
     requests: fakeRequests(idleOperation),
     subscribe: noSubscriptions,
     connected: true,

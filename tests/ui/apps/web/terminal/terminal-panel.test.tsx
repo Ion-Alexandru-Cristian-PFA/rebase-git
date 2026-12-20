@@ -37,6 +37,7 @@ async function renderTerminals() {
     {
       queryClient: changes.queryClient,
       environment: {
+        environmentId,
         requests: fakeRequests(...server.routes),
         subscribe: server.subscribe,
       },
