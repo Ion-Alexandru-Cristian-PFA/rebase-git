@@ -16,6 +16,7 @@ import {
   type GitCommandRunner,
   isGitFailed,
   runRepositoryGit,
+  runRepositoryGitBytes,
 } from "#server/adapters/local-git/git-commands.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import { safeChangePath } from "#server/features/repository-changes/git/change-files.ts";
@@ -222,13 +223,9 @@ async function changedEntries(
 }
 
 async function readBlob(git: GitCommandRunner, directory: string, oid: string) {
-  return Buffer.from(
-    await runRepositoryGit(git, directory, ["cat-file", "blob", oid], {
-      outputEncoding: "base64",
-      maxOutputBytes: blobBytesLimit,
-    }),
-    "base64",
-  );
+  return runRepositoryGitBytes(git, directory, ["cat-file", "blob", oid], {
+    maxOutputBytes: blobBytesLimit,
+  });
 }
 
 async function writeEntry(

@@ -4,6 +4,7 @@ import {
   gitFailed,
   isGitFailed,
   runRepositoryGit,
+  runRepositoryGitBytes,
 } from "#server/adapters/local-git/git-commands.ts";
 
 export const previewByteLimit = 160_000;
@@ -66,18 +67,17 @@ async function readBlobContents(
   options: GitCommandOptions,
 ) {
   if (oids.length === 0) return new Map<string, GitBlob>();
-  const output = await runRepositoryGit(
+  const output = await runRepositoryGitBytes(
     git,
     directory,
     ["cat-file", "--batch"],
     {
       ...options,
       input: batchInput(oids),
-      outputEncoding: "base64",
       maxOutputBytes: oids.length * (byteLimit + headerBytes),
     },
   );
-  return parseBatch(Buffer.from(output, "base64"), oids.length, byteLimit);
+  return parseBatch(output, oids.length, byteLimit);
 }
 
 async function readBlobSizes(

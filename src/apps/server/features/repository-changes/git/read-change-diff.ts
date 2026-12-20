@@ -6,6 +6,7 @@ import {
   type GitCommandOptions,
   type GitCommandRunner,
   runRepositoryGit,
+  runRepositoryGitBytes,
 } from "#server/adapters/local-git/git-commands.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
@@ -95,14 +96,11 @@ async function cleanFileContent(
         { ...index, input: content.toString("utf8"), objectDirectory },
       )
     ).trim();
-    return Buffer.from(
-      await runRepositoryGit(git, directory, ["cat-file", "blob", oid], {
-        ...index,
-        objectDirectory,
-        outputEncoding: "base64",
-        maxOutputBytes: diffByteLimit,
-      }),
-      "base64",
+    return await runRepositoryGitBytes(
+      git,
+      directory,
+      ["cat-file", "blob", oid],
+      { ...index, objectDirectory, maxOutputBytes: diffByteLimit },
     );
   } finally {
     await rm(objectDirectory, { recursive: true, force: true }).catch(
