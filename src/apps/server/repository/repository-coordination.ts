@@ -8,6 +8,8 @@ import {
 import type { WorktreeLocations } from "#server/repository/repository-access.ts";
 import {
   type GitDirectories,
+  type OperationGate,
+  readOperationGate,
   readRepositoryOperation,
 } from "#server/repository/repository-operation.ts";
 
@@ -23,7 +25,7 @@ export interface RepositoryWritePolicy {
   readonly duringOperation:
     | "proceed"
     | "block"
-    | { readonly allowWhen: (operation: RepositoryOperation) => boolean };
+    | { readonly allowWhen: (operation: OperationGate) => boolean };
 }
 
 export const atRebaseEditStop: RepositoryWritePolicy["duringOperation"] = {
@@ -141,7 +143,7 @@ async function requireCompatibleWrite(
   { name, duringOperation }: RepositoryWritePolicy,
 ) {
   if (duringOperation === "proceed") return;
-  const state = await readRepositoryOperation(git, directory, paths);
+  const state = await readOperationGate(git, directory, paths);
   if (state.lock !== null)
     throw repositoryRejected("Busy", `Git lock exists: ${state.lock}.`);
   if (
