@@ -27,9 +27,13 @@ export async function startCherryPick(
   { worktreePath: directory, expectedHead }: StartOperation,
   { commits, mainline, result }: StartCherryPick,
 ) {
-  if ((await readCommit(git, directory, "HEAD")) !== expectedHead)
+  const [head, parentCounts, staged] = await Promise.all([
+    readCommit(git, directory, "HEAD"),
+    readParentCounts(git, directory, commits),
+    result === "stage" && hasStagedChanges(git, directory),
+  ]);
+  if (head !== expectedHead)
     throw operationError("Stale", "HEAD moved. Try again.");
-  const parentCounts = await readParentCounts(git, directory, commits);
   const merges = parentCounts.filter((count) => count > 1);
   if (merges.length > 1)
     throw operationError(
@@ -50,7 +54,7 @@ export async function startCherryPick(
       "Incompatible",
       `A selected commit has no parent ${mainline}.`,
     );
-  if (result === "stage" && (await hasStagedChanges(git, directory)))
+  if (staged)
     throw operationError(
       "Incompatible",
       "Commit or unstage the staged changes first.",

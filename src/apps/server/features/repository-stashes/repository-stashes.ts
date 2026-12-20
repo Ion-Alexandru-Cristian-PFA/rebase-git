@@ -74,11 +74,12 @@ export async function readStashContents(
     output.exitCode === 0 ? output.stdout.trim().split(" ").slice(1) : [];
   const [base, , untracked = null] = parents;
   if (base === undefined) throw stashMissing();
-  const tracked = await readCommitFiles(git, target, base);
-  const added =
+  const [tracked, added] = await Promise.all([
+    readCommitFiles(git, target, base),
     untracked === null
       ? []
-      : await readCommitFiles(git, { ...target, oid: untracked }, null);
+      : readCommitFiles(git, { ...target, oid: untracked }, null),
+  ]);
   const files = [
     ...tracked.map((file) => ({ ...file, untracked: false })),
     ...added.map((file) => ({ ...file, untracked: true })),

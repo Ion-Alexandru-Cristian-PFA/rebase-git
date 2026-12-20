@@ -13,6 +13,7 @@ import {
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
   safeChangePath,
+  safeChangePaths,
   worktreeIdentities,
 } from "#server/features/repository-changes/git/change-files.ts";
 import { readWorktreeFile } from "#server/features/repository-changes/git/read-change-diff.ts";
@@ -45,8 +46,7 @@ export async function restoreFiles(
 ) {
   const directory = command.worktreePath;
   const paths = [...new Set(command.paths)];
-  const targets: string[] = [];
-  for (const path of paths) targets.push(await safeChangePath(directory, path));
+  const targets = await safeChangePaths(directory, paths);
   const source = await restoreSource(git, command);
   await requireOverwriteConfirmed(git, directory, paths, command.overwrite);
   const present = await sourcePaths(git, directory, source, paths);
@@ -129,15 +129,17 @@ async function requireOverwriteConfirmed(
       );
     return outputs.flatMap((output) => output.split("\0"));
   };
-  const statuses = await read([
-    "status",
-    "--porcelain=v1",
-    "-z",
-    "--untracked-files=all",
-    "--ignored=matching",
-    "--no-renames",
+  const [statuses, entries] = await Promise.all([
+    read([
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--untracked-files=all",
+      "--ignored=matching",
+      "--no-renames",
+    ]),
+    read(["ls-files", "-v", "-z"]),
   ]);
-  const entries = await read(["ls-files", "-v", "-z"]);
   const hidden = entries
     .filter((entry) => entry.length > 2 && hidesEdits(entry))
     .map((entry) => entry.slice(2));
