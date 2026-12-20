@@ -47,7 +47,7 @@ export interface EnvironmentRouterOptions {
 
 export type EnvironmentRouter = ReturnType<typeof environmentRouter>;
 
-const streamWindow = 4;
+const streamWindow = 16;
 const heartbeatMilliseconds = 30_000;
 const maximumPendingChanges = 128;
 
@@ -65,10 +65,9 @@ export function attachEnvironmentSocket(
     maxPayload: environmentMaxMessageBytes,
     noServer: true,
     perMessageDeflate: {
-      serverMaxWindowBits: 10,
       serverNoContextTakeover: true,
       threshold: 1_024,
-      zlibDeflateOptions: { chunkSize: 1_024, level: 3, memLevel: 7 },
+      zlibDeflateOptions: { level: 3, memLevel: 7 },
     },
   });
   const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {

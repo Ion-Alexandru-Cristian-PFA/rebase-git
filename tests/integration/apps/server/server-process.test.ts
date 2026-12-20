@@ -231,6 +231,7 @@ async function verifyBrowserAssets(origin: string) {
   expect(assetResponse.headers.get("cache-control")).toBe(
     "public, max-age=31536000, immutable",
   );
+  expect(assetResponse.headers.get("content-encoding")).toBe("gzip");
 
   const headResponse = await fetch(`${origin}/pair`, { method: "HEAD" });
   expect(headResponse.status).toBe(200);
