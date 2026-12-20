@@ -146,6 +146,30 @@ describe("repository history synchronization", () => {
     );
   });
 
+  it("answers unchanged tips without walking history", async () => {
+    const commands: string[] = [];
+    const history = await openHistory((local) => ({
+      run: (command) => {
+        commands.push(command.arguments[0] ?? "");
+        return local.run(command);
+      },
+      stream: (command) => {
+        commands.push(command.arguments[0] ?? "");
+        return local.stream(command);
+      },
+    }));
+    const path = join(history.home, "unchanged");
+    await importLinearHistory(path, "sha1", 3);
+    const initial = await history.synchronize(path);
+    commands.length = 0;
+
+    const repeated = await history.synchronize(path, initial.tips);
+
+    expect(repeated.commits).toEqual([]);
+    expect(commands).not.toContain("cat-file");
+    expect(commands).not.toContain("log");
+  });
+
   it("restores shallow parents and resends history when the boundary moves", async () => {
     const history = await openHistory();
     const source = join(history.home, "shallow-source");

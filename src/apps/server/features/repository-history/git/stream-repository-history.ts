@@ -1,3 +1,4 @@
+import { access } from "node:fs/promises";
 import {
   type GitCommandRunner,
   runRepositoryGit,
@@ -12,7 +13,7 @@ import {
 import { restoreShallowCommitParents } from "#server/features/repository-history/git/shallow-repository-history.ts";
 
 const batchSize = 256;
-const pageSize = 5_000;
+const commitGraphPageSize = 5_000;
 const maximumBatchCharacters = 4 * 1_048_576;
 const traversalTimeoutMilliseconds = 30 * 60_000;
 const packedGitArguments = [
@@ -27,6 +28,7 @@ interface HistoryTraversal {
   readonly knownTips: readonly string[];
   readonly objectFormat: GitObjectFormat;
   readonly shallowOids: readonly string[];
+  readonly commitGraphFiles: readonly string[];
 }
 
 export async function* streamRepositoryHistory(
@@ -34,12 +36,13 @@ export async function* streamRepositoryHistory(
   repositoryPath: string,
   traversal: HistoryTraversal,
 ) {
-  const excluded = await existingCommits(
-    git,
-    repositoryPath,
-    traversal.knownTips,
-  );
-  const frontier = new Set(traversal.roots);
+  const known = new Set(traversal.knownTips);
+  const frontier = new Set(traversal.roots.filter((oid) => !known.has(oid)));
+  if (frontier.size === 0) return;
+  const [excluded, pageSize] = await Promise.all([
+    existingCommits(git, repositoryPath, traversal.knownTips),
+    historyPageSize(traversal),
+  ]);
   const shallow = new Set(traversal.shallowOids);
   const deadline = Date.now() + traversalTimeoutMilliseconds;
   while (frontier.size > 0) {
@@ -50,6 +53,7 @@ export async function* streamRepositoryHistory(
       traversal.objectFormat,
       frontier,
       excluded,
+      pageSize,
       deadline,
     )) {
       for (const commit of commits) {
@@ -66,6 +70,17 @@ export async function* streamRepositoryHistory(
     }
     if (parsed < pageSize) break;
   }
+}
+
+async function historyPageSize(traversal: HistoryTraversal) {
+  if (traversal.shallowOids.length > 0) return Infinity;
+  const hasCommitGraph = await Promise.any(
+    traversal.commitGraphFiles.map((file) => access(file)),
+  ).then(
+    () => true,
+    () => false,
+  );
+  return hasCommitGraph ? commitGraphPageSize : Infinity;
 }
 
 async function existingCommits(
@@ -93,6 +108,7 @@ async function* historyPage(
   objectFormat: GitObjectFormat,
   frontier: ReadonlySet<string>,
   excluded: readonly string[],
+  pageSize: number,
   deadline: number,
 ) {
   const parser = createGitHistoryBatchParser(
@@ -108,7 +124,7 @@ async function* historyPage(
       "--stdin",
       "--topo-order",
       "--no-show-signature",
-      `--max-count=${pageSize}`,
+      ...(Number.isFinite(pageSize) ? [`--max-count=${pageSize}`] : []),
       `--format=${gitHistoryFormat}`,
       "-z",
       "--",
