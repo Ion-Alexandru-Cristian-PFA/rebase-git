@@ -10,6 +10,7 @@ import {
   changeDiff,
   changedFile,
   comparison,
+  comparisonCommit,
   mainPath,
   repositoryRefs,
   repositoryScope,
@@ -49,8 +50,16 @@ async function fixture(featureTip = second) {
           base,
           files: [changedFile("src/first.ts"), changedFile("src/second.ts")],
           commits: [
-            { oid: second, parentOid: first, subject: "Second change" },
-            { oid: first, parentOid: base, subject: "First change" },
+            comparisonCommit({
+              oid: second,
+              parentOid: first,
+              subject: "Second change",
+            }),
+            comparisonCommit({
+              oid: first,
+              parentOid: base,
+              subject: "First change",
+            }),
           ],
         }),
   );
@@ -155,11 +164,13 @@ describe("comparison", () => {
   });
 
   it("renders only the visible commits and moves through the rest from the keyboard", async () => {
-    const commits = Array.from({ length: 1_000 }, (_, index) => ({
-      oid: historyOid(index + 10),
-      parentOid: historyOid(index + 11),
-      subject: `Commit ${index}`,
-    }));
+    const commits = Array.from({ length: 1_000 }, (_, index) =>
+      comparisonCommit({
+        oid: historyOid(index + 10),
+        parentOid: historyOid(index + 11),
+        subject: `Commit ${index}`,
+      }),
+    );
     const screen = await render(
       <ComparisonCommits
         commits={commits}
@@ -178,6 +189,6 @@ describe("comparison", () => {
       await userEvent.keyboard("{ArrowDown}");
 
     await expect.element(commit(20)).toHaveFocus();
-    await expect.element(commit(20)).toBeVisible();
+    await expect.element(commit(20)).toBeInViewport();
   });
 });

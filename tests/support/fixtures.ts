@@ -26,7 +26,10 @@ import type {
   IgnoreRule,
   RepositoryChanges,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
-import type { Comparison } from "#contracts/repository-comparison/compare-revisions.contract.ts";
+import type {
+  Comparison,
+  ComparisonCommit,
+} from "#contracts/repository-comparison/compare-revisions.contract.ts";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
 import type { ConflictDocument } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
 import type {
@@ -472,6 +475,17 @@ export function blameCommit(commit: Partial<BlameCommit> = {}): BlameCommit {
     authoredAt: 1_790_000_000,
     path: "src/app.ts",
     previous: null,
+    ...commit,
+  };
+}
+
+export function comparisonCommit(
+  commit: Partial<ComparisonCommit> = {},
+): ComparisonCommit {
+  return {
+    oid: commitId,
+    parentOid: "b".repeat(40),
+    subject: "Change",
     ...commit,
   };
 }

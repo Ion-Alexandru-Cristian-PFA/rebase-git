@@ -1,4 +1,4 @@
-import { skipToken } from "@tanstack/react-query";
+import { skipToken, useIsFetching } from "@tanstack/react-query";
 import { useState } from "react";
 import type { RouteFailure } from "#contracts/environment-connection/environment-route.contract.ts";
 import type {
@@ -20,7 +20,11 @@ import {
 import { refFailureMessages } from "#web/features/refs/ref-kinds.ts";
 import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
-import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
+import { useEnvironment } from "#web/platform/query/environment-context.tsx";
+import {
+  environmentQueryKey,
+  useEnvironmentQuery,
+} from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import {
   describeFailure,
@@ -73,9 +77,17 @@ function useWorktreeQueries(enabled: boolean) {
     scope === undefined
       ? skipToken
       : { repositoryId: scope.repositoryId, worktreePath: scope.worktreePath };
+  const { environmentId } = useEnvironment();
+  const statusKey = environmentQueryKey(
+    environmentId,
+    scope?.repositoryId ?? null,
+    RepositoryWorktreesApi.status,
+    input === skipToken ? null : input,
+  );
+  const finishing = useIsFetching({ queryKey: statusKey, exact: true }) > 0;
   const status = useEnvironmentQuery(RepositoryWorktreesApi.status, input, {
     changes: "index",
-    enabled,
+    enabled: enabled || finishing,
     staleTime: countsFreshness,
     persist: "query",
     gcTime: Number.POSITIVE_INFINITY,

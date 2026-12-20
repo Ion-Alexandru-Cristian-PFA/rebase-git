@@ -5,7 +5,7 @@ import {
   IconSearch,
   IconTag,
 } from "@tabler/icons-react";
-import { type KeyboardEvent, useEffect, useId, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useMemo, useState } from "react";
 import type { ComparisonSide } from "#contracts/repository-comparison/compare-revisions.contract.ts";
 import type { RepositoryCommit } from "#contracts/repository-history/repository-history.contract.ts";
 import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
@@ -76,8 +76,10 @@ function RefOptions({
   const { refs } = useScopedRepositoryRefs();
   const [query, setQuery] = useState("");
   const commits = useCommitSearch(history, query.trim());
+  const filter = query.trim().toLowerCase();
+  const matchingRefs = useMemo(() => refOptions(refs, filter), [refs, filter]);
   const options = [
-    ...refOptions(refs, query.trim().toLowerCase()),
+    ...matchingRefs,
     ...commits.map(
       (commit): Option => ({
         key: `commit\0${commit.oid}`,
