@@ -64,6 +64,7 @@ export interface GitSummary {
 }
 
 interface FinishedRun {
+  readonly key: string;
   readonly name: string;
   readonly repositoryId: string | undefined;
   readonly startedAt: number;
@@ -146,6 +147,7 @@ export function createDiagnosticsActivity(): DiagnosticsActivity {
           const failed =
             !stopped && isGitFailure(outcome, run.expectedExitCodes);
           remember(gitRuns, {
+            key: groupKey(name, run.repositoryId),
             name,
             repositoryId: run.repositoryId,
             startedAt,
@@ -159,6 +161,7 @@ export function createDiagnosticsActivity(): DiagnosticsActivity {
     },
     requestFinished: (procedure, repositoryId, duration) =>
       remember(requests, {
+        key: groupKey(procedure, repositoryId),
         name: procedure,
         repositoryId,
         startedAt: now() - duration,
@@ -180,16 +183,26 @@ export function createDiagnosticsActivity(): DiagnosticsActivity {
 
   function remember(records: FinishedRun[], record: FinishedRun) {
     records.push(record);
-    const oldest = record.startedAt - retention;
-    let expired = 0;
-    while (
-      expired < records.length &&
-      ((records[expired]?.startedAt ?? 0) < oldest ||
-        records.length - expired > maximumRecords)
-    )
-      expired += 1;
-    if (expired > 0) records.splice(0, expired);
+    if (records.length >= 2 * maximumRecords)
+      records.splice(0, records.length - maximumRecords);
   }
+}
+
+function groupKey(name: string, repositoryId: string | undefined) {
+  return `${repositoryId ?? ""}\u0000${name}`;
+}
+
+function runsSince(runs: readonly FinishedRun[], since: number) {
+  const recent: FinishedRun[] = [];
+  for (
+    let index = Math.max(0, runs.length - maximumRecords);
+    index < runs.length;
+    index += 1
+  ) {
+    const run = runs[index];
+    if (run !== undefined && run.startedAt >= since) recent.push(run);
+  }
+  return recent;
 }
 
 function gitCommandName(arguments_: readonly string[]) {
@@ -249,8 +262,7 @@ function summarizeRuns(
   const start = at - window;
   let total = 0;
   let failures = 0;
-  for (const run of runs) {
-    if (run.startedAt < start) continue;
+  for (const run of runsSince(runs, start)) {
     const index = Math.min(
       count - 1,
       Math.floor((run.startedAt - start) / bucket),
@@ -273,20 +285,17 @@ function slowest(
     string,
     { name: string; repositoryId: string | undefined; durations: number[] }
   >();
-  for (const run of runs) {
-    if (run.startedAt < at - retention) continue;
-    const key = `${run.repositoryId ?? ""}\u0000${run.name}`;
-    const group = groups.get(key) ?? {
-      name: run.name,
-      repositoryId: run.repositoryId,
-      durations: [],
-    };
+  for (const run of runsSince(runs, at - retention)) {
+    let group = groups.get(run.key);
+    if (group === undefined) {
+      group = { name: run.name, repositoryId: run.repositoryId, durations: [] };
+      groups.set(run.key, group);
+    }
     group.durations.push(run.duration);
-    groups.set(key, group);
   }
   return [...groups.values()]
     .map(({ name, repositoryId, durations }) => {
-      const sorted = durations.toSorted((left, right) => left - right);
+      const sorted = Float64Array.from(durations).sort();
       return {
         name,
         ...(repositoryId === undefined ? {} : { repositoryId }),

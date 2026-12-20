@@ -148,14 +148,12 @@ export function acquireDiagnosticsFeature({
       },
       timeline: {
         bucketMilliseconds: bucket,
-        cpu: git.runsPerBucket.map((_, index) => {
-          const start = now - window + index * bucket;
-          return peak(
-            recent
-              .filter(({ at }) => at >= start && at < start + bucket)
-              .map(({ cpu }) => cpu),
-          );
-        }),
+        cpu: cpuPerBucket(
+          recent,
+          now - window,
+          bucket,
+          git.runsPerBucket.length,
+        ),
         gitRuns: git.runsPerBucket,
         gitFailures: git.failuresPerBucket,
       },
@@ -287,6 +285,20 @@ function totals(snapshot: ProcessSnapshot) {
 
 function machineShare(cpu: number, processors: number) {
   return Math.min(100, Math.max(0, cpu / Math.max(1, processors)));
+}
+
+function cpuPerBucket(
+  footprints: readonly Footprint[],
+  start: number,
+  bucket: number,
+  count: number,
+) {
+  const peaks: (number | null)[] = Array.from({ length: count }, () => null);
+  for (const { at, cpu } of footprints) {
+    const index = Math.floor((at - start) / bucket);
+    if (index < count) peaks[index] = Math.max(peaks[index] ?? cpu, cpu);
+  }
+  return peaks;
 }
 
 function peak(values: readonly number[]) {
