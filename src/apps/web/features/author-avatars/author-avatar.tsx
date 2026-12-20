@@ -19,7 +19,7 @@ export function AuthorAvatar({
     repositoryId === undefined || email === ""
       ? skipToken
       : { repositoryId, email },
-    { changes: "none", persist: true, staleTime: avatarFreshness },
+    { changes: "none", persist: "query", staleTime: avatarFreshness },
   );
   const [failed, setFailed] = useState<string>();
   return (

@@ -19,7 +19,11 @@ import type {
   RouteSuccess,
 } from "#contracts/environment-connection/environment-route.contract.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
-import type { EnvironmentChangeScope } from "#web/platform/query/environment-query-meta.ts";
+import type {
+  EnvironmentChangeScope,
+  EnvironmentQueryPersistence,
+} from "#web/platform/query/environment-query-meta.ts";
+import { queryPersister } from "#web/platform/query/environment-query-persistence.ts";
 import {
   type RequestFailure,
   requestFailure,
@@ -32,7 +36,7 @@ export type QueryFailure<Route extends EnvironmentRoute> = RequestFailure<
 export interface EnvironmentQueryOptions<Data> {
   readonly enabled?: boolean;
   readonly changes: EnvironmentChangeScope;
-  readonly persist?: boolean;
+  readonly persist?: EnvironmentQueryPersistence;
   readonly version?: string;
   readonly staleTime?: number;
   readonly gcTime?: number;
@@ -78,7 +82,7 @@ export function useEnvironmentQuery<Route extends EnvironmentRoute>(
   {
     enabled = true,
     changes,
-    persist = false,
+    persist,
     version,
     keepPrevious = false,
     ...queryOptions
@@ -101,6 +105,7 @@ export function useEnvironmentQuery<Route extends EnvironmentRoute>(
       input === skipToken ? skipToken : routeRequest(requests, route, input),
     enabled: active,
     meta: { changes, repositoryId, persist },
+    ...(persist === "query" ? { persister: queryPersister } : {}),
     ...(keepPrevious ? { placeholderData: keepPreviousData } : {}),
   });
   useCancelWhileInactive(useQueryClient(), hashKey(queryKey), active);
@@ -139,7 +144,7 @@ export function useEnvironmentQueries<Route extends EnvironmentRoute>(
           ),
           queryFn: routeRequest(requests, route, input),
           enabled: connected && environmentId !== undefined,
-          meta: { changes, repositoryId, persist: false },
+          meta: { changes, repositoryId },
         };
       },
     ),
@@ -170,7 +175,7 @@ export function useEnvironmentFetch<Route extends EnvironmentRoute>(
         version,
       ),
       queryFn: routeRequest(requests, route, input),
-      meta: { changes, repositoryId, persist: false },
+      meta: { changes, repositoryId },
       ...(gcTime === undefined ? {} : { gcTime }),
     });
   };

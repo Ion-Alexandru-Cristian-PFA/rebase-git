@@ -40,7 +40,7 @@ it("restores only persisted refs, unconfirmed, for the same protocol", async () 
   const refsMeta = {
     changes: "refs",
     repositoryId: refs.repositoryId,
-    persist: true,
+    persist: "snapshot",
   } as const;
   const saved = createEnvironmentQueryClient();
   await saved.fetchQuery({
@@ -286,7 +286,11 @@ async function restoredRefs(environmentId: string, refs: RepositoryRefs) {
       input,
     ),
     queryFn: async () => refs,
-    meta: { changes: "refs", repositoryId: refs.repositoryId, persist: true },
+    meta: {
+      changes: "refs",
+      repositoryId: refs.repositoryId,
+      persist: "snapshot",
+    },
   });
   await persistQueryClientSave({ ...persistence, queryClient: saved });
   const restored = createEnvironmentQueryClient();

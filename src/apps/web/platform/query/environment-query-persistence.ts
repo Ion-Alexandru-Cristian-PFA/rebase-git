@@ -1,11 +1,13 @@
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import type { Query } from "@tanstack/react-query";
-import type {
-  PersistedClient,
-  Persister,
-  PersistQueryClientOptions,
+import {
+  experimental_createQueryPersister,
+  type PersistedClient,
+  type PersistedQuery,
+  type Persister,
+  type PersistQueryClientOptions,
 } from "@tanstack/react-query-persist-client";
-import { createStore, del, get, set } from "idb-keyval";
+import { createStore, del, get, set, type UseStore } from "idb-keyval";
 import { environmentProtocol } from "#contracts/environment-connection/environment-rpc.contract.ts";
 
 type EnvironmentQueryPersistence = Omit<
@@ -13,21 +15,33 @@ type EnvironmentQueryPersistence = Omit<
   "queryClient"
 >;
 
+const buster = `protocol-${environmentProtocol}`;
+
+export const queryPersister = experimental_createQueryPersister({
+  storage: indexedStorage<PersistedQuery>(
+    "rebase-environment-query",
+    "queries",
+  ),
+  serialize: (query) => query,
+  deserialize: (query) => query,
+  buster,
+  maxAge: 7 * 86_400_000,
+}).persisterFn;
+
 export function createEnvironmentQueryPersistence(): EnvironmentQueryPersistence {
-  const store = createStore("rebase-environment-queries", "clients");
+  const storage = indexedStorage<string>(
+    "rebase-environment-queries",
+    "clients",
+  );
   return {
     persister: persistOnlyChanges(
       createAsyncStoragePersister({
         key: "environment-queries",
-        storage: {
-          getItem: (key) => get<string>(key, store),
-          setItem: (key, value) => set(key, value, store),
-          removeItem: (key) => del(key, store),
-        },
+        storage,
         deserialize: (value) => unconfirmedClient(JSON.parse(value)),
       }),
     ),
-    buster: `protocol-${environmentProtocol}`,
+    buster,
     maxAge: Number.POSITIVE_INFINITY,
     dehydrateOptions: { shouldDehydrateQuery: persistedQuery },
     hydrateOptions: {
@@ -36,8 +50,21 @@ export function createEnvironmentQueryPersistence(): EnvironmentQueryPersistence
   };
 }
 
+function indexedStorage<Value>(database: string, table: string) {
+  let store: UseStore | undefined;
+  const opened = () => {
+    store ??= createStore(database, table);
+    return store;
+  };
+  return {
+    getItem: (key: string) => get<Value>(key, opened()),
+    setItem: (key: string, value: Value) => set(key, value, opened()),
+    removeItem: (key: string) => del(key, opened()),
+  };
+}
+
 function persistedQuery(query: Query) {
-  return query.meta?.persist === true && query.state.data !== undefined;
+  return query.meta?.persist === "snapshot" && query.state.data !== undefined;
 }
 
 function unconfirmedClient(client: PersistedClient): PersistedClient {

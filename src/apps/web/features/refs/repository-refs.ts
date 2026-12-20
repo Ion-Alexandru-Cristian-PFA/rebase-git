@@ -42,7 +42,7 @@ export function useRepositoryRefs(
   const query = useEnvironmentQuery(
     RepositoryRefsApi.read,
     repositoryId === undefined ? skipToken : { repositoryId },
-    { changes: "refs", persist: true, gcTime: Number.POSITIVE_INFINITY },
+    { changes: "refs", persist: "snapshot", gcTime: Number.POSITIVE_INFINITY },
   );
   const { refetch } = query;
   const retry = () => void refetch();
