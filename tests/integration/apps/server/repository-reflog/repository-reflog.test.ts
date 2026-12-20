@@ -47,6 +47,7 @@ describe("repository reflog", () => {
       description: "Rebased onto main",
       previousOid: beforeRebase,
       oid: await git(path, "rev-parse", "HEAD"),
+      orphaned: false,
     });
     expect(older.find((entry) => entry.action === "amend")).toMatchObject({
       oid: beforeRebase,

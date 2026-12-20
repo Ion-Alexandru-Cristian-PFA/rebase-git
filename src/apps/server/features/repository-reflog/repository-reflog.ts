@@ -65,29 +65,11 @@ async function readReflog(
   git: GitCommandRunner,
   { worktreePath, ref }: ReadRepositoryReflog,
 ) {
-  const [output, tips] = await Promise.all([
-    readReflogOutput(git, worktreePath, ref),
-    runRepositoryGit(
-      git,
-      worktreePath,
-      [
-        "for-each-ref",
-        "--format=%(objectname)",
-        "refs/heads",
-        "refs/remotes",
-        "refs/tags",
-      ],
-      { maxOutputBytes: 16 * 1_048_576 },
-    ),
-  ]);
-  const lines = parseReflog(output);
+  const lines = parseReflog(await readReflogOutput(git, worktreePath, ref));
   const kept = lines.slice(0, maximumEntries);
-  const orphaned = await readOrphaned(
-    git,
-    worktreePath,
-    [...new Set(kept.map((line) => line.oid))],
-    tips.split("\n").filter((tip) => tip.length > 0),
-  );
+  const orphaned = await readOrphaned(git, worktreePath, [
+    ...new Set(kept.map((line) => line.oid)),
+  ]);
   return {
     entries: groupReflog(lines, orphaned, maximumEntries),
     truncated: lines.length > maximumEntries,
@@ -128,17 +110,13 @@ async function readOrphaned(
   git: GitCommandRunner,
   directory: string,
   oids: readonly string[],
-  tips: readonly string[],
 ) {
   if (oids.length === 0) return new Set<string>();
   const output = await runRepositoryGit(
     git,
     directory,
-    ["rev-list", "--stdin"],
-    {
-      input: `${[...oids, ...tips.map((tip) => `^${tip}`)].join("\n")}\n`,
-      maxOutputBytes: 64 * 1_048_576,
-    },
+    ["rev-list", "--stdin", "--not", "--branches", "--remotes", "--tags"],
+    { input: `${oids.join("\n")}\n`, maxOutputBytes: 64 * 1_048_576 },
   );
   const candidates = new Set(oids);
   return new Set(
