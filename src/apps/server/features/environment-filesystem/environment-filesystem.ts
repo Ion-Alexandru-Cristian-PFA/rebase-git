@@ -17,6 +17,10 @@ const maximumEntries = 500;
 const maximumPathLength = 4_096;
 const maximumBreadcrumbBytes = 16_384;
 const realpathNative = promisify(realpath.native);
+const entryNames = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+});
 
 export function environmentFilesystemFeature(): EnvironmentFeature {
   const filesystem = createEnvironmentFilesystem();
@@ -86,10 +90,7 @@ async function readDirectory(path: string, includeHidden: boolean) {
     .sort(
       (left, right) =>
         Number(right.isDirectory()) - Number(left.isDirectory()) ||
-        left.name.localeCompare(right.name, undefined, {
-          numeric: true,
-          sensitivity: "base",
-        }),
+        entryNames.compare(left.name, right.name),
     );
 }
 
