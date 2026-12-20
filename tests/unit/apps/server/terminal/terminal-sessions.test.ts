@@ -86,6 +86,18 @@ describe("terminal sessions", () => {
     expect(resumed).toEqual({ _tag: "Output", data: "two\r\n", end: 10 });
   });
 
+  it("splits a large backlog into bounded frames", async () => {
+    const { open, processes, read } = sessions();
+    const { id } = await open(main);
+
+    processes[0]?.emit("x".repeat(150_000));
+    const frames = await read(id, 0, 3);
+
+    expect(
+      frames.map((frame) => (frame._tag === "Output" ? frame.end : 0)),
+    ).toEqual([65_536, 131_072, 150_000]);
+  });
+
   it("ends the stream and drops the terminal when the shell exits", async () => {
     const { terminals, open, processes } = sessions();
     const { id } = await open(main);
@@ -127,7 +139,7 @@ describe("terminal sessions", () => {
 
 describe("terminal history", () => {
   it("drops whole old lines and resets a client that fell behind", () => {
-    const history = terminalHistory(10);
+    const history = terminalHistory(10, 10);
 
     history.append("first\nsecond\nthird");
 
@@ -141,5 +153,20 @@ describe("terminal history", () => {
       data: "third",
       end: 18,
     });
+  });
+
+  it("reads across appended chunks one bounded frame at a time", () => {
+    const history = terminalHistory(10, 4);
+
+    history.append("ab\n");
+    history.append("cd\nef");
+    history.append("ghijk");
+
+    expect(history.read(0)).toEqual({
+      _tag: "Reset",
+      data: "efgh",
+      end: 10,
+    });
+    expect(history.read(10)).toEqual({ _tag: "Output", data: "ijk", end: 13 });
   });
 });
