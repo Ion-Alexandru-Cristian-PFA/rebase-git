@@ -1,5 +1,5 @@
 import { skipToken } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { RepositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
 import type {
@@ -143,7 +143,10 @@ export function useConflicts(
   active: boolean,
 ) {
   const list = useConflictList(conflicted.length > 0 ? scope : null, active);
-  const rows = conflictRows(conflicted, list.data);
+  const rows = useMemo(
+    () => conflictRows(conflicted, list.data),
+    [conflicted, list.data],
+  );
   const document = useEnvironmentQuery(
     RepositoryConflictsApi.document,
     selected !== null && conflicted.includes(selected)

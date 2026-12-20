@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import { changeTreeRows } from "#web/features/file-diff/file-tree.ts";
+import {
+  changeTree,
+  changeTreeRows,
+} from "#web/features/file-diff/file-tree.ts";
 
 const files = [
   { path: "src/app/web/diff/content.tsx" },
@@ -9,7 +12,7 @@ const files = [
 ];
 
 const shape = (collapsed: ReadonlySet<string> = new Set()) =>
-  changeTreeRows(files, true, "", collapsed).map(
+  changeTreeRows(changeTree(files, true, ""), collapsed).map(
     (row) => `${"  ".repeat(row.depth)}${row.name}${row.file ? "" : "/"}`,
   );
 
@@ -32,7 +35,7 @@ describe("changed file tree", () => {
     ]);
   });
   it("gives a joined folder every file below it", () => {
-    const folder = changeTreeRows(files, true, "", new Set()).find(
+    const folder = changeTreeRows(changeTree(files, true, ""), new Set()).find(
       (row) => row.key === "src/app/web/diff/",
     );
     expect(folder?.paths).toEqual([
