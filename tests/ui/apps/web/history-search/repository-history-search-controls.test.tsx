@@ -341,12 +341,17 @@ describe("history search controls", () => {
       />,
     );
     expect(reader.search).toHaveBeenCalledOnce();
+    reader.search.mockRejectedValueOnce(new Error("Storage is busy"));
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => reader.search).toHaveBeenCalledTimes(2);
+    await expect.element(input).not.toHaveAttribute("aria-busy", "true");
+    expect(onNavigate).not.toHaveBeenCalled();
     await userEvent.keyboard("{Enter}");
 
     await expect
       .poll(() => onNavigate)
       .toHaveBeenCalledWith(commit(3).oid, expect.any(AbortSignal));
-    expect(reader.search).toHaveBeenCalledTimes(2);
+    expect(reader.search).toHaveBeenCalledTimes(3);
   });
 
   it("searches typed text once after hidden matches went stale", async () => {

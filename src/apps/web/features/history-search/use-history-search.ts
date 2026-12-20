@@ -86,6 +86,7 @@ export function useHistorySearch(
   const scope = useRef({ code, repository, subscribe });
   const currentRevision = useRef(revision);
   const searched = useRef({ history, revision });
+  const shownRevision = useRef(revision);
   useLayoutEffect(() => {
     navigate.current = onNavigate;
     scope.current = { code, repository, subscribe };
@@ -165,7 +166,8 @@ export function useHistorySearch(
 
   const restore = useCallback(
     async (signal: AbortSignal) => {
-      searched.current = { history, revision: currentRevision.current };
+      const revision = currentRevision.current;
+      searched.current = { history, revision };
       const page = await restoreResults(
         history,
         latest.current.text,
@@ -177,6 +179,7 @@ export function useHistorySearch(
         (commit) => commit.oid === selectedOid.current,
       );
       if (selected < 0) selectedOid.current = undefined;
+      shownRevision.current = revision;
       publish({
         ...latest.current,
         commits: page.commits,
@@ -255,7 +258,7 @@ export function useHistorySearch(
       if (
         latest.current.mode === "Commits" &&
         latest.current.text !== "" &&
-        searched.current.revision !== currentRevision.current
+        shownRevision.current !== currentRevision.current
       )
         await restore(signal);
       const index = pick();
