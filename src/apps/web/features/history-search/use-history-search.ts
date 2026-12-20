@@ -335,7 +335,14 @@ export function useHistorySearch(
           publish({ ...latest.current, loading: false, error: searchFailed });
       });
     },
-    navigate: (index: number) => open(() => index),
+    navigate: (index: number) => {
+      const oid = latest.current.commits[index]?.oid;
+      open(() =>
+        oid === undefined
+          ? index
+          : latest.current.commits.findIndex((commit) => commit.oid === oid),
+      );
+    },
     next: () => open(() => latest.current.selected + 1),
     previous: () =>
       open(() =>

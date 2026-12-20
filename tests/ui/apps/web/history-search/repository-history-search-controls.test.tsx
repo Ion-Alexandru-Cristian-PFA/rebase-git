@@ -354,6 +354,43 @@ describe("history search controls", () => {
     expect(reader.search).toHaveBeenCalledTimes(3);
   });
 
+  it("opens the clicked match when a pending refresh moves it", async () => {
+    const reader = searchable(
+      vi.fn<Search>().mockResolvedValue(result([commit(1)])),
+    );
+    const onNavigate = vi.fn(async () => {});
+    const screen = await render(
+      <RepositoryHistorySearchControls
+        history={reader}
+        snapshot={snapshot}
+        onNavigate={onNavigate}
+        code={noCode}
+      />,
+    );
+    await page.getByRole("searchbox").fill("history");
+    const match = page.getByRole("button", {
+      name: /Repair shallow history 1/,
+    });
+    await expect.element(match).toBeVisible();
+    reader.search
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValue(result([commit(3), commit(1)]));
+    await screen.rerender(
+      <RepositoryHistorySearchControls
+        history={reader}
+        snapshot={{ ...snapshot, revision: 2 }}
+        onNavigate={onNavigate}
+        code={noCode}
+      />,
+    );
+
+    await match.click();
+
+    await expect
+      .poll(() => onNavigate)
+      .toHaveBeenCalledWith(commit(1).oid, expect.any(AbortSignal));
+  });
+
   it("searches typed text once after hidden matches went stale", async () => {
     const reader = searchable(
       vi.fn<Search>().mockResolvedValue(result([commit(1)])),
