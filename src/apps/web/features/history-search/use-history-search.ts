@@ -245,7 +245,7 @@ export function useHistorySearch(
     });
   };
 
-  const open = (pick: () => number) => {
+  const open = (pick: () => number, refresh: boolean) => {
     const current = latest.current;
     if (current.navigating || (current.mode === "Commits" && current.loading))
       return;
@@ -256,6 +256,7 @@ export function useHistorySearch(
     publish({ ...current, navigating: true, error: undefined });
     void (async () => {
       if (
+        refresh &&
         latest.current.mode === "Commits" &&
         latest.current.text !== "" &&
         shownRevision.current !== currentRevision.current
@@ -336,19 +337,23 @@ export function useHistorySearch(
       });
     },
     navigate: (index: number) => {
-      const oid = latest.current.commits[index]?.oid;
-      open(() =>
-        oid === undefined
-          ? index
-          : latest.current.commits.findIndex((commit) => commit.oid === oid),
+      const oid = state.commits[index]?.oid;
+      open(
+        () =>
+          oid === undefined
+            ? index
+            : latest.current.commits.findIndex((commit) => commit.oid === oid),
+        false,
       );
     },
-    next: () => open(() => latest.current.selected + 1),
+    next: () => open(() => latest.current.selected + 1, true),
     previous: () =>
-      open(() =>
-        latest.current.selected < 0
-          ? latest.current.commits.length - 1
-          : latest.current.selected - 1,
+      open(
+        () =>
+          latest.current.selected < 0
+            ? latest.current.commits.length - 1
+            : latest.current.selected - 1,
+        true,
       ),
   };
 }
