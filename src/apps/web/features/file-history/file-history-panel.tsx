@@ -5,6 +5,7 @@ import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspect
 import {
   FileHistoryApi,
   type FileHistoryEntry,
+  type FileHistory as FileHistoryPage,
   fileHistoryPage,
   maximumFileHistory,
 } from "#contracts/file-history/file-history.contract.ts";
@@ -30,7 +31,10 @@ import { HistoryList } from "#web/features/file-history/file-history-list.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
-import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
+import {
+  useEnvironmentQueries,
+  useEnvironmentQuery,
+} from "#web/platform/query/environment-query.ts";
 import {
   type RepositoryScope,
   useRepositoryScope,
@@ -79,20 +83,46 @@ function FileHistory({
   const head = useActiveHead();
   const branch = head?.branch ?? head?.commit.slice(0, 8);
   const active = feature?.active !== false;
-  const [limit, setLimit] = useState(fileHistoryPage);
   const target = {
     repositoryId: scope.repositoryId,
     worktreePath: scope.worktreePath,
   };
-  const history = useEnvironmentQuery(
+  const [paging, setPaging] = useState({ head: head?.commit, count: 1 });
+  if (paging.head !== head?.commit) setPaging({ head: head?.commit, count: 1 });
+  const pageInput = (page: number) => ({
+    ...target,
+    path,
+    ...(head === undefined ? {} : { head: head.commit }),
+    skip: page * fileHistoryPage,
+    limit: fileHistoryPage,
+  });
+  const first = useEnvironmentQuery(FileHistoryApi.read, pageInput(0), {
+    changes: "refs",
+    enabled: active,
+    keepPrevious: true,
+  });
+  const rest = useEnvironmentQueries(
     FileHistoryApi.read,
-    { ...target, path, limit },
-    { changes: "refs", enabled: active, keepPrevious: true },
+    Array.from({ length: paging.count - 1 }, (_, page) => pageInput(page + 1)),
+    {
+      changes: head === undefined ? "refs" : "none",
+      enabled: active && !first.isPlaceholderData,
+    },
   );
-  const entries = history.data?.entries ?? [];
-  const [selectedOid, setSelectedOid] = useState<string>();
+  const pages = [first, ...rest];
+  const { entries, complete } = joinPages(pages);
+  const loading =
+    first.isPlaceholderData || pages.some((page) => page.data === undefined);
+  const history = pages.find((page) => page.isError) ?? first;
+  const [chosenOid, setChosenOid] = useState<string>();
+  if (
+    !loading &&
+    chosenOid !== undefined &&
+    !entries.some(({ oid }) => oid === chosenOid)
+  )
+    setChosenOid(undefined);
   const entry =
-    entries.find((candidate) => candidate.oid === selectedOid) ?? entries[0];
+    entries.find((candidate) => candidate.oid === chosenOid) ?? entries[0];
   const diff = useDiffRead(
     CommitInspectionApi.inspectDiff,
     entry === undefined
@@ -123,15 +153,18 @@ function FileHistory({
   const errorToast = useErrorToast();
   const blame = useBlameAction();
   const select = (next: FileHistoryEntry) => {
-    setSelectedOid(next.oid);
+    setChosenOid(next.oid);
     onSelectCommit?.(next.oid);
   };
-  const complete = history.data?.complete ?? true;
   const loadMore = () => {
-    if (!complete && !history.isFetching)
-      setLimit((current) =>
-        Math.min(maximumFileHistory, current + fileHistoryPage),
-      );
+    if (!complete && !loading)
+      setPaging((current) => ({
+        ...current,
+        count: Math.min(
+          maximumFileHistory / fileHistoryPage,
+          current.count + 1,
+        ),
+      }));
   };
   const actionsFor = (row: FileHistoryEntry): readonly Action[] => [
     {
@@ -157,7 +190,7 @@ function FileHistory({
         <p className="truncate text-body text-muted-foreground">
           {path.slice(0, path.length - name.length)}
         </p>
-        {branch === undefined || history.data === undefined ? null : (
+        {branch === undefined || history?.data === undefined ? null : (
           <div className="mt-2 flex items-center gap-2 text-body text-muted-foreground">
             <span>
               {entries.length === 0
@@ -173,11 +206,13 @@ function FileHistory({
           </div>
         )}
       </header>
-      {history.isError || history.data === undefined ? (
+      {history === undefined ||
+      history.isError ||
+      history.data === undefined ? (
         <QueryStatus
-          error={history.error}
+          error={history?.error ?? null}
           loading="Loading history…"
-          onRetry={() => void history.refetch()}
+          onRetry={() => void history?.refetch()}
         />
       ) : entry === undefined ? null : (
         <ResizablePanelGroup
@@ -214,6 +249,7 @@ function FileHistory({
               entries={entries}
               active={entry}
               complete={complete}
+              loading={loading}
               onSelect={select}
               onLoadMore={loadMore}
               actionsFor={actionsFor}
@@ -225,6 +261,18 @@ function FileHistory({
       <RestoreConfirmation restore={restore} />
     </section>
   );
+}
+
+function joinPages(
+  pages: readonly { readonly data: FileHistoryPage | undefined }[],
+) {
+  const entries: FileHistoryEntry[] = [];
+  for (const { data } of pages) {
+    if (data === undefined) return { entries, complete: false };
+    entries.push(...data.entries);
+    if (data.complete) return { entries, complete: true };
+  }
+  return { entries, complete: false };
 }
 
 function commitFile(entry: FileHistoryEntry): CommitFile {

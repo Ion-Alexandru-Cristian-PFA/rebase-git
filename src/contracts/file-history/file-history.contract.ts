@@ -16,7 +16,12 @@ export const maximumFileHistory = 5_000;
 export const ReadFileHistory = z.object({
   ...WorktreeScope.shape,
   path: RepositoryPath,
-  limit: z.int().min(1).max(maximumFileHistory),
+  head: ObjectId.optional(),
+  skip: z
+    .int()
+    .min(0)
+    .max(maximumFileHistory - fileHistoryPage),
+  limit: z.int().min(1).max(fileHistoryPage),
 });
 export type ReadFileHistory = z.infer<typeof ReadFileHistory>;
 
@@ -34,7 +39,7 @@ export const FileHistoryEntry = z.object({
 export type FileHistoryEntry = z.infer<typeof FileHistoryEntry>;
 
 export const FileHistory = z.object({
-  entries: z.array(FileHistoryEntry).max(maximumFileHistory).readonly(),
+  entries: z.array(FileHistoryEntry).max(fileHistoryPage).readonly(),
   complete: z.boolean(),
 });
 export type FileHistory = z.infer<typeof FileHistory>;

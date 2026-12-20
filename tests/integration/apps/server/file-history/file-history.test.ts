@@ -11,7 +11,7 @@ const lines = (count: number, last: string) =>
   `${Array.from({ length: count }, (_, index) => `line ${index}`).join("\n")}\n${last}\n`;
 
 describe("file history", () => {
-  it("follows a rename back to the first commit and pages with a growing limit", async () => {
+  it("follows a rename back to the first commit and pages through it", async () => {
     const path = await temporaryRepository();
     await writeFile(join(path, "old name.txt"), lines(20, "first"));
     await commitAll(path, "add");
@@ -24,8 +24,15 @@ describe("file history", () => {
     await commitAll(path, "delete");
     const history = await historyClient(path);
 
-    const all = await history.read("moved/new name.txt", 100);
-    const page = await history.read("moved/new name.txt", 2);
+    const all = await history.read("moved/new name.txt", 0, 100);
+    const first = await history.read("moved/new name.txt", 0, 2);
+    const last = await history.read("moved/new name.txt", 2, 2);
+    const pinned = await history.read(
+      "moved/new name.txt",
+      0,
+      100,
+      await git(path, "rev-parse", "HEAD~1"),
+    );
 
     expect(all.complete).toBe(true);
     expect(
@@ -69,7 +76,15 @@ describe("file history", () => {
     expect(all.entries.at(-1)?.parentOid).toBe(
       await git(path, "rev-parse", "HEAD~4"),
     );
-    expect(page).toEqual({ entries: all.entries.slice(0, 2), complete: false });
+    expect(first).toEqual({
+      entries: all.entries.slice(0, 2),
+      complete: false,
+    });
+    expect(last).toEqual({ entries: all.entries.slice(2), complete: true });
+    expect(pinned).toEqual({ entries: all.entries.slice(1), complete: true });
+    expect(
+      await history.read("moved/new name.txt", 0, 100, "0".repeat(40)),
+    ).toEqual({ entries: [], complete: true });
   });
 });
 
@@ -83,8 +98,15 @@ async function historyClient(path: string) {
   const repositoryId = (await environment.remember(path)).id;
   const routes = environment.routes(FileHistoryApi);
   return {
-    read: (file: string, limit: number) =>
-      routes.read({ repositoryId, worktreePath: path, path: file, limit }),
+    read: (file: string, skip: number, limit: number, head?: string) =>
+      routes.read({
+        repositoryId,
+        worktreePath: path,
+        path: file,
+        ...(head === undefined ? {} : { head }),
+        skip,
+        limit,
+      }),
   };
 }
 
