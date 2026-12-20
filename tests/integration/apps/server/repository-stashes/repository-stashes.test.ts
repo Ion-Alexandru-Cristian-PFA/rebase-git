@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import type { ChangeSection } from "#contracts/repository-changes/repository-changes.contract.ts";
-import { createLocalGitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
+import {
+  createLocalGitCommandRunner,
+  type GitCommandRunner,
+  gitFailed,
+} from "#server/adapters/local-git/git-commands.ts";
 import { readRepositoryChanges } from "#server/features/repository-changes/repository-changes.ts";
 import { createGitLfs } from "#server/features/repository-lfs/git-lfs.ts";
 import {
@@ -204,6 +208,31 @@ describe("repository stashes", () => {
     );
   });
 
+  it("keeps the stash when the discard fails after removing files", async () => {
+    const worktreePath = await fixture();
+    await edit(worktreePath, "a.txt", lines("one", "two stashed", "three"));
+    await edit(worktreePath, "notes.md", "notes\n");
+    const failingRestore: GitCommandRunner = {
+      ...runner,
+      run: (command) =>
+        command.arguments.includes("restore")
+          ? Promise.reject(gitFailed("Failed"))
+          : runner.run(command),
+    };
+
+    await expect(
+      save(worktreePath, "unstaged", ["a.txt", "notes.md"], {
+        git: failingRestore,
+      }),
+    ).rejects.toMatchObject({ _tag: "GitFailed" });
+    await expect(names(worktreePath)).resolves.toEqual(["WIP on main"]);
+    await git(worktreePath, "checkout", "--", "a.txt");
+    await git(worktreePath, "stash", "pop", "--quiet");
+    await expect(git(worktreePath, "status", "--porcelain")).resolves.toBe(
+      ["M a.txt", "?? notes.md"].join("\n"),
+    );
+  });
+
   it.each([
     { kind: "tracked", path: "a.txt", status: "M a.txt" },
     { kind: "untracked", path: "notes.md", status: "?? notes.md" },
@@ -255,13 +284,18 @@ async function save(
   {
     into = null,
     name,
-  }: { readonly into?: string | null; readonly name?: string } = {},
+    git = runner,
+  }: {
+    readonly into?: string | null;
+    readonly name?: string;
+    readonly git?: GitCommandRunner;
+  } = {},
 ) {
   const { revision } = await readRepositoryChanges(
     { repositoryId, worktreePath, amend: false },
     runner,
   );
-  return saveStash(runner, createGitLfs(runner), {
+  return saveStash(git, createGitLfs(runner), {
     repositoryId,
     worktreePath,
     revision,

@@ -20,7 +20,7 @@ import {
 } from "#server/features/repository-changes/git/change-files.ts";
 import { readChangeDiff } from "#server/features/repository-changes/git/read-change-diff.ts";
 
-type Verify = () => Promise<void>;
+type Verify = (paths?: readonly string[]) => Promise<void>;
 
 export async function planChanges(
   git: GitCommandRunner,
@@ -181,7 +181,7 @@ async function discardFiles(
       }),
     );
     await verify();
-    await removeCreatedFiles(directory, [...created]);
+    await removeCreatedFiles(directory, [...created], verify);
     await pathspecGit(
       git,
       index,
@@ -248,9 +248,14 @@ export const patchOptions = [
   "--dst-prefix=b/",
 ];
 
-function removeCreatedFiles(directory: string, paths: readonly string[]) {
-  return changeIo(() =>
-    mapConcurrently(paths, async (path) => {
+function removeCreatedFiles(
+  directory: string,
+  paths: readonly string[],
+  verify: Verify,
+) {
+  return mapConcurrently(paths, async (path) => {
+    await verify([path]);
+    await changeIo(async () => {
       await rm(join(directory, path), { force: true });
       for (
         let folder = dirname(path);
@@ -263,8 +268,8 @@ function removeCreatedFiles(directory: string, paths: readonly string[]) {
         );
         if (!removed) return;
       }
-    }),
-  );
+    });
+  });
 }
 
 async function pathspecGit(

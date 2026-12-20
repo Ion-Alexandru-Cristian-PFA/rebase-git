@@ -12,7 +12,10 @@ import {
 } from "#server/adapters/local-git/git-commands.ts";
 import { patchOptions } from "#server/features/repository-changes/git/mutate-changes.ts";
 import { readChanges } from "#server/features/repository-changes/git/read-changes.ts";
-import { applyChanges } from "#server/features/repository-changes/repository-changes.ts";
+import {
+  applyChanges,
+  verifyChangedFiles,
+} from "#server/features/repository-changes/repository-changes.ts";
 import type { GitLfs } from "#server/features/repository-lfs/git-lfs.ts";
 import {
   describeStash,
@@ -36,7 +39,7 @@ export async function saveStash(
 ) {
   const directory = command.worktreePath;
   const scope = { ...command, amend: false };
-  const { snapshot } = await readChanges(git, scope);
+  const { snapshot, files: worktree } = await readChanges(git, scope);
   if (snapshot.revision !== command.revision)
     throw changesFailed(
       "Stale",
@@ -105,7 +108,11 @@ export async function saveStash(
       false,
     );
   } catch (error) {
-    if (!(error instanceof Error))
+    const untouched = await verifyChangedFiles(directory, worktree).then(
+      () => true,
+      () => false,
+    );
+    if (!(error instanceof Error) && untouched)
       await requireStashIndex(git, directory, oid)
         .then((entry) => dropEntry(git, directory, entry))
         .catch(() => undefined);
@@ -260,9 +267,7 @@ async function buildTree(
       directory,
       ["update-index", "-z", "--add", "--stdin"],
       { indexFile, input: `${added.join("\0")}\0` },
-    ).catch((error) => {
-      throw isGitFailed(error) ? stashRejected("DoesNotFit") : error;
-    });
+    );
   return (
     await runRepositoryGit(git, directory, ["write-tree"], { indexFile })
   ).trim();

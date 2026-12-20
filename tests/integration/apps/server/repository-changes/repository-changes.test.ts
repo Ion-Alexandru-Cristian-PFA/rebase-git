@@ -34,13 +34,11 @@ const exec = promisify(execFile);
 async function fixture(
   initial = true,
   afterCommand?: (command: GitCommand) => Promise<void>,
-  beforeCommand?: (command: GitCommand) => Promise<void>,
 ) {
   const environment = await openTestEnvironment({
     git: (runner) => ({
       ...runner,
       run: async (command) => {
-        await beforeCommand?.(command);
         const output = await runner.run(command);
         await afterCommand?.(command);
         return output;
