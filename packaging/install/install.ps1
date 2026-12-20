@@ -38,17 +38,10 @@ $arch = switch ([Environment]::GetEnvironmentVariable("PROCESSOR_ARCHITECTURE", 
 $version = $env:REBASE_VERSION
 if (-not $version -and $env:REBASE_CHANNEL -eq "nightly") {
   $api = if ($env:REBASE_RELEASE_BASE_URL) { "$releases/releases" } else { "https://api.github.com/repos/Ion-Alexandru-Cristian-PFA/rebase-git/releases" }
-  for ($page = 1; ; $page++) {
-    $entries = Invoke-RestMethod -UseBasicParsing -Uri "${api}?per_page=10&page=$page"
-    $nightly = $entries | Where-Object {
-      $_.prerelease -and -not $_.draft -and $_.tag_name -cmatch '^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]+\.[0-9]+\z'
-    } | Select-Object -First 1
-    if ($nightly) {
-      $version = $nightly.tag_name
-      break
-    }
-    if ($entries.Count -lt 10) { throw "Could not find the latest nightly." }
-  }
+  $version = (Invoke-RestMethod -UseBasicParsing -Uri "${api}?per_page=100").tag_name |
+    Where-Object { $_ -cmatch '^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]+\.[0-9]+\z' } |
+    Select-Object -First 1
+  if (-not $version) { throw "Could not find the latest nightly." }
 } elseif (-not $version) {
   if ($env:REBASE_CHANNEL -and $env:REBASE_CHANNEL -ne "stable") { throw "REBASE_CHANNEL must be stable or nightly." }
   $request = [System.Net.WebRequest]::Create("$releases/latest")

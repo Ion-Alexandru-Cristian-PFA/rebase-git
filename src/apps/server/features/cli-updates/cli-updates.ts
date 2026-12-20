@@ -47,29 +47,16 @@ export async function latestVersion(current: string, request?: AbortSignal) {
     const api = process.env.REBASE_RELEASE_BASE_URL
       ? `${releasesUrl()}/releases`
       : "https://api.github.com/repos/Ion-Alexandru-Cristian-PFA/rebase-git/releases";
-    const releases = z.array(
-      z.object({
-        tag_name: z.string(),
-        prerelease: z.boolean(),
-        draft: z.boolean(),
-      }),
-    );
-    for (let page = 1; ; page++) {
-      const response = await fetch(`${api}?per_page=10&page=${page}`, {
-        signal,
-      });
-      if (!response.ok)
-        throw new Error(`Could not list releases: HTTP ${response.status}.`);
-      const entries = releases.parse(await response.json());
-      const nightly = entries.find(
-        ({ tag_name, prerelease, draft }) =>
-          prerelease &&
-          !draft &&
-          /^v\d+\.\d+\.\d+-nightly\.\d+\.\d+$/.test(tag_name),
+    const response = await fetch(`${api}?per_page=100`, { signal });
+    if (!response.ok)
+      throw new Error(`Could not list releases: HTTP ${response.status}.`);
+    const nightly = z
+      .array(z.object({ tag_name: z.string() }))
+      .parse(await response.json())
+      .find(({ tag_name }) =>
+        /^v\d+\.\d+\.\d+-nightly\.\d+\.\d+$/.test(tag_name),
       );
-      if (nightly) return nightly.tag_name.slice(1);
-      if (entries.length < 10) break;
-    }
+    if (nightly) return nightly.tag_name.slice(1);
     throw new Error("Could not find the latest nightly.");
   }
   const response = await fetch(`${releasesUrl()}/latest`, {

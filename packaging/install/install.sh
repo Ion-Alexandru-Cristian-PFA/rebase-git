@@ -35,20 +35,13 @@ if [ -z "$version" ]; then
       version="${latest##*/tag/v}"
       ;;
     nightly)
-      command -v jq >/dev/null 2>&1 || fail "jq is required to find the latest nightly."
       api=https://api.github.com/repos/Ion-Alexandru-Cristian-PFA/rebase-git/releases
       if [ -n "${REBASE_RELEASE_BASE_URL:-}" ]; then api="$releases/releases"; fi
-      page=1
-      while :; do
-        entries="$(curl -fsSL "$api?per_page=10&page=$page")" || fail "could not list releases."
-        version="$(printf '%s' "$entries" | jq -r '
-          first(.[] | select(.prerelease and (.draft | not)) | .tag_name |
-            select(test("^v[0-9]+[.][0-9]+[.][0-9]+-nightly[.][0-9]+[.][0-9]+$"))) // empty
-        ')"
-        [ -z "$version" ] || break
-        [ "$(printf '%s' "$entries" | jq length)" -eq 10 ] || fail "could not find the latest nightly."
-        page=$((page + 1))
-      done
+      entries="$(curl -fsSL "$api?per_page=100")" || fail "could not list releases."
+      version="$(printf '%s' "$entries" |
+        grep -o '"tag_name":[[:space:]]*"v[0-9]*\.[0-9]*\.[0-9]*-nightly\.[0-9]*\.[0-9]*"' |
+        head -n 1 | sed 's/.*"v\([^"]*\)"$/\1/')"
+      [ -n "$version" ] || fail "could not find the latest nightly."
       ;;
     *) fail "REBASE_CHANNEL must be stable or nightly." ;;
   esac

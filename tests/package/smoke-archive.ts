@@ -225,26 +225,12 @@ async function serveRelease() {
     );
   }
   const server = createServer((request, response) => {
-    if (request.url === "/releases?per_page=10&page=1") {
+    if (request.url === "/releases?per_page=100") {
       const entries = [
-        { tag_name: `v${stable}`, prerelease: false, draft: false },
-        { tag_name: "v1.0.0-beta.1", prerelease: true, draft: false },
-        {
-          tag_name: "v1.0.0-nightly.20261202.2",
-          prerelease: true,
-          draft: true,
-        },
-        {
-          tag_name: "v1.0.0-nightly.20261202.1",
-          prerelease: false,
-          draft: false,
-        },
-        { tag_name: `v${nightly}`, prerelease: true, draft: false },
-        {
-          tag_name: "v0.0.1-nightly.20261130.1",
-          prerelease: true,
-          draft: false,
-        },
+        { tag_name: `v${stable}` },
+        { tag_name: "v1.0.0-beta.1" },
+        { tag_name: `v${nightly}` },
+        { tag_name: "v0.0.1-nightly.20261130.1" },
       ];
       response
         .writeHead(200, { "content-type": "application/json" })
