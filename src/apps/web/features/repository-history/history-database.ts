@@ -193,16 +193,7 @@ export function readTopology(repository: number) {
         store(recentTopologyStoreName).getAll(recentRange(repository)),
       ),
     ]);
-    if (saved === undefined) return undefined;
-    const replayed = new Set<string>();
-    return {
-      saved,
-      recent: recent.filter(({ commit }) => {
-        if (replayed.has(commit.oid)) return false;
-        replayed.add(commit.oid);
-        return true;
-      }),
-    };
+    return saved === undefined ? undefined : { saved, recent };
   });
 }
 

@@ -90,7 +90,7 @@ export class HistoryGraph {
   add(commit: GraphCommit, rank: number) {
     const known = this.ids.get(commit.oid);
     if (known !== undefined) {
-      if (this.ranks[known] !== rank) {
+      if (rank < (this.ranks[known] ?? rank)) {
         this.ranks[known] = rank;
         this.reranked = true;
         this.newestOrder = undefined;

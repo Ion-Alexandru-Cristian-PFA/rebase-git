@@ -1,6 +1,7 @@
 import type {
   RepositoryCommit,
   RepositoryHistoryRefTarget,
+  RepositoryHistoryUpdate,
 } from "#contracts/repository-history/repository-history.contract.ts";
 import {
   openRepository,
@@ -60,6 +61,19 @@ export function historyCommit(
     timezoneOffsetMinutes: 0,
   };
   return { oid, parents, subject, author: identity, committer: identity };
+}
+
+export function historyUpdates(
+  tips: RepositoryHistoryUpdate,
+  commits: readonly RepositoryCommit[],
+): readonly RepositoryHistoryUpdate[] {
+  return [
+    tips,
+    ...Array.from({ length: Math.ceil(commits.length / 512) }, (_, index) => ({
+      _tag: "RepositoryHistoryCommits" as const,
+      commits: commits.slice(index * 512, (index + 1) * 512),
+    })),
+  ];
 }
 
 export function linearHistory(count: number): readonly RepositoryCommit[] {

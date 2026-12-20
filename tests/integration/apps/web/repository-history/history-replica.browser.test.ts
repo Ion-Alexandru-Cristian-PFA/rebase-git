@@ -9,6 +9,7 @@ import {
   historyCommit,
   historyOid,
   historyScope,
+  historyUpdates,
   linearHistory,
 } from "#tests-support/history.ts";
 import {
@@ -256,7 +257,7 @@ function fixture(environmentId: string = crypto.randomUUID()) {
       next: RepositoryHistoryUpdate,
       commits: readonly RepositoryCommit[] = [],
     ) => {
-      updates = stream(next, commits);
+      updates = historyUpdates(next, commits);
       rejection = { _tag: "Unanswered" };
       replica.synchronize({ socket, repositoryId });
       await expect.poll(() => snapshot().synchronization).toBe("stale");
@@ -267,7 +268,7 @@ function fixture(environmentId: string = crypto.randomUUID()) {
     ) => {
       const count = requests.length;
       rejection = undefined;
-      updates = stream(next, commits);
+      updates = historyUpdates(next, commits);
       replica.synchronize({ socket, repositoryId });
       await expect.poll(() => requests.length).toBe(count + 1);
       await expect.poll(() => snapshot().synchronization).toBe("complete");
@@ -277,19 +278,6 @@ function fixture(environmentId: string = crypto.randomUUID()) {
       return rows.rows.map(({ commit }) => commit.oid);
     },
   };
-}
-
-function stream(
-  next: RepositoryHistoryUpdate,
-  commits: readonly RepositoryCommit[],
-): readonly RepositoryHistoryUpdate[] {
-  return [
-    next,
-    ...Array.from({ length: Math.ceil(commits.length / 512) }, (_, index) => ({
-      _tag: "RepositoryHistoryCommits" as const,
-      commits: commits.slice(index * 512, (index + 1) * 512),
-    })),
-  ];
 }
 
 function tips(
