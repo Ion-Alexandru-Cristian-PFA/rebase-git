@@ -75,6 +75,8 @@ export default function ChangeDiffViewer({
     revision: diff?.revision,
     range: currentRange,
   }));
+  if (chosen.revision !== diff?.revision)
+    setChosen({ revision: diff?.revision, range: currentRange });
   const selected =
     chosen.revision === diff?.revision ? chosen.range : currentRange;
   const setSelected = (range: SelectedLineRange | null) =>

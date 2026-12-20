@@ -18,7 +18,7 @@ export interface ConflictEdit {
   readonly text: string;
 }
 
-export function useConflictEdits(input: ConflictPath, reload: () => void) {
+export function useConflictEdits(input: ConflictPath, onStale: () => void) {
   const edit = useCommand(RepositoryConflictsApi.edit, {
     target: input,
     answers: (edited, { repositoryId, worktreePath, path }) => [
@@ -38,7 +38,7 @@ export function useConflictEdits(input: ConflictPath, reload: () => void) {
         busy.current = false;
       });
     if (result._tag === "Ok") return true;
-    if (conflictReason(result) === "Stale") reload();
+    if (conflictReason(result) === "Stale") onStale();
     else errorToast.failure("resolveConflict", result);
     return false;
   };

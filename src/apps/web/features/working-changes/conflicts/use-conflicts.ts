@@ -171,7 +171,6 @@ export function useConflicts(
       if (list.isError) void list.refetch();
       if (document.isError) void document.refetch();
     },
-    reload: () => void document.refetch(),
   };
 }
 

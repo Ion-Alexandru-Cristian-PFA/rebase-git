@@ -87,14 +87,13 @@ export function useChangeDiff(
   viewed: ViewedChange | null,
   changes: RepositoryChanges | undefined,
   enabled: boolean,
-  keepPrevious = false,
 ) {
   const input = viewed && changeDiffInput(scope, viewed, changes);
   return useDiffRead(RepositoryChangesApi.diff, input ?? skipToken, {
     enabled,
     changes: "none",
     gcTime: 60_000,
-    keepPrevious,
+    keepPrevious: "version",
     ...(changes === undefined ? {} : { version: changes.revision }),
   });
 }

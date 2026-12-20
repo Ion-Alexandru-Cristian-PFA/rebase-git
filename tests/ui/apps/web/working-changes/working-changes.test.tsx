@@ -197,6 +197,9 @@ async function fixture(
     emitChange: () => {
       publish([repositoryId], "Index");
     },
+    editOutside: () => {
+      snapshot = { ...snapshot, revision: crypto.randomUUID() };
+    },
     advanceHead: (message: string) => {
       snapshot = {
         ...snapshot,
@@ -948,6 +951,17 @@ describe("working changes", () => {
     await expect.element(row(path)).toHaveAttribute("aria-current", "true");
     await diffReady();
     expect(f.diffReads()).toBe(2);
+  });
+  it("keeps showing the viewed diff while it is read again after an outside edit", async () => {
+    const f = await fixture();
+    const shown = document.querySelector("diffs-container");
+
+    f.editOutside();
+    f.emitChange();
+
+    await expect.poll(f.diffReads).toBe(2);
+    await diffReady();
+    expect(shown?.isConnected).toBe(true);
   });
   it("drops the diffs written for earlier revisions of the viewed file", async () => {
     const f = await fixture();

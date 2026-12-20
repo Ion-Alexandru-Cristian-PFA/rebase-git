@@ -50,22 +50,17 @@ export function ConflictMerge({
   view,
   input,
   document,
-  reload,
   writable,
 }: {
   readonly view: Pick<WorkingChangesView, "select">;
   readonly input: ConflictPath;
   readonly document: ConflictDocument;
-  readonly reload: () => void;
   readonly writable: boolean;
 }) {
   const revision = document.file.revision;
   const [history, setHistory] = useState<readonly ConflictEdit[]>([]);
   const [failures, setFailures] = useState(0);
-  const edits = useConflictEdits(input, () => {
-    setHistory([]);
-    reload();
-  });
+  const edits = useConflictEdits(input, () => setHistory([]));
   const actions = useConflictActions(input, {
     revision: () => revision,
     onResolved: (list: ConflictList) => {
@@ -82,7 +77,7 @@ export function ConflictMerge({
     [document.excerpts],
   );
   const excerptKey = useCallback(
-    (index: number) => keys[index] ?? index,
+    (index: number) => keys[index] ?? String(index),
     [keys],
   );
   const rows = useVirtualizer({
@@ -202,6 +197,7 @@ export function ConflictMerge({
                 style={{ transform: `translateY(${item.start}px)` }}
               >
                 <ExcerptBlocks
+                  id={excerptKey(item.index)}
                   path={input.path}
                   revision={revision}
                   excerpt={excerpt}
@@ -217,11 +213,13 @@ export function ConflictMerge({
 }
 
 function ExcerptBlocks({
+  id,
   path,
   revision,
   excerpt,
   onResolve,
 }: {
+  readonly id: string;
   readonly path: string;
   readonly revision: string;
   readonly excerpt: ConflictExcerpt;
@@ -263,12 +261,12 @@ function ExcerptBlocks({
       file: {
         name: path,
         contents: text,
-        cacheKey: `${path}\n${text}`,
+        cacheKey: `${id}:${path}`,
       },
       containerWrapper: element,
     });
     return () => file.cleanUp();
-  }, [text, path, pool, theme]);
+  }, [id, text, path, pool, theme]);
 
   return (
     <>
@@ -283,10 +281,28 @@ function ExcerptBlocks({
 function excerptKeys(excerpts: readonly ConflictExcerpt[]) {
   const seen = new Map<string, number>();
   return excerpts.map(({ text }) => {
-    const count = seen.get(text) ?? 0;
-    seen.set(text, count + 1);
-    return `${count}:${text}`;
+    const hash = textHash(text);
+    const count = seen.get(hash) ?? 0;
+    seen.set(hash, count + 1);
+    return `${count}:${hash}`;
   });
+}
+
+function textHash(text: string) {
+  let first = 0xdeadbeef;
+  let second = 0x41c6ce57;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    first = Math.imul(first ^ code, 2654435761);
+    second = Math.imul(second ^ code, 1597334677);
+  }
+  first =
+    Math.imul(first ^ (first >>> 16), 2246822507) ^
+    Math.imul(second ^ (second >>> 13), 3266489909);
+  second =
+    Math.imul(second ^ (second >>> 16), 2246822507) ^
+    Math.imul(first ^ (first >>> 13), 3266489909);
+  return (2 ** 32 * (0x1fffff & second) + (first >>> 0)).toString(36);
 }
 
 function excerptHeight(excerpt: ConflictExcerpt | undefined) {
