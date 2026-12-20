@@ -84,9 +84,12 @@ export function useHistorySearch(
   const selectedOid = useRef<string | undefined>(undefined);
   const navigate = useRef(onNavigate);
   const scope = useRef({ code, repository, subscribe });
+  const currentRevision = useRef(revision);
+  const searched = useRef({ history, revision });
   useLayoutEffect(() => {
     navigate.current = onNavigate;
     scope.current = { code, repository, subscribe };
+    currentRevision.current = revision;
   });
   const publish = useCallback((next: HistorySearchState) => {
     latest.current = next;
@@ -160,6 +163,32 @@ export function useHistorySearch(
     [history, publish],
   );
 
+  const restore = useCallback(
+    async (signal: AbortSignal) => {
+      searched.current = { history, revision: currentRevision.current };
+      const page = await restoreResults(
+        history,
+        latest.current.text,
+        selectedOid.current,
+        signal,
+      );
+      if (signal.aborted) return;
+      const selected = page.commits.findIndex(
+        (commit) => commit.oid === selectedOid.current,
+      );
+      if (selected < 0) selectedOid.current = undefined;
+      publish({
+        ...latest.current,
+        commits: page.commits,
+        cursor: page.cursor,
+        complete: page.complete,
+        loading: false,
+        selected,
+      });
+    },
+    [history, publish],
+  );
+
   const search = useCallback(
     (keepResults = false) => {
       const signal = begin();
@@ -179,32 +208,14 @@ export function useHistorySearch(
         searchCode(signal);
         return;
       }
-      void restoreResults(history, text, selectedOid.current, signal).then(
-        (page) => {
-          if (signal.aborted) return;
-          const selected = page.commits.findIndex(
-            (commit) => commit.oid === selectedOid.current,
-          );
-          if (selected < 0) selectedOid.current = undefined;
-          publish({
-            ...latest.current,
-            commits: page.commits,
-            cursor: page.cursor,
-            complete: page.complete,
-            loading: false,
-            selected,
-          });
-        },
-        () => {
-          if (!signal.aborted)
-            publish({ ...latest.current, loading: false, error: searchFailed });
-        },
-      );
+      restore(signal).catch(() => {
+        if (!signal.aborted)
+          publish({ ...latest.current, loading: false, error: searchFailed });
+      });
     },
-    [begin, history, publish, searchCode],
+    [begin, publish, restore, searchCode],
   );
 
-  const searched = useRef({ history, revision });
   useEffect(() => {
     const previous = searched.current;
     const switched = previous.history !== history;
@@ -231,7 +242,7 @@ export function useHistorySearch(
     });
   };
 
-  const open = (index: number) => {
+  const open = (pick: () => number) => {
     const current = latest.current;
     if (current.navigating || (current.mode === "Commits" && current.loading))
       return;
@@ -241,6 +252,13 @@ export function useHistorySearch(
         : begin();
     publish({ ...current, navigating: true, error: undefined });
     void (async () => {
+      if (
+        latest.current.mode === "Commits" &&
+        latest.current.text !== "" &&
+        searched.current.revision !== currentRevision.current
+      )
+        await restore(signal);
+      const index = pick();
       if (index >= latest.current.commits.length) await loadPage(signal);
       const commit = latest.current.commits[index];
       if (commit === undefined) return;
@@ -314,10 +332,10 @@ export function useHistorySearch(
           publish({ ...latest.current, loading: false, error: searchFailed });
       });
     },
-    navigate: open,
-    next: () => open(latest.current.selected + 1),
+    navigate: (index: number) => open(() => index),
+    next: () => open(() => latest.current.selected + 1),
     previous: () =>
-      open(
+      open(() =>
         latest.current.selected < 0
           ? latest.current.commits.length - 1
           : latest.current.selected - 1,

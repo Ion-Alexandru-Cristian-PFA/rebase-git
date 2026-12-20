@@ -36,7 +36,6 @@ export class HistoryGraph {
   private reranked = false;
   private positions: Int32Array | undefined;
   private newestOrder: Int32Array | undefined;
-  private newestAdded: number[] = [];
 
   static fromTopology(topology: StoredTopology) {
     const graph = new HistoryGraph();
@@ -99,7 +98,6 @@ export class HistoryGraph {
       return;
     }
     const id = this.oids.length;
-    if (this.newestOrder !== undefined) this.newestAdded.push(id);
     this.ids.set(commit.oid, id);
     this.oids.push(commit.oid);
     this.ranks.push(rank);
@@ -194,17 +192,22 @@ export class HistoryGraph {
   }
 
   newest(): Int32Array {
-    const added = this.newestAdded;
-    this.newestAdded = [];
-    this.newestOrder =
-      this.newestOrder === undefined
+    const known = this.newestOrder;
+    const newest =
+      known === undefined
         ? Int32Array.from(this.oids, (_, id) => id).sort(this.newer)
-        : mergeSorted(
-            this.newestOrder,
-            Int32Array.from(added).sort(this.newer),
-            this.newer,
-          );
-    return this.newestOrder;
+        : known.length === this.size
+          ? known
+          : mergeSorted(
+              known,
+              Int32Array.from(
+                { length: this.size - known.length },
+                (_, offset) => known.length + offset,
+              ).sort(this.newer),
+              this.newer,
+            );
+    this.newestOrder = newest;
+    return newest;
   }
 
   private readonly newer = (left: number, right: number) =>
@@ -415,7 +418,6 @@ function mergeSorted(
   right: Int32Array,
   compare: (left: number, right: number) => number,
 ) {
-  if (right.length === 0) return left;
   const merged = new Int32Array(left.length + right.length);
   let from = 0;
   let next = 0;
