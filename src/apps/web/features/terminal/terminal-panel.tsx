@@ -8,7 +8,9 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import {
+  lazy,
   type ReactNode,
+  Suspense,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -27,12 +29,23 @@ import {
   TabsList,
   TabsTrigger,
 } from "#web/components/ui/tabs.tsx";
-import {
-  isTerminalShortcut,
-  TerminalView,
-} from "#web/features/terminal/terminal-view.tsx";
 import type { Terminals } from "#web/features/terminal/use-terminals.ts";
 import { cn } from "#web/lib/utils.ts";
+
+const TerminalView = lazy(() =>
+  import("#web/features/terminal/terminal-view.tsx").then((module) => ({
+    default: module.TerminalView,
+  })),
+);
+
+export function isTerminalShortcut(event: KeyboardEvent) {
+  return (
+    event.code === "Backquote" &&
+    event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey
+  );
+}
 
 export function TerminalSplit({
   terminals,
@@ -107,11 +120,13 @@ function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
             keepMounted
             className="absolute inset-0 py-1.5 pl-3 data-[hidden]:hidden"
           >
-            <TerminalView
-              id={id}
-              visible={open && id === active}
-              focus={focus}
-            />
+            <Suspense fallback={null}>
+              <TerminalView
+                id={id}
+                visible={open && id === active}
+                focus={focus}
+              />
+            </Suspense>
           </TabsContent>
         ))}
       </section>
