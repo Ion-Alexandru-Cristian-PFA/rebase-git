@@ -193,15 +193,7 @@ export function readTopology(repository: number) {
         store(recentTopologyStoreName).getAll(recentRange(repository)),
       ),
     ]);
-    return saved === undefined
-      ? undefined
-      : {
-          saved,
-          recent: recent.sort(
-            (left, right) =>
-              right.epoch - left.epoch || left.order - right.order,
-          ),
-        };
+    return saved === undefined ? undefined : { saved, recent };
   });
 }
 

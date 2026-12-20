@@ -11,6 +11,11 @@ import {
   historyScope,
   linearHistory,
 } from "#tests-support/history.ts";
+import {
+  openRepository,
+  readTopology,
+  storeCommits,
+} from "#web/features/repository-history/history-database.ts";
 import type { HistorySnapshot } from "#web/features/repository-history/history-worker-protocol.ts";
 import { HistoryReplica } from "#web/features/repository-history/worker/history-replica.ts";
 import type { EnvironmentSocket } from "#web/platform/environment/environment-connection.ts";
@@ -69,6 +74,21 @@ describe("history replica in browser storage", () => {
       synchronization: "complete",
       commitCount: 24_576,
     });
+  });
+
+  it("keeps no topology for a partial history so a resumed synchronization stores each commit once", async () => {
+    const environmentId = crypto.randomUUID();
+    const record = await openRepository(environmentId, repositoryId);
+    await storeCommits(
+      { ...record, commitCount: 1, minimumEpoch: -1 },
+      [{ commit: historyCommit("c1"), epoch: -1, order: 0 }],
+      false,
+    );
+
+    const f = fixture(environmentId);
+
+    await expect.poll(() => f.snapshot().status).toBe("ready");
+    await expect(readTopology(record.id)).resolves.toBeUndefined();
   });
 
   it("follows a force push and keeps replaced commits out of the new scope", async () => {

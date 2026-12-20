@@ -265,7 +265,7 @@ export class HistoryReplica {
       this.record = record;
       this.refTargets = record.tips?.refTargets ?? [];
       this.synchronization = record.tips === undefined ? "idle" : "complete";
-      void this.saveTopology();
+      if (record.tips !== undefined) void this.saveTopology();
     } catch (error) {
       this.failure = historyFailure(error);
     }
