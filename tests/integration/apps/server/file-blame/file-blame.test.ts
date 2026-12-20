@@ -17,8 +17,7 @@ describe("file blame", () => {
     await writeFile(file, "zero\none\n  two\nthree\n");
     await commitAll(path, "Prepend zero");
     await writeFile(file, "zero\none\n  two\nthree!\n");
-    await writeFile(join(path, "image.bin"), Buffer.from([0, 1, 2, 10, 0]));
-    await commitAll(path, "Add image");
+    await commitAll(path, "Change three");
     await writeFile(file, "zero\none\n  two\nthree?\n");
     const [added, prepended] = (
       await git(path, "rev-parse", "HEAD~2", "HEAD~1")
@@ -27,7 +26,6 @@ describe("file blame", () => {
 
     const working = await blame.read("notes ü.txt", null);
     const before = await blame.read("notes ü.txt", added ?? null);
-    const binary = await blame.read("image.bin", null);
 
     expect(working).toMatchObject({
       _tag: "Blamed",
@@ -52,7 +50,6 @@ describe("file blame", () => {
       ranges: [{ start: 1, count: 3, oid: added, originalLine: 1 }],
       commits: [{ oid: added, previous: null }],
     });
-    expect(binary).toEqual({ _tag: "Unblamable", reason: "binary" });
   });
 
   it.skipIf(process.platform === "win32")(
@@ -91,12 +88,14 @@ describe("file blame", () => {
     const results = await Promise.all([
       blame.read("large.txt", null),
       blame.read("large.txt", head),
+      blame.read("image.bin", null),
       blame.read("image.bin", head),
     ]);
 
     expect(results).toEqual([
       { _tag: "Unblamable", reason: "large" },
       { _tag: "Unblamable", reason: "large" },
+      { _tag: "Unblamable", reason: "binary" },
       { _tag: "Unblamable", reason: "binary" },
     ]);
     expect(blame.commands).not.toContain("blame");

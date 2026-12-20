@@ -1,5 +1,4 @@
 import { lstat, readFile } from "node:fs/promises";
-import { isAbsolute, relative, resolve } from "node:path";
 import {
   type BlameCommit,
   type BlameRange,
@@ -17,6 +16,7 @@ import {
   isGitFailed,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
+import { safeChangePath } from "#server/features/repository-changes/git/change-files.ts";
 import { previewByteLimit } from "#server/repository/comparison/read-blobs.ts";
 
 const groupHeader = /^([0-9a-f]{40}|[0-9a-f]{64}) (\d+) (\d+)(?: (\d+))?$/;
@@ -83,9 +83,8 @@ async function readFileBlame(
 }
 
 async function workingFileUnblamable(worktreePath: string, path: string) {
-  const file = resolve(worktreePath, path);
-  const inside = relative(worktreePath, file);
-  if (inside.startsWith("..") || isAbsolute(inside)) return null;
+  const file = await safeChangePath(worktreePath, path).catch(() => null);
+  if (file === null) return null;
   const stats = await lstat(file).catch(() => null);
   if (!stats?.isFile()) return null;
   if (stats.size > previewByteLimit) return unblamable("large");
