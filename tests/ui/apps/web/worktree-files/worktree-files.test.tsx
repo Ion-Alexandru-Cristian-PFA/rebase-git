@@ -14,7 +14,7 @@ import {
   worktreeEntry,
   worktreeText,
 } from "#tests-support/fixtures.ts";
-import { render } from "#tests-support/render.tsx";
+import { render, testChanges } from "#tests-support/render.tsx";
 import {
   saveWorkspacePanel,
   workspacePanelScope,
@@ -36,8 +36,9 @@ const appSource = Array.from(
   (_, index) => `export const line${index + 1} = ${index + 1};`,
 ).join("\n");
 
-async function fixture() {
+async function fixture(tabs: readonly string[] = ["files"]) {
   const listed = vi.fn((folder: string) => folder);
+  const changesRead = vi.fn();
   const read = vi.fn((path: string) => path);
   const diffs = vi.fn((command: ReadChangeDiff) => changeDiff(command.path));
   const requests = fakeRequests(
@@ -59,22 +60,20 @@ async function fixture() {
       ],
       complete: true,
     })),
-    respond(RepositoryChangesApi.read, () =>
-      repositoryChanges({
+    respond(RepositoryChangesApi.read, () => {
+      changesRead();
+      return repositoryChanges({
         unstaged: [changedFile("src/app.ts"), changedFile("src/new.ts", "?")],
-      }),
-    ),
+      });
+    }),
     respond(RepositoryChangesApi.diff, (command) => diffs(command)),
     respond(RepositoryChangesApi.ignoreRule, ({ path }) =>
       path === "debug.log" ? ignoreRule("*.log", 2) : null,
     ),
   );
   const panelScope = workspacePanelScope({ worktreePath: "/repos/project" });
-  saveWorkspacePanel(panelScope, {
-    tabs: ["files"],
-    active: "files",
-    open: true,
-  });
+  saveWorkspacePanel(panelScope, { tabs, active: "files", open: true });
+  const changes = testChanges();
   const screen = await render(
     <div className="dark text-foreground" style={{ width: 1200, height: 650 }}>
       <WorkspacePanel.Sessions
@@ -94,14 +93,15 @@ async function fixture() {
         </WorkspacePanel.Provider>
       </WorkspacePanel.Sessions>
     </div>,
-    { environment: { requests } },
+    { environment: { requests }, queryClient: changes.queryClient },
   );
   const row = (path: string) =>
     screen.getByRole("treeitem", {
       name: path.replace(/\/$/, "").split("/").at(-1) ?? path,
       exact: true,
     });
-  return { screen, listed, read, diffs, row };
+  const changed = () => changes.publish([panelScope.repositoryId], "Index");
+  return { screen, listed, read, diffs, changesRead, changed, row };
 }
 
 describe("worktree files", () => {
@@ -121,6 +121,25 @@ describe("worktree files", () => {
       .element(screen.getByText("export const line1 = 1;"))
       .toBeInTheDocument();
     expect(read).toHaveBeenLastCalledWith("src/app.ts");
+  });
+
+  it("stops reading folders while the files tab is hidden", async () => {
+    const { screen, listed, changesRead, changed, row } = await fixture([
+      "files",
+      "changes",
+    ]);
+    await row("src/").click();
+    await expect.element(row("src/app.ts")).toBeInTheDocument();
+    const folderReads = listed.mock.calls.length;
+
+    await screen.getByRole("tab", { name: "Changes", exact: true }).click();
+    const changeReads = changesRead.mock.calls.length;
+    changed();
+
+    await expect
+      .poll(() => changesRead.mock.calls.length)
+      .toBeGreaterThan(changeReads);
+    expect(listed).toHaveBeenCalledTimes(folderReads);
   });
 
   it("says which rule ignores an open file and opens that rule at its line", async () => {

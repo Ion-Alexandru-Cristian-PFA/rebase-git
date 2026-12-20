@@ -46,6 +46,7 @@ export function WorktreeTree({
   query,
   selected,
   hidden,
+  active,
   onOpen,
 }: {
   readonly scope: WorktreeScope;
@@ -54,6 +55,7 @@ export function WorktreeTree({
   readonly query: string;
   readonly selected: string | null;
   readonly hidden: boolean;
+  readonly active: boolean;
   readonly onOpen: (path: string) => void;
 }) {
   const [loaded, setLoaded] = useState<readonly string[]>([""]);
@@ -62,6 +64,7 @@ export function WorktreeTree({
     WorktreeFilesApi.list,
     loaded.map((folder) => ({ ...scope, folder })),
     {
+      enabled: active,
       changes: "index",
       staleTime: 0,
       refetchOnWindowFocus: ({ folder }) =>

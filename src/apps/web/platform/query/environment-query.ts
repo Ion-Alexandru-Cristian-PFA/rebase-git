@@ -127,12 +127,13 @@ export function useEnvironmentQueries<Route extends EnvironmentRoute>(
   route: Route,
   inputs: readonly RouteInput<Route>[],
   {
+    enabled = true,
     changes,
     staleTime,
     refetchOnWindowFocus,
   }: Pick<
     EnvironmentQueryOptions<RouteSuccess<Route>>,
-    "changes" | "staleTime"
+    "enabled" | "changes" | "staleTime"
   > & {
     readonly refetchOnWindowFocus?: (input: RouteInput<Route>) => boolean;
   },
@@ -154,7 +155,7 @@ export function useEnvironmentQueries<Route extends EnvironmentRoute>(
             input,
           ),
           queryFn: routeRequest(requests, route, input),
-          enabled: connected && environmentId !== undefined,
+          enabled: enabled && connected && environmentId !== undefined,
           meta: { changes, repositoryId },
         };
       },
