@@ -63,17 +63,18 @@ async function* searchCommits(
   signal: AbortSignal,
 ): AsyncGenerator<CodeSearchUpdate> {
   const pathspec = path === undefined ? [] : [path];
+  const walks = new AbortController();
   const revisions = {
     input: `${roots.join("\n")}\n`,
     timeoutMilliseconds: searchTimeoutMilliseconds,
-    signal,
+    signal: AbortSignal.any([signal, walks.signal]),
   };
   const total = runRepositoryGit(
     git,
     worktreePath,
     ["rev-list", "--count", "--stdin", "--", ...pathspec],
     revisions,
-  ).then(Number);
+  ).then(Number, () => undefined);
   const oids = streamRepositoryGit(
     git,
     worktreePath,
@@ -105,28 +106,29 @@ async function* searchCommits(
       signal,
     },
   );
-  for await (const chunk of chunks)
-    for (const update of parser.accept(chunk)) {
+  try {
+    for await (const chunk of chunks)
+      for (const update of parser.accept(chunk)) {
+        yield update;
+        if (update === finished) return;
+      }
+    for (const update of parser.finish()) {
       yield update;
       if (update === finished) return;
     }
-  for (const update of parser.finish()) {
-    yield update;
-    if (update === finished) return;
+  } finally {
+    walks.abort();
   }
 }
 
 async function* withProgressMarkers(
   oids: AsyncIterable<string>,
-  total: Promise<number>,
+  total: Promise<number | undefined>,
 ) {
   let count: number | undefined;
-  total.then(
-    (value) => {
-      count = value;
-    },
-    () => undefined,
-  );
+  total.then((value) => {
+    count = value;
+  });
   let rest = "";
   let listed = 0;
   let reported = 0;
