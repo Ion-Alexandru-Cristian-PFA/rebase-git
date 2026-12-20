@@ -1,3 +1,4 @@
+import { uninterruptible } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   cacheByGitEntry,
   type GitCommandRunner,
@@ -32,7 +33,7 @@ export function createHistoryLayoutCache(
   git: GitCommandRunner,
 ): HistoryLayoutRead {
   const layouts = cacheByGitEntry((repositoryPath) =>
-    readHistoryLayout(git, repositoryPath),
+    uninterruptible(() => readHistoryLayout(git, repositoryPath)),
   );
   return layouts.read;
 }
