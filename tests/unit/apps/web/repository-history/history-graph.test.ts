@@ -63,4 +63,41 @@ describe("history graph relation", () => {
     ]);
     expect(shallow.relation("left", "right")).toBeUndefined();
   });
+
+  it("lists the commits a rebase moves onto another commit", () => {
+    expect(graph.range("topic", "main")).toEqual({
+      moving: ["topic", "side"],
+      count: 2,
+      based: false,
+    });
+    expect(graph.range("merged", "topic")).toEqual({
+      moving: ["merged", "main", "trunk"],
+      count: 3,
+      based: true,
+    });
+    expect(graph.range("base", "merged")).toEqual({
+      moving: [],
+      count: 0,
+      based: false,
+    });
+    expect(graph.range("main", "main")).toEqual({
+      moving: [],
+      count: 0,
+      based: true,
+    });
+  });
+
+  it("walks the whole history when a parent is stored before its child", () => {
+    const graph = new HistoryGraph();
+    graph.add(commit("head", ["side", "onto"]), 0);
+    graph.add(commit("side", ["base"]), 1);
+    graph.add(commit("base"), 2);
+    graph.add(commit("onto", ["base"]), 3);
+
+    expect(graph.range("head", "onto")).toEqual({
+      moving: ["head", "side"],
+      count: 2,
+      based: true,
+    });
+  });
 });
