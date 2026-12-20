@@ -10,7 +10,6 @@ import {
   type ConflictFailure,
   type ConflictFile,
   type ConflictList,
-  type ConflictPath,
   RepositoryConflictsApi,
   type WholeFileChoice,
 } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
@@ -51,17 +50,6 @@ export function useConflictList(scope: WorktreeScope | null, enabled = true) {
   return useEnvironmentQuery(
     RepositoryConflictsApi.list,
     scope === null ? skipToken : conflictScope(scope),
-    { ...fresh, enabled },
-  );
-}
-
-export function useConflictDocument(
-  input: ConflictPath | null,
-  enabled = true,
-) {
-  return useEnvironmentQuery(
-    RepositoryConflictsApi.document,
-    input === null ? skipToken : { ...conflictScope(input), path: input.path },
     { ...fresh, enabled },
   );
 }
@@ -156,11 +144,12 @@ export function useConflicts(
 ) {
   const list = useConflictList(conflicted.length > 0 ? scope : null, active);
   const rows = conflictRows(conflicted, list.data);
-  const document = useConflictDocument(
+  const document = useEnvironmentQuery(
+    RepositoryConflictsApi.document,
     selected !== null && conflicted.includes(selected)
-      ? { ...scope, path: selected }
-      : null,
-    active,
+      ? { ...conflictScope(scope), path: selected }
+      : skipToken,
+    { ...fresh, enabled: active },
   );
   const actions = useConflictActions(scope, {
     revision: (path) => rows.find((row) => row.path === path)?.file?.revision,
@@ -182,6 +171,7 @@ export function useConflicts(
       if (list.isError) void list.refetch();
       if (document.isError) void document.refetch();
     },
+    reload: () => void document.refetch(),
   };
 }
 

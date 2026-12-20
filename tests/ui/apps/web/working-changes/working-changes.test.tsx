@@ -714,7 +714,7 @@ describe("working changes", () => {
       selection: { _tag: "Lines", path, revision: "diff-two" },
     });
   });
-  it("steps through hunks, discards the selected hunk and selects the next one after the write", async () => {
+  it("steps through hunks, discards the selected hunk and selects the next one in the same view after the write", async () => {
     const lines = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
     const twoHunks = lines.replace("b\n", "B\n").replace("k\n", "K\n");
     const oneHunk = lines.replace("b\n", "B\n");
@@ -750,6 +750,7 @@ describe("working changes", () => {
     await next.click();
     await expect.element(page.getByText("2/2", { exact: true })).toBeVisible();
     await expect.element(next).toBeDisabled();
+    const shown = document.querySelector("diffs-container");
     await page
       .getByRole("button", { name: "Discard hunk", exact: true })
       .click();
@@ -768,6 +769,7 @@ describe("working changes", () => {
     await expect
       .element(page.getByRole("button", { name: "Stage hunk", exact: true }))
       .toBeEnabled();
+    expect(shown?.isConnected).toBe(true);
   });
   it("discards without asking and undoes one discard per Ctrl+Z outside text fields", async () => {
     const f = await fixture();
@@ -931,6 +933,21 @@ describe("working changes", () => {
     await diffReady();
     expect(f.mutations[0]?.viewed).toEqual({ section: "unstaged", path });
     expect(f.diffReads()).toBe(diffReads);
+  });
+  it("shows a file's diff again without reading it after viewing another file", async () => {
+    const otherPath = "src/write-status.ts";
+    const f = await fixture([otherPath]);
+    const row = (file: string) =>
+      page.getByRole("button", { name: `Unstaged ${file}`, exact: true });
+    await diffReady();
+    await row(otherPath).click();
+    await expect.poll(f.diffReads).toBe(2);
+
+    await row(path).click();
+
+    await expect.element(row(path)).toHaveAttribute("aria-current", "true");
+    await diffReady();
+    expect(f.diffReads()).toBe(2);
   });
   it("drops the diffs written for earlier revisions of the viewed file", async () => {
     const f = await fixture();

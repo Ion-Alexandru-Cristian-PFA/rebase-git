@@ -69,12 +69,20 @@ export default function ChangeDiffViewer({
   );
   const current =
     hunk !== null && hunks.length > 0 ? Math.min(hunk, hunks.length - 1) : null;
-  const [selected, setSelected] = useState<SelectedLineRange | null>(() =>
-    current === null ? null : (hunks[current]?.range ?? null),
-  );
+  const currentRange =
+    current === null ? null : (hunks[current]?.range ?? null);
+  const [chosen, setChosen] = useState(() => ({
+    revision: diff?.revision,
+    range: currentRange,
+  }));
+  const selected =
+    chosen.revision === diff?.revision ? chosen.range : currentRange;
+  const setSelected = (range: SelectedLineRange | null) =>
+    setChosen({ revision: diff?.revision, range });
   const revealRange = useRef<RevealRange>(undefined);
+  const revealedRevision = useRef<string>(undefined);
   const region = useRef<HTMLElement>(null);
-  const pendingReveal = useRef(selected);
+  const pendingReveal = useRef<SelectedLineRange | null>(null);
   const reveal = (range: SelectedLineRange) => {
     pendingReveal.current = revealRange.current?.(range) ? null : range;
   };
@@ -232,6 +240,10 @@ export default function ChangeDiffViewer({
             : {})}
           onRender={(revealIn) => {
             revealRange.current = revealIn;
+            if (revealedRevision.current !== diff.revision) {
+              revealedRevision.current = diff.revision;
+              if (selected !== null) pendingReveal.current = selected;
+            }
             if (pendingReveal.current) reveal(pendingReveal.current);
           }}
         />

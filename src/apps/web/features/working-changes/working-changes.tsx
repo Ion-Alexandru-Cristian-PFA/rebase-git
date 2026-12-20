@@ -136,7 +136,7 @@ export function WorkingChanges({
                 />
               ) : (
                 <ChangeDiffViewer
-                  key={`${file}:${view.diff.value?.revision}`}
+                  key={file}
                   view={view}
                   writable={writable}
                   act={view.act}

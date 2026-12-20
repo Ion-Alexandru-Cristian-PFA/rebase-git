@@ -93,7 +93,7 @@ export function useChangeDiff(
   return useDiffRead(RepositoryChangesApi.diff, input ?? skipToken, {
     enabled,
     changes: "none",
-    gcTime: 0,
+    gcTime: 60_000,
     keepPrevious,
     ...(changes === undefined ? {} : { version: changes.revision }),
   });

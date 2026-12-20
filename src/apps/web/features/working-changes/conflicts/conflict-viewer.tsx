@@ -46,6 +46,7 @@ export function ConflictViewer({
         view={view}
         input={{ ...scope, path: document.file.path }}
         document={document}
+        reload={conflicts.reload}
         writable={writable}
       />
     );

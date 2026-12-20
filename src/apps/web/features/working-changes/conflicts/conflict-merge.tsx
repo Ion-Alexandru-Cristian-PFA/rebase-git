@@ -1,4 +1,8 @@
-import { UnresolvedFile } from "@pierre/diffs";
+import {
+  type MergeConflictRegion,
+  type MergeConflictResolution,
+  UnresolvedFile,
+} from "@pierre/diffs";
 import { useWorkerPool } from "@pierre/diffs/react";
 import { IconArrowDown, IconArrowUp } from "@tabler/icons-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -8,6 +12,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -29,10 +34,7 @@ import {
   resolutionEdit,
   useConflictEdits,
 } from "#web/features/working-changes/conflicts/use-conflict-edits.ts";
-import {
-  useConflictActions,
-  useConflictDocument,
-} from "#web/features/working-changes/conflicts/use-conflicts.ts";
+import { useConflictActions } from "#web/features/working-changes/conflicts/use-conflicts.ts";
 import { WholeFileMenu } from "#web/features/working-changes/conflicts/whole-file-menu.tsx";
 import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
 
@@ -47,23 +49,22 @@ const blockLead = 48;
 export function ConflictMerge({
   view,
   input,
-  document: loaded,
+  document,
+  reload,
   writable,
 }: {
   readonly view: Pick<WorkingChangesView, "select">;
   readonly input: ConflictPath;
   readonly document: ConflictDocument;
+  readonly reload: () => void;
   readonly writable: boolean;
 }) {
-  const query = useConflictDocument(input);
-  const document = query.data ?? loaded;
-  const { refetch } = query;
   const revision = document.file.revision;
   const [history, setHistory] = useState<readonly ConflictEdit[]>([]);
   const [failures, setFailures] = useState(0);
   const edits = useConflictEdits(input, () => {
     setHistory([]);
-    void refetch();
+    reload();
   });
   const actions = useConflictActions(input, {
     revision: () => revision,
@@ -76,9 +77,13 @@ export function ConflictMerge({
   });
   const [total] = useState(document.file.openRegions);
   const pane = useRef<HTMLElement>(null);
-  const excerptKey = useCallback(
-    (index: number) => document.excerpts[index]?.line ?? index,
+  const keys = useMemo(
+    () => excerptKeys(document.excerpts),
     [document.excerpts],
+  );
+  const excerptKey = useCallback(
+    (index: number) => keys[index] ?? index,
+    [keys],
   );
   const rows = useVirtualizer({
     count: document.excerpts.length,
@@ -190,7 +195,7 @@ export function ConflictMerge({
             if (excerpt === undefined) return null;
             return (
               <div
-                key={`${revision}:${failures}:${excerpt.line}`}
+                key={`${failures}:${excerptKey(item.index)}`}
                 data-index={item.index}
                 ref={rows.measureElement}
                 className="absolute inset-x-0 top-0"
@@ -229,7 +234,13 @@ function ExcerptBlocks({
   const pool = useWorkerPool();
   const theme = useTheme();
   const container = useRef<HTMLDivElement>(null);
-  const resolve = useEffectEvent(onResolve);
+  const act = useEffectEvent(
+    (conflict: MergeConflictRegion, resolution: MergeConflictResolution) => {
+      const { edit, undo } = resolutionEdit(excerpt, conflict, resolution);
+      void onResolve(revision, edit, undo);
+    },
+  );
+  const { text } = excerpt;
 
   useEffect(() => {
     const element = container.current;
@@ -243,23 +254,21 @@ function ExcerptBlocks({
         disableFileHeader: true,
         disableLineNumbers: true,
         maxContextLines: Number.POSITIVE_INFINITY,
-        onMergeConflictAction: ({ resolution, conflict }) => {
-          const { edit, undo } = resolutionEdit(excerpt, conflict, resolution);
-          void resolve(revision, edit, undo);
-        },
+        onMergeConflictAction: ({ resolution, conflict }) =>
+          act(conflict, resolution),
       },
       pool,
     );
     file.render({
       file: {
         name: path,
-        contents: excerpt.text,
-        cacheKey: `${revision}:${excerpt.line}`,
+        contents: text,
+        cacheKey: `${path}\n${text}`,
       },
       containerWrapper: element,
     });
     return () => file.cleanUp();
-  }, [excerpt, path, pool, revision, theme]);
+  }, [text, path, pool, theme]);
 
   return (
     <>
@@ -269,6 +278,15 @@ function ExcerptBlocks({
       <div ref={container} />
     </>
   );
+}
+
+function excerptKeys(excerpts: readonly ConflictExcerpt[]) {
+  const seen = new Map<string, number>();
+  return excerpts.map(({ text }) => {
+    const count = seen.get(text) ?? 0;
+    seen.set(text, count + 1);
+    return `${count}:${text}`;
+  });
 }
 
 function excerptHeight(excerpt: ConflictExcerpt | undefined) {

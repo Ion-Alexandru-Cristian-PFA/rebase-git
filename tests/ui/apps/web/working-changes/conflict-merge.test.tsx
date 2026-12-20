@@ -1,6 +1,8 @@
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import {
+  type ConflictDocument,
+  type ConflictPath,
   type EditConflict,
   RepositoryConflictsApi,
 } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
@@ -8,6 +10,7 @@ import { fakeRequests, respond } from "#tests-support/fake-requests.ts";
 import { conflictDocument, repositoryId } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { ConflictMerge } from "#web/features/working-changes/conflicts/conflict-merge.tsx";
+import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 
 const path = "src/steps.ts";
 const content = Array.from({ length: 12 }, (_, index) => [
@@ -32,35 +35,50 @@ function applyEdit(
   return lines.join("");
 }
 
+function excerpted(text: string, revision?: string): ConflictDocument {
+  const lines = text.split(/(?<=\n)/);
+  const middle = lines.indexOf("export function step6() {\n");
+  return {
+    ...conflictDocument(path, text, revision),
+    excerpts: [
+      { line: 1, text: lines.slice(0, middle).join("") },
+      { line: middle + 1, text: lines.slice(middle).join("") },
+    ],
+  };
+}
+
+function QueriedMerge({ input }: { readonly input: ConflictPath }) {
+  const query = useEnvironmentQuery(RepositoryConflictsApi.document, input, {
+    changes: "index",
+  });
+  if (query.data === undefined) return null;
+  return (
+    <ConflictMerge
+      view={{ select: () => {} }}
+      input={input}
+      document={query.data}
+      reload={() => void query.refetch()}
+      writable
+    />
+  );
+}
+
 async function fixture(waitForSave: () => Promise<void> = async () => {}) {
   const edits: EditConflict[] = [];
   let saved = content;
   const input = { repositoryId, worktreePath: "/repo", path };
-  const lines = content.split(/(?<=\n)/);
-  const document = {
-    ...conflictDocument(path, content),
-    excerpts: [
-      { line: 1, text: lines.slice(0, 48).join("") },
-      { line: 49, text: lines.slice(48).join("") },
-    ],
-  };
   const requests = fakeRequests(
-    respond(RepositoryConflictsApi.document, () => document),
+    respond(RepositoryConflictsApi.document, () => excerpted(content)),
     respond(RepositoryConflictsApi.edit, async (command) => {
       edits.push(command);
       await waitForSave();
       saved = applyEdit(saved, command);
-      return conflictDocument(path, saved, `saved-${edits.length}`);
+      return excerpted(saved, `saved-${edits.length}`);
     }),
   );
   await render(
     <div className="dark text-foreground" style={{ width: 700, height: 500 }}>
-      <ConflictMerge
-        view={{ select: () => {} }}
-        input={input}
-        document={document}
-        writable
-      />
+      <QueriedMerge input={input} />
     </div>,
     { environment: { requests } },
   );
@@ -129,6 +147,20 @@ it("keeps remaining choices on the saved revision while an edit is pending", asy
   expect(edits[1]?.revision).toBe("saved-1");
 });
 
+it("keeps the unchanged excerpt mounted when a conflict in another one is resolved", async () => {
+  const { file } = await fixture();
+  await expect.element(page.getByText("Line 49")).toBeInTheDocument();
+  const second = file.element().querySelectorAll("diffs-container")[1];
+
+  await file
+    .getByRole("button", { name: "Accept incoming change" })
+    .first()
+    .click();
+
+  await expect.element(page.getByText("Line 45")).toBeInTheDocument();
+  expect(second?.isConnected).toBe(true);
+});
+
 it("mounts only the excerpts near the viewport while scrolling", async () => {
   const excerptCount = 30;
   const excerpts = Array.from({ length: excerptCount }, (_, index) => ({
@@ -161,6 +193,7 @@ it("mounts only the excerpts near the viewport while scrolling", async () => {
         view={{ select: () => {} }}
         input={input}
         document={document}
+        reload={() => {}}
         writable
       />
     </div>,
