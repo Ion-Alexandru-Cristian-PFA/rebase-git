@@ -12,6 +12,7 @@ import type {
 } from "#contracts/terminal/terminal.contract.ts";
 
 const historyLimit = 1_048_576;
+const frameLimit = 65_536;
 const exited: TerminalOutput = { _tag: "Exited" };
 
 export interface TerminalProcess {
@@ -72,7 +73,7 @@ export function createTerminalSessions(
       number,
       ...worktree,
       process,
-      history: terminalHistory(historyLimit),
+      history: terminalHistory(historyLimit, frameLimit),
       listeners: new Set(),
       exited: false,
     };
@@ -130,33 +131,26 @@ export function createTerminalSessions(
         yield exited;
         return;
       }
-      let woken = true;
       let wake: (() => void) | undefined;
-      const listener = () => {
-        woken = true;
-        wake?.();
-      };
+      const listener = () => wake?.();
       session.listeners.add(listener);
       signal.addEventListener("abort", listener);
       let cursor = since;
       try {
         while (!signal.aborted) {
-          if (!woken) {
-            await new Promise<void>((resolve) => {
-              wake = resolve;
-            });
-            continue;
-          }
-          woken = false;
           if (cursor !== session.history.end) {
             const output = session.history.read(cursor);
             cursor = output.end;
             yield output;
+            continue;
           }
           if (session.exited) {
             yield exited;
             return;
           }
+          await new Promise<void>((resolve) => {
+            wake = resolve;
+          });
         }
       } finally {
         session.listeners.delete(listener);
@@ -174,32 +168,71 @@ export function createTerminalSessions(
 
 export type TerminalHistory = ReturnType<typeof terminalHistory>;
 
-export function terminalHistory(limit: number) {
+export function terminalHistory(limit: number, frameLimit: number) {
+  const chunks: string[] = [];
+  let head = 0;
   let start = 0;
-  let text = "";
+  let length = 0;
+  const dropHead = (chunk: string, count: number) => {
+    start += count;
+    length -= count;
+    if (count < chunk.length) {
+      chunks[head] = chunk.slice(count);
+      return;
+    }
+    chunks[head] = "";
+    head += 1;
+    if (head * 2 < chunks.length) return;
+    chunks.splice(0, head);
+    head = 0;
+  };
   return {
     get end() {
-      return start + text.length;
+      return start + length;
     },
     append: (data: string) => {
-      text += data;
-      if (text.length <= limit) return;
-      const excess = text.length - limit;
-      const lineStart = text.indexOf("\n", excess) + 1;
+      chunks.push(data);
+      length += data.length;
+      let excess = length - limit;
+      if (excess <= 0) return;
+      let first = chunks[head] ?? "";
+      while (first.length <= excess) {
+        dropHead(first, first.length);
+        excess -= first.length;
+        first = chunks[head] ?? "";
+      }
+      const lineStart = first.indexOf("\n", excess) + 1;
       const cut = lineStart > 0 ? lineStart : excess;
-      text = text.slice(cut);
-      start += cut;
+      if (cut > 0) dropHead(first, cut);
     },
     read: (
       since: number,
-    ): Extract<TerminalOutput, { readonly _tag: "Output" | "Reset" }> =>
-      since >= start && since <= start + text.length
-        ? {
-            _tag: "Output",
-            data: text.slice(since - start),
-            end: start + text.length,
-          }
-        : { _tag: "Reset", data: text, end: start + text.length },
+    ): Extract<TerminalOutput, { readonly _tag: "Output" | "Reset" }> => {
+      const end = start + length;
+      const reset = since < start || since > end;
+      const from = reset ? start : since;
+      const maximum = reset ? length : frameLimit;
+      let index = chunks.length;
+      let offset = end;
+      while (offset > from) {
+        index -= 1;
+        offset -= chunks[index]?.length ?? 0;
+      }
+      const parts: string[] = [];
+      let size = 0;
+      for (; index < chunks.length && size < maximum; index += 1) {
+        const chunk = chunks[index] ?? "";
+        const part = chunk.slice(from + size - offset, from + maximum - offset);
+        offset += chunk.length;
+        parts.push(part);
+        size += part.length;
+      }
+      return {
+        _tag: reset ? "Reset" : "Output",
+        data: parts.join(""),
+        end: from + size,
+      };
+    },
   };
 }
 
