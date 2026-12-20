@@ -103,8 +103,15 @@ describe("Bitbucket pull requests", () => {
       requests
         .map(({ url }) => new URL(url))
         .filter(({ pathname }) => pathname.endsWith("/pullrequests"))
-        .map(({ searchParams }) => searchParams.get("pagelen")),
-    ).toEqual(["20", "10", "10"]);
+        .map(({ searchParams }) => [
+          searchParams.get("pagelen"),
+          searchParams.get("fields")?.includes("values.source.branch.name"),
+        ]),
+    ).toEqual([
+      ["20", true],
+      ["10", true],
+      ["10", true],
+    ]);
   });
 
   it("asks Bitbucket nothing until a token is saved", async () => {

@@ -14,12 +14,14 @@ import {
   decodeHostJson,
   foundAvatar,
   type GitHost,
+  type HeadAnswer,
   type HostedPullRequest,
   type HostJsonReader,
   type HostResponse,
   hostGet,
   hostJsonReader,
   inBatches,
+  pageAnswer,
   pullRequest,
   unavailable,
 } from "#server/features/source-control/git-host.ts";
@@ -252,7 +254,7 @@ async function readHeads(
   read: HostJsonReader,
   repository: BitbucketRepository,
   heads: readonly string[],
-): Promise<HostedPullRequest[][]> {
+): Promise<HeadAnswer[]> {
   const pageSize = heads.length * pullRequestsPerBranch;
   const { values } = await read(
     pullRequestsUrl(repository, heads, pageSize),
@@ -268,12 +270,16 @@ async function readHeads(
     (node) => node.source.repository?.full_name.toLowerCase() === repository.id,
   );
   return Promise.all(
-    heads.map((head) =>
-      Promise.all(
-        own
-          .filter((node) => node.source.branch?.name === head)
-          .slice(0, pullRequestsPerBranch)
-          .map((node) => withChecks(read, repository, node)),
+    heads.map(async (head) =>
+      pageAnswer(
+        values.length,
+        pageSize,
+        await Promise.all(
+          own
+            .filter((node) => node.source.branch?.name === head)
+            .slice(0, pullRequestsPerBranch)
+            .map((node) => withChecks(read, repository, node)),
+        ),
       ),
     ),
   );
