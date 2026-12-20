@@ -97,7 +97,9 @@ export function TerminalSplit({
         defaultSize={open ? `${size}%` : 0}
       >
         {opened && terminals.terminals.length > 0 ? (
-          <TerminalPane key={terminals.worktreePath} terminals={terminals} />
+          <Suspense fallback={null}>
+            <TerminalPane key={terminals.worktreePath} terminals={terminals} />
+          </Suspense>
         ) : null}
       </ResizablePanel>
     </ResizablePanelGroup>
@@ -123,13 +125,11 @@ function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
             keepMounted
             className="absolute inset-0 py-1.5 pl-3 data-[hidden]:hidden"
           >
-            <Suspense fallback={null}>
-              <TerminalView
-                id={id}
-                visible={open && id === active}
-                focus={focus}
-              />
-            </Suspense>
+            <TerminalView
+              id={id}
+              visible={open && id === active}
+              focus={focus}
+            />
           </TabsContent>
         ))}
       </section>
