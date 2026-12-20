@@ -32,7 +32,12 @@ export function useOperation(
       refetchOnWindowFocus: "always",
       ...(mode === "observe" ? {} : { staleTime: 0 }),
       ...(mode === "poll"
-        ? { refetchInterval: operationRefreshMilliseconds }
+        ? {
+            refetchInterval: (operation) =>
+              operation === undefined || operation.kind === "idle"
+                ? false
+                : operationRefreshMilliseconds,
+          }
         : {}),
     },
   );

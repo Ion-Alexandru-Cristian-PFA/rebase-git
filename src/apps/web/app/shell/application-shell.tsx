@@ -241,6 +241,7 @@ function useRepositoryOpening(navigate: Navigate) {
   const { status } = useEnvironment();
   const { run: recordOpened } = useCommand(RepositoryCatalogApi.recordOpened, {
     answers: catalogWith,
+    rereads: false,
   });
   const available = status.availability === "available";
   const showRepository = (repository: OpenRepository) =>

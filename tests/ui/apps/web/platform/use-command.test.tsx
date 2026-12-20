@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
+import { GitSigningApi } from "#contracts/git-signing/git-signing.contract.ts";
+import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
 import { RepositoryTagsApi } from "#contracts/repository-refs/repository-tags.contract.ts";
 import {
@@ -9,8 +11,12 @@ import {
   rejected,
   respond,
 } from "#tests-support/fake-requests.ts";
-import { repositoryScope } from "#tests-support/fixtures.ts";
+import { catalogEntry, repositoryScope } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
+import {
+  catalogWith,
+  useRepositoryCatalog,
+} from "#web/features/repository-catalog/use-repository-catalog.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 import { describeFailure } from "#web/platform/query/request-failure.ts";
@@ -61,6 +67,55 @@ it("fills the repository target, answers rejections as results and rereads the r
     .poll(() => operationReads.mock.calls.length)
     .toBeGreaterThan(readsBefore);
 });
+
+it("answers an opened repository in the catalog without rereading server-wide state", async () => {
+  // Arrange
+  const catalogReads = vi.fn(() => ({ repositories: [catalogEntry()] }));
+  const keyReads = vi.fn(() => []);
+  const requests = fakeRequests(
+    respond(RepositoryCatalogApi.list, catalogReads),
+    respond(GitSigningApi.keys, keyReads),
+    respond(RepositoryCatalogApi.recordOpened, ({ repositoryId }) =>
+      catalogEntry({ id: repositoryId, name: "opened" }),
+    ),
+  );
+  await render(<OpenRepository />, { environment: { requests } });
+  await expect.element(page.getByRole("list")).toHaveTextContent("repository");
+
+  // Act
+  await page.getByRole("button", { name: "Open" }).click();
+
+  // Assert
+  await expect.element(page.getByRole("list")).toHaveTextContent("opened");
+  expect(catalogReads).toHaveBeenCalledOnce();
+  expect(keyReads).toHaveBeenCalledOnce();
+});
+
+function OpenRepository() {
+  const { repositories } = useRepositoryCatalog();
+  useEnvironmentQuery(GitSigningApi.keys, undefined, { changes: "none" });
+  const recordOpened = useCommand(RepositoryCatalogApi.recordOpened, {
+    answers: catalogWith,
+    rereads: false,
+  });
+  return (
+    <>
+      <ul>
+        {repositories.map(({ id, name }) => (
+          <li key={id}>{name}</li>
+        ))}
+      </ul>
+      <button
+        type="button"
+        onClick={() =>
+          void recordOpened.run({ repositoryId: catalogEntry().id })
+        }
+      >
+        Open
+      </button>
+    </>
+  );
+}
 
 function CreateTag() {
   const create = useCommand(RepositoryTagsApi.create);

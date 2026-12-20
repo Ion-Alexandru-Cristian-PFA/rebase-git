@@ -35,12 +35,16 @@ function changeDiffInput(
 
 const refreshMilliseconds = 10_000;
 
-export function useWorkingChanges(scope: ChangesScope, enabled: boolean) {
+export function useWorkingChanges(
+  scope: ChangesScope,
+  enabled: boolean,
+  refresh: "poll" | "focus" = "poll",
+) {
   return useEnvironmentQuery(RepositoryChangesApi.read, changesScope(scope), {
     enabled,
     changes: "index",
     staleTime: 0,
-    refetchInterval: refreshMilliseconds,
+    ...(refresh === "poll" ? { refetchInterval: refreshMilliseconds } : {}),
     refetchOnWindowFocus: true,
     keepPrevious: true,
   });
@@ -97,6 +101,7 @@ type WrittenScope = ChangesScope & { readonly viewed?: ViewedChange };
 export function useChangeActions(target: CommandTarget) {
   const mutate = useCommand(RepositoryChangesApi.mutate, {
     target,
+    changes: "Index",
     answers: (written, input) => changesAnswers(input, written),
   });
   const commit = useCommand(RepositoryChangesApi.commit, {
@@ -106,10 +111,12 @@ export function useChangeActions(target: CommandTarget) {
   });
   const undoDiscard = useCommand(RepositoryChangesApi.undoDiscard, {
     target,
+    changes: "Index",
     answers: (written, input) => changesAnswers(input, written),
   });
   const ignore = useCommand(RepositoryChangesApi.ignore, {
     target,
+    changes: "Index",
     answers: (written, input) => changesAnswers(input, written),
   });
   return {
@@ -155,6 +162,7 @@ export function useUncommittedChanges(): UncommittedChanges | undefined {
       amend: false,
     },
     scope !== undefined,
+    "focus",
   );
   const { changes, conflicted } = splitConflicts(read.data);
   if (
