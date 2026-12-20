@@ -44,7 +44,8 @@ export function invalidatedByChange(
   repositoryIds?: readonly string[],
   kind?: RepositoryChangeKind,
 ) {
-  if (meta === undefined || meta.changes === "none") return false;
+  if (meta === undefined || meta.changes === "none" || meta.changes === "focus")
+    return false;
   if ((kind === "Terminals") !== (meta.changes === "terminals"))
     return kind === undefined && repositoryIds === undefined;
   if (kind === "Index" && meta.changes !== "index") return false;

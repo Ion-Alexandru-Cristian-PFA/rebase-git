@@ -110,6 +110,7 @@ export function useEnvironmentQuery<Route extends EnvironmentRoute>(
       input === skipToken ? skipToken : routeRequest(requests, route, input),
     enabled: active,
     meta: { changes, repositoryId, persist },
+    ...(changes === "focus" ? { staleTime: staleSinceFocus } : {}),
     ...(persist === "query" ? { persister: queryPersister } : {}),
     ...(keepPrevious
       ? {
@@ -277,9 +278,20 @@ export function createEnvironmentQueryClient() {
   });
 }
 
+let focusedAt = 0;
+
+function staleSinceFocus(query: {
+  readonly state: { readonly dataUpdatedAt: number };
+}) {
+  return query.state.dataUpdatedAt <= focusedAt ? 0 : Number.POSITIVE_INFINITY;
+}
+
 function listenForWindowFocus(onFocus: () => void) {
   if (typeof window === "undefined") return undefined;
-  const listener = () => onFocus();
+  const listener = () => {
+    focusedAt = Date.now();
+    onFocus();
+  };
   window.addEventListener("visibilitychange", listener);
   window.addEventListener("focus", listener);
   return () => {

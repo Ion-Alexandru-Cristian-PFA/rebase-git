@@ -1,7 +1,10 @@
 import { skipToken } from "@tanstack/react-query";
 import type { RepositoryTag } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryTagsApi } from "#contracts/repository-refs/repository-tags.contract.ts";
-import { SignatureStatus } from "#web/features/signature-verification/signature-status.tsx";
+import {
+  SignatureStatus,
+  useSignatureCheck,
+} from "#web/features/signature-verification/signature-status.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import { describeFailure } from "#web/platform/query/request-failure.ts";
@@ -32,6 +35,16 @@ export function TagDetails({
     { changes: "refs" },
   );
   const details = annotation.data;
+  const signature = useSignatureCheck(
+    scope === undefined || details?.signed !== true
+      ? undefined
+      : {
+          repositoryId: scope.repositoryId,
+          worktreePath: scope.worktreePath,
+          kind: "tag",
+          object: details.object,
+        },
+  );
   const date = new Date(details?.tagger.date ?? "");
   return (
     <section
@@ -60,7 +73,7 @@ export function TagDetails({
                 ].join(" · ")}
                 {details.signed ? (
                   <span className="ml-1.5">
-                    <SignatureStatus kind="tag" object={details.object} />
+                    <SignatureStatus result={signature} />
                   </span>
                 ) : null}
               </p>

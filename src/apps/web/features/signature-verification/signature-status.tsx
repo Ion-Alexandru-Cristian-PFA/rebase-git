@@ -20,7 +20,6 @@ import {
 } from "#web/components/ui/popover.tsx";
 import { CopyPill } from "#web/features/clipboard/copy-pill.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
-import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 type Shown = Exclude<SignatureCheck, { _tag: "Unsigned" }>;
 
@@ -57,32 +56,24 @@ const looks: Record<
 };
 
 export function useSignatureCheck(
-  scope: Pick<VerifySignature, "repositoryId" | "worktreePath"> | undefined,
-  kind: VerifySignature["kind"],
-  object: string | undefined,
-) {
-  return useEnvironmentQuery(
+  request: VerifySignature | undefined,
+  enabled = true,
+): SignatureCheck | undefined {
+  const check = useEnvironmentQuery(
     SignatureVerificationApi.verify,
-    scope === undefined || object === undefined
-      ? skipToken
-      : {
-          repositoryId: scope.repositoryId,
-          worktreePath: scope.worktreePath,
-          kind,
-          object,
-        },
-    { changes: "none", refetchOnWindowFocus: "always" },
+    request ?? skipToken,
+    { changes: "focus", enabled },
   );
+  return check.isError
+    ? { _tag: "CantCheck", reason: "Unreadable" }
+    : check.data;
 }
 
 export function SignatureStatus({
-  kind,
-  object,
-}: Pick<VerifySignature, "kind" | "object">) {
-  const check = useSignatureCheck(useRepositoryScope(), kind, object);
-  const result: SignatureCheck | undefined = check.isError
-    ? { _tag: "CantCheck", reason: "Unreadable" }
-    : check.data;
+  result,
+}: {
+  readonly result: SignatureCheck | undefined;
+}) {
   if (result === undefined || result._tag === "Unsigned") return null;
   const { label, Icon, tone } = looks[result._tag];
   const key = "key" in result ? result.key : null;

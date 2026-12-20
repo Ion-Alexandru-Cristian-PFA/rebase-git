@@ -1,37 +1,26 @@
 import { describe, expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import {
-  type SignatureCheck,
-  SignatureVerificationApi,
-} from "#contracts/signature-verification/signature-verification.contract.ts";
-import { fakeRequests, respond } from "#tests-support/fake-requests.ts";
-import { commitInspection, repositoryScope } from "#tests-support/fixtures.ts";
+  commitInspection,
+  verifiedSignature,
+} from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { CommitMetadata } from "#web/features/commit-inspection/commit-metadata.tsx";
-import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 const key = "SHA256:aFbW+AMOCtKlhfHTnE0UV4Ra0aQIWfa6u3japROpK2c";
 
 describe("signature status", () => {
   it("shows the result as one glyph and explains it on hover and from the keyboard", async () => {
-    const requests = fakeRequests(
-      respond(
-        SignatureVerificationApi.verify,
-        (): SignatureCheck => ({
+    const screen = await render(
+      <CommitMetadata
+        details={commitInspection({ message: "Sign releases" })}
+        signature={{
           _tag: "UnknownKey",
           reason: "NotAllowedSigner",
           signer: null,
           key,
-        }),
-      ),
-    );
-    const screen = await render(
-      <RepositoryScopeProvider scope={repositoryScope()}>
-        <CommitMetadata
-          details={commitInspection({ message: "Sign releases" })}
-        />
-      </RepositoryScopeProvider>,
-      { environment: { requests } },
+        }}
+      />,
     );
     const glyph = screen.getByRole("button", {
       name: "Signature: Unknown key",
@@ -55,83 +44,30 @@ describe("signature status", () => {
       .toHaveTextContent("SHA256:aFbW+AM…ROpK2c");
   });
 
-  it("shows the commit straight away and nothing for unsigned commits or a check still running", async () => {
-    let answerUnsigned = () => {};
-    const unsignedAnswered = new Promise<void>((resolve) => {
-      answerUnsigned = resolve;
-    });
-    const requests = fakeRequests(
-      respond(
-        SignatureVerificationApi.verify,
-        async ({ object }): Promise<SignatureCheck> => {
-          if (object === "a".repeat(40)) {
-            answerUnsigned();
-            return { _tag: "Unsigned" };
-          }
-          if (object === "b".repeat(40)) {
-            await unsignedAnswered;
-            return { _tag: "Verified", signer: "Ana Pop", key };
-          }
-          return new Promise(() => {});
-        },
-      ),
-    );
+  it("shows nothing for unsigned commits or a check still running", async () => {
     const screen = await render(
-      <RepositoryScopeProvider scope={repositoryScope()}>
-        {["a", "b", "c"].map((character) => (
-          <CommitMetadata
-            key={character}
-            details={commitInspection({
-              oid: character.repeat(40),
-              message: `Commit ${character}`,
-            })}
-          />
-        ))}
-      </RepositoryScopeProvider>,
-      { environment: { requests } },
+      <>
+        {[{ _tag: "Unsigned" } as const, undefined, verifiedSignature()].map(
+          (signature, index) => (
+            <CommitMetadata
+              key={String(index)}
+              details={commitInspection({
+                oid: String(index).repeat(40),
+                message: `Commit ${index}`,
+              })}
+              signature={signature}
+            />
+          ),
+        )}
+      </>,
     );
 
-    await expect.element(screen.getByText("Commit c")).toBeVisible();
+    await expect.element(screen.getByText("Commit 2")).toBeVisible();
     await expect
       .element(screen.getByRole("button", { name: "Signature: Verified" }))
       .toBeVisible();
     expect(
       screen.getByRole("button", { name: /^Signature: / }).elements(),
     ).toHaveLength(1);
-  });
-
-  it("checks a commit again only when the window regains focus", async () => {
-    const checked: string[] = [];
-    const requests = fakeRequests(
-      respond(SignatureVerificationApi.verify, ({ object }): SignatureCheck => {
-        checked.push(object);
-        return { _tag: "Verified", signer: "Ana Pop", key };
-      }),
-    );
-    const shown = (oid: string) => (
-      <RepositoryScopeProvider scope={repositoryScope()}>
-        <CommitMetadata
-          key={oid}
-          details={commitInspection({ oid, message: `Commit ${oid[0]}` })}
-        />
-      </RepositoryScopeProvider>
-    );
-    const screen = await render(shown("a".repeat(40)), {
-      environment: { requests },
-    });
-    const glyph = screen.getByRole("button", { name: "Signature: Verified" });
-    await expect.element(glyph).toBeVisible();
-
-    await screen.rerender(shown("b".repeat(40)));
-    await expect.element(screen.getByText("Commit b")).toBeVisible();
-    await expect.element(glyph).toBeVisible();
-    await screen.rerender(shown("a".repeat(40)));
-    await expect.element(screen.getByText("Commit a")).toBeVisible();
-    await expect.element(glyph).toBeVisible();
-    expect(checked).toEqual(["a".repeat(40), "b".repeat(40)]);
-
-    window.dispatchEvent(new Event("focus"));
-    await expect.poll(() => checked).toHaveLength(3);
-    expect(checked[2]).toBe("a".repeat(40));
   });
 });

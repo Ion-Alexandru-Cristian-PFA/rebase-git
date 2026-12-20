@@ -11,7 +11,10 @@ import {
   type RestoreOverwrites,
 } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
-import { SignatureVerificationApi } from "#contracts/signature-verification/signature-verification.contract.ts";
+import {
+  type SignatureCheck,
+  SignatureVerificationApi,
+} from "#contracts/signature-verification/signature-verification.contract.ts";
 import {
   CommitGraphFixture,
   history,
@@ -27,6 +30,7 @@ import {
   changeDiff,
   changedFile,
   repositoryScope,
+  verifiedSignature,
 } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import {
@@ -103,12 +107,13 @@ async function fixture(
   const restores: RestoreFiles[] = [];
   const previews: PreviewRestore[] = [];
   const verified: string[] = [];
+  const signatures = new Map<string, SignatureCheck>();
   const overwrites: RestoreOverwrites[] = [];
   const requests = fakeRequests(
     respond(CommitInspectionApi.inspect, (command) => client.inspect(command)),
-    respond(SignatureVerificationApi.verify, ({ object }) => {
+    respond(SignatureVerificationApi.verify, ({ object }): SignatureCheck => {
       verified.push(object);
-      return { _tag: "Unsigned" } as const;
+      return signatures.get(object) ?? { _tag: "Unsigned" };
     }),
     respond(CommitInspectionApi.inspectDiff, (command) => client.diff(command)),
     respond(CommitInspectionApi.previewRestore, (command) => {
@@ -182,6 +187,7 @@ async function fixture(
     previews,
     overwrites,
     verified,
+    signatures,
     grid: screen.getByRole("grid"),
     panelScope,
     connect: (connected: boolean) => screen.rerender(tree(connected)),
@@ -189,14 +195,65 @@ async function fixture(
 }
 
 describe("commit inspection", () => {
-  it("checks the signature while the commit is still being read", async () => {
-    const { grid, client, verified } = await fixture({
-      inspect: () => new Promise(() => {}),
+  it("checks the signature once, while the commit is still being read", async () => {
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
     });
+    const { screen, grid, verified, signatures } = await fixture({
+      inspect: async (command) => {
+        await answered;
+        return details(command.oid, command.parentOid);
+      },
+    });
+    signatures.set(historyOid(0), verifiedSignature());
     await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
 
-    await expect.poll(() => client.inspect.mock.calls.length).toBe(1);
     await expect.poll(() => verified).toEqual([historyOid(0)]);
+    answer();
+    await expect
+      .element(screen.getByRole("button", { name: "Signature: Verified" }))
+      .toBeVisible();
+    expect(verified).toEqual([historyOid(0)]);
+  });
+
+  it("checks a commit's signature again only after the window regains focus", async () => {
+    const { screen, grid, verified, signatures } = await fixture();
+    signatures.set(historyOid(0), verifiedSignature());
+    signatures.set(historyOid(1), verifiedSignature());
+    const signature = (label: string) =>
+      screen.getByRole("button", { name: `Signature: ${label}` });
+    const open = async (index: number) => {
+      await grid
+        .getByRole("row", { name: new RegExp(`^Commit ${index},`) })
+        .dblClick();
+      await expect
+        .element(
+          screen.getByRole("heading", { name: `Message ${historyOid(index)}` }),
+        )
+        .toBeVisible();
+    };
+
+    await open(0);
+    await expect.element(signature("Verified")).toBeVisible();
+    await open(1);
+    await expect.element(signature("Verified")).toBeVisible();
+    await open(0);
+    await expect.element(signature("Verified")).toBeVisible();
+    expect(verified).toEqual([historyOid(0), historyOid(1)]);
+
+    signatures.set(historyOid(1), { _tag: "CantCheck", reason: "Unreadable" });
+    window.dispatchEvent(new Event("focus"));
+    await expect.poll(() => verified).toHaveLength(3);
+    await open(1);
+
+    await expect.element(signature("Can't check")).toBeVisible();
+    expect(verified).toEqual([
+      historyOid(0),
+      historyOid(1),
+      historyOid(0),
+      historyOid(1),
+    ]);
   });
 
   it("renders a root commit's text patch through the shared viewer", async () => {

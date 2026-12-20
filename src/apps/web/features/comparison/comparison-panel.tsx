@@ -167,6 +167,7 @@ function ComparisonFiles({
           ...target,
           from: { _tag: "Commit", oid: oldest.parentOid },
           to: { _tag: "Commit", oid: newest.oid },
+          commits: false,
         },
     { changes: "none", enabled: active, keepPrevious: true },
   );

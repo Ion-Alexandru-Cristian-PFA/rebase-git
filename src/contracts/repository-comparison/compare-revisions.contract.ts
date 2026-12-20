@@ -23,6 +23,7 @@ export const CompareRevisions = z.object({
   ...WorktreeScope.shape,
   from: ComparisonSide,
   to: ComparisonSide,
+  commits: z.boolean().optional(),
 });
 export type CompareRevisions = z.infer<typeof CompareRevisions>;
 

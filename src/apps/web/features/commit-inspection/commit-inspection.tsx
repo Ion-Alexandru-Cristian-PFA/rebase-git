@@ -55,7 +55,10 @@ export function CommitInspection({
   const input = isCommitInput(feature?.input) ? feature.input : undefined;
   const oid = commitInputOid(input);
   const inspection = useCommitInspection(scope, oid, active);
-  useSignatureCheck(scope, "commit", active ? oid : undefined);
+  const signature = useSignatureCheck(
+    oid === undefined ? undefined : { ...scope, kind: "commit", object: oid },
+    active,
+  );
   useEffect(() => {
     void loadCommitDiff();
   }, []);
@@ -98,7 +101,11 @@ export function CommitInspection({
       />
       {details ? (
         <>
-          <CommitMetadata key={details.oid} details={details} />
+          <CommitMetadata
+            key={details.oid}
+            details={details}
+            signature={signature}
+          />
           {details.truncated ? (
             <p role="status" className="p-3 text-meta text-muted-foreground">
               The changed-file list is too large to show in full.

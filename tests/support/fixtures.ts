@@ -59,6 +59,7 @@ import type {
   WorktreeChanged,
   WorktreeChanges,
 } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
+import type { SignatureCheck } from "#contracts/signature-verification/signature-verification.contract.ts";
 import type {
   GitHostKind,
   GitHostStatus,
@@ -705,4 +706,11 @@ export function signingKey(key: Partial<SigningKey> = {}): SigningKey {
     label: "id_ed25519",
     ...key,
   };
+}
+
+export function verifiedSignature(
+  signer = "Ana Pop",
+  key = "SHA256:aFbW+AMOCtKlhfHTnE0UV4Ra0aQIWfa6u3japROpK2c",
+): SignatureCheck {
+  return { _tag: "Verified", signer, key };
 }

@@ -41,7 +41,13 @@ export function comparisonFeature(
 
 export async function compareRevisions(
   git: GitCommandRunner,
-  { repositoryId, worktreePath, from, to }: CompareRevisions,
+  {
+    repositoryId,
+    worktreePath,
+    from,
+    to,
+    commits: listed = true,
+  }: CompareRevisions,
 ): Promise<Comparison> {
   const [fromOid, toOid] = await Promise.all([
     resolve(git, worktreePath, from),
@@ -50,7 +56,7 @@ export async function compareRevisions(
   const base = await mergeBase(git, worktreePath, fromOid, toOid);
   const [files, commits] = await Promise.all([
     readCommitFiles(git, { repositoryId, worktreePath, oid: toOid }, base),
-    readCommits(git, worktreePath, fromOid, toOid),
+    listed ? readCommits(git, worktreePath, fromOid, toOid) : [],
   ]);
   return {
     from: fromOid,
