@@ -710,6 +710,10 @@ export function signingKey(key: Partial<SigningKey> = {}): SigningKey {
 
 const signatureKey = "SHA256:aFbW+AMOCtKlhfHTnE0UV4Ra0aQIWfa6u3japROpK2c";
 
+export function unsignedSignature(): SignatureCheck {
+  return { _tag: "Unsigned" };
+}
+
 export function verifiedSignature(
   signer = "Ana Pop",
   key = signatureKey,

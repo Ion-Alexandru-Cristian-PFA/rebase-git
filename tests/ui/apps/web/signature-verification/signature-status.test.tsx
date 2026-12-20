@@ -3,6 +3,7 @@ import { userEvent } from "vite-plus/test/browser";
 import {
   commitInspection,
   unknownKeySignature,
+  unsignedSignature,
   verifiedSignature,
 } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
@@ -43,7 +44,7 @@ describe("signature status", () => {
   it("shows nothing for unsigned commits or a check still running", async () => {
     const screen = await render(
       <>
-        {[{ _tag: "Unsigned" } as const, undefined, verifiedSignature()].map(
+        {[unsignedSignature(), undefined, verifiedSignature()].map(
           (signature, index) => (
             <CommitMetadata
               key={String(index)}

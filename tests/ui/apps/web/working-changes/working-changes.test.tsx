@@ -633,6 +633,7 @@ describe("working changes", () => {
     f.emitChange();
     await expect.poll(f.reads).toBeGreaterThan(beforeChange);
     const beforeFocus = f.reads();
+    window.dispatchEvent(new Event("blur"));
     window.dispatchEvent(new Event("focus"));
     await expect.poll(f.reads).toBeGreaterThan(beforeFocus);
   });

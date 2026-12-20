@@ -289,11 +289,23 @@ export function createEnvironmentQueryClient() {
 
 function listenForWindowFocus(onFocus: () => void) {
   if (typeof window === "undefined") return undefined;
-  const listener = () => onFocus();
-  window.addEventListener("visibilitychange", listener);
-  window.addEventListener("focus", listener);
+  let away = false;
+  const leave = () => {
+    away = true;
+  };
+  const back = () => {
+    if (document.visibilityState === "hidden") away = true;
+    else if (away) {
+      away = false;
+      onFocus();
+    }
+  };
+  window.addEventListener("blur", leave);
+  window.addEventListener("visibilitychange", back);
+  window.addEventListener("focus", back);
   return () => {
-    window.removeEventListener("visibilitychange", listener);
-    window.removeEventListener("focus", listener);
+    window.removeEventListener("blur", leave);
+    window.removeEventListener("visibilitychange", back);
+    window.removeEventListener("focus", back);
   };
 }

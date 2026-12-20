@@ -77,7 +77,7 @@ describe("environment change invalidation", () => {
           responses.push(resolve);
         }),
     );
-    createEnvironmentInvalidation(queryClient);
+    const invalidation = createEnvironmentInvalidation(queryClient);
     const observer = new QueryObserver(queryClient, {
       queryKey: ["signature", "one"],
       queryFn: read,
@@ -86,6 +86,7 @@ describe("environment change invalidation", () => {
     const stopObserving = observer.subscribe(() => {});
     onTestFinished(() => {
       stopObserving();
+      invalidation.close();
       focusManager.setFocused(undefined);
     });
     await expect.poll(() => read).toHaveBeenCalledOnce();

@@ -15,7 +15,7 @@ export interface EnvironmentInvalidation {
 
 export function createEnvironmentInvalidation(
   queryClient: QueryClient,
-): EnvironmentInvalidation {
+): EnvironmentInvalidation & { readonly close: () => void } {
   const cache = queryClient.getQueryCache();
   const changedWhileFetching = new WeakSet<Query>();
   cache.subscribe(({ query }) => {
@@ -34,7 +34,7 @@ export function createEnvironmentInvalidation(
       changedWhileFetching.add(query);
     void queryClient.invalidateQueries({ predicate }, { cancelRefetch: false });
   };
-  focusManager.subscribe((focused) => {
+  const stopFocus = focusManager.subscribe((focused) => {
     if (focused) invalidate((query) => query.meta?.changes === "focus");
   });
   return {
@@ -42,6 +42,7 @@ export function createEnvironmentInvalidation(
       invalidate((query) =>
         invalidatedByChange(query.meta, repositoryIds, kind),
       ),
+    close: stopFocus,
   };
 }
 

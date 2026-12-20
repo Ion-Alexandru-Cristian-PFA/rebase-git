@@ -32,6 +32,7 @@ import {
   repositoryScope,
   uncheckedSignature,
   unknownKeySignature,
+  unsignedSignature,
   verifiedSignature,
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
@@ -109,14 +110,20 @@ async function fixture(
   const restores: RestoreFiles[] = [];
   const previews: PreviewRestore[] = [];
   const verified: string[] = [];
-  const signatures = new Map<string, SignatureCheck>();
+  const signatures = new Map<
+    string,
+    SignatureCheck | Promise<SignatureCheck>
+  >();
   const overwrites: RestoreOverwrites[] = [];
   const requests = fakeRequests(
     respond(CommitInspectionApi.inspect, (command) => client.inspect(command)),
-    respond(SignatureVerificationApi.verify, ({ object }): SignatureCheck => {
-      verified.push(object);
-      return signatures.get(object) ?? { _tag: "Unsigned" };
-    }),
+    respond(
+      SignatureVerificationApi.verify,
+      ({ object }): SignatureCheck | Promise<SignatureCheck> => {
+        verified.push(object);
+        return signatures.get(object) ?? unsignedSignature();
+      },
+    ),
     respond(CommitInspectionApi.inspectDiff, (command) => client.diff(command)),
     respond(CommitInspectionApi.previewRestore, (command) => {
       previews.push(command);
@@ -200,22 +207,31 @@ async function fixture(
 }
 
 describe("commit inspection", () => {
-  it("checks the signature once, while the commit is still being read", async () => {
-    let answer = () => {};
-    const answered = new Promise<void>((resolve) => {
-      answer = resolve;
+  it("reads the commit and checks its signature at the same time, once", async () => {
+    let answerInspect = () => {};
+    const inspectAnswered = new Promise<void>((resolve) => {
+      answerInspect = resolve;
     });
-    const { screen, grid, verified, signatures } = await fixture({
+    let answerVerify = () => {};
+    const verifyAnswered = new Promise<void>((resolve) => {
+      answerVerify = resolve;
+    });
+    const { screen, grid, client, verified, signatures } = await fixture({
       inspect: async (command) => {
-        await answered;
+        await inspectAnswered;
         return details(command.oid, command.parentOid);
       },
     });
-    signatures.set(historyOid(0), verifiedSignature());
+    signatures.set(
+      historyOid(0),
+      verifyAnswered.then(() => verifiedSignature()),
+    );
     await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
 
     await expect.poll(() => verified).toEqual([historyOid(0)]);
-    answer();
+    await expect.poll(() => client.inspect.mock.calls.length).toBe(1);
+    answerInspect();
+    answerVerify();
     await expect
       .element(screen.getByRole("button", { name: "Signature: Verified" }))
       .toBeVisible();
@@ -276,6 +292,8 @@ describe("commit inspection", () => {
     expect(verified).toEqual([historyOid(0), historyOid(1)]);
 
     signatures.set(historyOid(1), unknownKeySignature("KeyMissing"));
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("visibilitychange"));
     window.dispatchEvent(new Event("focus"));
     await expect.poll(() => verified).toHaveLength(3);
     await open(1);
