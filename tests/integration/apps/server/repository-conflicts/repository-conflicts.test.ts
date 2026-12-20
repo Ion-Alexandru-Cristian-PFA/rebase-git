@@ -134,6 +134,7 @@ describe("repository conflicts", () => {
     const document = await f.document("two.txt");
     const added = await f.document("added.txt");
 
+    expect(await f.file("two.txt")).toEqual(document.file);
     expect(document.file.openRegions).toBe(2);
     expect(document.excerpts.map(({ line }) => line)).toEqual([19_999]);
     expect(document.excerpts[0]?.text).toBe(

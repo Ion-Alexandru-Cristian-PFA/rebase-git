@@ -81,45 +81,92 @@ function lineStarts(content: Buffer) {
   return starts;
 }
 
+export async function conflictRegions(
+  chunks: AsyncIterable<Buffer>,
+  markerSize: number,
+) {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const scanner = blockScanner(markerSize);
+  const kept = markerSize + 2;
+  let head: Buffer = Buffer.alloc(0);
+  let line = 0;
+  for await (const chunk of chunks) {
+    if (chunk.includes(0) || !decodes(decoder, chunk)) return null;
+    let from = 0;
+    for (
+      let at = chunk.indexOf(newline);
+      at !== -1;
+      at = chunk.indexOf(newline, from)
+    ) {
+      scanner.line(lineHead(head, chunk.subarray(from, at), kept), line++);
+      head = Buffer.alloc(0);
+      from = at + 1;
+    }
+    head = lineHead(head, chunk.subarray(from), kept);
+  }
+  if (!decodes(decoder)) return null;
+  if (head.length > 0) scanner.line(head, line);
+  return scanner.blocks.length;
+}
+
 function conflictBlocks(
   content: Buffer,
   starts: readonly number[],
   size: number,
 ) {
+  const scanner = blockScanner(size);
+  for (let line = 0; line + 1 < starts.length; line++)
+    scanner.line(
+      content.subarray(starts[line] ?? 0, starts[line + 1] ?? 0),
+      line,
+    );
+  return scanner.blocks;
+}
+
+function blockScanner(size: number) {
   const blocks: ConflictBlock[] = [];
   let section: "outside" | "current" | "base" | "incoming" = "outside";
   let start = 0;
-  for (let line = 0; line + 1 < starts.length; line++) {
-    const from = starts[line] ?? 0;
-    const to = starts[line + 1] ?? from;
-    if (!markerBytes.has(content[from] ?? 0)) continue;
-    const is = (marker: number) => isMarker(content, from, to, marker, size);
-    if (is(open)) {
-      section = "current";
-      start = line;
-    } else if (section === "current" && is(base)) section = "base";
-    else if ((section === "current" || section === "base") && is(separator))
-      section = "incoming";
-    else if (section === "incoming" && is(close)) {
-      blocks.push({ start, end: line });
-      section = "outside";
-    }
-  }
-  return blocks;
+  return {
+    blocks,
+    line: (bytes: Buffer, line: number) => {
+      if (!markerBytes.has(bytes[0] ?? 0)) return;
+      const is = (marker: number) => isMarker(bytes, marker, size);
+      if (is(open)) {
+        section = "current";
+        start = line;
+      } else if (section === "current" && is(base)) section = "base";
+      else if ((section === "current" || section === "base") && is(separator))
+        section = "incoming";
+      else if (section === "incoming" && is(close)) {
+        blocks.push({ start, end: line });
+        section = "outside";
+      }
+    },
+  };
 }
 
-function isMarker(
-  content: Buffer,
-  from: number,
-  to: number,
-  marker: number,
-  size: number,
-) {
-  let end = to;
-  if (end > from && content[end - 1] === newline) end--;
-  if (end > from && content[end - 1] === carriageReturn) end--;
-  if (end - from < size) return false;
-  for (let index = from; index < from + size; index++)
-    if (content[index] !== marker) return false;
-  return end - from === size || content[from + size] === space;
+function isMarker(line: Buffer, marker: number, size: number) {
+  let end = line.length;
+  if (end > 0 && line[end - 1] === newline) end--;
+  if (end > 0 && line[end - 1] === carriageReturn) end--;
+  if (end < size) return false;
+  for (let index = 0; index < size; index++)
+    if (line[index] !== marker) return false;
+  return end === size || line[size] === space;
+}
+
+function lineHead(head: Buffer, part: Buffer, kept: number) {
+  return head.length >= kept
+    ? head
+    : Buffer.concat([head, part.subarray(0, kept - head.length)]);
+}
+
+function decodes(decoder: TextDecoder, chunk?: Buffer) {
+  try {
+    decoder.decode(chunk, { stream: chunk !== undefined });
+    return true;
+  } catch {
+    return false;
+  }
 }

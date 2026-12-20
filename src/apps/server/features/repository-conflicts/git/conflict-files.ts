@@ -1,3 +1,4 @@
+import { createReadStream } from "node:fs";
 import { open } from "node:fs/promises";
 import type {
   ConflictFailure,
@@ -18,6 +19,7 @@ import {
 } from "#server/features/repository-changes/git/change-files.ts";
 import {
   type ConflictText,
+  conflictRegions,
   conflictText,
 } from "#server/features/repository-conflicts/git/conflict-text.ts";
 import { binary } from "#server/repository/comparison/build-change-diff.ts";
@@ -90,16 +92,32 @@ export async function readUnmergedEntries(
   );
 }
 
-export async function readConflictSnapshots(
+export async function readConflictFiles(
   git: GitCommandRunner,
   directory: string,
   entries: ReadonlyMap<string, readonly StageEntry[]>,
 ) {
   if (entries.size === 0) return [];
   const sources = await readSnapshotSources(git, directory, entries);
-  return mapConcurrently([...entries], ([path, stages]) =>
-    readConflictSnapshot(directory, path, stages, sources),
-  );
+  return mapConcurrently([...entries], async ([path, stages]) => {
+    const worktree = await worktreeFile(directory, path);
+    if (!readsWholeFile(worktree))
+      return conflictSnapshot(path, stages, worktree, sources).file;
+    const target = await safeChangePath(directory, path);
+    const regions = await changeIo(() =>
+      conflictRegions(
+        createReadStream(target, { highWaterMark: 65_536 }),
+        markerSizeOf(path, sources),
+      ),
+    );
+    return conflictFile(
+      path,
+      stages,
+      worktree.identity,
+      regions ?? 0,
+      sources.blobs,
+    );
+  });
 }
 
 export async function requireConflict(
@@ -198,8 +216,7 @@ async function readConflictWorktree(
   path: string,
 ): Promise<RepositoryFileContent> {
   const worktree = await worktreeFile(directory, path);
-  if (worktree.content !== null || worktree.mode === gitlink) return worktree;
-  if (worktree.identity === "missing") return worktree;
+  if (!readsWholeFile(worktree)) return worktree;
   const target = await safeChangePath(directory, path);
   const content = await changeIo(async () => {
     const file = await open(target, "r");
@@ -216,46 +233,71 @@ async function readConflictWorktree(
   return { ...worktree, content };
 }
 
+function readsWholeFile(worktree: RepositoryFileContent) {
+  return (
+    worktree.content === null &&
+    worktree.mode !== gitlink &&
+    worktree.identity !== "missing"
+  );
+}
+
+function markerSizeOf(path: string, { markerSizes }: SnapshotSources) {
+  return markerSizes.get(path) ?? defaultMarkerSize;
+}
+
 function conflictSnapshot(
   path: string,
   stages: readonly StageEntry[],
   worktree: RepositoryFileContent,
-  { blobs, markerSizes }: SnapshotSources,
+  sources: SnapshotSources,
 ): ConflictSnapshot {
-  const markerSize = markerSizes.get(path) ?? defaultMarkerSize;
-  const kind =
-    kinds[stages.map((stage) => stage.side).join(",")] ?? "both-modified";
   const text =
     worktree.content !== null &&
     worktree.mode !== symlink &&
     !binary(worktree.content)
-      ? conflictText(worktree.content, markerSize)
+      ? conflictText(worktree.content, markerSizeOf(path, sources))
       : null;
   return {
     stages,
     worktree,
     text,
-    file: {
+    file: conflictFile(
       path,
-      revision: fingerprint(
-        path,
-        stages
-          .map((stage) => `${stage.side}:${stage.mode}:${stage.oid}`)
-          .join(),
-        worktree.identity,
-      ),
-      kind,
-      stages: stages.map((stage) => {
-        const blob = blobs.get(stage.oid);
-        return {
-          side: stage.side,
-          bytes: blob?.bytes ?? 0,
-          binary: binary(blob?.content ?? null),
-        };
-      }),
-      openRegions: text?.blocks.length ?? 0,
-      choices: wholeFileChoices(stages, kind),
-    },
+      stages,
+      worktree.identity,
+      text?.blocks.length ?? 0,
+      sources.blobs,
+    ),
+  };
+}
+
+function conflictFile(
+  path: string,
+  stages: readonly StageEntry[],
+  identity: string,
+  openRegions: number,
+  blobs: ReadonlyMap<string, GitBlob>,
+): ConflictFile {
+  const kind =
+    kinds[stages.map((stage) => stage.side).join(",")] ?? "both-modified";
+  return {
+    path,
+    revision: fingerprint(
+      path,
+      stages.map((stage) => `${stage.side}:${stage.mode}:${stage.oid}`).join(),
+      identity,
+    ),
+    kind,
+    stages: stages.map((stage) => {
+      const blob = blobs.get(stage.oid);
+      return {
+        side: stage.side,
+        bytes: blob?.bytes ?? 0,
+        binary: binary(blob?.content ?? null),
+      };
+    }),
+    openRegions,
+    choices: wholeFileChoices(stages, kind),
   };
 }
 
