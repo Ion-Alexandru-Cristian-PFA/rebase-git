@@ -47,10 +47,13 @@ describe("history replica in browser storage", () => {
   it("announces a long initial synchronization sparingly and finds commits between announcements", async () => {
     const f = fixture();
     const scope = historyScope([historyOid(0)]);
+    let shownBeforeFind: number | undefined;
     let found: unknown;
     f.afterUpdate(async (index) => {
       if (index === 34) await f.replica.oids(scope, 0, 1);
-      if (index === 42) found = await f.replica.find(scope, historyOid(20_000));
+      if (index !== 42) return;
+      shownBeforeFind = f.snapshot().commitCount;
+      found = await f.replica.find(scope, historyOid(20_000));
     });
 
     await f.synchronize(tips([historyOid(0)]), linearHistory(48 * 512));
@@ -60,6 +63,7 @@ describe("history replica in browser storage", () => {
         .filter(({ synchronization }) => synchronization === "syncing")
         .map(({ commitCount }) => commitCount),
     ).toEqual([0, 0, 512, 4_608, 8_704, 12_800, 16_896, 20_992, 24_576]);
+    expect(shownBeforeFind).toBe(16_896);
     expect(found).toEqual({ index: 20_000, expanded: [] });
     expect(f.snapshot()).toMatchObject({
       synchronization: "complete",
