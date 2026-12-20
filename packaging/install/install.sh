@@ -35,11 +35,13 @@ if [ -z "$version" ]; then
       version="${latest##*/tag/v}"
       ;;
     nightly)
-      registry=https://registry.npmjs.org/-/package/rebase-git
-      tags="$(curl -fsSL "${REBASE_RELEASE_BASE_URL:-$registry}/dist-tags")" ||
-        fail "could not find the latest nightly."
-      version="$(printf '%s\n' "$tags" | sed -n 's/.*"nightly"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
-      case "$version" in *-nightly.*) ;; *) fail "could not find the latest nightly." ;; esac
+      api=https://api.github.com/repos/Ion-Alexandru-Cristian-PFA/rebase-git/releases
+      if [ -n "${REBASE_RELEASE_BASE_URL:-}" ]; then api="$releases/releases"; fi
+      entries="$(curl -fsSL "$api?per_page=20")" || fail "could not list releases."
+      version="$(printf '%s' "$entries" |
+        grep -o '"tag_name":[[:space:]]*"v[0-9]*\.[0-9]*\.[0-9]*-nightly\.[0-9]*\.[0-9]*"' |
+        head -n 1 | sed 's/.*"v\([^"]*\)"$/\1/')"
+      [ -n "$version" ] || fail "could not find the latest nightly."
       ;;
     *) fail "REBASE_CHANNEL must be stable or nightly." ;;
   esac

@@ -108,26 +108,79 @@ function startDownload(system: DesktopSystem | null) {
   });
 }
 
-function startCopy(button: HTMLButtonElement) {
-  const text = button.querySelector("code");
-  if (!text?.textContent) throw new Error("Missing command");
-  const command = text.textContent;
-  const label = `Copy ${command}`;
-  button.setAttribute("aria-label", label);
+function startCommands(panelId: string, initial: string) {
+  const panel = required<HTMLElement>(`#${panelId}`);
+  const tabs = [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      `[aria-controls="${panelId}"]`,
+    ),
+  ];
+  const button = panel.querySelector("button");
+  const code = panel.querySelector("code");
+  const hint = panel.querySelector("p");
+  if (!button || !code) throw new Error("Missing command");
   button.append(
     required<HTMLTemplateElement>("#copy-icons").content.cloneNode(true),
   );
+
   const reset = () => {
     delete button.dataset.copied;
-    button.setAttribute("aria-label", label);
+    button.setAttribute("aria-label", `Copy ${code.textContent}`);
   };
+  const select = (tab: HTMLButtonElement) => {
+    for (const item of tabs) {
+      item.setAttribute("aria-selected", String(item === tab));
+      item.tabIndex = item === tab ? 0 : -1;
+    }
+    panel.setAttribute("aria-labelledby", tab.id);
+    const command = tab.dataset.command ?? "";
+    if (hint) {
+      code.textContent = command;
+      hint.textContent = tab.dataset.hint ?? "";
+    } else {
+      const path = command.indexOf("/install.");
+      const domain = document.createElement("span");
+      domain.textContent = command.slice(0, path);
+      code.replaceChildren(
+        domain,
+        document.createElement("wbr"),
+        command.slice(path),
+      );
+      for (const prompt of document.querySelectorAll("[data-prompt]")) {
+        prompt.textContent = tab.id === "windows" ? "PS>" : "$";
+      }
+    }
+    reset();
+  };
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => select(tab));
+    tab.addEventListener("keydown", (event) => {
+      const moves: Record<string, number> = {
+        ArrowRight: (index + 1) % tabs.length,
+        ArrowLeft: index - 1,
+        Home: 0,
+        End: -1,
+      };
+      const target = moves[event.key];
+      if (target === undefined) return;
+      event.preventDefault();
+      const next = tabs.at(target);
+      if (next) {
+        next.focus();
+        select(next);
+      }
+    });
+    if (tab.id === initial) select(tab);
+  });
   button.addEventListener("click", async () => {
+    const command = code.textContent;
     try {
       await navigator.clipboard.writeText(command);
+      if (command !== code.textContent) return;
       button.dataset.copied = "";
       button.setAttribute("aria-label", "Copied");
     } catch {
-      getSelection()?.selectAllChildren(text);
+      getSelection()?.selectAllChildren(code);
     }
   });
   button.addEventListener("pointerleave", reset);
@@ -136,9 +189,5 @@ function startCopy(button: HTMLButtonElement) {
 
 const system = detectSystem();
 startDownload(system);
-if (system === "windows") {
-  required("[data-prompt]").textContent = "PS>";
-  required("[data-install]").textContent =
-    "irm https://rebase-git.com/install.ps1 | iex";
-}
-document.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach(startCopy);
+startCommands("installer", system === "windows" ? "windows" : "unix");
+startCommands("command", "local");

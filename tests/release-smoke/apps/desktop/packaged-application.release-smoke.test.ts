@@ -59,6 +59,7 @@ packagedTest(
     ) as {
       readonly version: string;
     };
+    const version = process.env.RELEASE_VERSION ?? packageMetadata.version;
     const context = application.browser?.contexts()[0];
     if (context === undefined) {
       throw new Error("The packaged application did not create a context.");
@@ -79,7 +80,7 @@ packagedTest(
       env,
       cwd: application.home,
     });
-    expect(stdout).toContain(`Rebase ${packageMetadata.version} is running.`);
+    expect(stdout).toContain(`Rebase ${version} is running.`);
     const { stdout: opened } = await execFileAsync(command, args, {
       env,
       cwd: application.home,
@@ -100,9 +101,7 @@ packagedTest(
     await expect(
       window.getByRole("heading", { level: 1, name: "General" }),
     ).toBeVisible();
-    await expect(
-      window.getByText(packageMetadata.version, { exact: true }),
-    ).toBeVisible();
+    await expect(window.getByText(version, { exact: true })).toBeVisible();
     await window.getByRole("button", { name: "View diagnostics" }).click();
     await expect(
       window.getByText("Process monitor", { exact: true }),

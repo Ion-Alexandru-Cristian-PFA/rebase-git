@@ -117,15 +117,8 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           working-directory: workspace șț
-      - name: Pack npm package
-        run: |
-          mkdir package-artifact
-          npm pack --pack-destination package-artifact
-      - name: Smoke-test clean npm installation
-        timeout-minutes: 10
-        run: node tests/package/smoke-packed-package.ts package-artifact
       - name: Build release archive
-        run: pnpm build:archive dist
+        run: pnpm build:archive
       - name: Smoke-test release archive
         timeout-minutes: 10
         run: node tests/package/smoke-archive.ts

@@ -10,6 +10,7 @@ import {
 } from "#server/error-inspection.ts";
 
 const RuntimeMarker = z.object({
+  controlPort: z.int().min(1).max(65535).optional(),
   controlToken: z.string(),
   host: z.string(),
   origin: z.string(),

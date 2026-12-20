@@ -24,6 +24,11 @@ export type StopResult =
   | { readonly state: "not-running" }
   | { readonly state: "stopped" | "desktop"; readonly marker: RuntimeMarker };
 
+export interface ServerAddress {
+  readonly host?: string;
+  readonly port?: number;
+}
+
 export interface ServerLaunch {
   readonly command: string;
   readonly arguments: readonly string[];
@@ -47,16 +52,25 @@ export function browserOrigin(marker: RuntimeMarker) {
 export async function findRunningServer(home: string) {
   const marker = await readRuntimeMarker(markerPath(home));
   if (marker === undefined || !isProcessAlive(marker.pid)) return undefined;
-  return (await answers(marker.origin)) ? marker : undefined;
+  return (await answers(controlOrigin(marker))) ? marker : undefined;
 }
 
 export async function openServer(
   home: string,
   launch: ServerLaunch,
   request: LocalPairingRequest,
+  address: ServerAddress = {},
 ): Promise<ServerReady> {
   const marker =
-    (await findRunningServer(home)) ?? (await startServer(home, launch));
+    (await findRunningServer(home)) ??
+    (await startServer(home, launch, address));
+  if (
+    (address.host !== undefined && address.host !== marker.host) ||
+    (address.port !== undefined && address.port !== marker.port)
+  )
+    throw new Error(
+      `Rebase is already listening at ${browserOrigin(marker)}. Run rebase stop before changing the host or port.`,
+    );
   requireCompatible(marker);
   const response = await controlRequest(
     marker,
@@ -76,14 +90,21 @@ function requireCompatible(marker: RuntimeMarker) {
     );
 }
 
-export async function startServer(home: string, launch: ServerLaunch) {
+export async function startServer(
+  home: string,
+  launch: ServerLaunch,
+  address: ServerAddress,
+) {
+  const args = [...launch.arguments, "serve"];
+  if (address.host) args.push("--host", address.host);
+  if (address.port) args.push("--port", String(address.port));
   const deadline = Date.now() + startDeadlineMilliseconds;
   const logPath = serverLogPath(home);
   await mkdir(dirname(logPath), { recursive: true });
   const log = await open(logPath, "a", 0o600);
   try {
     await untilReady(
-      spawn(launch.command, [...launch.arguments, "serve"], {
+      spawn(launch.command, args, {
         cwd: home,
         detached: true,
         env: { ...process.env, ...launch.env },
@@ -126,19 +147,26 @@ export async function stopServer(
   return { state: "stopped", marker };
 }
 
+function controlOrigin(marker: RuntimeMarker) {
+  return marker.controlPort === undefined
+    ? marker.origin
+    : `http://127.0.0.1:${marker.controlPort}`;
+}
+
 function controlRequest(
   marker: RuntimeMarker,
   path: string,
   request?: LocalPairingRequest,
 ) {
   if (
+    marker.controlPort === undefined &&
     marker.origin !== `http://127.0.0.1:${marker.port}` &&
     marker.origin !== `http://[::1]:${marker.port}`
   )
     throw new Error(
       `Rebase (PID ${marker.pid}) is listening on ${marker.host}. Stop it in its terminal before opening a local server.`,
     );
-  return fetch(`${marker.origin}${path}`, {
+  return fetch(`${controlOrigin(marker)}${path}`, {
     ...(request && { body: JSON.stringify(request) }),
     redirect: "error",
     headers: { authorization: `Bearer ${marker.controlToken}` },

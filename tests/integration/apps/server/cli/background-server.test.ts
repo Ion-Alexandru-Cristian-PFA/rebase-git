@@ -3,6 +3,8 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import { environmentShutdownPath } from "#contracts/environment-authorization/environment-authorization.contract.ts";
+import { readRuntimeMarker } from "#server/app/runtime/runtime-marker.ts";
 import { startEnvironmentServer } from "#server/app/server/serve-environment.ts";
 import { exchangePairing } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
@@ -48,6 +50,42 @@ describe("rebase", () => {
       stdout: `Stopped Rebase (PID ${pid}).\n`,
     });
     await expect(runCli(home, ["status"])).resolves.toMatchObject({ code: 1 });
+  });
+
+  it("pairs through the advertised address while keeping control on a separate local port", async () => {
+    const home = await mkdtemp(join(tmpdir(), "rebase remote "));
+    homes.add(home);
+    const started = await runCli(home, [
+      "open",
+      "--host",
+      "::1",
+      "--no-browser",
+    ]);
+    expect(started.code, started.stderr).toBe(0);
+    const first = pairingUrl(started.stdout);
+    const { origin, hostname } = new URL(first);
+    expect(hostname).toBe("[::1]");
+    const marker = await readRuntimeMarker(
+      join(home, ".rebase", "runtime", "runtime.json"),
+    );
+    const response = await fetch(origin + environmentShutdownPath, {
+      method: "POST",
+      headers: { authorization: `Bearer ${marker?.controlToken}` },
+    });
+    expect(response.status).toBe(404);
+
+    const blocked = await runCli(home, ["open", "--host", "127.0.0.1"]);
+    expect(blocked.code).toBe(1);
+    expect(blocked.stderr).toContain("rebase stop");
+    const fresh = pairingUrl(
+      (await runCli(home, ["open", "--no-browser"])).stdout,
+    );
+    expect(fresh).not.toBe(first);
+    expect(new URL(fresh).origin).toBe(origin);
+    await expect(exchangePairing(origin, fresh, "CLI")).resolves.toMatchObject({
+      type: "bearer",
+    });
+    expect((await runCli(home, ["stop"])).code).toBe(0);
   });
 
   it("refuses a live incompatible server until an explicit stop", async () => {
@@ -112,7 +150,7 @@ describe("rebase", () => {
 
 function pairingUrl(stdout: string) {
   const url = stdout.match(
-    /^Pairing URL: (http:\/\/localhost:\d+\/pair#\S+)$/m,
+    /^Pairing URL: (http:\/\/(?:localhost|\[::1\]):\d+\/pair#\S+)$/m,
   )?.[1];
   if (url === undefined) throw new Error(`No pairing URL in:\n${stdout}`);
   return url;

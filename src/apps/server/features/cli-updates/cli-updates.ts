@@ -44,16 +44,19 @@ export async function latestVersion(current: string, request?: AbortSignal) {
   const timeout = AbortSignal.timeout(30_000);
   const signal = request ? AbortSignal.any([request, timeout]) : timeout;
   if (current.includes("-nightly.")) {
-    const url = process.env.REBASE_RELEASE_BASE_URL
-      ? `${releasesUrl()}/dist-tags`
-      : "https://registry.npmjs.org/-/package/rebase-git/dist-tags";
-    const response = await fetch(url, { signal });
-    if (response.ok) {
-      const { nightly } = z
-        .object({ nightly: z.string() })
-        .parse(await response.json());
-      if (valid(nightly) && nightly.includes("-nightly.")) return nightly;
-    }
+    const api = process.env.REBASE_RELEASE_BASE_URL
+      ? `${releasesUrl()}/releases`
+      : "https://api.github.com/repos/Ion-Alexandru-Cristian-PFA/rebase-git/releases";
+    const response = await fetch(`${api}?per_page=20`, { signal });
+    if (!response.ok)
+      throw new Error(`Could not list releases: HTTP ${response.status}.`);
+    const nightly = z
+      .array(z.object({ tag_name: z.string() }))
+      .parse(await response.json())
+      .find(({ tag_name }) =>
+        /^v\d+\.\d+\.\d+-nightly\.\d+\.\d+$/.test(tag_name),
+      );
+    if (nightly) return nightly.tag_name.slice(1);
     throw new Error("Could not find the latest nightly.");
   }
   const response = await fetch(`${releasesUrl()}/latest`, {

@@ -1,5 +1,6 @@
 {
   "name": "rebase-git",
+  "private": true,
   "version": "0.0.9",
   "description": "A fast local Git client for the browser and desktop.",
   "author": "Alexandru Ion <ionalexandru99@users.noreply.github.com>",
@@ -9,9 +10,6 @@
     "url": "git+https://github.com/Ion-Alexandru-Cristian-PFA/rebase-git.git"
   },
   "homepage": "https://github.com/Ion-Alexandru-Cristian-PFA/rebase-git#readme",
-  "bugs": {
-    "url": "https://github.com/Ion-Alexandru-Cristian-PFA/rebase-git/issues"
-  },
   "type": "module",
   "imports": {
     "#contracts/*": "./src/contracts/*",
@@ -22,26 +20,13 @@
     "#tests-support/*": "./tests/support/*",
     "#tests-performance/*": "./tests/performance/*"
   },
-  "bin": {
-    "rebase": "./dist/cli.js",
-    "rebase-git": "./dist/cli.js"
-  },
-  "files": [
-    "dist",
-    "LICENSE",
-    "README.md"
-  ],
   "packageManager": "pnpm@11.22.0",
   "engines": {
     "node": ">=22.18.0 <23.0.0 || >=24.0.0 <25.0.0"
   },
-  "publishConfig": {
-    "access": "public"
-  },
   "scripts": {
     "build": "pnpm build:desktop-package",
     "build:desktop-package": "node packaging/build-desktop.ts",
-    "build:package": "node packaging/build.ts",
     "build:archive": "node packaging/build-archive.ts",
     "build:site": "vp build src/apps/site",
     "build:process-monitor": "node packaging/build-process-monitor.ts",
@@ -73,7 +58,6 @@
     "validate:browser": "pnpm test:integration:browser && pnpm test:ui",
     "validate:quality": "pnpm check && pnpm check:process-monitor && pnpm typecheck && pnpm test:unit && pnpm test:process-monitor && pnpm build",
     "validate:release": "pnpm exec install-electron && pnpm build:desktop-package && pnpm package:desktop && pnpm test:release-smoke:built",
-    "prepack": "pnpm build:package",
     "check:architecture": "vp lint --tsconfig tests/tsconfig.json ."
   },
   "devDependencies": {

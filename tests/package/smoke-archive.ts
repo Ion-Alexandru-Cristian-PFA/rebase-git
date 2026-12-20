@@ -17,9 +17,10 @@ interface CommandOutput {
 }
 
 const windows = process.platform === "win32";
-const { version } = JSON.parse(await readFile("package.json", "utf8")) as {
+const packageMetadata = JSON.parse(await readFile("package.json", "utf8")) as {
   readonly version: string;
 };
+const version = process.env.RELEASE_VERSION ?? packageMetadata.version;
 const stable = inc(version, "patch") ?? "";
 const nightly = `${inc(stable, "patch")}-nightly.20261201.1`;
 const updateVersion = version.includes("-nightly.") ? nightly : stable;
@@ -74,13 +75,22 @@ try {
     "launcher after failed update",
   );
 
-  const opened = await rebase([]);
-  expectOutput(opened, 0, "Pairing URL: http://localhost:");
-  const origin = opened.stdout.match(/^Listening URL: (\S+)$/m)?.[1];
+  const port = new URL(release.url).port;
+  const origin = `http://[::1]:${port}`;
+  const opened = await rebase([
+    "open",
+    "--host",
+    "::1",
+    "--port",
+    port,
+    "--no-browser",
+  ]);
+  expectOutput(opened, 0, `Pairing URL: ${origin}/pair#`);
   const entry = await fetch(`${origin}/pair`);
   expect(entry.status, 200, "browser entry status");
   const started = await rebase(["status"]);
   expectOutput(started, 0, `Rebase ${version} is running.`);
+  expectOutput(started, 0, `URL: ${origin}`);
   expectOutput(await install(version), 0, `Installed Rebase ${version}.`);
   expect(
     processId(await rebase(["status"])),
@@ -90,7 +100,7 @@ try {
 
   const updated = await rebase(["update"]);
   expectOutput(updated, 0, `Updated Rebase to ${updateVersion}.`);
-  expectOutput(updated, 0, "Restarted Rebase at http://localhost:");
+  expectOutput(updated, 0, `Restarted Rebase at ${origin}`);
   expect(
     (await readFile(launcher, "utf8")).includes(updateVersion),
     true,
@@ -103,6 +113,11 @@ try {
   );
   const restarted = await rebase(["status"]);
   expectOutput(restarted, 0, "is running.");
+  expectOutput(
+    await rebase(["open", "--no-browser"]),
+    0,
+    `Pairing URL: ${origin}/pair#`,
+  );
   expect(
     processId(restarted) !== processId(started),
     true,
@@ -210,10 +225,16 @@ async function serveRelease() {
     );
   }
   const server = createServer((request, response) => {
-    if (request.url === "/dist-tags") {
+    if (request.url === "/releases?per_page=20") {
+      const entries = [
+        { tag_name: `v${stable}` },
+        { tag_name: "v1.0.0-beta.1" },
+        { tag_name: `v${nightly}` },
+        { tag_name: "v0.0.1-nightly.20261130.1" },
+      ];
       response
         .writeHead(200, { "content-type": "application/json" })
-        .end(JSON.stringify({ latest: stable, nightly }));
+        .end(JSON.stringify(entries));
       return;
     }
     if (request.url === "/latest") {

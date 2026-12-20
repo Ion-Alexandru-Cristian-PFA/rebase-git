@@ -15,6 +15,7 @@ import { errorMessage, isFileSystemError } from "#server/error-inspection.ts";
 import type { EnvironmentAuthorization } from "#server/features/environment-authorization/environment-authorization.ts";
 
 export interface EnvironmentListener {
+  readonly controlPort: number;
   readonly host: string;
   readonly origin: string;
   readonly port: number;
@@ -42,9 +43,11 @@ export function acquireEnvironmentListener(
   const port = options.port ?? 0;
   return acquireScoped(async (scope) => {
     try {
+      const local = host === loopbackHost;
+      const { control, ...httpOptions } = options;
       const server = createServer(
         { maxHeaderSize: 16_384 },
-        createEnvironmentHttpHandler(options),
+        createEnvironmentHttpHandler(local ? options : httpOptions),
       );
       scope.defer(() => closeServer(server));
       scope.use(
@@ -57,9 +60,23 @@ export function acquireEnvironmentListener(
       );
       await listen(server, host, port);
       const listeningPort = readListeningPort(server);
+      const origin = `http://${formatHostAddress(host)}:${listeningPort}`;
+      let controlPort = listeningPort;
+      if (!local) {
+        const controls = createServer(
+          createEnvironmentHttpHandler({
+            authorization: options.authorization,
+            control: { ...control, pairingOrigin: origin },
+          }),
+        );
+        scope.defer(() => closeServer(controls));
+        await listen(controls, loopbackHost, 0);
+        controlPort = readListeningPort(controls);
+      }
       return {
+        controlPort,
         host,
-        origin: `http://${formatHostAddress(host)}:${listeningPort}`,
+        origin,
         port: listeningPort,
         server,
       } satisfies EnvironmentListener;
