@@ -1,13 +1,18 @@
 import { type FSWatcher, lstatSync, readdirSync, watch } from "node:fs";
-import { join, sep } from "node:path";
-import type { RepositoryWatchHandle } from "#server/adapters/local-git/local-repository-watcher.ts";
+import { join, relative, sep } from "node:path";
+import type { RepositoryChangeKind } from "#contracts/environment-connection/environment-rpc.contract.ts";
+import type {
+  RepositoryWatchHandle,
+  RepositoryWatchListener,
+} from "#server/adapters/local-git/local-repository-watcher.ts";
 
 export function watchGitDirectoryTree(
   root: string,
-  onChange: (path: string | undefined) => void,
-  failed: (detail: string) => void,
+  classify: (path: readonly string[]) => RepositoryChangeKind | undefined,
+  { changed, failed }: RepositoryWatchListener,
 ): RepositoryWatchHandle | undefined {
   const watchers = new Map<string, FSWatcher>();
+  const kindOf = (path: string) => classify(relative(root, path).split(sep));
   const remove = (directory: string) => {
     for (const [path, watcher] of watchers) {
       if (path !== directory && !path.startsWith(`${directory}${sep}`))
@@ -48,16 +53,22 @@ export function watchGitDirectoryTree(
     }
   };
   const attach = (directory: string) => {
-    if (watchers.has(directory)) return;
+    if (watchers.has(directory) || kindOf(directory) === undefined) return;
     let watcher: FSWatcher;
     try {
       watcher = watch(directory, { persistent: false }, (event, name) => {
         if (watchers.get(directory) !== watcher) return;
-        const path = name === null ? undefined : join(directory, name);
-        if (path === undefined) refresh(directory, true);
-        else if (event === "change" && watchers.has(path)) return;
-        else refreshChild(path, event === "rename");
-        onChange(path);
+        if (name === null) {
+          refresh(directory, true);
+          changed("Refs");
+          return;
+        }
+        const path = join(directory, name);
+        const kind = kindOf(path);
+        if (kind === undefined) return;
+        if (event === "change" && watchers.has(path)) return;
+        refreshChild(path, event === "rename");
+        changed(kind);
       });
     } catch (error) {
       reportWatchLimit(error, failed);
