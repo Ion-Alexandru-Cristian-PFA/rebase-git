@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="https://raw.githubusercontent.com/ionalexandru99/rebase-git/main/src/apps/desktop/assets/icon.png" alt="" width="128" height="128">
+  <img src="https://raw.githubusercontent.com/Ion-Alexandru-Cristian-PFA/rebase-git/main/src/apps/desktop/assets/icon.png" alt="" width="128" height="128">
   <h1>Rebase</h1>
   <p><strong>A fast local Git client for macOS, Windows, and Linux.</strong></p>
 </div>
@@ -12,7 +12,7 @@ The project is under active development and is not ready for day-to-day use yet.
 ## Install the desktop app
 
 Install Git 2.35 or newer, then download Rebase from the
-[latest release](https://github.com/ionalexandru99/rebase-git/releases/latest).
+[latest release](https://github.com/Ion-Alexandru-Cristian-PFA/rebase-git/releases/latest).
 
 | System | Download | Install |
 | --- | --- | --- |
@@ -50,7 +50,7 @@ rebase open --host tailscale --no-browser
 You need Node.js 24, pnpm 11.22.0, and Git 2.35 or newer.
 
 ```bash
-git clone https://github.com/ionalexandru99/rebase-git.git
+git clone https://github.com/Ion-Alexandru-Cristian-PFA/rebase-git.git
 cd rebase-git
 corepack enable pnpm
 pnpm install
