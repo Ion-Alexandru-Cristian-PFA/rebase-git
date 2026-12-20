@@ -11,6 +11,7 @@ import type { HistoryScopeQuery } from "#web/features/repository-history/history
 import type {
   HistoryFailure,
   HistoryRow,
+  HistoryRows,
 } from "#web/features/repository-history/history-worker-protocol.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 
@@ -96,16 +97,22 @@ export function useGraphRows({
       : undefined;
     const start = Math.max(0, first - margin);
     const end = last + margin + 1;
+    const missing = missingRows(
+      current?.history === targetHistory && !moved ? current : undefined,
+      start,
+      end,
+    );
     void targetHistory
       .ask({
         _tag: "Rows",
         scope: targetScope,
-        start,
-        end,
+        start: missing.start,
+        end: missing.end,
         ...(pinned === undefined ? {} : { anchor: pinned }),
       })
       .then(
-        (rows) => {
+        (answer) => {
+          const rows = missing.merge(answer);
           inFlight.current = false;
           sequence.current += 1;
           const next = {
@@ -172,6 +179,36 @@ export function useGraphRows({
     retry,
     onRange,
   };
+}
+
+function missingRows(
+  shown: GraphRowsAnswer | undefined,
+  start: number,
+  end: number,
+) {
+  const whole = { start, end, merge: (rows: HistoryRows) => rows };
+  if (shown === undefined) return whole;
+  const shownEnd = shown.start + shown.rows.length;
+  if (start >= shown.start && start < shownEnd && end > shownEnd)
+    return {
+      start: shownEnd,
+      end,
+      merge: (rows: HistoryRows) => ({
+        ...rows,
+        start,
+        rows: [...shown.rows.slice(start - shown.start), ...rows.rows],
+      }),
+    };
+  if (end > shown.start && end <= shownEnd && start < shown.start)
+    return {
+      start,
+      end: shown.start,
+      merge: (rows: HistoryRows) => ({
+        ...rows,
+        rows: [...rows.rows, ...shown.rows.slice(0, end - shown.start)],
+      }),
+    };
+  return whole;
 }
 
 function anchor(

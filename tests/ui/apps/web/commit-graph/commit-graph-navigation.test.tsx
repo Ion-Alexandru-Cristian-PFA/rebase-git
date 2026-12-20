@@ -285,6 +285,36 @@ describe("commit graph navigation", () => {
       .toBeVisible();
   });
 
+  it("reads only the rows a scrolled window lacks", async () => {
+    const reader = historyReader({ commits: history(1_000), status: "ready" });
+    const screen = await renderGraph(reader);
+    const grid = screen.getByRole("grid");
+    await expect
+      .element(grid.getByRole("row", { name: /^Commit 0,/ }))
+      .toBeVisible();
+    const top = lastRows(reader.asked);
+
+    grid.element().scrollTop = 150 * 26;
+    grid.element().dispatchEvent(new Event("scroll"));
+    await expect
+      .element(grid.getByRole("row", { name: /^Commit 150,/ }))
+      .toHaveAttribute("aria-rowindex", "152");
+    expect(lastRows(reader.asked)?.start).toBe(top?.end);
+    grid.element().scrollTop = 600 * 26;
+    grid.element().dispatchEvent(new Event("scroll"));
+    await expect
+      .element(grid.getByRole("row", { name: /^Commit 600,/ }))
+      .toBeVisible();
+    const below = lastRows(reader.asked);
+    grid.element().scrollTop = 395 * 26;
+    grid.element().dispatchEvent(new Event("scroll"));
+
+    await expect
+      .element(grid.getByRole("row", { name: /^Commit 395,/ }))
+      .toHaveAttribute("aria-rowindex", "397");
+    expect(lastRows(reader.asked)?.end).toBe(below?.start);
+  });
+
   it("scrolls to a located commit once the graph shows its row", async () => {
     const reader = historyReader({ commits: history(20), status: "ready" });
     const handle = createRef<CommitGraphHandle>();
