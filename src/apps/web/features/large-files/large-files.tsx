@@ -28,8 +28,10 @@ const lockLabels: Record<LockAction, string> = {
 export const missingReason = "Needs Git LFS";
 
 function useLargeFilesState() {
-  const scope = useRepositoryScope();
-  const active = usePanelFeature()?.active ?? true;
+  const selected = useRepositoryScope();
+  const panel = usePanelFeature();
+  const scope = panel?.scope ?? selected;
+  const active = panel?.active ?? true;
   const input =
     scope === undefined
       ? undefined
