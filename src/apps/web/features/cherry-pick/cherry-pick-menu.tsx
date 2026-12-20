@@ -61,7 +61,7 @@ export function useCherryPick(
   );
 
   const open = (
-    oids: readonly string[],
+    oids: readonly string[] | undefined,
     scope: HistoryScopeQuery | undefined,
   ) => {
     const current = ++request.current;
@@ -69,6 +69,7 @@ export function useCherryPick(
     if (
       history === undefined ||
       scope === undefined ||
+      oids === undefined ||
       oids.length > maximumCherryPickCommits
     )
       return;

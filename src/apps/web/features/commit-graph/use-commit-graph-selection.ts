@@ -8,6 +8,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { maximumCherryPickCommits } from "#contracts/repository-operations/repository-operations.contract.ts";
+import { maximumPlanCommits } from "#web/features/rebase/rebase-plan.ts";
 import type { FarEdgeEnd } from "#web/features/repository-history/commit-lanes.ts";
 import type { HistoryScopeQuery } from "#web/features/repository-history/history-view.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
@@ -18,8 +20,24 @@ export type CommitGraphSelectionMode =
   | "range"
   | "activate";
 
+const maximumListedCommits = Math.max(
+  maximumCherryPickCommits,
+  maximumPlanCommits,
+);
+
+interface SpanEdge {
+  readonly oid: string;
+  readonly index: number;
+}
+
+interface SelectionSpan {
+  readonly first: SpanEdge;
+  readonly last: SpanEdge;
+}
+
 export interface CommitGraphSelection {
   readonly selectedOids: readonly string[];
+  readonly span: SelectionSpan | undefined;
   readonly activeOid?: string;
   readonly activeIndex: number;
   readonly anchorOid?: string;
@@ -28,8 +46,15 @@ export interface CommitGraphSelection {
 
 const emptySelection: CommitGraphSelection = {
   selectedOids: [],
+  span: undefined,
   activeIndex: 0,
 };
+
+export interface SelectedCommits {
+  readonly count: number;
+  readonly oids: readonly string[] | undefined;
+  readonly has: (oid: string, index: number | undefined) => boolean;
+}
 
 export interface ResidentRows {
   readonly oidAt: (index: number) => string | undefined;
@@ -73,7 +98,7 @@ export function useCommitGraphSelection({
   const intent = useRef(0);
   const selectingAll = useRef<{
     request: number;
-    openMenu?: (oids: readonly string[]) => void;
+    openMenu?: (selected: SelectedCommits) => void;
   } | null>(null);
   const activeChanged = useRef(onActiveCommitChange);
   useLayoutEffect(() => {
@@ -123,6 +148,21 @@ export function useCommitGraphSelection({
     }
     const anchorIndex = state.anchorIndex ?? index;
     const anchorOid = state.anchorOid ?? oid;
+    const span = spanBetween(
+      { oid: anchorOid, index: anchorIndex },
+      { oid, index },
+    );
+    if (span !== undefined) {
+      update({
+        selectedOids: [],
+        span,
+        activeOid: oid,
+        activeIndex: index,
+        anchorOid,
+        anchorIndex,
+      });
+      return;
+    }
     update({ ...state, activeOid: oid, activeIndex: index });
     void oidsBetween(
       Math.min(anchorIndex, index),
@@ -132,6 +172,7 @@ export function useCommitGraphSelection({
         if (oids === undefined || request !== intent.current) return;
         update({
           selectedOids: oids,
+          span: undefined,
           activeOid: oid,
           activeIndex: index,
           anchorOid,
@@ -218,21 +259,22 @@ export function useCommitGraphSelection({
       event.preventDefault();
       onSelectionIntent?.();
       intent.current += 1;
-      update({ ...current.current, selectedOids: [] });
+      update({ ...current.current, selectedOids: [], span: undefined });
     } else if (modifier && event.key.toLowerCase() === "a") {
       event.preventDefault();
       if (total === 0) return;
       onSelectionIntent?.();
       const request = ++intent.current;
       selectingAll.current = { request };
-      void oidsBetween(0, total - 1).then(
-        (oids) => {
+      void selectAll(total, oidsBetween).then(
+        (all) => {
           if (request !== intent.current) return;
           const menu = selectingAll.current?.openMenu;
           selectingAll.current = null;
-          if (oids?.length !== total) return;
-          update({ ...current.current, selectedOids: oids });
-          menu?.(oids);
+          if (all === undefined) return;
+          const next = { ...current.current, ...all };
+          update(next);
+          menu?.(selectedCommits(next));
         },
         () => {
           if (request === intent.current) selectingAll.current = null;
@@ -256,10 +298,7 @@ export function useCommitGraphSelection({
     );
   };
 
-  const selected = useMemo(
-    () => new Set(selection.selectedOids),
-    [selection.selectedOids],
-  );
+  const selected = useMemo(() => selectedCommits(selection), [selection]);
   return {
     selection,
     selected,
@@ -268,10 +307,10 @@ export function useCommitGraphSelection({
     onKeyDown,
     onClick,
     isSelectingAll: () => selectingAll.current?.request === intent.current,
-    withSelection: (openMenu: (oids: readonly string[]) => void) => {
+    withSelection: (openMenu: (selected: SelectedCommits) => void) => {
       const pending = selectingAll.current;
       if (pending?.request === intent.current) pending.openMenu = openMenu;
-      else openMenu(current.current.selectedOids);
+      else openMenu(selectedCommits(current.current));
     },
     cancel: () => {
       selectingAll.current = null;
@@ -291,6 +330,7 @@ function selectCommit(
   if (mode === "replace")
     return {
       selectedOids: [oid],
+      span: undefined,
       activeOid: oid,
       activeIndex: index,
       anchorOid: oid,
@@ -300,12 +340,72 @@ function selectCommit(
     ? state.selectedOids.filter((candidate) => candidate !== oid)
     : [...state.selectedOids, oid];
   return {
-    selectedOids: selected,
+    selectedOids: state.span === undefined ? selected : [oid],
+    span: undefined,
     activeOid: oid,
     activeIndex: index,
     anchorOid: oid,
     anchorIndex: index,
   };
+}
+
+function spanBetween(from: SpanEdge, to: SpanEdge) {
+  const [first, last] = from.index <= to.index ? [from, to] : [to, from];
+  return last.index - first.index + 1 > maximumListedCommits
+    ? { first, last }
+    : undefined;
+}
+
+function selectedCommits({
+  selectedOids,
+  span,
+}: CommitGraphSelection): SelectedCommits {
+  if (span === undefined) {
+    const oids = new Set(selectedOids);
+    return {
+      count: selectedOids.length,
+      oids: selectedOids,
+      has: (oid) => oids.has(oid),
+    };
+  }
+  return {
+    count: span.last.index - span.first.index + 1,
+    oids: undefined,
+    has: (_oid, index) =>
+      index !== undefined &&
+      index >= span.first.index &&
+      index <= span.last.index,
+  };
+}
+
+async function selectAll(
+  total: number,
+  oidsBetween: (
+    from: number,
+    to: number,
+  ) => Promise<readonly string[] | undefined>,
+) {
+  if (total <= maximumListedCommits) {
+    const oids = await oidsBetween(0, total - 1);
+    return oids?.length === total
+      ? { selectedOids: oids, span: undefined }
+      : undefined;
+  }
+  const [first, last] = await Promise.all([
+    oidsBetween(0, 0),
+    oidsBetween(total - 1, total - 1),
+  ]);
+  const firstOid = first?.[0];
+  const lastOid = last?.[0];
+  return firstOid === undefined || lastOid === undefined
+    ? undefined
+    : {
+        selectedOids: [],
+        span: spanBetween(
+          { oid: firstOid, index: 0 },
+          { oid: lastOid, index: total - 1 },
+        ),
+      };
 }
 
 async function reconcile(
@@ -325,6 +425,9 @@ async function reconcile(
       ...state.selectedOids,
       ...(state.activeOid === undefined ? [] : [state.activeOid]),
       ...(state.anchorOid === undefined ? [] : [state.anchorOid]),
+      ...(state.span === undefined
+        ? []
+        : [state.span.first.oid, state.span.last.oid]),
     ]),
   ];
   const located =
@@ -347,13 +450,20 @@ async function reconcile(
       : (await oidsBetween(activeIndex, activeIndex))?.[0];
   const anchorRow =
     state.anchorOid === undefined ? undefined : positions.get(state.anchorOid);
+  const selected =
+    state.span === undefined
+      ? {
+          selectedOids: state.selectedOids
+            .filter((oid) => positions.has(oid))
+            .sort(
+              (left, right) =>
+                (positions.get(left) ?? 0) - (positions.get(right) ?? 0),
+            ),
+          span: undefined,
+        }
+      : await locatedSpan(state.span, positions, oidsBetween);
   return {
-    selectedOids: state.selectedOids
-      .filter((oid) => positions.has(oid))
-      .sort(
-        (left, right) =>
-          (positions.get(left) ?? 0) - (positions.get(right) ?? 0),
-      ),
+    ...selected,
     activeIndex,
     ...(activeOid === undefined ? {} : { activeOid }),
     ...(anchorRow === undefined || state.anchorOid === undefined
@@ -361,5 +471,32 @@ async function reconcile(
         ? {}
         : { anchorOid: activeOid, anchorIndex: activeIndex }
       : { anchorOid: state.anchorOid, anchorIndex: anchorRow }),
+  };
+}
+
+async function locatedSpan(
+  { first, last }: SelectionSpan,
+  positions: ReadonlyMap<string, number>,
+  oidsBetween: (
+    from: number,
+    to: number,
+  ) => Promise<readonly string[] | undefined>,
+) {
+  const firstIndex = positions.get(first.oid);
+  const lastIndex = positions.get(last.oid);
+  if (firstIndex === undefined || lastIndex === undefined)
+    return { selectedOids: [], span: undefined };
+  const span = spanBetween(
+    { oid: first.oid, index: firstIndex },
+    { oid: last.oid, index: lastIndex },
+  );
+  if (span !== undefined) return { selectedOids: [], span };
+  return {
+    selectedOids:
+      (await oidsBetween(
+        Math.min(firstIndex, lastIndex),
+        Math.max(firstIndex, lastIndex),
+      )) ?? [],
+    span: undefined,
   };
 }

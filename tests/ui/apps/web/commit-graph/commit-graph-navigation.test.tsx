@@ -484,6 +484,23 @@ describe("commit graph navigation", () => {
     await expect.element(grid).toHaveFocus();
   });
 
+  it("selects a range past every operation limit without reading its commit ids", async () => {
+    const reader = historyReader({ commits: history(2_500), status: "ready" });
+    const screen = await renderGraph(reader);
+    const grid = screen.getByRole("grid");
+    const row = (index: number) =>
+      grid.getByRole("row", { name: new RegExp(`^Commit ${index},`) });
+    await row(0).click();
+    await userEvent.keyboard("{Shift>}{End}{/Shift}");
+    await expect.element(row(2_499)).toHaveAttribute("aria-selected", "true");
+    await expect.element(row(2_480)).toHaveAttribute("aria-selected", "true");
+    expect(
+      reader.asked.filter(
+        (query) => query._tag === "Oids" && query.end - query.start > 1,
+      ),
+    ).toEqual([]);
+  });
+
   it("expands nested merge lines without selecting them and clears a selection hidden by collapse", async () => {
     const commits = mergeHistory();
     const merge = commits[0];

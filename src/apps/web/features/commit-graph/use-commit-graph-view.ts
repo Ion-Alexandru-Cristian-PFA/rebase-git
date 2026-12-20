@@ -247,11 +247,12 @@ export function useCommitGraphView({
       : undefined;
   const menuCommitOid = () => {
     if (activeCommitOid !== undefined) return activeCommitOid;
-    const first = resident.oidAt(
-      Math.floor((scrollRef.current?.scrollTop ?? 0) / graphRowHeight),
+    const index = Math.floor(
+      (scrollRef.current?.scrollTop ?? 0) / graphRowHeight,
     );
+    const first = resident.oidAt(index);
     return first !== undefined &&
-      (navigation.selected.has(first) || navigation.isSelectingAll())
+      (navigation.selected.has(first, index) || navigation.isSelectingAll())
       ? first
       : undefined;
   };
