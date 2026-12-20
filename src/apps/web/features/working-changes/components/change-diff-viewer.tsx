@@ -311,18 +311,27 @@ export function selectedDiffLines(
   if (range === null) return [];
   const side = range.side ?? "additions";
   const endSide = range.endSide ?? side;
-  const rows = diff.hunks.flatMap(hunkRows);
-  if (side === endSide)
-    return rows
-      .filter(
-        (row) =>
-          row.id &&
-          (side === "deletions" ? row.old : row.next) >=
-            Math.min(range.start, range.end) &&
-          (side === "deletions" ? row.old : row.next) <=
-            Math.max(range.start, range.end),
-      )
+  if (side === endSide) {
+    const low = Math.min(range.start, range.end);
+    const high = Math.max(range.start, range.end);
+    const line = (row: ReturnType<typeof hunkRows>[number]) =>
+      side === "deletions" ? row.old : row.next;
+    return diff.hunks
+      .filter((hunk) => overlaps(hunkSpan(hunk, side), low, high))
+      .flatMap(hunkRows)
+      .filter((row) => row.id && line(row) >= low && line(row) <= high)
       .map((row) => row.id);
+  }
+  const first = diff.hunks.findIndex((hunk) =>
+    overlaps(hunkSpan(hunk, side), range.start, range.start),
+  );
+  const last = diff.hunks.findIndex((hunk) =>
+    overlaps(hunkSpan(hunk, endSide), range.end, range.end),
+  );
+  if (first < 0 || last < 0) return [];
+  const rows = diff.hunks
+    .slice(Math.min(first, last), Math.max(first, last) + 1)
+    .flatMap(hunkRows);
   const start = rows.findIndex(
     (row) => (side === "deletions" ? row.old : row.next) === range.start,
   );
@@ -334,4 +343,32 @@ export function selectedDiffLines(
     : rows
         .slice(Math.min(start, end), Math.max(start, end) + 1)
         .flatMap((row) => (row.id ? [row.id] : []));
+}
+
+function hunkSpan(
+  { hunkContent }: Pick<Hunk, "hunkContent">,
+  side: "deletions" | "additions",
+) {
+  const first = hunkContent[0];
+  const last = hunkContent.at(-1);
+  if (first === undefined || last === undefined) return null;
+  const index = (content: typeof first) =>
+    side === "deletions"
+      ? content.deletionLineIndex
+      : content.additionLineIndex;
+  const length =
+    last.type === "context"
+      ? last.lines
+      : side === "deletions"
+        ? last.deletions
+        : last.additions;
+  return { from: index(first) + 1, to: index(last) + length };
+}
+
+function overlaps(
+  span: { readonly from: number; readonly to: number } | null,
+  start: number,
+  end: number,
+) {
+  return span !== null && span.from <= end && span.to >= start;
 }

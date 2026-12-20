@@ -289,13 +289,17 @@ function observeWidth(node: HTMLDivElement) {
 }
 
 function measure(list: HTMLElement) {
-  const gutter = list
-    .querySelector("diffs-container")
-    ?.shadowRoot?.querySelector("[data-gutter]")
-    ?.getBoundingClientRect().width;
-  list.style.setProperty("--blame-gutter", `${gutter ?? 0}px`);
-  list.style.setProperty(
-    "--blame-row",
-    `${list.clientWidth - (gutter ?? 0)}px`,
-  );
+  const gutter =
+    list
+      .querySelector("diffs-container")
+      ?.shadowRoot?.querySelector("[data-gutter]")
+      ?.getBoundingClientRect().width ?? 0;
+  const row = list.clientWidth - gutter;
+  setVariable(list, "--blame-gutter", `${gutter}px`);
+  setVariable(list, "--blame-row", `${row}px`);
+}
+
+function setVariable(element: HTMLElement, name: string, value: string) {
+  if (element.style.getPropertyValue(name) !== value)
+    element.style.setProperty(name, value);
 }
