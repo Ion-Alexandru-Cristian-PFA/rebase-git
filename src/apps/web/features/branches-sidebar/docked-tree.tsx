@@ -84,7 +84,7 @@ export function DockedTree({
   const gap = dockIndex > 0 ? Math.max(0, viewportHeight - total) : 0;
   const placed = virtualizer
     .getVirtualItems()
-    .flatMap(({ index, size, start }): PlacedRow[] => {
+    .flatMap(({ index, key, size, start }): PlacedRow[] => {
       const item = items[index];
       return item === undefined
         ? []
@@ -92,6 +92,7 @@ export function DockedTree({
             {
               index,
               item,
+              key,
               size,
               start: dockIndex > 0 && index >= dockIndex ? start + gap : start,
             },
@@ -179,7 +180,7 @@ export function DockedTree({
               <div
                 className={`bg-sidebar ${pinned ? "sticky z-10" : ""}`}
                 data-index={row.index}
-                key={row.item.id}
+                key={row.key}
                 ref={
                   row.item.kind === "row" && row.item.id !== editedRowId
                     ? undefined

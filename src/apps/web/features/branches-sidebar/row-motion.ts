@@ -7,6 +7,7 @@ import {
 export interface PlacedRow {
   readonly index: number;
   readonly item: BranchesSidebarItem;
+  readonly key: number | string | bigint;
   readonly size: number;
   readonly start: number;
 }
@@ -23,7 +24,7 @@ interface RegionLayout {
   readonly rows: ReadonlyMap<string, MountedRow>;
 }
 
-export interface Viewport {
+interface Viewport {
   readonly height: number;
   readonly top: number;
 }
@@ -71,6 +72,7 @@ function sameLayout(
       return (
         previous !== undefined &&
         previous.index === row.index &&
+        previous.key === row.key &&
         previous.start === row.start &&
         pinnedRow(previous, before.viewport) === pinnedRow(row, viewport)
       );

@@ -156,6 +156,11 @@ describe("ref editing", () => {
     await expect.element(name).not.toBeInTheDocument();
     await expect.element(tree).toHaveFocus();
     await expect.poll(docked).toBe(shown);
+    await userEvent.keyboard("{F2}");
+    await expect.element(name).toHaveFocus();
+    await expect.poll(docked).toBe(shown);
+    await userEvent.keyboard("{Escape}");
+    await expect.element(tree).toHaveFocus();
 
     environment.rejectNext("rename", {
       _tag: "BranchMoved",
