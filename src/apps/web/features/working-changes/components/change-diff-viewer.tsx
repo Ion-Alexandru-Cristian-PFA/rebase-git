@@ -103,10 +103,10 @@ export default function ChangeDiffViewer({
     () =>
       current !== null
         ? (hunks[current]?.lines ?? [])
-        : metadata
+        : lineActions && metadata
           ? selectedDiffLines(metadata, selected)
           : [],
-    [current, hunks, metadata, selected],
+    [current, hunks, lineActions, metadata, selected],
   );
   const action = section === "unstaged" ? "stage" : "unstage";
   const label = section === "unstaged" ? "Stage" : "Unstage";
