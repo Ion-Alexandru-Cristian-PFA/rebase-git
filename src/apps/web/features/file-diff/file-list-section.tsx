@@ -100,17 +100,12 @@ export function FileListSection<File extends { readonly path: string }>({
     menuKey === undefined ? -1 : rows.findIndex((row) => row.key === menuKey);
   const menuRow = rows[menuIndex];
   const shown = menuRow === undefined ? undefined : menu?.(menuRow);
-  const removed = menuKey !== undefined && menuRow === undefined;
   const emptied = menuKey !== undefined && (shown?.length ?? 0) === 0;
   const menuActions = useRef<ContextMenuActions>(null);
   const closeMenu = useEffectEvent(() => {
     setMenuKey(undefined);
     onMenuClose?.();
   });
-  useEffect(() => {
-    if (removed) closeMenu();
-    else if (emptied) menuActions.current?.close();
-  }, [emptied, removed]);
   const virtualizer = useVirtualizer({
     count: open ? rows.length : 0,
     getScrollElement: () => scrollRef.current,
@@ -126,6 +121,12 @@ export function FileListSection<File extends { readonly path: string }>({
     },
   });
   const items = virtualizer.getVirtualItems();
+  const hidden =
+    menuKey !== undefined && !items.some((item) => item.index === menuIndex);
+  useEffect(() => {
+    if (hidden) closeMenu();
+    else if (emptied) menuActions.current?.close();
+  }, [emptied, hidden]);
   const totalSize = virtualizer.getTotalSize();
   const toggle = (key: string) =>
     setCollapsed((current) => {

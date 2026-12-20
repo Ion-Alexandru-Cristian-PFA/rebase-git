@@ -372,20 +372,6 @@ export function BranchesSidebar({
       openContextMenuAt(document.getElementById(rowElementId(activeRow.id)));
       return;
     }
-    if (
-      activeRow?.kind === "stash" &&
-      runAction(keyAction(stashCommands.actionsFor(activeRow.stash), event.key))
-    ) {
-      event.preventDefault();
-      return;
-    }
-    if (
-      activeRow?.kind === "ref" &&
-      runAction(keyAction(actionsFor(activeRow), event.key))
-    ) {
-      event.preventDefault();
-      return;
-    }
     if (event.key === "Escape" && selectedRows.size > 0) {
       event.preventDefault();
       setSelectedRows(noSelectedRows);
@@ -402,7 +388,19 @@ export function BranchesSidebar({
       activate: activateRow,
       clearQuery: () => setQuery(""),
     });
-    if (handled) event.preventDefault();
+    if (handled) {
+      event.preventDefault();
+      return;
+    }
+    if (
+      (activeRow?.kind === "stash" &&
+        runAction(
+          keyAction(stashCommands.actionsFor(activeRow.stash), event.key),
+        )) ||
+      (activeRow?.kind === "ref" &&
+        runAction(keyAction(actionsFor(activeRow), event.key)))
+    )
+      event.preventDefault();
   };
 
   const handleFilterKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
