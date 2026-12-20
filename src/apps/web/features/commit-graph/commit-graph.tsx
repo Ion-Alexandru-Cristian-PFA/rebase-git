@@ -342,7 +342,9 @@ export function CommitGraph({
                         menuOid,
                         navigation.selected.has(
                           menuOid,
-                          resident.indexOf(menuOid),
+                          menuOid === navigation.selection.activeOid
+                            ? navigation.selection.activeIndex
+                            : resident.indexOf(menuOid),
                         )
                           ? navigation.selected
                           : undefined,

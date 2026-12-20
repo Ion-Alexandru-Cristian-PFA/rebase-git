@@ -12,7 +12,7 @@ import {
 } from "#web/components/ui/context-menu.tsx";
 import type { CherryPick } from "#web/features/cherry-pick/cherry-pick-menu.tsx";
 import { writeClipboardText } from "#web/features/clipboard/write-clipboard-text.ts";
-import type { SelectedCommits } from "#web/features/commit-graph/use-commit-graph-selection.ts";
+import type { SelectedCommits } from "#web/features/commit-graph/commit-graph-selection.ts";
 import type { CompareActions } from "#web/features/comparison/comparison.ts";
 import type { MergeActions } from "#web/features/merge/merge-actions.ts";
 import {
