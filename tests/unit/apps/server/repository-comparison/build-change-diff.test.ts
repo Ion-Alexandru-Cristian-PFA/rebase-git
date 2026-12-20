@@ -77,3 +77,31 @@ it("sends only the patch of a large text file unless the whole file is asked for
   });
   expect(whole.after).toContain("after\n");
 });
+
+it.each([
+  ["a committed", "a".repeat(40)],
+  ["a working", "10:1:1:33188"],
+])("changes the revision when %s large file is downloaded", (_, identity) => {
+  const file = (largeFile: "missing" | "local") => ({
+    content: null,
+    bytes: 5_000_000,
+    mode: "100644",
+    identity,
+    largeFile,
+  });
+
+  const before = buildChangeDiff(
+    "asset.bin",
+    "base",
+    file("missing"),
+    file("missing"),
+  );
+  const after = buildChangeDiff(
+    "asset.bin",
+    "base",
+    file("missing"),
+    file("local"),
+  );
+
+  expect(after.revision).not.toBe(before.revision);
+});

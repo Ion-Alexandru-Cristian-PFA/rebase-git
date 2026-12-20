@@ -13,7 +13,7 @@ export interface GitCommand {
   readonly indexFile?: string;
   readonly literalPathspecs?: boolean;
   readonly objectDirectory?: string;
-  readonly outputEncoding?: "utf8" | "base64";
+  readonly outputEncoding?: "utf8" | "latin1";
   readonly maxOutputBytes?: number;
   readonly timeoutMilliseconds?: number;
   readonly progress?: (output: string) => void;
@@ -80,6 +80,21 @@ export async function runRepositoryGit(
   options: RepositoryGitOptions = {},
 ) {
   return (await runRepositoryGitOutput(git, directory, args, options)).stdout;
+}
+
+export async function runRepositoryGitBytes(
+  git: GitCommandRunner,
+  directory: string,
+  args: readonly string[],
+  options: RepositoryGitOptions = {},
+) {
+  return Buffer.from(
+    await runRepositoryGit(git, directory, args, {
+      ...options,
+      outputEncoding: "latin1",
+    }),
+    "latin1",
+  );
 }
 
 export async function runRepositoryGitOutput(

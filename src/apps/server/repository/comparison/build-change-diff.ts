@@ -1,5 +1,6 @@
 import { isUtf8 } from "node:buffer";
 import { createTwoFilesPatch } from "diff";
+import { isObjectId } from "#contracts/git/git-values.contract.ts";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
 import { fingerprint } from "#server/repository/comparison/fingerprint.ts";
 import {
@@ -41,8 +42,8 @@ export function buildChangeDiff(
                 : binary(before.content) || binary(after.content)
                   ? "binary"
                   : "text";
-  const oldText = before.content?.toString("utf8") ?? "";
-  const newText = after.content?.toString("utf8") ?? "";
+  const oldText = kind === "text" ? text(before) : "";
+  const newText = kind === "text" ? text(after) : "";
   const textPatch =
     kind === "text"
       ? ((largeFile === undefined ? patch : undefined) ??
@@ -62,8 +63,10 @@ export function buildChangeDiff(
       previousPath,
       before.identity,
       after.identity,
-      before.content ?? "",
-      after.content ?? "",
+      before.largeFile ?? "",
+      after.largeFile ?? "",
+      revisionContent(before),
+      revisionContent(after),
     ),
     beforeBytes: before.bytes,
     afterBytes: after.bytes,
@@ -94,10 +97,7 @@ export function buildChangeDiff(
         }
       : {}),
   };
-  if (
-    textPatch === undefined ||
-    (!whole && Buffer.byteLength(JSON.stringify(diff)) > 900_000)
-  )
+  if (textPatch === undefined || (!whole && payloadBytes(diff) > 900_000))
     return {
       ...diff,
       kind: "large" as const,
@@ -106,6 +106,22 @@ export function buildChangeDiff(
       patch: "",
     };
   return diff;
+}
+
+function text(file: RepositoryFileContent) {
+  return file.content?.toString("utf8") ?? "";
+}
+
+function revisionContent(file: RepositoryFileContent) {
+  return isObjectId(file.identity) ? "" : (file.content ?? "");
+}
+
+function payloadBytes(diff: ChangeDiff) {
+  return (
+    Buffer.byteLength(diff.patch) +
+    Buffer.byteLength(diff.before ?? "") +
+    Buffer.byteLength(diff.after ?? "")
+  );
 }
 
 function boundedPatch(
