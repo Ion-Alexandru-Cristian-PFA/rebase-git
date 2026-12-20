@@ -55,7 +55,7 @@ describe("rebase plan", () => {
     ]);
     rows = setAction(setAction(rows, 0, "squash"), 1, "fixup");
     expect(messageOwner(rows, 0)).toBe(2);
-    expect(messageSources(rows, 2)).toEqual([oid("a"), oid("c")]);
+    expect(messageSources(rows).get(2)).toEqual([oid("a"), oid("c")]);
     expect(planSteps(rows, { [oid("a")]: "Add engine\n\nWith rules" })).toEqual(
       [
         {

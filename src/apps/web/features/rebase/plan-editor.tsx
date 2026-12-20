@@ -1,3 +1,4 @@
+import { skipToken } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import type { RepositoryHead } from "#contracts/repository-refs/repository-refs.contract.ts";
@@ -26,7 +27,7 @@ import {
 } from "#web/features/rebase/rebase-plan.ts";
 import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
-import { useEnvironmentQueries } from "#web/platform/query/environment-query.ts";
+import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import type { RepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 export function PlanEditor({
@@ -242,29 +243,27 @@ function usePlanMessages(
   rows: readonly PlanRow[],
   edits: PlanMessages,
 ) {
-  const owners = rows.flatMap((_, index) =>
-    messageOwner(rows, index) === index ? [index] : [],
-  );
-  const inspected = useEnvironmentQueries(
-    CommitInspectionApi.inspect,
-    [...new Set(owners.flatMap((owner) => messageSources(rows, owner)))].map(
-      (oid) => ({
-        repositoryId: scope.repositoryId,
-        worktreePath: scope.worktreePath,
-        oid,
-      }),
-    ),
-    { changes: "none" },
+  const sources = messageSources(rows);
+  const owners = [...sources.keys()];
+  const oids = [...new Set([...sources.values()].flat())].sort();
+  const read = useEnvironmentQuery(
+    CommitInspectionApi.messages,
+    oids.length === 0
+      ? skipToken
+      : {
+          repositoryId: scope.repositoryId,
+          worktreePath: scope.worktreePath,
+          oids,
+        },
+    { changes: "none", keepPrevious: true },
   );
   const original = new Map(
-    inspected.flatMap((query) =>
-      query.data === undefined ? [] : [[query.data.oid, query.data.message]],
-    ),
+    read.data?.map(({ oid, message }) => [oid, message]),
   );
   const values: PlanMessages = Object.fromEntries(
     owners.map((owner) => {
       const commit = rows[owner]?.commit ?? "";
-      const parts = messageSources(rows, owner).map((oid) =>
+      const parts = (sources.get(owner) ?? []).map((oid) =>
         original.get(oid)?.trim(),
       );
       return [

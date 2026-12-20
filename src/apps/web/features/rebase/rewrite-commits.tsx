@@ -1,3 +1,4 @@
+import { skipToken } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import type { PlanStep } from "#contracts/repository-operations/repository-operations.contract.ts";
@@ -17,7 +18,7 @@ import {
 import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
 import type { HistoryScopeQuery } from "#web/features/repository-history/history-view.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
-import { useEnvironmentQueries } from "#web/platform/query/environment-query.ts";
+import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 interface PendingDrop {
@@ -168,27 +169,25 @@ function useSquashMessage(plan: RewritePlan | undefined) {
           plan.steps.findLastIndex(({ action }) => action === "squash") + 1,
         )
       : [];
-  const inspected = useEnvironmentQueries(
-    CommitInspectionApi.inspect,
-    repository === undefined
-      ? []
-      : sources.map(({ commit }) => ({
+  const read = useEnvironmentQuery(
+    CommitInspectionApi.messages,
+    repository === undefined || sources.length === 0
+      ? skipToken
+      : {
           repositoryId: repository.repositoryId,
           worktreePath: repository.worktreePath,
-          oid: commit,
-        })),
+          oids: sources.map(({ commit }) => commit),
+        },
     { changes: "none" },
   );
-  const messages = inspected.flatMap(({ data }) =>
-    data === undefined ? [] : [data.message.trim()],
-  );
-  return messages.length > 0 && messages.length === sources.length
-    ? { text: messages.join("\n\n"), reason: undefined }
+  return read.data !== undefined
+    ? {
+        text: read.data.map(({ message }) => message.trim()).join("\n\n"),
+        reason: undefined,
+      }
     : {
         text: undefined,
-        reason: inspected.some(({ isError }) => isError)
-          ? "Message unavailable"
-          : "Loading message…",
+        reason: read.isError ? "Message unavailable" : "Loading message…",
       };
 }
 

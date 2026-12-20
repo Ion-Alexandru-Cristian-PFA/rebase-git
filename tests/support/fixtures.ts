@@ -2,7 +2,10 @@ import {
   type BranchSettings,
   defaultDeleteSettledAfter,
 } from "#contracts/branch-settling/branch-settling.contract.ts";
-import type { CommitInspection } from "#contracts/commit-inspection/commit-inspection.contract.ts";
+import type {
+  CommitInspection,
+  CommitMessage,
+} from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import type { DesktopUpdates } from "#contracts/desktop-updates/desktop-updates.contract.ts";
 import type {
   DiagnosticsError,
@@ -186,6 +189,13 @@ export function changedFile(
   lines: ChangedFile["lines"] = null,
 ): ChangedFile {
   return { path, previousPath, status, lines, lfs: false };
+}
+
+export function commitMessages(
+  oids: readonly string[],
+  messages: Readonly<Record<string, string>>,
+): CommitMessage[] {
+  return oids.map((oid) => ({ oid, message: messages[oid] ?? "Commit" }));
 }
 
 export function commitInspection(

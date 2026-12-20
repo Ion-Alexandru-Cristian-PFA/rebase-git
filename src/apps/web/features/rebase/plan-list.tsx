@@ -1,3 +1,4 @@
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import type { PlanAction } from "#contracts/repository-operations/repository-operations.contract.ts";
 import {
@@ -10,6 +11,8 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
+  isContextMenuKey,
+  openContextMenuAt,
 } from "#web/components/ui/context-menu.tsx";
 import { folds, type PlanRow } from "#web/features/rebase/rebase-plan.ts";
 import { cn } from "#web/lib/utils.ts";
@@ -22,6 +25,9 @@ const planActions: readonly (readonly [PlanAction, string, string])[] = [
   ["fixup", "Fixup", "F"],
   ["drop", "Drop", "D"],
 ];
+
+const rowHeight = 28;
+const listPadding = 4;
 
 export const actionColors: Readonly<Record<PlanAction, string>> = {
   pick: "text-muted-foreground",
@@ -58,11 +64,24 @@ export function PlanList({
   const activeCommit = rows[selected]?.commit;
   const activeId =
     activeCommit === undefined ? undefined : `rebase-plan-${activeCommit}`;
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    estimateSize: () => rowHeight,
+    paddingStart: listPadding,
+    paddingEnd: listPadding,
+    getScrollElement: () => list.current,
+    overscan: 8,
+    rangeExtractor: (range) => {
+      const indexes = defaultRangeExtractor(range);
+      if (selected < rows.length && !indexes.includes(selected))
+        indexes.push(selected);
+      return indexes.sort((left, right) => left - right);
+    },
+  });
   useLayoutEffect(() => {
-    const row = list.current?.children.item(selected);
-    if (row && row.id === activeId)
-      row.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [activeId, selected]);
+    if (selected < rows.length)
+      virtualizer.scrollToIndex(selected, { align: "auto" });
+  }, [virtualizer, selected, rows.length]);
   const rowActions = (index: number): readonly Action[] => {
     const editable = rows[index]?.merge === false && !disabled;
     return [
@@ -94,6 +113,12 @@ export function PlanList({
     ];
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (isContextMenuKey(event)) {
+      event.preventDefault();
+      if (activeId !== undefined)
+        openContextMenuAt(document.getElementById(activeId));
+      return;
+    }
     if (event.ctrlKey || event.metaKey) return;
     const key = event.altKey
       ? `Alt+${event.key}`
@@ -112,29 +137,50 @@ export function PlanList({
     event.preventDefault();
   };
   return (
-    <div
-      ref={list}
-      role="listbox"
-      aria-label="Plan"
-      tabIndex={0}
-      aria-activedescendant={activeId}
-      className="min-h-0 flex-1 overflow-auto py-1 outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
-      onKeyDown={onKeyDown}
+    <ContextMenu
+      onOpenChange={(open) => {
+        if (!open) list.current?.focus();
+      }}
     >
-      {rows.map((row, index) => (
-        <ContextMenu
-          key={row.commit}
-          onOpenChange={(open) => {
-            if (!open) list.current?.focus();
-          }}
+      <ContextMenuTrigger
+        render={
+          <div
+            ref={list}
+            role="listbox"
+            aria-label="Plan"
+            tabIndex={0}
+            aria-activedescendant={activeId}
+            className="min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+            onKeyDown={onKeyDown}
+            onContextMenuCapture={(event) => {
+              if (offRow(event.target)) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }}
+            onTouchStartCapture={(event) => {
+              if (offRow(event.target)) event.stopPropagation();
+            }}
+          />
+        }
+      >
+        <div
+          className="relative"
+          style={{ height: virtualizer.getTotalSize() }}
         >
-          <ContextMenuTrigger
-            render={
+          {virtualizer.getVirtualItems().map(({ index, start }) => {
+            const row = rows[index];
+            if (row === undefined) return null;
+            return (
               <div
+                key={row.commit}
                 id={`rebase-plan-${row.commit}`}
                 role="option"
                 tabIndex={-1}
+                onFocus={() => list.current?.focus()}
                 aria-selected={index === selected}
+                aria-posinset={index + 1}
+                aria-setsize={rows.length}
                 aria-invalid={index === invalid}
                 draggable={!row.merge && !disabled}
                 onPointerDown={() => select(index)}
@@ -146,47 +192,55 @@ export function PlanList({
                     move(dragging, index);
                   setDragging(undefined);
                 }}
+                style={{ transform: `translateY(${start}px)` }}
                 className={cn(
-                  "relative flex h-7 cursor-default items-center gap-2 px-3 whitespace-nowrap",
+                  "absolute inset-x-0 top-0 flex h-7 cursor-default items-center gap-2 px-3 whitespace-nowrap",
                   folds(row.action) &&
                     "pl-8 before:absolute before:top-1/2 before:bottom-0 before:left-4 before:w-2.5 before:rounded-tl-control before:border-border before:border-t before:border-l",
                   index === selected && "bg-accent/60",
                   index === invalid && "text-destructive",
                 )}
-              />
-            }
-          >
-            <span
-              className={cn(
-                "w-12 shrink-0 font-mono text-badge",
-                actionColors[row.action],
-              )}
-            >
-              {row.action}
-            </span>
-            <span
-              className={cn(
-                "min-w-0 flex-1 truncate",
-                row.action === "drop" && "text-muted-foreground line-through",
-                subjects[row.commit] !== undefined && "text-info",
-              )}
-            >
-              {subjects[row.commit] ?? row.subject}
-            </span>
-            {row.merge ? (
-              <span className="font-mono text-badge text-muted-foreground">
-                merge
-              </span>
-            ) : null}
-            <span className="font-mono text-badge text-muted-foreground">
-              {row.commit.slice(0, 8)}
-            </span>
-          </ContextMenuTrigger>
-          <ContextMenuContent className="w-52">
-            <ActionMenuItems actions={rowActions(index)} />
-          </ContextMenuContent>
-        </ContextMenu>
-      ))}
-    </div>
+              >
+                <span
+                  className={cn(
+                    "w-12 shrink-0 font-mono text-badge",
+                    actionColors[row.action],
+                  )}
+                >
+                  {row.action}
+                </span>
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 truncate",
+                    row.action === "drop" &&
+                      "text-muted-foreground line-through",
+                    subjects[row.commit] !== undefined && "text-info",
+                  )}
+                >
+                  {subjects[row.commit] ?? row.subject}
+                </span>
+                {row.merge ? (
+                  <span className="font-mono text-badge text-muted-foreground">
+                    merge
+                  </span>
+                ) : null}
+                <span className="font-mono text-badge text-muted-foreground">
+                  {row.commit.slice(0, 8)}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent className="w-52">
+        <ActionMenuItems actions={rowActions(selected)} />
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+function offRow(target: EventTarget) {
+  return (
+    !(target instanceof Element) || target.closest("[role=option]") === null
   );
 }

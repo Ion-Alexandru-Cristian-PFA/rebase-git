@@ -167,48 +167,49 @@ export function moveRow(
   return next;
 }
 
-export function foldTarget(rows: readonly PlanRow[], index: number) {
-  for (let at = index + 1; at < rows.length; at += 1) {
-    const row = rows[at];
-    if (row !== undefined && row.action !== "drop" && !folds(row.action))
-      return at;
+function planFolds(rows: readonly PlanRow[]) {
+  const targets: (number | undefined)[] = [];
+  const sources = new Map<number, string[]>();
+  let next: number | undefined;
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const row = rows[index];
+    if (row === undefined) continue;
+    targets[index] = next;
+    if (row.action === "squash" && next !== undefined) {
+      const owner = sources.get(next) ?? [rows[next]?.commit ?? ""];
+      owner.push(row.commit);
+      sources.set(next, owner);
+    }
+    if (row.action === "drop" || folds(row.action)) continue;
+    next = index;
+    if (row.action === "reword") sources.set(index, [row.commit]);
   }
-  return undefined;
+  return { targets, sources };
+}
+
+export function messageSources(rows: readonly PlanRow[]) {
+  return planFolds(rows).sources;
 }
 
 export function messageOwner(rows: readonly PlanRow[], index: number) {
   const row = rows[index];
   if (row === undefined || row.action === "drop") return undefined;
-  const owner = folds(row.action) ? foldTarget(rows, index) : index;
-  return owner !== undefined && ownsMessage(rows, owner) ? owner : undefined;
-}
-
-export function messageSources(rows: readonly PlanRow[], owner: number) {
-  const kept = rows[owner];
-  if (kept === undefined) return [];
-  return [
-    kept.commit,
-    ...rows
-      .map((row, index) => ({ row, index }))
-      .filter(
-        ({ row, index }) =>
-          row.action === "squash" && foldTarget(rows, index) === owner,
-      )
-      .reverse()
-      .map(({ row }) => row.commit),
-  ];
+  const { targets, sources } = planFolds(rows);
+  const owner = folds(row.action) ? targets[index] : index;
+  return owner !== undefined && sources.has(owner) ? owner : undefined;
 }
 
 export function planProblem(
   rows: readonly PlanRow[],
   messages: PlanMessages,
 ): { readonly index: number; readonly text: string } | undefined {
+  const { targets, sources: owners } = planFolds(rows);
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const row = rows[index];
     if (row === undefined) continue;
-    if (folds(row.action) && foldTarget(rows, index) === undefined)
+    if (folds(row.action) && targets[index] === undefined)
       return { index, text: `Nothing older to ${row.action} into.` };
-    if (ownsMessage(rows, index) && messages[row.commit]?.trim() === "")
+    if (owners.has(index) && messages[row.commit]?.trim() === "")
       return { index, text: "Message is empty." };
   }
   return undefined;
@@ -218,12 +219,13 @@ export function planSteps(
   rows: readonly PlanRow[],
   messages: PlanMessages,
 ): PlanStep[] {
+  const owners = messageSources(rows);
   return rows
     .map((row, index) => ({
       commit: row.commit,
       action: row.action,
       merge: row.merge,
-      message: ownsMessage(rows, index)
+      message: owners.has(index)
         ? (messages[row.commit]?.trim() ?? null)
         : null,
     }))
@@ -239,19 +241,6 @@ export function planCount(rows: readonly PlanRow[]) {
 
 export function folds(action: PlanAction | undefined) {
   return action === "squash" || action === "fixup";
-}
-
-function ownsMessage(rows: readonly PlanRow[], index: number) {
-  const row = rows[index];
-  if (row === undefined || row.action === "drop" || folds(row.action))
-    return false;
-  return (
-    row.action === "reword" ||
-    rows.some(
-      (candidate, at) =>
-        candidate.action === "squash" && foldTarget(rows, at) === index,
-    )
-  );
 }
 
 function newestFirst(commits: readonly RepositoryCommit[]) {

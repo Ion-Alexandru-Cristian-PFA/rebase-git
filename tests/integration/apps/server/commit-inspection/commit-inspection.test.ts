@@ -81,6 +81,21 @@ describe("historical commit inspection", () => {
     );
   });
 
+  it("reads the messages of several commits in the requested order", async () => {
+    const f = await fixture();
+    await f.git("commit", "--allow-empty", "-m", "Second\n\nWith a body.");
+    const second = await f.git("rev-parse", "HEAD");
+    const messages = await f.service.messages({
+      repositoryId: f.scope.repositoryId,
+      worktreePath: f.directory,
+      oids: [second, f.scope.oid],
+    });
+    expect(messages).toEqual([
+      { oid: second, message: "Second\n\nWith a body.\n" },
+      { oid: f.scope.oid, message: "Initial\n\nFull commit body.\n" },
+    ]);
+  });
+
   it("reads renamed paths and binary files from the selected revision", async () => {
     const f = await fixture();
     const path = "renamed λ file.txt";
