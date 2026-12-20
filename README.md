@@ -23,19 +23,26 @@ Install Git 2.35 or newer, then download Rebase from the
 
 ## Run in your browser
 
-Install Node.js 24 and Git 2.35 or newer, then run:
+Install Git 2.35 or newer, then install the `rebase` command.
+
+On macOS, Linux and WSL:
 
 ```bash
-npx rebase-git@latest
+curl -fsSL https://rebase-git.com/install.sh | sh
 ```
 
-Rebase runs locally and opens in your default browser. On WSL, run the command in your Linux terminal.
+On Windows, in PowerShell:
 
-To install the command instead:
+```powershell
+irm https://rebase-git.com/install.ps1 | iex
+```
+
+Run `rebase` to open it in your default browser, and `rebase update` to update it. On WSL, run the commands in your Linux terminal.
+
+To use Rebase from another device, start it on your tailnet or your local network and open the printed link there:
 
 ```bash
-npm install --global rebase-git
-rebase serve
+rebase open --host tailscale --no-browser
 ```
 
 ## Run from source
