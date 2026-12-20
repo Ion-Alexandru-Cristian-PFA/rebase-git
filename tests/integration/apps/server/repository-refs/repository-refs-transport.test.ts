@@ -56,8 +56,10 @@ describe("repository refs transport", () => {
     let changes = 0;
     const session = createBrowserLocalEnvironmentSession(
       {
-        environmentOrigin: origin,
-        getEnvironmentCredential: async () => owner.value,
+        getEnvironmentAccess: async () => ({
+          origin,
+          credential: owner.value,
+        }),
       },
       {
         invalidation: {

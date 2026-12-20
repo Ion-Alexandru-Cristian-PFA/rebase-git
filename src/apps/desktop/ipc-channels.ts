@@ -1,5 +1,5 @@
 export const desktopApplicationIpc = {
-  getEnvironmentCredential: "rebase:environment:credential",
+  getEnvironmentAccess: "rebase:environment:access",
 } as const;
 
 export const applicationUpdaterIpc = {
