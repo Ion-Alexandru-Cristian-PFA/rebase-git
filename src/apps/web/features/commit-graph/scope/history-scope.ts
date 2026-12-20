@@ -1,8 +1,10 @@
 import type { RepositoryHistoryRefTarget } from "#contracts/repository-history/repository-history.contract.ts";
 import type {
   LocalBranch,
+  RemoteBranch,
   RepositoryRefs,
   RepositoryRefTarget,
+  RepositoryTag,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   resolveAutomaticHistoryRoots,
@@ -29,12 +31,23 @@ export interface ResolvedHistoryScope {
   readonly selections: readonly HistorySelection[];
 }
 
+interface RefIndex {
+  readonly branch: (name: string) => LocalBranch | undefined;
+  readonly remoteBranch: (
+    remote: string,
+    name: string,
+  ) => RemoteBranch | undefined;
+  readonly tag: (name: string) => RepositoryTag | undefined;
+  readonly tracking: (upstream: string) => readonly LocalBranch[];
+}
+
 export function resolveHistoryScope(
   scope: HistoryScope,
   refs: RepositoryRefs,
   activeWorktreePath: string,
   options: { readonly removeMissingSelections?: boolean } = {},
 ): ResolvedHistoryScope {
+  const index = indexRefs(refs);
   if (scope._tag === "Automatic") {
     const selections = resolveAutomaticHistorySelections(
       refs,
@@ -44,7 +57,7 @@ export function resolveHistoryScope(
       scope,
       selections,
       resolveAutomaticHistoryRoots(refs, activeWorktreePath),
-      refs,
+      index,
     );
   }
 
@@ -52,7 +65,7 @@ export function resolveHistoryScope(
     scope.selections.filter(
       (selection) =>
         options.removeMissingSelections === false ||
-        selectionExists(selection, refs),
+        selectionExists(selection, index),
     ),
   );
   if (selections.length === 0) {
@@ -62,8 +75,8 @@ export function resolveHistoryScope(
   return resolved(
     reconciled,
     selections,
-    selections.flatMap((selection) => selectionRoots(selection, refs)),
-    refs,
+    selections.flatMap((selection) => selectionRoots(selection, index)),
+    index,
   );
 }
 
@@ -73,11 +86,12 @@ export function toggleHistoryRef(
   refs: RepositoryRefs,
   activeWorktreePath: string,
 ): HistoryScope {
+  const index = indexRefs(refs);
   const current = resolveHistoryScope(scope, refs, activeWorktreePath);
   const targetKey = historyRefKey(target);
   const retained = current.selections.filter(
     (selection) =>
-      !selectionTargets(selection, refs).some(
+      !selectionTargets(selection, index).some(
         (candidate) => historyRefKey(candidate) === targetKey,
       ),
   );
@@ -123,52 +137,86 @@ export function historyRefKey(target: HistorySelection): string {
   }
 }
 
+function indexRefs(refs: RepositoryRefs): RefIndex {
+  const branches = lazy(
+    () => new Map(refs.branches.map((branch) => [branch.name, branch])),
+  );
+  const remoteBranches = lazy(
+    () =>
+      new Map(
+        refs.remoteBranches.map((branch) => [
+          `${branch.remote}\0${branch.name}`,
+          branch,
+        ]),
+      ),
+  );
+  const tags = lazy(() => new Map(refs.tags.map((tag) => [tag.name, tag])));
+  const tracking = lazy(() => {
+    const byUpstream = new Map<string, LocalBranch[]>();
+    for (const branch of refs.branches) {
+      const name = branch.upstream?.name;
+      if (name !== undefined)
+        byUpstream.set(name, [...(byUpstream.get(name) ?? []), branch]);
+    }
+    return byUpstream;
+  });
+  return {
+    branch: (name) => branches().get(name),
+    remoteBranch: (remote, name) => remoteBranches().get(`${remote}\0${name}`),
+    tag: (name) => tags().get(name),
+    tracking: (upstream) => tracking().get(upstream) ?? [],
+  };
+}
+
+function lazy<T>(create: () => T) {
+  let value: T | undefined;
+  return () => {
+    value ??= create();
+    return value;
+  };
+}
+
 function resolved(
   scope: HistoryScope,
   selections: readonly HistorySelection[],
   roots: readonly RepositoryHistoryRefTarget[],
-  refs: RepositoryRefs,
+  index: RefIndex,
 ): ResolvedHistoryScope {
   return {
     roots: uniqueRoots(roots),
     scope,
     selectedRefKeys: new Set(
       selections.flatMap((selection) =>
-        selectionTargets(selection, refs).map(historyRefKey),
+        selectionTargets(selection, index).map(historyRefKey),
       ),
     ),
     selections,
   };
 }
 
-function selectionExists(selection: HistorySelection, refs: RepositoryRefs) {
+function selectionExists(selection: HistorySelection, index: RefIndex) {
   switch (selection._tag) {
     case "Commit":
       return true;
     case "LocalBranch":
-      return refs.branches.some((branch) => branch.name === selection.name);
+      return index.branch(selection.name) !== undefined;
     case "RemoteBranch":
-      return refs.remoteBranches.some(
-        (branch) =>
-          branch.remote === selection.remote && branch.name === selection.name,
-      );
+      return index.remoteBranch(selection.remote, selection.name) !== undefined;
     case "Tag":
-      return refs.tags.some((tag) => tag.name === selection.name);
+      return index.tag(selection.name) !== undefined;
   }
 }
 
 function selectionTargets(
   selection: HistorySelection,
-  refs: RepositoryRefs,
+  index: RefIndex,
 ): readonly HistorySelection[] {
   switch (selection._tag) {
     case "Commit":
       return [selection];
     case "LocalBranch": {
-      const branch = refs.branches.find(
-        (candidate) => candidate.name === selection.name,
-      );
-      const upstream = findUpstream(branch, refs);
+      const branch = index.branch(selection.name);
+      const upstream = findUpstream(branch, index);
       return upstream === undefined
         ? [selection]
         : [selection, upstream.target];
@@ -176,7 +224,7 @@ function selectionTargets(
     case "RemoteBranch":
       return [
         selection,
-        ...trackingBranches(selection, refs).map(
+        ...trackingBranches(selection, index).map(
           (branch): RepositoryRefTarget => ({
             _tag: "LocalBranch",
             name: branch.name,
@@ -190,7 +238,7 @@ function selectionTargets(
 
 function selectionRoots(
   selection: HistorySelection,
-  refs: RepositoryRefs,
+  index: RefIndex,
 ): readonly RepositoryHistoryRefTarget[] {
   switch (selection._tag) {
     case "Commit":
@@ -198,19 +246,14 @@ function selectionRoots(
         { name: selection.oid.slice(0, 7), oid: selection.oid, type: "commit" },
       ];
     case "LocalBranch": {
-      const branch = refs.branches.find(
-        (candidate) => candidate.name === selection.name,
-      );
+      const branch = index.branch(selection.name);
       if (branch === undefined) return [];
-      return [branchRoot(branch), findUpstream(branch, refs)?.root].filter(
+      return [branchRoot(branch), findUpstream(branch, index)?.root].filter(
         isDefined,
       );
     }
     case "RemoteBranch": {
-      const remoteBranch = refs.remoteBranches.find(
-        (branch) =>
-          branch.remote === selection.remote && branch.name === selection.name,
-      );
+      const remoteBranch = index.remoteBranch(selection.remote, selection.name);
       return [
         remoteBranch?.target === undefined
           ? undefined
@@ -219,13 +262,11 @@ function selectionRoots(
               oid: remoteBranch.target,
               type: "remote-branch" as const,
             },
-        ...trackingBranches(selection, refs).map(branchRoot),
+        ...trackingBranches(selection, index).map(branchRoot),
       ].filter(isDefined);
     }
     case "Tag": {
-      const tag = refs.tags.find(
-        (candidate) => candidate.name === selection.name,
-      );
+      const tag = index.tag(selection.name);
       return tag?.target === undefined
         ? []
         : [{ name: tag.name, oid: tag.target, type: "tag" }];
@@ -235,15 +276,12 @@ function selectionRoots(
 
 function trackingBranches(
   selection: Extract<RepositoryRefTarget, { readonly _tag: "RemoteBranch" }>,
-  refs: RepositoryRefs,
+  index: RefIndex,
 ) {
-  const upstreamName = `${selection.remote}/${selection.name}`;
-  return refs.branches.filter(
-    (branch) => branch.upstream?.name === upstreamName,
-  );
+  return index.tracking(`${selection.remote}/${selection.name}`);
 }
 
-function findUpstream(branch: LocalBranch | undefined, refs: RepositoryRefs) {
+function findUpstream(branch: LocalBranch | undefined, index: RefIndex) {
   if (branch?.upstream === undefined) return undefined;
   const separator = branch.upstream.name.indexOf("/");
   if (separator <= 0 || separator === branch.upstream.name.length - 1) {
@@ -251,9 +289,7 @@ function findUpstream(branch: LocalBranch | undefined, refs: RepositoryRefs) {
   }
   const remote = branch.upstream.name.slice(0, separator);
   const name = branch.upstream.name.slice(separator + 1);
-  const upstream = refs.remoteBranches.find(
-    (candidate) => candidate.remote === remote && candidate.name === name,
-  );
+  const upstream = index.remoteBranch(remote, name);
   if (upstream?.target === undefined) return undefined;
   return {
     root: {

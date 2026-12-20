@@ -352,6 +352,7 @@ export function CommitGraph({
                 }
                 tabIndex={0}
                 restoreFocus={() => {
+                  setMenuOid(undefined);
                   setPreviewing(false);
                   scrollRef.current?.focus();
                 }}
