@@ -53,6 +53,16 @@
       }
     },
     {
+      "includes": ["src/apps/web/features/diagnostics/resource-usage.tsx"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noArrayIndexKey": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["src/contracts/**"],
       "linter": {
         "rules": {

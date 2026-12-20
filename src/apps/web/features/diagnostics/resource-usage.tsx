@@ -154,11 +154,6 @@ export function Timeline({
   const cpuPeak = Math.max(0, ...(timeline?.cpu ?? []).map((cpu) => cpu ?? 0));
   const cpuScale = Math.max(5, cpuPeak);
   const runsPeak = Math.max(0, ...(timeline?.gitRuns ?? []));
-  const bucketStart = (index: number) =>
-    timeline === undefined || sample === undefined
-      ? index
-      : sample.sampledAt -
-        (timeline.gitRuns.length - index) * timeline.bucketMilliseconds;
   return (
     <SettingsSection
       action={
@@ -179,7 +174,7 @@ export function Timeline({
           {(timeline?.cpu ?? []).map((cpu, index) => (
             <span
               className="flex-1 rounded-t-sm bg-primary"
-              key={bucketStart(index)}
+              key={index}
               style={{
                 height: `${((cpu ?? 0) / cpuScale) * 100}%`,
               }}
@@ -194,7 +189,7 @@ export function Timeline({
           {(timeline?.gitRuns ?? []).map((runs, index) => (
             <span
               className="flex flex-1 flex-col justify-end"
-              key={bucketStart(index)}
+              key={index}
               style={{
                 height: `${runsPeak === 0 ? 0 : (runs / runsPeak) * 100}%`,
               }}

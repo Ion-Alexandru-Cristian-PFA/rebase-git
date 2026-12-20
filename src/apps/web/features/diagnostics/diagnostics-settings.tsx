@@ -65,7 +65,10 @@ export function DiagnosticsSettings({
       <Footprint period={period} sample={sample} />
       <Timeline onPeriodChange={setPeriod} period={period} sample={sample} />
       <Processes onStop={({ pid }) => void stop.run({ pid })} sample={sample} />
-      <Errors errors={errors} now={sample?.sampledAt ?? 0} />
+      <Errors
+        errors={errors}
+        now={Math.floor((sample?.sampledAt ?? 0) / 60_000) * 60_000}
+      />
       <Slowest sample={sample} />
       <Watchers
         onWatchAgain={(repositoryId) => void watchAgain.run({ repositoryId })}
