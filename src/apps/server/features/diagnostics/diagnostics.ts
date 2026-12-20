@@ -123,6 +123,7 @@ export function acquireDiagnosticsFeature({
       await nextTick();
       if (stopped.signal.aborted) return;
       if (watching > 0 || events.listening()) await sample();
+      else latest = undefined;
     }
   })();
 
