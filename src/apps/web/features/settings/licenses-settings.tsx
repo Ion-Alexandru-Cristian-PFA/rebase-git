@@ -3,7 +3,7 @@ import {
   IconExternalLink,
   IconSearch,
 } from "@tabler/icons-react";
-import { type JSX, useEffect, useState } from "react";
+import { type JSX, useDeferredValue, useEffect, useState } from "react";
 import type { ThirdPartyLicense } from "#contracts/third-party-licenses/third-party-licenses.contract.ts";
 import { buttonVariants } from "#web/components/ui/button.tsx";
 import {
@@ -35,7 +35,8 @@ export function LicensesSettings(): JSX.Element {
     return () => controller.abort();
   }, []);
 
-  const visible = filterThirdPartyLicenses(licenses ?? [], query);
+  const searched = useDeferredValue(query);
+  const visible = filterThirdPartyLicenses(licenses ?? [], searched);
 
   return (
     <SettingsPage title="Licenses">
