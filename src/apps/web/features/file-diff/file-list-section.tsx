@@ -26,6 +26,7 @@ import {
 import { FileIcon } from "#web/components/ui/file-icon.tsx";
 import {
   type ChangeTreeRow,
+  changeTree,
   changeTreeRows,
 } from "#web/features/file-diff/file-tree.ts";
 import { cn } from "#web/lib/utils.ts";
@@ -83,9 +84,13 @@ export function FileListSection<File extends { readonly path: string }>({
   const [open, setOpen] = useState(true);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const scrollRef = useRef<HTMLDivElement>(null);
+  const built = useMemo(
+    () => changeTree(files, tree, filter),
+    [files, tree, filter],
+  );
   const rows = useMemo(
-    () => changeTreeRows(files, tree, filter, collapsed),
-    [files, tree, filter, collapsed],
+    () => changeTreeRows(built, collapsed),
+    [built, collapsed],
   );
   const virtualizer = useVirtualizer({
     count: open ? rows.length : 0,

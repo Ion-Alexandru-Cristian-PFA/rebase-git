@@ -11,24 +11,31 @@ export function fileFilter(filter: string) {
   return (path: string) => query === "" || path.toLowerCase().includes(query);
 }
 
-export function changeTreeRows<File extends { readonly path: string }>(
+export interface ChangeTreeFile<File extends { readonly path: string }> {
+  readonly folders: readonly ChangeTreeRow<File>[];
+  readonly row: ChangeTreeRow<File>;
+}
+
+const pathOrder = new Intl.Collator();
+
+export function changeTree<File extends { readonly path: string }>(
   files: readonly File[],
   tree: boolean,
   filter: string,
-  collapsed: ReadonlySet<string>,
-): readonly ChangeTreeRow<File>[] {
+): readonly ChangeTreeFile<File>[] {
   const matches = fileFilter(filter);
   const visible = files.filter((file) => matches(file.path));
   if (!tree)
     return visible.map((file) => ({
-      key: file.path,
-      name: file.path,
-      depth: 0,
-      paths: [file.path],
-      file,
+      folders: [],
+      row: {
+        key: file.path,
+        name: file.path,
+        depth: 0,
+        paths: [file.path],
+        file,
+      },
     }));
-  const rows: ChangeTreeRow<File>[] = [];
-  const folders = new Set<string>();
   const folderPaths = new Map<string, string[]>();
   for (const file of files) {
     const parts = file.path.split("/");
@@ -53,40 +60,58 @@ export function changeTreeRows<File extends { readonly path: string }>(
     const entries = children.get(key);
     return entries?.size === 1 && [...entries][0]?.endsWith("/") === true;
   };
-  for (const file of [...visible].sort((a, b) =>
-    a.path.localeCompare(b.path),
-  )) {
-    const parts = file.path.split("/");
-    let hidden = false;
-    let start = 0;
-    let shown = 0;
-    for (let depth = 0; depth < parts.length - 1; depth++) {
-      const key = parts.slice(0, depth + 1).join("/");
-      if (joined(key)) continue;
-      if (!folders.has(key)) {
-        folders.add(key);
-        rows.push({
+  const folderRows = new Map<string, ChangeTreeRow<File>>();
+  return visible
+    .sort((a, b) => pathOrder.compare(a.path, b.path))
+    .map((file) => {
+      const parts = file.path.split("/");
+      const folders: ChangeTreeRow<File>[] = [];
+      let start = 0;
+      for (let depth = 0; depth < parts.length - 1; depth++) {
+        const key = parts.slice(0, depth + 1).join("/");
+        if (joined(key)) continue;
+        const folder = folderRows.get(key) ?? {
           key: `${key}/`,
           name: parts.slice(start, depth + 1).join("/"),
-          depth: shown,
+          depth: folders.length,
           paths: folderPaths.get(key) ?? [],
-        });
+        };
+        folderRows.set(key, folder);
+        folders.push(folder);
+        start = depth + 1;
       }
-      start = depth + 1;
-      shown++;
-      if (collapsed.has(`${key}/`)) {
+      return {
+        folders,
+        row: {
+          key: file.path,
+          name: parts.at(-1) ?? file.path,
+          depth: folders.length,
+          paths: [file.path],
+          file,
+        },
+      };
+    });
+}
+
+export function changeTreeRows<File extends { readonly path: string }>(
+  tree: readonly ChangeTreeFile<File>[],
+  collapsed: ReadonlySet<string>,
+): readonly ChangeTreeRow<File>[] {
+  const rows: ChangeTreeRow<File>[] = [];
+  const shown = new Set<ChangeTreeRow<File>>();
+  for (const { folders, row } of tree) {
+    let hidden = false;
+    for (const folder of folders) {
+      if (!shown.has(folder)) {
+        shown.add(folder);
+        rows.push(folder);
+      }
+      if (collapsed.has(folder.key)) {
         hidden = true;
         break;
       }
     }
-    if (!hidden)
-      rows.push({
-        key: file.path,
-        name: parts.at(-1) ?? file.path,
-        depth: shown,
-        paths: [file.path],
-        file,
-      });
+    if (!hidden) rows.push(row);
   }
   return rows;
 }

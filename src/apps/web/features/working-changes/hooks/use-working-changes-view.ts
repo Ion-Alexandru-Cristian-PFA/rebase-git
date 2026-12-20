@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type {
   ChangeSection,
   ChangeSelection,
@@ -66,7 +66,7 @@ export function useWorkingChangesView({
   const statusToast = useStatusToast();
   const scope: ChangesScope = { repositoryId, worktreePath, amend: amend.on };
   const read = useWorkingChanges(scope, active);
-  const shown = splitConflicts(read.data);
+  const shown = useMemo(() => splitConflicts(read.data), [read.data]);
   const changes = read.isPlaceholderData ? undefined : shown.changes;
   const [selection, select] = useChangeSelection(
     shown.changes,
