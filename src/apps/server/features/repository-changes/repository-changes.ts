@@ -94,8 +94,7 @@ export function applyChanges(
   const directory = command.worktreePath;
   return withChangeIndex(git, directory, async (indexFile) => {
     const current = await verifyChanges(git, command);
-    const unchanged = (paths?: readonly string[]) =>
-      verifyChangedFiles(directory, current.files, paths);
+    const unchanged = () => verifyChangedFiles(directory, current.files);
     const { touched, apply } = await planChanges(
       git,
       { indexFile },
@@ -184,8 +183,8 @@ async function stageEverything(
   current: Awaited<ReturnType<typeof verifyChanges>>,
   lfsInstalled: boolean,
 ) {
-  const unchanged = (paths?: readonly string[]) =>
-    verifyChangedFiles(command.worktreePath, current.files, paths);
+  const unchanged = () =>
+    verifyChangedFiles(command.worktreePath, current.files);
   const { apply } = await planChanges(
     git,
     { indexFile },
@@ -278,11 +277,11 @@ export async function verifyChangedFiles(
     readonly paths: readonly string[];
     readonly identities: readonly string[];
   },
-  paths = files.paths,
 ) {
-  const expected = new Set(files.identities);
-  const identities = await worktreeIdentities(directory, paths);
-  if (!identities.every((identity) => expected.has(identity)))
+  const identities = await worktreeIdentities(directory, files.paths);
+  if (
+    !identities.every((identity, index) => identity === files.identities[index])
+  )
     throw staleChanges();
 }
 

@@ -13,14 +13,13 @@ import {
   isGitFailed,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
-import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
   mapConcurrently,
   safeChangePath,
 } from "#server/features/repository-changes/git/change-files.ts";
 import { readChangeDiff } from "#server/features/repository-changes/git/read-change-diff.ts";
 
-type Verify = (paths?: readonly string[]) => Promise<void>;
+type Verify = () => Promise<void>;
 
 export async function planChanges(
   git: GitCommandRunner,
@@ -181,7 +180,7 @@ async function discardFiles(
       }),
     );
     await verify();
-    await removeCreatedFiles(directory, [...created], verify);
+    await removeCreatedFiles(directory, [...created]);
     await pathspecGit(
       git,
       index,
@@ -248,28 +247,19 @@ export const patchOptions = [
   "--dst-prefix=b/",
 ];
 
-function removeCreatedFiles(
-  directory: string,
-  paths: readonly string[],
-  verify: Verify,
-) {
+function removeCreatedFiles(directory: string, paths: readonly string[]) {
   return mapConcurrently(paths, async (path) => {
-    await verify([path]);
-    await changeIo(async () => {
-      await rm(join(directory, path), { force: true });
-      for (
-        let folder = dirname(path);
-        folder !== ".";
-        folder = dirname(folder)
-      ) {
-        const removed = await rmdir(join(directory, folder)).then(
-          () => true,
-          () => false,
-        );
-        if (!removed) return;
-      }
-    });
+    if (!(await succeeded(rm(join(directory, path), { force: true })))) return;
+    for (let folder = dirname(path); folder !== "."; folder = dirname(folder))
+      if (!(await succeeded(rmdir(join(directory, folder))))) return;
   });
+}
+
+function succeeded(operation: Promise<unknown>) {
+  return operation.then(
+    () => true,
+    () => false,
+  );
 }
 
 async function pathspecGit(

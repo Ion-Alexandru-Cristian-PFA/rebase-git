@@ -110,22 +110,12 @@ export async function mapConcurrently<Item, Value>(
 ) {
   const values: Value[] = new Array(items.length);
   let next = 0;
-  let failed = false;
   const work = async () => {
-    while (!failed && next < items.length) {
+    while (next < items.length) {
       const index = next++;
-      try {
-        values[index] = await read(items[index] as Item);
-      } catch (error) {
-        failed = true;
-        throw error;
-      }
+      values[index] = await read(items[index] as Item);
     }
   };
-  const results = await Promise.allSettled(
-    Array.from({ length: Math.min(16, items.length) }, work),
-  );
-  const rejected = results.find((result) => result.status === "rejected");
-  if (rejected !== undefined) throw rejected.reason;
+  await Promise.all(Array.from({ length: Math.min(16, items.length) }, work));
   return values;
 }

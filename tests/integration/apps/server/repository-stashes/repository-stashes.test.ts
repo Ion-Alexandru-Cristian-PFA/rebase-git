@@ -6,7 +6,6 @@ import type { ChangeSection } from "#contracts/repository-changes/repository-cha
 import {
   createLocalGitCommandRunner,
   type GitCommandRunner,
-  gitFailed,
 } from "#server/adapters/local-git/git-commands.ts";
 import { readRepositoryChanges } from "#server/features/repository-changes/repository-changes.ts";
 import { createGitLfs } from "#server/features/repository-lfs/git-lfs.ts";
@@ -18,6 +17,7 @@ import {
 import { saveStash } from "#server/features/repository-stashes/save-stash.ts";
 import { listStashes } from "#server/features/repository-stashes/stash-entries.ts";
 import { createRepository, git } from "#tests-support/git.ts";
+import { interruptGit } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 
 const repositoryId = "00000000-0000-4000-8000-000000000001";
@@ -212,17 +212,9 @@ describe("repository stashes", () => {
     const worktreePath = await fixture();
     await edit(worktreePath, "a.txt", lines("one", "two stashed", "three"));
     await edit(worktreePath, "notes.md", "notes\n");
-    const failingRestore: GitCommandRunner = {
-      ...runner,
-      run: (command) =>
-        command.arguments.includes("restore")
-          ? Promise.reject(gitFailed("Failed"))
-          : runner.run(command),
-    };
-
     await expect(
       save(worktreePath, "unstaged", ["a.txt", "notes.md"], {
-        git: failingRestore,
+        git: interruptGit("restore", false)(runner),
       }),
     ).rejects.toMatchObject({ _tag: "GitFailed" });
     await expect(names(worktreePath)).resolves.toEqual(["WIP on main"]);
