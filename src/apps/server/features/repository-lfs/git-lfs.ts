@@ -183,7 +183,7 @@ async function usesLargeFiles(
       "--",
       ":(glob)**/.gitattributes",
     ],
-    { exitCodes: [0, 1], literalPathspecs: false },
+    { exitCodes: [0, 1, 128], literalPathspecs: false },
   );
   return exitCode === 0;
 }
