@@ -155,7 +155,7 @@ describe("terminal history", () => {
     });
   });
 
-  it("reads across appended chunks one bounded frame at a time", () => {
+  it("caps live frames and resets a client that fell behind to the end", () => {
     const history = terminalHistory(10, 4);
 
     history.append("ab\n");
@@ -164,9 +164,10 @@ describe("terminal history", () => {
 
     expect(history.read(0)).toEqual({
       _tag: "Reset",
-      data: "efgh",
-      end: 10,
+      data: "efghijk",
+      end: 13,
     });
+    expect(history.read(6)).toEqual({ _tag: "Output", data: "efgh", end: 10 });
     expect(history.read(10)).toEqual({ _tag: "Output", data: "ijk", end: 13 });
   });
 });

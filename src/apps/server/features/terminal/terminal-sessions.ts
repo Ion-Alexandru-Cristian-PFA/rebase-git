@@ -170,13 +170,21 @@ export type TerminalHistory = ReturnType<typeof terminalHistory>;
 
 export function terminalHistory(limit: number, frameLimit: number) {
   const chunks: string[] = [];
+  let head = 0;
   let start = 0;
   let length = 0;
-  const dropHead = (head: string, count: number) => {
-    if (count === head.length) chunks.shift();
-    else chunks[0] = head.slice(count);
+  const dropHead = (chunk: string, count: number) => {
     start += count;
     length -= count;
+    if (count < chunk.length) {
+      chunks[head] = chunk.slice(count);
+      return;
+    }
+    chunks[head] = "";
+    head += 1;
+    if (head * 2 < chunks.length) return;
+    chunks.splice(0, head);
+    head = 0;
   };
   return {
     get end() {
@@ -187,15 +195,15 @@ export function terminalHistory(limit: number, frameLimit: number) {
       length += data.length;
       let excess = length - limit;
       if (excess <= 0) return;
-      let head = chunks[0] ?? "";
-      while (head.length <= excess) {
-        dropHead(head, head.length);
-        excess -= head.length;
-        head = chunks[0] ?? "";
+      let first = chunks[head] ?? "";
+      while (first.length <= excess) {
+        dropHead(first, first.length);
+        excess -= first.length;
+        first = chunks[head] ?? "";
       }
-      const lineStart = head.indexOf("\n", excess) + 1;
+      const lineStart = first.indexOf("\n", excess) + 1;
       const cut = lineStart > 0 ? lineStart : excess;
-      if (cut > 0) dropHead(head, cut);
+      if (cut > 0) dropHead(first, cut);
     },
     read: (
       since: number,
@@ -203,6 +211,7 @@ export function terminalHistory(limit: number, frameLimit: number) {
       const end = start + length;
       const reset = since < start || since > end;
       const from = reset ? start : since;
+      const maximum = reset ? length : frameLimit;
       let index = chunks.length;
       let offset = end;
       while (offset > from) {
@@ -211,12 +220,9 @@ export function terminalHistory(limit: number, frameLimit: number) {
       }
       const parts: string[] = [];
       let size = 0;
-      for (; index < chunks.length && size < frameLimit; index += 1) {
+      for (; index < chunks.length && size < maximum; index += 1) {
         const chunk = chunks[index] ?? "";
-        const part = chunk.slice(
-          from + size - offset,
-          from + frameLimit - offset,
-        );
+        const part = chunk.slice(from + size - offset, from + maximum - offset);
         offset += chunk.length;
         parts.push(part);
         size += part.length;
