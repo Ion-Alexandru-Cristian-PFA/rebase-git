@@ -55,8 +55,11 @@ async function inspectCommit(
   git: GitCommandRunner,
   command: InspectCommit,
 ): Promise<CommitInspection> {
-  const metadata = await readMetadata(git, command);
-  const files = await readCommitFiles(git, command, metadata.parentOid);
+  const { metadata, value: files } = await withMetadata(
+    git,
+    command,
+    (parentOid) => readCommitFiles(git, command, parentOid),
+  );
   return {
     ...metadata,
     ...fitFiles(files, Buffer.byteLength(JSON.stringify(metadata))),
@@ -91,19 +94,38 @@ async function readCommitMessages(
 
 export function fitFiles(files: readonly CommitFile[], reservedBytes: number) {
   let bytes = reservedBytes;
-  const visible = files.filter((file) => {
+  let count = 0;
+  for (const file of files) {
     bytes += Buffer.byteLength(JSON.stringify(file));
-    return bytes < 800_000;
-  });
-  return { files: visible, truncated: visible.length !== files.length };
+    if (bytes >= 800_000) break;
+    count++;
+  }
+  return { files: files.slice(0, count), truncated: count !== files.length };
 }
 
 async function inspectCommitDiff(
   git: GitCommandRunner,
   command: InspectCommitDiff,
 ) {
+  const { value } = await withMetadata(git, command, (parentOid) =>
+    readChangeDiff(git, command, parentOid),
+  );
+  return value;
+}
+
+async function withMetadata<Value>(
+  git: GitCommandRunner,
+  command: InspectCommit,
+  read: (parentOid: string | null) => Promise<Value>,
+) {
+  if (command.parentOid === undefined) {
+    const metadata = await readMetadata(git, command);
+    return { metadata, value: await read(metadata.parentOid) };
+  }
+  const reading = read(command.parentOid);
+  reading.catch(() => undefined);
   const metadata = await readMetadata(git, command);
-  return readChangeDiff(git, command, metadata.parentOid);
+  return { metadata, value: await reading };
 }
 
 export async function readChangeDiff(
