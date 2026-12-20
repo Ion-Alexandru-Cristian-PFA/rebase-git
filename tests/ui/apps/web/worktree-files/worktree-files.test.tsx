@@ -37,6 +37,7 @@ const appSource = Array.from(
 ).join("\n");
 
 async function fixture(tabs: readonly string[] = ["files"]) {
+  let listing = folders;
   const listed = vi.fn((folder: string) => folder);
   const changesRead = vi.fn();
   const read = vi.fn((path: string) => path);
@@ -44,7 +45,7 @@ async function fixture(tabs: readonly string[] = ["files"]) {
   const requests = fakeRequests(
     respond(WorktreeFilesApi.list, ({ folder }) => {
       listed(folder);
-      return { entries: folders[folder] ?? [], complete: true };
+      return { entries: listing[folder] ?? [], complete: true };
     }),
     respond(WorktreeFilesApi.read, ({ path }) => {
       read(path);
@@ -101,7 +102,14 @@ async function fixture(tabs: readonly string[] = ["files"]) {
       exact: true,
     });
   const changed = () => changes.publish([panelScope.repositoryId], "Index");
-  return { screen, listed, read, diffs, changesRead, changed, row };
+  const remove = (name: string) => {
+    listing = {
+      ...listing,
+      "": (listing[""] ?? []).filter((entry) => entry.name !== name),
+    };
+    changed();
+  };
+  return { screen, listed, read, diffs, changesRead, changed, row, remove };
 }
 
 describe("worktree files", () => {
@@ -160,6 +168,19 @@ describe("worktree files", () => {
     await expect
       .element(screen.getByText("Ignored by"))
       .not.toBeInTheDocument();
+  });
+
+  it("drops a deleted folder with its loaded files", async () => {
+    const { row, remove } = await fixture();
+    await row("src/").click();
+    await expect.element(row("src/new.ts")).toBeInTheDocument();
+
+    remove("src");
+
+    await expect.element(row("src/")).not.toBeInTheDocument();
+    await expect.element(row("src/app.ts")).not.toBeInTheDocument();
+    await expect.element(row("src/new.ts")).not.toBeInTheDocument();
+    await expect.element(row("README.md")).toBeInTheDocument();
   });
 
   it("expands a folder with the keyboard and loads its children", async () => {

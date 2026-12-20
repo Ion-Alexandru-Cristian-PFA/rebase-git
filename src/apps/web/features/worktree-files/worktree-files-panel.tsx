@@ -49,6 +49,8 @@ interface OpenFile {
   readonly line?: number;
 }
 
+const noPaths: readonly string[] = [];
+
 export function WorktreeFilesPanel() {
   const feature = usePanelFeature();
   if (feature?.scope === undefined) return null;
@@ -131,7 +133,9 @@ function WorktreeFiles({
             <WorktreeTree
               scope={scope}
               changes={changes}
-              matches={kind === "names" ? (names.data?.paths ?? []) : []}
+              matches={
+                kind === "names" ? (names.data?.paths ?? noPaths) : noPaths
+              }
               query={kind === "names" ? query.trim() : ""}
               selected={open?.path ?? null}
               hidden={searchingText}
