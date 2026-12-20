@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAbsolute, relative, resolve } from "node:path";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { expectedRequestOrigin } from "#server/adapters/environment-transport/environment-request-authorization.ts";
 import { isFileSystemError, isMissingPath } from "#server/error-inspection.ts";
 
@@ -11,6 +13,7 @@ const contentTypes: Readonly<Record<string, string>> = {
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
 };
+const compress = promisify(gzip);
 
 export async function respondWithBrowserAsset(
   request: IncomingMessage,
@@ -28,15 +31,20 @@ export async function respondWithBrowserAsset(
   }
 
   try {
-    const content = await readFile(asset.path);
-    response.writeHead(
-      200,
-      browserAssetHeaders(
+    const compressed =
+      asset.extension in contentTypes &&
+      /\bgzip\b/.test(request.headers["accept-encoding"] ?? "");
+    const file = await readFile(asset.path);
+    const content = compressed ? await compress(file) : file;
+    response.writeHead(200, {
+      ...browserAssetHeaders(
         asset.extension,
         asset.cache,
         expectedRequestOrigin(request).replace("http://", "ws://"),
       ),
-    );
+      ...(compressed ? { "content-encoding": "gzip" } : {}),
+      vary: "accept-encoding",
+    });
     response.end(request.method === "HEAD" ? undefined : content);
   } catch (error) {
     const status = isMissingAsset(error) ? 404 : 500;
