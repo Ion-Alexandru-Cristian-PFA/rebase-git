@@ -37,6 +37,17 @@ export function LicensesSettings(): JSX.Element {
 
   const searched = useDeferredValue(query);
   const visible = filterThirdPartyLicenses(licenses ?? [], searched);
+  const rows = visible.map((entry) => {
+    const key = `${entry.name}@${entry.version}`;
+    return (
+      <LicenseRow
+        entry={entry}
+        key={key}
+        open={openKey === key}
+        onOpenChange={(open) => setOpenKey(open ? key : undefined)}
+      />
+    );
+  });
 
   return (
     <SettingsPage title="Licenses">
@@ -65,17 +76,7 @@ export function LicensesSettings(): JSX.Element {
             </div>
           }
         >
-          {visible.map((entry) => {
-            const key = `${entry.name}@${entry.version}`;
-            return (
-              <LicenseRow
-                entry={entry}
-                key={key}
-                open={openKey === key}
-                onOpenChange={(open) => setOpenKey(open ? key : undefined)}
-              />
-            );
-          })}
+          {rows}
           {visible.length === 0 ? (
             <p className="px-3 py-8 text-center text-body text-muted-foreground sm:px-4">
               No licenses match

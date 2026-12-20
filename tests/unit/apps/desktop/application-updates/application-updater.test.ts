@@ -148,12 +148,13 @@ describe("desktop application updater", () => {
     });
 
     updater.emit("update-available", { version: "0.0.3" });
+    const published: unknown[] = [];
+    applicationUpdater.subscribe(({ status }) => published.push(status));
     updater.emit("download-progress", { percent: 41.4 });
-    expect(applicationUpdater.getSnapshot().status).toEqual({
-      _tag: "Downloading",
-      percent: 41,
-      version: "0.0.3",
-    });
+    updater.emit("download-progress", { percent: 40.6 });
+    expect(published).toEqual([
+      { _tag: "Downloading", percent: 41, version: "0.0.3" },
+    ]);
 
     updater.emit("update-downloaded", { version: "0.0.3" });
     expect(applicationUpdater.getSnapshot().status).toEqual({
