@@ -127,26 +127,19 @@ export function historyRank({ epoch, order }: StoredGraphCommit) {
 export function storeCommits(
   repository: StoredRepository,
   commits: readonly StoredCommit[],
+  recent: boolean,
 ) {
   return write(
-    [
-      commitStoreName,
-      topologyStoreName,
-      recentTopologyStoreName,
-      repositoryStoreName,
-    ],
+    [commitStoreName, recentTopologyStoreName, repositoryStoreName],
     async (store) => {
       store(repositoryStoreName).put(repository);
       const stored = store(commitStoreName);
       for (const record of commits)
         stored.put(record, [repository.id, record.commit.oid]);
-      const saved = await requestResult(
-        store(topologyStoreName).getKey(repository.id),
-      );
-      if (saved === undefined) return;
-      const recent = store(recentTopologyStoreName);
+      if (!recent) return;
+      const recentTopology = store(recentTopologyStoreName);
       for (const { commit, epoch, order } of commits)
-        recent.put(
+        recentTopology.put(
           {
             commit: {
               oid: commit.oid,

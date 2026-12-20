@@ -109,6 +109,7 @@ export async function storeHistory(
   await storeCommits(
     stored,
     commits.map((commit, order) => ({ commit, epoch: -1, order })),
+    false,
   );
   await updateRepository({
     ...stored,
@@ -130,7 +131,10 @@ export interface FakeRepositoryHistory extends RepositoryHistory {
       readonly failure?: HistorySnapshot["failure"] | undefined;
     },
   ) => void;
-  readonly replace: (commits: readonly RepositoryCommit[]) => void;
+  readonly replace: (
+    commits: readonly RepositoryCommit[],
+    announce?: boolean,
+  ) => void;
   hold: Promise<void> | undefined;
 }
 
@@ -249,11 +253,11 @@ export function fakeRepositoryHistory({
       };
       for (const listener of listeners) listener();
     },
-    replace: (next) => {
+    replace: (next, announce = true) => {
       current = next;
       graph = historyGraph(next);
       byOid = new Map(next.map((commit) => [commit.oid, commit]));
-      fake.publish({ commitCount: next.length });
+      if (announce) fake.publish({ commitCount: next.length });
     },
   };
   return fake;

@@ -5,7 +5,12 @@ import type {
   RepositoryHistoryUpdate,
   SynchronizeRepositoryHistory,
 } from "#contracts/repository-history/repository-history.contract.ts";
-import { historyCommit, historyScope } from "#tests-support/history.ts";
+import {
+  historyCommit,
+  historyOid,
+  historyScope,
+  linearHistory,
+} from "#tests-support/history.ts";
 import type { HistorySnapshot } from "#web/features/repository-history/history-worker-protocol.ts";
 import { HistoryReplica } from "#web/features/repository-history/worker/history-replica.ts";
 import type { EnvironmentSocket } from "#web/platform/environment/environment-connection.ts";
@@ -36,6 +41,33 @@ describe("history replica in browser storage", () => {
       status: "ready",
       synchronization: "complete",
       commitCount: 5,
+    });
+  });
+
+  it("announces a long initial synchronization sparingly and finds commits between announcements", async () => {
+    const f = fixture();
+    const scope = historyScope([historyOid(0)]);
+    let shownBeforeFind: number | undefined;
+    let found: unknown;
+    f.afterUpdate(async (index) => {
+      if (index === 34) await f.replica.oids(scope, 0, 1);
+      if (index !== 42) return;
+      shownBeforeFind = f.snapshot().commitCount;
+      found = await f.replica.find(scope, historyOid(20_000));
+    });
+
+    await f.synchronize(tips([historyOid(0)]), linearHistory(48 * 512));
+
+    expect(
+      f.snapshots
+        .filter(({ synchronization }) => synchronization === "syncing")
+        .map(({ commitCount }) => commitCount),
+    ).toEqual([0, 0, 512, 4_608, 8_704, 12_800, 16_896, 20_992, 24_576]);
+    expect(shownBeforeFind).toBe(16_896);
+    expect(found).toEqual({ index: 20_000, expanded: [] });
+    expect(f.snapshot()).toMatchObject({
+      synchronization: "complete",
+      commitCount: 24_576,
     });
   });
 
@@ -170,11 +202,15 @@ function fixture(environmentId: string = crypto.randomUUID()) {
   const requests: SynchronizeRepositoryHistory[] = [];
   let updates: readonly RepositoryHistoryUpdate[] = [];
   let rejection: unknown;
+  let afterUpdate = async (_index: number) => {};
   const socket: EnvironmentSocket = {
     environmentId,
     synchronizeHistory: async (request, accept) => {
       requests.push(request);
-      for (const update of updates) await accept(update);
+      for (const [index, update] of updates.entries()) {
+        await accept(update);
+        await afterUpdate(index);
+      }
       if (rejection !== undefined) throw rejection;
     },
     closed: new Promise(() => {}),
@@ -191,8 +227,12 @@ function fixture(environmentId: string = crypto.randomUUID()) {
     environmentId,
     replica,
     requests,
+    snapshots,
     snapshot,
     socket,
+    afterUpdate: (next: (index: number) => Promise<void>) => {
+      afterUpdate = next;
+    },
     fail: async (next: RepositoryHistoryUpdate) => {
       updates = [next];
       rejection = { _tag: "Unanswered" };
@@ -205,7 +245,16 @@ function fixture(environmentId: string = crypto.randomUUID()) {
     ) => {
       const count = requests.length;
       rejection = undefined;
-      updates = [next, { _tag: "RepositoryHistoryCommits", commits }];
+      updates = [
+        next,
+        ...Array.from(
+          { length: Math.ceil(commits.length / 512) },
+          (_, index) => ({
+            _tag: "RepositoryHistoryCommits" as const,
+            commits: commits.slice(index * 512, (index + 1) * 512),
+          }),
+        ),
+      ];
       replica.synchronize({ socket, repositoryId });
       await expect.poll(() => requests.length).toBe(count + 1);
       await expect.poll(() => snapshot().synchronization).toBe("complete");

@@ -55,6 +55,7 @@ test("completed offline history reopens within its timing budget", async ({
       await database.storeCommits(
         stored,
         commits.map((commit, order) => ({ commit, epoch: -1, order })),
+        false,
       );
       await database.updateRepository({
         ...stored,

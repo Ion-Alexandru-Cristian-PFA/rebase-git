@@ -1,4 +1,5 @@
 import type { RepositoryChangeKind } from "#contracts/environment-connection/environment-rpc.contract.ts";
+import type { RepositoryHistoryRefTarget } from "#contracts/repository-history/repository-history.contract.ts";
 import {
   clearRepository,
   readRepositories,
@@ -13,6 +14,7 @@ import type {
   HistoryIdentity,
   HistoryPortOffer,
   HistoryQuery,
+  HistorySnapshot,
   HistoryWorkerLease,
   HistoryWorkerMessage,
 } from "#web/features/repository-history/history-worker-protocol.ts";
@@ -35,6 +37,7 @@ interface HistoryClient {
   identity?: HistoryIdentity;
   environment?: EnvironmentAccess;
   replica?: HistoryReplica;
+  refTargets?: readonly RepositoryHistoryRefTarget[];
 }
 
 interface SocketEntry {
@@ -119,8 +122,7 @@ function open(
       identity.logicalRepositoryId,
       (snapshot) => {
         for (const current of clients)
-          if (current.replica === created)
-            post(current, { _tag: "Snapshot", snapshot });
+          if (current.replica === created) postSnapshot(current, snapshot);
       },
       (environmentId, repositoryId) =>
         replicas.has(replicaKey(environmentId, repositoryId)),
@@ -131,7 +133,7 @@ function open(
   client.identity = identity;
   client.replica = replica;
   if (environment !== undefined) client.environment = environment;
-  post(client, { _tag: "Snapshot", snapshot: replica.snapshot() });
+  postSnapshot(client, replica.snapshot());
   synchronize(client);
 }
 
@@ -330,6 +332,19 @@ function describeStorage() {
   return describeHistoryStorage((environmentId, repositoryId) =>
     replicas.has(replicaKey(environmentId, repositoryId)),
   );
+}
+
+function postSnapshot(
+  client: HistoryClient,
+  { refTargets, ...snapshot }: HistorySnapshot,
+) {
+  const changed = client.refTargets !== refTargets;
+  client.refTargets = refTargets;
+  post(client, {
+    _tag: "Snapshot",
+    snapshot,
+    ...(changed ? { refTargets } : {}),
+  });
 }
 
 function post(client: HistoryClient, message: HistoryWorkerMessage) {

@@ -285,6 +285,33 @@ describe("commit graph navigation", () => {
       .toBeVisible();
   });
 
+  it("scrolls to a located commit once the graph shows its row", async () => {
+    const reader = historyReader({ commits: history(20), status: "ready" });
+    const handle = createRef<CommitGraphHandle>();
+    const screen = await render(
+      <div style={{ height: 520, width: 900 }}>
+        <CommitGraphFixture
+          ref={handle}
+          reader={reader}
+          repositoryName="Growing history"
+          roots={[{ name: "main", type: "branch", oid: historyOid(0) }]}
+        />
+      </div>,
+    );
+    const grid = screen.getByRole("grid");
+    await expect
+      .element(grid.getByRole("row", { name: /^Commit 0,/ }))
+      .toBeVisible();
+
+    reader.replace(history(400), false);
+    await handle.current?.navigateToOid(historyOid(350));
+    act(() => reader.publish({}));
+
+    const target = grid.getByRole("row", { name: /^Commit 350,/ });
+    await expect.element(target).toHaveAttribute("aria-selected", "true");
+    await expect.element(target).toBeVisible();
+  });
+
   it("lets a row click supersede a pending direct navigation", async () => {
     const reader = historyReader({ commits: history(400), status: "ready" });
     const handle = createRef<CommitGraphHandle>();

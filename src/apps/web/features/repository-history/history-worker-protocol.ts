@@ -154,7 +154,11 @@ export type HistoryClientMessage =
   | { readonly _tag: "Close" };
 
 export type HistoryWorkerMessage =
-  | { readonly _tag: "Snapshot"; readonly snapshot: HistorySnapshot }
+  | {
+      readonly _tag: "Snapshot";
+      readonly snapshot: Omit<HistorySnapshot, "refTargets">;
+      readonly refTargets?: readonly RepositoryHistoryRefTarget[];
+    }
   | { readonly _tag: "Answer"; readonly id: number; readonly value: unknown }
   | {
       readonly _tag: "Failed";

@@ -180,9 +180,11 @@ it.each(["Automatic", "Custom"] as const)(
     });
     if (mode === "Custom") localStorage.setItem(filterKey, custom);
     const record = await openRepository(environmentId, logicalId);
-    await storeCommits({ ...record, commitCount: 1, minimumEpoch: -1 }, [
-      { commit, epoch: -1, order: 0 },
-    ]);
+    await storeCommits(
+      { ...record, commitCount: 1, minimumEpoch: -1 },
+      [{ commit, epoch: -1, order: 0 }],
+      false,
+    );
     await updateRepository({
       ...record,
       commitCount: 1,
