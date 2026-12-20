@@ -46,7 +46,7 @@ export function useRewriteCommits(
   )?.upstream;
 
   const open = (
-    oids: readonly string[],
+    oids: readonly string[] | undefined,
     scope: HistoryScopeQuery | undefined,
   ) => {
     const current = ++request.current;
@@ -55,6 +55,7 @@ export function useRewriteCommits(
       history === undefined ||
       scope === undefined ||
       head === undefined ||
+      oids === undefined ||
       oids.length > maximumPlanCommits
     )
       return;

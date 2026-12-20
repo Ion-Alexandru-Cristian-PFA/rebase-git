@@ -255,16 +255,16 @@ export function CommitGraph({
     const index = oid === undefined ? undefined : resident.indexOf(oid);
     if (oid === undefined || index === undefined) return;
     setMenuOid(undefined);
-    navigation.withSelection((oids) => {
+    navigation.withSelection((selected) => {
       beginNavigation();
       setMenuOid(oid);
       merge.inspect(oid);
       rebase.inspect(oid);
-      const selected = oids.includes(oid);
-      const selection = selected ? oids : [oid];
-      cherryPick.open(selection, scopeQuery);
-      rewrite.open(selection, scopeQuery);
-      navigation.select(oid, index, selected ? "activate" : "replace");
+      const inSelection = selected.has(oid, index);
+      const commits = inSelection ? selected.oids : [oid];
+      cherryPick.open(commits, scopeQuery);
+      rewrite.open(commits, scopeQuery);
+      navigation.select(oid, index, inSelection ? "activate" : "replace");
     });
   };
 
@@ -340,9 +340,14 @@ export function CommitGraph({
                     ? undefined
                     : commands.actionsFor(
                         menuOid,
-                        navigation.selected.has(menuOid)
-                          ? navigation.selection.selectedOids
-                          : [menuOid],
+                        navigation.selected.has(
+                          menuOid,
+                          menuOid === navigation.selection.activeOid
+                            ? navigation.selection.activeIndex
+                            : resident.indexOf(menuOid),
+                        )
+                          ? navigation.selected
+                          : undefined,
                       )
                 }
                 tabIndex={0}
@@ -459,7 +464,10 @@ export function CommitGraph({
                           lane={row.lane}
                           rowIndex={start + virtualRow.index + headerRows + 1}
                           start={virtualRow.start}
-                          selected={navigation.selected.has(commit.oid)}
+                          selected={navigation.selected.has(
+                            commit.oid,
+                            start + virtualRow.index,
+                          )}
                           order={commands.preview.indexOf(commit.oid) + 1}
                           active={navigation.selection.activeOid === commit.oid}
                           merge={merge}

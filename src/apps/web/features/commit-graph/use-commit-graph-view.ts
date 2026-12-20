@@ -8,14 +8,12 @@ import {
   useState,
 } from "react";
 import type { RepositoryHistoryRefTarget } from "#contracts/repository-history/repository-history.contract.ts";
+import type { CommitGraphSelectionMode } from "#web/features/commit-graph/commit-graph-selection.ts";
 import type { CommitGraphViewportHandle } from "#web/features/commit-graph/components/commit-graph-virtual-window.tsx";
 import { historyLabelTarget } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
 import { graphRowHeight } from "#web/features/commit-graph/layout/graph-geometry.ts";
 import type { HistorySelection } from "#web/features/commit-graph/scope/history-scope.ts";
-import {
-  type CommitGraphSelectionMode,
-  useCommitGraphSelection,
-} from "#web/features/commit-graph/use-commit-graph-selection.ts";
+import { useCommitGraphSelection } from "#web/features/commit-graph/use-commit-graph-selection.ts";
 import { useGraphRows } from "#web/features/commit-graph/use-graph-rows.ts";
 import type { FarEdgeEnd } from "#web/features/repository-history/commit-lanes.ts";
 import { useRepositoryHistoryOrder } from "#web/features/repository-history/history-order.ts";
@@ -247,11 +245,12 @@ export function useCommitGraphView({
       : undefined;
   const menuCommitOid = () => {
     if (activeCommitOid !== undefined) return activeCommitOid;
-    const first = resident.oidAt(
-      Math.floor((scrollRef.current?.scrollTop ?? 0) / graphRowHeight),
+    const index = Math.floor(
+      (scrollRef.current?.scrollTop ?? 0) / graphRowHeight,
     );
+    const first = resident.oidAt(index);
     return first !== undefined &&
-      (navigation.selected.has(first) || navigation.isSelectingAll())
+      (navigation.selected.has(first, index) || navigation.isSelectingAll())
       ? first
       : undefined;
   };

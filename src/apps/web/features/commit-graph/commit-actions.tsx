@@ -12,6 +12,7 @@ import {
 } from "#web/components/ui/context-menu.tsx";
 import type { CherryPick } from "#web/features/cherry-pick/cherry-pick-menu.tsx";
 import { writeClipboardText } from "#web/features/clipboard/write-clipboard-text.ts";
+import type { SelectedCommits } from "#web/features/commit-graph/commit-graph-selection.ts";
 import type { CompareActions } from "#web/features/comparison/comparison.ts";
 import type { MergeActions } from "#web/features/merge/merge-actions.ts";
 import {
@@ -80,15 +81,18 @@ export function useCommitActions({
   const revert = useRevertActions(history, historyScope, errorToast);
   const actionsFor = (
     oid: string,
-    selected: readonly string[] = [oid],
+    selected: Pick<SelectedCommits, "count" | "oids"> = {
+      count: 1,
+      oids: [oid],
+    },
   ): readonly Action[] => [
     ...commitActions(oid, access, {
       openDetails: onOpenDetails,
       compare:
-        selected.length === 2
-          ? compare.pairFor(selected)
+        selected.oids?.length === 2
+          ? compare.pairFor(selected.oids)
           : compare.actionFor(oid),
-      cherryPick: cherryPick.action(selected.length),
+      cherryPick: cherryPick.action(selected.count),
       merge: merge.actionFor(oid),
       rebase: rebase.actionFor(oid),
       revert: revert.actionFor(selected),
@@ -136,8 +140,12 @@ function useRevertActions(
       () => undefined,
     );
   };
-  const actionFor = (commits: readonly string[]): Action | undefined => {
+  const actionFor = ({
+    count,
+    oids: listed,
+  }: Pick<SelectedCommits, "count" | "oids">): Action | undefined => {
     if (head === undefined || repository?.writable !== true) return undefined;
+    const commits = listed ?? [];
     const run = (commit: boolean) =>
       void newestFirst(commits)
         .then((ordered) =>
@@ -152,7 +160,7 @@ function useRevertActions(
         );
     const reason =
       start.blocked ??
-      (commits.length > maximumReverted
+      (count > maximumReverted
         ? `${maximumReverted} commits at most`
         : undefined);
     const shared = {
@@ -164,10 +172,7 @@ function useRevertActions(
       ...submenu(
         {
           id: "revert",
-          label:
-            commits.length === 1
-              ? "Revert"
-              : `Revert ${commits.length} commits`,
+          label: count === 1 ? "Revert" : `Revert ${count} commits`,
           group: "operation",
         },
         [
