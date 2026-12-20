@@ -6,19 +6,29 @@ import {
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import { historyFailed } from "#server/features/repository-history/git/history-failures.ts";
+import {
+  type GitObjectFormat,
+  isGitObjectId,
+} from "#server/features/repository-history/git/history-layout.ts";
 
 const maximumShallowBytes = 4 * 1_048_576;
 const maximumShallowOutputBytes = 8 * 1_048_576;
 
-export async function readShallowHistoryOids(shallowFile: string) {
+export async function readShallowHistoryOids(
+  shallowFile: string,
+  objectFormat: GitObjectFormat,
+) {
   try {
-    return await readShallowFile(shallowFile);
+    return await readShallowFile(shallowFile, objectFormat);
   } catch {
     throw historyFailed("Could not read shallow repository history");
   }
 }
 
-async function readShallowFile(shallowFile: string) {
+async function readShallowFile(
+  shallowFile: string,
+  objectFormat: GitObjectFormat,
+) {
   const file = await open(shallowFile, "r").catch((error: unknown) => {
     if (
       typeof error === "object" &&
@@ -31,27 +41,16 @@ async function readShallowFile(shallowFile: string) {
   });
   if (file === undefined) return [];
   try {
-    const buffer = Buffer.alloc(maximumShallowBytes + 1);
-    let bytesRead = 0;
-    while (bytesRead < buffer.length) {
-      const result = await file.read(
-        buffer,
-        bytesRead,
-        buffer.length - bytesRead,
-        bytesRead,
-      );
-      if (result.bytesRead === 0) break;
-      bytesRead += result.bytesRead;
-    }
-    if (bytesRead > maximumShallowBytes)
+    if ((await file.stat()).size > maximumShallowBytes)
       throw new Error("Shallow boundary data is too large");
-    const oids = buffer
-      .subarray(0, bytesRead)
-      .toString("utf8")
+    const oids = (await file.readFile("utf8"))
       .trim()
       .split("\n")
       .filter(Boolean);
-    if (oids.length > 40_512 || oids.some((oid) => !isObjectId(oid)))
+    if (
+      oids.length > 40_512 ||
+      oids.some((oid) => !isGitObjectId(oid, objectFormat))
+    )
       throw new Error("Invalid shallow boundary");
     return [...new Set(oids)].sort();
   } finally {
