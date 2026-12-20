@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import type { HistoryStorage } from "#web/features/repository-history/history-worker-protocol.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
@@ -37,13 +37,13 @@ export function useHistoryCacheManagement({
       setError("Unable to read history storage. Try refreshing.");
     }
   }, [history]);
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
   const synchronized = snapshot.synchronization === "complete";
+  const inspected = useRef<RepositoryHistory>(undefined);
   useEffect(() => {
-    if (synchronized) void refresh();
-  }, [refresh, synchronized]);
+    if (inspected.current === history && !synchronized) return;
+    inspected.current = history;
+    void refresh();
+  }, [history, refresh, synchronized]);
 
   async function manage(action: HistoryCacheAction) {
     setConfirmation(undefined);

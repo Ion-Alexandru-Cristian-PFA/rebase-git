@@ -3,7 +3,7 @@ import {
   IconExternalLink,
   IconSearch,
 } from "@tabler/icons-react";
-import { type JSX, useEffect, useState } from "react";
+import { type JSX, useDeferredValue, useEffect, useState } from "react";
 import type { ThirdPartyLicense } from "#contracts/third-party-licenses/third-party-licenses.contract.ts";
 import { buttonVariants } from "#web/components/ui/button.tsx";
 import {
@@ -35,7 +35,19 @@ export function LicensesSettings(): JSX.Element {
     return () => controller.abort();
   }, []);
 
-  const visible = filterThirdPartyLicenses(licenses ?? [], query);
+  const searched = useDeferredValue(query);
+  const visible = filterThirdPartyLicenses(licenses ?? [], searched);
+  const rows = visible.map((entry) => {
+    const key = `${entry.name}@${entry.version}`;
+    return (
+      <LicenseRow
+        entry={entry}
+        key={key}
+        open={openKey === key}
+        onOpenChange={(open) => setOpenKey(open ? key : undefined)}
+      />
+    );
+  });
 
   return (
     <SettingsPage title="Licenses">
@@ -64,17 +76,7 @@ export function LicensesSettings(): JSX.Element {
             </div>
           }
         >
-          {visible.map((entry) => {
-            const key = `${entry.name}@${entry.version}`;
-            return (
-              <LicenseRow
-                entry={entry}
-                key={key}
-                open={openKey === key}
-                onOpenChange={(open) => setOpenKey(open ? key : undefined)}
-              />
-            );
-          })}
+          {rows}
           {visible.length === 0 ? (
             <p className="px-3 py-8 text-center text-body text-muted-foreground sm:px-4">
               No licenses match

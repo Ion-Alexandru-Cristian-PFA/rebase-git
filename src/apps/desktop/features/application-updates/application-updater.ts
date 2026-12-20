@@ -102,10 +102,15 @@ export function createApplicationUpdater(
     });
   });
   updater.on("download-progress", (value) => {
-    if (snapshot.status._tag !== "Downloading") return;
+    const percent = readPercent(value);
+    if (
+      snapshot.status._tag !== "Downloading" ||
+      snapshot.status.percent === percent
+    )
+      return;
     publishStatus({
       _tag: "Downloading",
-      percent: readPercent(value),
+      percent,
       version: downloadingVersion ?? "New version",
     });
   });
