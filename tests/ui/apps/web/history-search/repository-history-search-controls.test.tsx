@@ -657,6 +657,7 @@ describe("history search controls", () => {
       .element(page.getByRole("alert"))
       .toHaveTextContent("Could not search cached history.");
     await expect.element(page.getByRole("progressbar")).not.toBeInTheDocument();
+    expect(runs.at(-1)?.signal.aborted).toBe(true);
   });
 
   it("keeps pending navigation disabled and reports failures with a retry", async () => {

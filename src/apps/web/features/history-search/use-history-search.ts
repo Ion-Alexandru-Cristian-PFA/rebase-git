@@ -118,12 +118,14 @@ export function useHistorySearch(
       let pending: CodeMatch[] = [];
       let progress = latest.current.progress;
       let failed = false;
+      const stream = new AbortController();
       const show = (next: Partial<HistorySearchState>) => {
         if (!signal.aborted && !failed) publish({ ...latest.current, ...next });
       };
       const fail = (error: string) => {
         show({ loading: false, progress: undefined, error });
         failed = true;
+        stream.abort();
       };
       const showPending = async () => {
         queued = false;
@@ -166,7 +168,7 @@ export function useHistorySearch(
             })
             .catch(() => fail(searchFailed));
         },
-        signal,
+        AbortSignal.any([signal, stream.signal]),
       ).then(
         () =>
           order.then(() =>
