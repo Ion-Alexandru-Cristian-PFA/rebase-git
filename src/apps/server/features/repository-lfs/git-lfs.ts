@@ -1,13 +1,10 @@
-import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
 import type { ChangedLines } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { GitStatus } from "#contracts/source-control/source-control.contract.ts";
 import {
   type GitCommand,
   type GitCommandOptions,
   type GitCommandRunner,
-  readGitCommonDirectory,
   runRepositoryGit,
   runRepositoryGitOutput,
 } from "#server/adapters/local-git/git-commands.ts";
@@ -31,25 +28,16 @@ const progressOnStdout = {
 } as const;
 
 export function createGitLfs(git: GitCommandRunner) {
-  let known: GitStatus | undefined;
-  const rescan = async (): Promise<GitStatus> => {
-    try {
-      const { exitCode, stdout } = await git.run({
-        directory: homedir(),
-        arguments: ["lfs", "version"],
-      });
-      const version = stdout.trim().split(" ")[0];
-      known =
-        exitCode === 0 && version?.startsWith("git-lfs/")
-          ? { _tag: "Available", version }
-          : { _tag: "Missing" };
-      return known;
-    } catch {
-      return { _tag: "Missing" };
-    }
+  let known: Promise<GitStatus> | undefined;
+  let probing: Promise<GitStatus> | undefined;
+  const rescan = () => {
+    probing ??= probeGitLfs(git).finally(() => {
+      probing = undefined;
+    });
+    known = probing;
+    return probing;
   };
-  const status = () =>
-    known === undefined ? rescan() : Promise.resolve(known);
+  const status = () => known ?? rescan();
   const command = async <Command extends Pick<GitCommand, "globalArguments">>(
     next: Command,
   ) =>
@@ -70,6 +58,22 @@ export function createGitLfs(git: GitCommandRunner) {
       },
     } satisfies GitCommandRunner,
   };
+}
+
+async function probeGitLfs(git: GitCommandRunner): Promise<GitStatus> {
+  try {
+    const { exitCode, stdout } = await git.run({
+      directory: homedir(),
+      arguments: ["lfs", "version"],
+      signal: new AbortController().signal,
+    });
+    const version = stdout.trim().split(" ")[0];
+    return exitCode === 0 && version?.startsWith("git-lfs/")
+      ? { _tag: "Available", version }
+      : { _tag: "Missing" };
+  } catch {
+    return { _tag: "Missing" };
+  }
 }
 
 export function runGitLfs(
@@ -167,19 +171,21 @@ async function usesLargeFiles(
   directory: string,
   target: string,
 ) {
-  const common = await readGitCommonDirectory(git, directory);
-  const store = await stat(join(common, "lfs")).then(
-    () => true,
-    () => false,
-  );
-  if (store) return true;
-  const attributes = await runRepositoryGitOutput(
+  const { exitCode } = await runRepositoryGitOutput(
     git,
     directory,
-    ["cat-file", "blob", `${target}:.gitattributes`],
-    { exitCodes: [0, 128] },
+    [
+      "grep",
+      "--quiet",
+      "--fixed-strings",
+      "filter=lfs",
+      target,
+      "--",
+      ":(glob)**/.gitattributes",
+    ],
+    { exitCodes: [0, 1, 128], literalPathspecs: false },
   );
-  return attributes.stdout.includes("filter=lfs");
+  return exitCode === 0;
 }
 
 async function defaultRemote(git: GitCommandRunner, directory: string) {
