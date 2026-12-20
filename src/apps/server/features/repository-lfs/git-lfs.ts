@@ -29,9 +29,13 @@ const progressOnStdout = {
 
 export function createGitLfs(git: GitCommandRunner) {
   let known: Promise<GitStatus> | undefined;
+  let probing: Promise<GitStatus> | undefined;
   const rescan = () => {
-    known = probeGitLfs(git);
-    return known;
+    probing ??= probeGitLfs(git).finally(() => {
+      probing = undefined;
+    });
+    known = probing;
+    return probing;
   };
   const status = () => known ?? rescan();
   const command = async <Command extends Pick<GitCommand, "globalArguments">>(
@@ -167,13 +171,21 @@ async function usesLargeFiles(
   directory: string,
   target: string,
 ) {
-  const attributes = await runRepositoryGitOutput(
+  const { exitCode } = await runRepositoryGitOutput(
     git,
     directory,
-    ["cat-file", "blob", `${target}:.gitattributes`],
-    { exitCodes: [0, 128] },
+    [
+      "grep",
+      "--quiet",
+      "--fixed-strings",
+      "filter=lfs",
+      target,
+      "--",
+      ":(glob)**/.gitattributes",
+    ],
+    { exitCodes: [0, 1], literalPathspecs: false },
   );
-  return attributes.stdout.includes("filter=lfs");
+  return exitCode === 0;
 }
 
 async function defaultRemote(git: GitCommandRunner, directory: string) {
