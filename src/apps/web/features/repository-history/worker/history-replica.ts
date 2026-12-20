@@ -10,6 +10,7 @@ import {
   readCommitChunk,
   readCommits,
   readTopology,
+  type StoredCommit,
   type StoredRepository,
   storeCommits,
   updateRepository,
@@ -33,6 +34,8 @@ import type { EnvironmentSocket } from "#web/platform/environment/environment-co
 
 const cachedViews = 4;
 const recentTopologyShare = 16;
+const storedBatch = 4_096;
+const announcedGrowth = 1.25;
 
 export interface HistorySync {
   readonly socket: EnvironmentSocket;
@@ -291,6 +294,35 @@ export class HistoryReplica {
     const incremental = current.tips !== undefined;
     let order = 0;
     let tips: RepositoryHistoryTips | undefined;
+    let pending: StoredCommit[] = [];
+    let announced = this.graph.size;
+    let unannounced = false;
+    const flush = async () => {
+      const stored = pending;
+      pending = [];
+      record = {
+        ...record,
+        commitCount:
+          this.graph.size +
+          stored.filter(({ commit }) => !this.graph.has(commit.oid)).length,
+      };
+      const written = record;
+      const recent = this.savedTopology;
+      await writeWithEviction(
+        () => storeCommits(written, stored, recent),
+        this.isOpen,
+      );
+      if (signal.aborted) throw signal.reason;
+      this.record = record;
+      for (const commit of stored)
+        this.graph.add(commit.commit, historyRank(commit));
+      if (recent) this.recentTopology += stored.length;
+      unannounced =
+        incremental || this.graph.size < announced * announcedGrowth;
+      if (unannounced) return;
+      announced = this.graph.size;
+      this.changed();
+    };
     try {
       await updateRepository(record);
       await sync.socket.synchronizeHistory(
@@ -307,31 +339,17 @@ export class HistoryReplica {
               this.applyRefTargets(update.refTargets);
             return;
           }
-          const stored = update.commits.map((commit) => ({
-            commit,
-            epoch,
-            order: order++,
-          }));
-          record = {
-            ...record,
-            commitCount:
-              this.graph.size +
-              stored.filter(({ commit }) => !this.graph.has(commit.oid)).length,
-          };
-          const written = record;
-          await writeWithEviction(
-            () => storeCommits(written, stored),
-            this.isOpen,
-          );
-          if (signal.aborted) throw signal.reason;
-          this.record = record;
-          for (const commit of stored)
-            this.graph.add(commit.commit, historyRank(commit));
-          if (this.savedTopology) this.recentTopology += stored.length;
-          if (stored.length > 0 && !incremental) this.changed();
+          for (const commit of update.commits)
+            pending.push({ commit, epoch, order: order++ });
+          if (
+            pending.length >= storedBatch ||
+            (pending.length > 0 && this.graph.size === 0)
+          )
+            await flush();
         },
         signal,
       );
+      if (pending.length > 0) await flush();
       if (tips === undefined)
         throw new Error("The server sent no history tips");
       record = { ...record, tips, commitCount: this.graph.size };
@@ -340,13 +358,13 @@ export class HistoryReplica {
       this.record = record;
       this.synchronization = "complete";
       this.failure = undefined;
-      if (incremental && order > 0) this.revision += 1;
+      if (unannounced) this.revision += 1;
       this.applyRefTargets(tips.refTargets);
     } catch (error) {
       if (signal.aborted) return;
       this.failure = historyFailure(error);
       this.synchronization = this.graph.size > 0 ? "stale" : "idle";
-      if (incremental && order > 0) this.revision += 1;
+      if (unannounced) this.revision += 1;
       this.announce();
     }
   }

@@ -180,6 +180,7 @@ test("cached metadata search on repository history and 250,000 merge-heavy commi
               epoch: -1,
               order: offset + index,
             })),
+            false,
           );
         }
         const seedMilliseconds = performance.now() - seedStarted;

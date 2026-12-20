@@ -5,7 +5,12 @@ import type {
   RepositoryHistoryUpdate,
   SynchronizeRepositoryHistory,
 } from "#contracts/repository-history/repository-history.contract.ts";
-import { historyCommit, historyScope } from "#tests-support/history.ts";
+import {
+  historyCommit,
+  historyOid,
+  historyScope,
+  linearHistory,
+} from "#tests-support/history.ts";
 import type { HistorySnapshot } from "#web/features/repository-history/history-worker-protocol.ts";
 import { HistoryReplica } from "#web/features/repository-history/worker/history-replica.ts";
 import type { EnvironmentSocket } from "#web/platform/environment/environment-connection.ts";
@@ -37,6 +42,25 @@ describe("history replica in browser storage", () => {
       synchronization: "complete",
       commitCount: 5,
     });
+  });
+
+  it("shows the first batch at once and announces a long initial synchronization sparingly", async () => {
+    const f = fixture();
+
+    await f.synchronize(tips([historyOid(0)]), linearHistory(20 * 512));
+
+    expect(
+      f.snapshots
+        .filter(({ synchronization }) => synchronization === "syncing")
+        .map(({ commitCount }) => commitCount),
+    ).toEqual([0, 0, 512, 4_608, 8_704]);
+    expect(f.snapshot()).toMatchObject({
+      synchronization: "complete",
+      commitCount: 10_240,
+    });
+    expect(
+      await f.replica.oids(historyScope([historyOid(0)]), 10_238, 10_240),
+    ).toEqual([historyOid(10_238), historyOid(10_239)]);
   });
 
   it("follows a force push and keeps replaced commits out of the new scope", async () => {
@@ -191,6 +215,7 @@ function fixture(environmentId: string = crypto.randomUUID()) {
     environmentId,
     replica,
     requests,
+    snapshots,
     snapshot,
     socket,
     fail: async (next: RepositoryHistoryUpdate) => {
@@ -205,7 +230,16 @@ function fixture(environmentId: string = crypto.randomUUID()) {
     ) => {
       const count = requests.length;
       rejection = undefined;
-      updates = [next, { _tag: "RepositoryHistoryCommits", commits }];
+      updates = [
+        next,
+        ...Array.from(
+          { length: Math.ceil(commits.length / 512) },
+          (_, index) => ({
+            _tag: "RepositoryHistoryCommits" as const,
+            commits: commits.slice(index * 512, (index + 1) * 512),
+          }),
+        ),
+      ];
       replica.synchronize({ socket, repositoryId });
       await expect.poll(() => requests.length).toBe(count + 1);
       await expect.poll(() => snapshot().synchronization).toBe("complete");

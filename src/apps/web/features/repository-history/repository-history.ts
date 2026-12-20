@@ -107,7 +107,10 @@ export function openRepositoryHistory(
     channel.onmessage = (event: MessageEvent<HistoryWorkerMessage>) => {
       const message = event.data;
       if (message._tag === "Snapshot") {
-        store.set(message.snapshot);
+        store.set({
+          ...message.snapshot,
+          refTargets: message.refTargets ?? store.getSnapshot().refTargets,
+        });
         return;
       }
       const request = pending.get(message.id);
@@ -227,7 +230,10 @@ function acquireSharedWorker() {
   const current: SharedHistoryWorker = {
     worker: new SharedWorker(
       new URL("./worker/history-worker.ts", import.meta.url),
-      { name: "rebase-repository-history", type: "module" },
+      {
+        name: "rebase-repository-history",
+        type: "module",
+      },
     ),
     lost: new Set(),
   };

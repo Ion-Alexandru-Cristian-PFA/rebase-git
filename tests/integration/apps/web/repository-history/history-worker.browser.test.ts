@@ -47,6 +47,7 @@ it("clears the stored history of a closed repository", async () => {
 it("empties an open repository's history and keeps it open to download again", async () => {
   const { observer, cache, history } = await openStoredHistory();
   onTestFinished(() => history.close());
+  expect(history.getSnapshot().refTargets).toHaveLength(1);
 
   const storage = await observer.ask({ _tag: "ClearCache", cache });
 
@@ -56,6 +57,7 @@ it("empties an open repository's history and keeps it open to download again", a
     ),
   ).toMatchObject({ open: true, commitCount: 0 });
   await expect.poll(() => history.getSnapshot().commitCount).toBe(0);
+  expect(history.getSnapshot().refTargets).toEqual([]);
 });
 
 async function openStoredHistory() {

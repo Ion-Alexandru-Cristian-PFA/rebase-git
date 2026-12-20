@@ -366,7 +366,7 @@ export class HistoryGraph {
       last !== undefined &&
       rank(added[0] ?? last) > rank(last)
     )
-      this.sorted.push(...added);
+      for (const id of added) this.sorted.push(id);
     else if (
       !this.reranked &&
       increasing &&

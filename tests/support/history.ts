@@ -109,6 +109,7 @@ export async function storeHistory(
   await storeCommits(
     stored,
     commits.map((commit, order) => ({ commit, epoch: -1, order })),
+    false,
   );
   await updateRepository({
     ...stored,
