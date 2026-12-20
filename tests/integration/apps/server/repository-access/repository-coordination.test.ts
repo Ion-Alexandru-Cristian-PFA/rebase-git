@@ -11,14 +11,9 @@ import { openTestEnvironment } from "#tests-support/server.ts";
 
 const execute = promisify(execFile);
 
-it.each([
-  { mutation: "commit", linked: false },
-  { mutation: "commit", linked: true },
-  { mutation: "fetch", linked: false },
-  { mutation: "fetch", linked: true },
-] as const)(
-  "serializes $mutation and checkout across features, linked worktree: $linked",
-  async ({ mutation, linked }) => {
+it.each([{ linked: false }, { linked: true }])(
+  "serializes commit and checkout across features, linked worktree: $linked",
+  async ({ linked }) => {
     const commitEntered = Promise.withResolvers<void>();
     const releaseCommit = Promise.withResolvers<void>();
     const checkoutRequested = Promise.withResolvers<void>();
@@ -27,7 +22,7 @@ it.each([
       git: (local) => ({
         ...local,
         run: async (command) => {
-          if (command.arguments.includes(mutation)) {
+          if (command.arguments.includes("commit")) {
             events.push("mutation-start");
             commitEntered.resolve();
             await releaseCommit.promise;
@@ -69,18 +64,14 @@ it.each([
     const repositoryId = repository.id;
     const changes = environment.routes(RepositoryChangesApi);
     const refs = environment.routes(RepositoryRefsApi);
-    const pull = environment.routes(RepositoryPullApi);
 
     const scope = { repositoryId, worktreePath: directory, amend: false };
     const snapshot = await changes.read(scope);
-    const committing =
-      mutation === "fetch"
-        ? pull.fetch({ repositoryId }).catch(() => {})
-        : changes.commit({
-            ...scope,
-            revision: snapshot.revision,
-            message: "Coordinated",
-          });
+    const committing = changes.commit({
+      ...scope,
+      revision: snapshot.revision,
+      message: "Coordinated",
+    });
     await commitEntered.promise;
     const checkingOut = refs.checkout({
       repositoryId,
@@ -95,10 +86,45 @@ it.each([
     expect(result.head.branch).toBe("next");
     expect(events).toEqual(["mutation-start", "mutation-end", "checkout"]);
     expect((await git("log", "main", "-1", "--format=%s")).stdout.trim()).toBe(
-      mutation === "commit" ? "Coordinated" : "Initial",
+      "Coordinated",
     );
   },
 );
+
+it("checks out while a fetch is still transferring", async () => {
+  const fetchEntered = Promise.withResolvers<void>();
+  const releaseFetch = Promise.withResolvers<void>();
+  const environment = await openTestEnvironment({
+    git: (local) => ({
+      ...local,
+      run: async (command) => {
+        if (command.arguments.includes("fetch")) {
+          fetchEntered.resolve();
+          await releaseFetch.promise;
+        }
+        return local.run(command);
+      },
+    }),
+  });
+  const directory = join(environment.home, "repository");
+  await createRepository(directory, { branches: ["next"] });
+  const repositoryId = (await environment.remember(directory)).id;
+  const fetching = environment
+    .routes(RepositoryPullApi)
+    .fetch({ repositoryId })
+    .catch(() => {});
+  await fetchEntered.promise;
+
+  const result = await environment.routes(RepositoryRefsApi).checkout({
+    repositoryId,
+    worktreePath: directory,
+    target: { _tag: "LocalBranch", name: "next" },
+  });
+
+  expect(result.head.branch).toBe("next");
+  releaseFetch.resolve();
+  await fetching;
+});
 
 it("reads changes while a commit holds the worktree", async () => {
   const commitEntered = Promise.withResolvers<void>();

@@ -21,7 +21,10 @@ import {
 import { readRefTarget } from "#server/features/repository-refs/git/ref-git.ts";
 import { removeWorktree } from "#server/features/repository-worktrees/repository-worktrees.ts";
 import type { RepositoryAccess } from "#server/repository/repository-access.ts";
-import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
+import {
+  type RepositoryCoordination,
+  withRemoteLock,
+} from "#server/repository/repository-coordination.ts";
 
 const dayMilliseconds = 86_400_000;
 const isSettledDay = (value: unknown) => SettledDay.safeParse(value).success;
@@ -82,7 +85,7 @@ export async function deleteSettledBranches(
   const skippedWorktrees: string[] = [];
   for (const group of settledGroups(candidates)) {
     const groupDeleted = await coordination
-      .run(directory, settlePolicy, () =>
+      .run(directory, withRemoteLock(settlePolicy, true), () =>
         deleteSettledGroup(git, access, directory, group, skippedWorktrees),
       )
       .catch(() => true);
