@@ -326,6 +326,7 @@ export function environmentFeatures(
 
 function runtimeMarker(listener: EnvironmentListener, controlToken: string) {
   return {
+    controlPort: listener.controlPort,
     controlToken,
     host: listener.host,
     origin: listener.origin,

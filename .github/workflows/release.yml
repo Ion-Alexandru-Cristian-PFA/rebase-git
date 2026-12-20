@@ -96,63 +96,16 @@ jobs:
           jq -e '.headSha == env.RELEASE_SHA and .status == "completed" and .conclusion == "success"' validation.json
           jq -r '"Validated release commit: " + .headSha + "\nValidation: " + .url' validation.json >> "$GITHUB_STEP_SUMMARY"
 
-  process-monitor:
-    name: Build process monitor (${{ matrix.name }})
+  prepare:
+    name: Prepare release
     needs: validation
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: macOS
-            runner: macos-latest
-            keys: darwin-arm64 darwin-x64
-          - name: Windows
-            runner: windows-latest
-            keys: win32-x64 win32-arm64
-          - name: Linux arm64
-            runner: ubuntu-24.04-arm
-            keys: linux-arm64
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    steps:
-      - name: Check out release commit
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/setup-workspace
-
-      - name: Build process monitor
-        shell: bash
-        env:
-          KEYS: ${{ matrix.keys }}
-        run: |
-          read -ra keys <<< "$KEYS"
-          node packaging/build-process-monitor.ts "${keys[@]}"
-
-      - name: Upload process monitor
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: process-monitor-${{ runner.os }}
-          path: native/process-monitor/dist/
-          if-no-files-found: error
-          retention-days: 7
-
-  package:
-    name: Build package
-    needs:
-      - validation
-      - process-monitor
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       actions: read
       contents: read
     outputs:
-      artifact: ${{ steps.release.outputs.artifact }}
       channel: ${{ steps.request.outputs.channel }}
-      dist_tag: ${{ steps.request.outputs.dist_tag }}
-      integrity: ${{ steps.release.outputs.integrity }}
       name: ${{ steps.request.outputs.name }}
       prerelease: ${{ steps.request.outputs.prerelease }}
       previous_tag: ${{ steps.request.outputs.previous_tag }}
@@ -164,15 +117,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      - uses: ./.github/actions/setup-workspace
-
-      - name: Download process monitors
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          pattern: process-monitor-*
-          path: native/process-monitor/dist
-          merge-multiple: true
 
       - id: request
         name: Validate release request
@@ -187,7 +131,7 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
-          base_version=$(node -p "require('./package.json').version")
+          base_version=$(jq -r .version package.json)
           if [[ ! "$base_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "package.json version must use MAJOR.MINOR.PATCH without a prerelease suffix." >&2
             exit 1
@@ -202,7 +146,6 @@ jobs:
             created_at=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
             run_date="${created_at%%T*}"
             version="$base_version-nightly.${run_date//-/}.$RUN_NUMBER"
-            dist_tag="nightly"
             name="Rebase Nightly $version (${RELEASE_SHA:0:12})"
             prerelease="true"
           elif [[ "$CHANNEL" == "stable" ]]; then
@@ -216,7 +159,6 @@ jobs:
               echo "Stable release version must use MAJOR.MINOR.PATCH: $version" >&2
               exit 1
             fi
-            dist_tag="latest"
             major="${version%%.*}"
             remainder="${version#*.}"
             minor="${remainder%%.*}"
@@ -261,22 +203,8 @@ jobs:
             echo "Using the existing $tag at $tag_sha."
           fi
 
-          registry_error=$(mktemp)
-          if registry_version=$(npm view "rebase-git@$version" version 2>"$registry_error"); then
-            if [[ "$RUN_ATTEMPT" == "1" ]]; then
-              echo "npm already contains rebase-git@$registry_version. Published versions are immutable." >&2
-              exit 1
-            fi
-            echo "npm already contains rebase-git@$registry_version. The publish job will verify its integrity."
-          elif ! grep -q "E404" "$registry_error"; then
-            cat "$registry_error" >&2
-            exit 1
-          fi
-
-          npm pkg set "version=$version"
           {
             echo "channel=$CHANNEL"
-            echo "dist_tag=$dist_tag"
             echo "name=$name"
             echo "prerelease=$prerelease"
             echo "previous_tag=$previous_tag"
@@ -284,37 +212,10 @@ jobs:
             echo "version=$version"
           } >> "$GITHUB_OUTPUT"
 
-      - id: release
-        name: Pack package
-        shell: bash
-        env:
-          RELEASE_VERSION: ${{ steps.request.outputs.version }}
-        run: |
-          mkdir package-artifact
-          npm pack --pack-destination package-artifact
-
-          artifact="rebase-git-$RELEASE_VERSION.tgz"
-          integrity=$(node --input-type=module -e \
-            "import { createHash } from 'node:crypto'; import { readFileSync } from 'node:fs'; process.stdout.write('sha512-' + createHash('sha512').update(readFileSync('package-artifact/$artifact')).digest('base64'))")
-          (cd package-artifact && sha256sum "$artifact" > "$artifact.sha256")
-
-          {
-            echo "artifact=$artifact"
-            echo "integrity=$integrity"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Upload package
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: npm-package
-          path: package-artifact/rebase-git-*
-          if-no-files-found: error
-          retention-days: 7
-
   desktop:
     name: Package and test (${{ matrix.name }})
-    needs: package
-    if: ${{ !failure() && !cancelled() && needs.package.result == 'success' }}
+    needs: prepare
+    if: ${{ !failure() && !cancelled() && needs.prepare.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -347,6 +248,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       HAS_MACOS_CERT: ${{ secrets.MACOS_CERTIFICATE != '' }}
       HAS_WINDOWS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD != '' }}
     steps:
@@ -357,30 +259,13 @@ jobs:
 
       - uses: ./.github/actions/setup-workspace
 
-      - name: Download npm package
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-        with:
-          name: npm-package
-          path: package-artifact
-
-      - name: Smoke-test clean npm installation
-        if: ${{ !matrix.skip-tests }}
-        timeout-minutes: 10
-        run: node tests/package/smoke-packed-package.ts package-artifact
-
-      - name: Set expected application version
-        shell: bash
-        env:
-          RELEASE_VERSION: ${{ needs.package.outputs.version }}
-        run: npm pkg set "version=$RELEASE_VERSION"
-
       - name: Package desktop application
         uses: ./.github/actions/package-desktop
         with:
           platform: ${{ matrix.platform }}
           arch: ${{ matrix.arch }}
-          version: ${{ needs.package.outputs.version }}
-          channel: ${{ needs.package.outputs.channel }}
+          version: ${{ needs.prepare.outputs.version }}
+          channel: ${{ needs.prepare.outputs.channel }}
         env:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
           APPLE_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_ID || '' }}
@@ -450,8 +335,8 @@ jobs:
 
   archive:
     name: Build archive (${{ matrix.name }})
-    needs: package
-    if: ${{ !failure() && !cancelled() && needs.package.result == 'success' }}
+    needs: prepare
+    if: ${{ !failure() && !cancelled() && needs.prepare.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -470,6 +355,8 @@ jobs:
             runner: windows-11-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    env:
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - name: Check out release commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -478,26 +365,8 @@ jobs:
 
       - uses: ./.github/actions/setup-workspace
 
-      - name: Set release version
-        shell: bash
-        env:
-          RELEASE_VERSION: ${{ needs.package.outputs.version }}
-        run: npm pkg set "version=$RELEASE_VERSION"
-
-      - name: Download npm package
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: npm-package
-          path: package-artifact
-
-      - name: Extract npm package
-        shell: bash
-        env:
-          PACKAGE_ARTIFACT: ${{ needs.package.outputs.artifact }}
-        run: tar -xzf "package-artifact/$PACKAGE_ARTIFACT"
-
       - name: Build archive
-        run: pnpm build:archive package/dist
+        run: pnpm build:archive
 
       - name: Smoke-test archive
         timeout-minutes: 10
@@ -512,96 +381,9 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-  publish-npm:
-    name: Publish npm package
-    needs: [package, desktop, archive]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - name: Check out release commit
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-
-      - name: Install Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version-file: .node-version
-          registry-url: https://registry.npmjs.org
-
-      - name: Download package
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: npm-package
-          path: package-artifact
-
-      - id: registry
-        name: Check npm version
-        shell: bash
-        env:
-          EXPECTED_INTEGRITY: ${{ needs.package.outputs.integrity }}
-          RELEASE_VERSION: ${{ needs.package.outputs.version }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: |
-          registry_error=$(mktemp)
-          if published_integrity=$(npm view "rebase-git@$RELEASE_VERSION" dist.integrity 2>"$registry_error"); then
-            if [[ "$RUN_ATTEMPT" == "1" ]]; then
-              echo "npm already contains rebase-git@$RELEASE_VERSION. Published versions are immutable." >&2
-              exit 1
-            fi
-            if [[ "$published_integrity" != "$EXPECTED_INTEGRITY" ]]; then
-              echo "npm contains a different artifact for rebase-git@$RELEASE_VERSION." >&2
-              exit 1
-            fi
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "The retry found the exact package artifact in npm."
-          elif grep -q "E404" "$registry_error"; then
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          else
-            cat "$registry_error" >&2
-            exit 1
-          fi
-
-      - name: Publish with provenance
-        if: steps.registry.outputs.publish == 'true'
-        env:
-          NPM_TAG: ${{ needs.package.outputs.dist_tag }}
-          RELEASE_ARTIFACT: ${{ needs.package.outputs.artifact }}
-        run: npm publish "./package-artifact/$RELEASE_ARTIFACT" --access public --provenance --tag "$NPM_TAG"
-
-      - name: Verify npm metadata
-        shell: bash
-        env:
-          EXPECTED_INTEGRITY: ${{ needs.package.outputs.integrity }}
-          NPM_TAG: ${{ needs.package.outputs.dist_tag }}
-          RELEASE_VERSION: ${{ needs.package.outputs.version }}
-        run: |
-          for _ in {1..60}; do
-            published_version=$(npm view "rebase-git@$RELEASE_VERSION" version --prefer-online 2>/dev/null || true)
-            tagged_version=$(npm view rebase-git "dist-tags.$NPM_TAG" --prefer-online 2>/dev/null || true)
-            published_integrity=$(npm view "rebase-git@$RELEASE_VERSION" dist.integrity --prefer-online 2>/dev/null || true)
-            provenance=$(npm view "rebase-git@$RELEASE_VERSION" dist.attestations.provenance.predicateType --prefer-online 2>/dev/null || true)
-            if [[ "$published_version" == "$RELEASE_VERSION" && "$tagged_version" == "$RELEASE_VERSION" && "$published_integrity" == "$EXPECTED_INTEGRITY" && "$provenance" == "https://slsa.dev/provenance/v1" ]]; then
-              exit 0
-            fi
-            sleep 10
-          done
-
-          echo "npm metadata did not converge to the expected version, dist-tag, integrity, and provenance." >&2
-          exit 1
-
-      - name: Smoke-test clean registry installation
-        timeout-minutes: 10
-        env:
-          RELEASE_VERSION: ${{ needs.package.outputs.version }}
-        run: node tests/package/smoke-packed-package.ts "npm:rebase-git@$RELEASE_VERSION"
-
   publish-github:
     name: Publish GitHub release
-    needs: [package, desktop, archive, publish-npm]
+    needs: [prepare, desktop, archive]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -611,12 +393,6 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-
-      - name: Download package
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: npm-package
-          path: package-artifact
 
       - name: Download desktop packages
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
@@ -656,16 +432,16 @@ jobs:
         name: Stage draft release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          tag_name: ${{ needs.package.outputs.tag }}
+          tag_name: ${{ needs.prepare.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: ${{ needs.package.outputs.name }}
+          name: ${{ needs.prepare.outputs.name }}
           body: |
             Install Git 2.35 or newer. To open Rebase in your browser, install the CLI once and run `rebase` in a new terminal.
 
             **macOS, Linux and WSL**
 
             ```sh
-            curl -fsSL https://github.com/${{ github.repository }}/releases/download/${{ needs.package.outputs.tag }}/install.sh | REBASE_VERSION=${{ needs.package.outputs.version }} sh
+            curl -fsSL https://github.com/${{ github.repository }}/releases/download/${{ needs.prepare.outputs.tag }}/install.sh | REBASE_VERSION=${{ needs.prepare.outputs.version }} sh
             ```
 
             **Windows PowerShell**
@@ -673,21 +449,19 @@ jobs:
             ```powershell
             & {
               $previousVersion = $env:REBASE_VERSION
-              $env:REBASE_VERSION = '${{ needs.package.outputs.version }}'
-              try { irm https://github.com/${{ github.repository }}/releases/download/${{ needs.package.outputs.tag }}/install.ps1 | iex }
+              $env:REBASE_VERSION = '${{ needs.prepare.outputs.version }}'
+              try { irm https://github.com/${{ github.repository }}/releases/download/${{ needs.prepare.outputs.tag }}/install.ps1 | iex }
               finally { $env:REBASE_VERSION = $previousVersion }
             }
             ```
 
-            Run `rebase update` to upgrade. To try this release once with Node.js 24, run `npx rebase-git@${{ needs.package.outputs.version }}`.
+            Run `rebase update` to upgrade.
 
             Source commit: `${{ github.sha }}`
-            npm package: `rebase-git@${{ needs.package.outputs.version }}`
-            npm integrity: `${{ needs.package.outputs.integrity }}`
           generate_release_notes: true
-          previous_tag: ${{ needs.package.outputs.previous_tag }}
+          previous_tag: ${{ needs.prepare.outputs.previous_tag }}
           draft: true
-          prerelease: ${{ needs.package.outputs.prerelease }}
+          prerelease: ${{ needs.prepare.outputs.prerelease }}
           files: |
             desktop-release/*.dmg
             desktop-release/*.zip
@@ -696,8 +470,6 @@ jobs:
             desktop-release/*.exe
             desktop-release/*.blockmap
             desktop-release/*.yml
-            package-artifact/${{ needs.package.outputs.artifact }}
-            package-artifact/${{ needs.package.outputs.artifact }}.sha256
             archive-release/rebase-*
             archive-release/SHA256SUMS
             archive-release/install.sh
@@ -707,7 +479,7 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-          MAKE_LATEST: ${{ needs.package.outputs.channel == 'stable' }}
+          MAKE_LATEST: ${{ needs.prepare.outputs.channel == 'stable' }}
           RELEASE_ID: ${{ steps.draft.outputs.id }}
         run: |
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
@@ -718,9 +490,9 @@ jobs:
         shell: bash
         env:
           EXPECTED_SHA: ${{ github.sha }}
-          EXPECTED_PRERELEASE: ${{ needs.package.outputs.prerelease }}
+          EXPECTED_PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.package.outputs.tag }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha)
           release=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName --jq '[.tagName, .isDraft, .isPrerelease] | @tsv')
@@ -735,8 +507,8 @@ jobs:
 
   deploy-site:
     name: Deploy website
-    needs: [package, publish-github]
-    if: ${{ !failure() && !cancelled() && needs.package.outputs.channel == 'stable' }}
+    needs: [prepare, publish-github]
+    if: ${{ !failure() && !cancelled() && needs.prepare.outputs.channel == 'stable' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -752,7 +524,7 @@ jobs:
       - name: Build website
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.package.outputs.tag }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         run: pnpm build:site
 
       - name: Deploy to Cloudflare Pages
@@ -763,8 +535,8 @@ jobs:
 
   finalize:
     name: Finalize stable release version
-    needs: [package, publish-github]
-    if: ${{ !failure() && !cancelled() && needs.package.outputs.channel == 'stable' }}
+    needs: [prepare, publish-github]
+    if: ${{ !failure() && !cancelled() && needs.prepare.outputs.channel == 'stable' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -777,25 +549,21 @@ jobs:
           fetch-depth: 0
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
 
-      - name: Install Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version-file: .node-version
-
       - id: next
         name: Set next package version
         env:
-          RELEASE_VERSION: ${{ needs.package.outputs.version }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         shell: bash
         run: |
           next_version="${RELEASE_VERSION%.*}.$(( ${RELEASE_VERSION##*.} + 1 ))"
-          npm pkg set "version=$next_version"
+          jq --arg version "$next_version" '.version = $version' package.json > package.next.json
+          mv package.next.json package.json
           echo "version=$next_version" >> "$GITHUB_OUTPUT"
 
       - name: Commit package version
         env:
           NEXT_VERSION: ${{ steps.next.outputs.version }}
-          RELEASE_TAG: ${{ needs.package.outputs.tag }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         shell: bash
         run: |
           if git diff --quiet -- package.json; then

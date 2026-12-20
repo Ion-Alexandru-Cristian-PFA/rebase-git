@@ -79,7 +79,7 @@ export async function updateInstallation(
   }
   if (stopped?.state !== "stopped") return;
   const restarted = await warnOnFailure("Could not restart the server", () =>
-    startServer(home, versionLaunch(target)),
+    startServer(home, versionLaunch(target), stopped.marker),
   );
   if (restarted !== undefined)
     process.stdout.write(`Restarted Rebase at ${browserOrigin(restarted)}\n`);

@@ -14,7 +14,7 @@ export const rustTargets: Readonly<Record<string, string>> = {
   "win32-x64": "x86_64-pc-windows-msvc",
 };
 
-export const processMonitorBinaries = "native/process-monitor/dist";
+const processMonitorBinaries = "native/process-monitor/dist";
 
 export async function buildProcessMonitor(
   key = `${process.platform}-${process.arch}`,
@@ -56,8 +56,4 @@ export async function buildProcessMonitor(
   return destination;
 }
 
-if (import.meta.main) {
-  const keys = process.argv.slice(2);
-  for (const key of keys.length === 0 ? [undefined] : keys)
-    console.log(await buildProcessMonitor(key));
-}
+if (import.meta.main) console.log(await buildProcessMonitor());

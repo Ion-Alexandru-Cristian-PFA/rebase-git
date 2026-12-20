@@ -16,3 +16,61 @@
   --color-primary-hover: #919eff;
   --color-primary-line: #5d6ad6;
 }
+
+@layer base {
+  button {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-4 outline-primary;
+  }
+}
+
+.step {
+  @apply relative;
+}
+
+.step-heading {
+  @apply mb-1 flex items-center justify-between sm:mb-2;
+}
+
+@media (width >= 40rem) {
+  .step:first-child::before {
+    content: "";
+    @apply absolute top-4 -left-[25px] h-full w-0.5 bg-primary-line;
+  }
+
+  .step-heading::before {
+    content: "";
+    @apply absolute top-2.5 -left-[30px] size-3 rounded-full border-3 border-primary bg-page;
+  }
+
+  .step:last-child .step-heading::before {
+    @apply bg-primary;
+  }
+}
+
+[role="tablist"] {
+  @apply flex items-center gap-1 text-xs font-medium sm:text-sm;
+}
+
+[role="tab"] {
+  @apply min-h-10 rounded-md px-2 text-muted hover:text-ink aria-selected:bg-menu-hover aria-selected:text-ink sm:min-h-8;
+}
+
+[data-copy] {
+  @apply flex min-h-12 w-full items-center gap-2 rounded-lg border border-line bg-raised px-3 py-3 text-left font-mono text-xs/relaxed transition-colors hover:border-quiet sm:py-2 sm:text-sm/relaxed;
+}
+
+[data-copy] code {
+  @apply min-w-0 flex-1 wrap-anywhere text-balance select-text;
+}
+
+[data-copy] code span {
+  @apply inline-block max-w-full;
+}
+
+[data-prompt] {
+  @apply hidden text-primary-hover sm:inline;
+}

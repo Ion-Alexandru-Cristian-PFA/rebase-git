@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 import { environmentProtocol } from "#contracts/environment-connection/environment-rpc.contract.ts";
 import { productVersion } from "#server/app/runtime/product-version.ts";
 import { resolveHostAddress } from "#server/app/server/host-address.ts";
@@ -11,6 +12,7 @@ import {
   browserOrigin,
   findRunningServer,
   openServer,
+  type ServerAddress,
   type ServerReady,
   serverLogPath,
   stopServer,
@@ -22,21 +24,24 @@ import { errorMessage } from "#server/error-inspection.ts";
 const usage = `Usage: rebase [command] [options]
 
 Commands:
-  open      Start the server in the background if needed and open the browser (default)
+  open      Start or reuse the background server and open the browser (default)
+              --no-browser   Print a fresh pairing URL without opening a browser
   .         Open the current repository in the browser
   serve     Run the server in the foreground
-              --host <ip-address|lan|tailscale>
-              --port <1-65535>
   stop      Stop the background server
-  status    Show the background server; exits 1 when it is not running
+  status    Show the server URL and PID (exit 1 if stopped)
   update    Update an install made with install.sh or install.ps1
               --version <version>
+
+Options for open and serve:
+  --host <ip-address|lan|tailscale>   Listen on this address (default: loopback)
+  --port <1-65535>                    Listen on this port (default: automatic)
 
 Environment:
   BROWSER=none               Print the pairing URL without opening a browser
   REBASE_RELEASE_BASE_URL    Download releases from this mirror instead of GitHub`;
 
-export async function runCli(arguments_ = process.argv.slice(2)) {
+async function runCli(arguments_: string[]) {
   if (arguments_.includes("--help") || arguments_.includes("-h")) {
     process.stdout.write(`${usage}\n`);
     return 0;
@@ -55,30 +60,43 @@ export async function runCli(arguments_ = process.argv.slice(2)) {
   }
 }
 
-export async function main() {
-  process.exitCode = await runCli();
-}
+const listenOptions = {
+  host: { type: "string" },
+  port: { type: "string" },
+} as const;
 
-async function runCommand(command: string, options: string[]) {
+async function runCommand(command: string, args: string[]) {
   const home = homedir();
   switch (command) {
     case ".":
-    case "open":
-      parseOptions(options, {});
-      await open(home, command === "." ? process.cwd() : undefined);
+      parseArgs({ args });
+      await open(home, {}, false, process.cwd());
       return 0;
-    case "serve":
-      await serve(home, options);
+    case "open": {
+      const { values } = parseArgs({
+        args,
+        options: { ...listenOptions, "no-browser": { type: "boolean" } },
+      });
+      await open(home, address(values), values["no-browser"] ?? false);
       return 0;
+    }
+    case "serve": {
+      const { values } = parseArgs({ args, options: listenOptions });
+      await serve(home, address(values));
+      return 0;
+    }
     case "stop":
-      parseOptions(options, {});
+      parseArgs({ args });
       return stop(home);
     case "status":
-      parseOptions(options, {});
+      parseArgs({ args });
       return status(home);
     case "update": {
-      const { version } = parseOptions(options, { version: String });
-      await updateInstallation(home, productVersion(), version);
+      const { values } = parseArgs({
+        args,
+        options: { version: { type: "string" } },
+      });
+      await updateInstallation(home, productVersion(), values.version);
       return 0;
     }
     default:
@@ -86,21 +104,17 @@ async function runCommand(command: string, options: string[]) {
   }
 }
 
-function parseOptions<
-  Parsers extends Record<string, (value: string) => unknown>,
->(options: string[], parsers: Parsers) {
-  const parsed: { [Name in keyof Parsers]?: ReturnType<Parsers[Name]> } = {};
-  for (let index = 0; index < options.length; index += 2) {
-    const name = options[index]?.replace(/^--/, "") ?? "";
-    const value = options[index + 1];
-    const parser = Object.hasOwn(parsers, name) ? parsers[name] : undefined;
-    if (!options[index]?.startsWith("--") || !parser || !value)
-      throw new Error(usage);
-    parsed[name as keyof Parsers] = parser(value) as ReturnType<
-      Parsers[keyof Parsers]
-    >;
-  }
-  return parsed;
+function address({
+  host,
+  port,
+}: {
+  host?: string;
+  port?: string;
+}): ServerAddress {
+  return {
+    ...(host === undefined ? {} : { host: resolveHostAddress(host) }),
+    ...(port === undefined ? {} : { port: parsePort(port) }),
+  };
 }
 
 function parsePort(value: string) {
@@ -113,7 +127,12 @@ function parsePort(value: string) {
   return port;
 }
 
-async function open(home: string, repositoryPath: string | undefined) {
+async function open(
+  home: string,
+  address: ServerAddress,
+  noBrowser: boolean,
+  repositoryPath?: string,
+) {
   const ready = await openServer(
     home,
     {
@@ -121,16 +140,14 @@ async function open(home: string, repositoryPath: string | undefined) {
       arguments: [fileURLToPath(import.meta.url)],
     },
     { client: "browser", repositoryPath },
+    address,
   );
   writeReady(ready);
-  await openDefaultBrowser(ready.pairingUrl, new AbortController().signal);
+  if (!noBrowser)
+    await openDefaultBrowser(ready.pairingUrl, new AbortController().signal);
 }
 
-async function serve(home: string, options: string[]) {
-  const { host, port } = parseOptions(options, {
-    host: resolveHostAddress,
-    port: parsePort,
-  });
+async function serve(home: string, address: ServerAddress) {
   const running = await findRunningServer(home);
   if (running !== undefined)
     throw new Error(
@@ -144,8 +161,7 @@ async function serve(home: string, options: string[]) {
     const server = await startEnvironmentServer({
       browserAssetsRoot: resolveBrowserAssetsRoot(),
       home,
-      ...(host === undefined ? {} : { host }),
-      ...(port === undefined ? {} : { port }),
+      ...address,
       requestShutdown: stop,
     });
     try {
@@ -156,7 +172,9 @@ async function serve(home: string, options: string[]) {
         return;
       }
       const origin =
-        host === undefined ? `http://localhost:${server.port}` : server.origin;
+        address.host === undefined
+          ? `http://localhost:${server.port}`
+          : server.origin;
       const ready: ServerReady = {
         origin,
         pairingUrl: server.createPairingUrl().replace(server.origin, origin),
@@ -241,10 +259,4 @@ function versionOutput() {
   ].join("\n");
 }
 
-const entryPoint = process.argv[1];
-if (
-  entryPoint &&
-  realpathSync(fileURLToPath(import.meta.url)) === realpathSync(entryPoint)
-) {
-  await main();
-}
+process.exitCode = await runCli(process.argv.slice(2));

@@ -34,6 +34,7 @@ const maximumRequestBytes = 65_536;
 const strictExchange = ExchangeEnvironmentPairing.strict();
 
 export interface EnvironmentControl {
+  readonly pairingOrigin?: string;
   readonly token: string;
   readonly shutdown?: () => void;
 }
@@ -41,7 +42,7 @@ export interface EnvironmentControl {
 interface EnvironmentHttpOptions {
   readonly authorization: EnvironmentAuthorization;
   readonly browserAssetsRoot?: string;
-  readonly control: EnvironmentControl;
+  readonly control?: EnvironmentControl;
   readonly reportDefect?: (where: string, error: unknown) => void;
 }
 
@@ -73,14 +74,18 @@ async function respondToEnvironmentRequest(
   )
     return;
   if (
-    request.url === environmentLocalPairingPath ||
-    request.url === environmentShutdownPath
+    control &&
+    (request.url === environmentLocalPairingPath ||
+      request.url === environmentShutdownPath)
   ) {
     await respondToControlRequest(request, response, authorization, control);
     return;
   }
   const browserSession = request.url === environmentBrowserSessionPath;
-  if (!browserSession && request.url !== environmentPairingExchangePath) {
+  if (
+    control?.pairingOrigin ||
+    (!browserSession && request.url !== environmentPairingExchangePath)
+  ) {
     response.writeHead(404).end();
     return;
   }
@@ -141,7 +146,7 @@ async function respondToControlRequest(
     response,
     200,
     EnvironmentLocalPairing.parse({
-      pairingUrl: `${expectedRequestOrigin(request)}/pair#${pairing.material}`,
+      pairingUrl: `${control.pairingOrigin ?? expectedRequestOrigin(request)}/pair#${pairing.material}`,
     }),
   );
 }
