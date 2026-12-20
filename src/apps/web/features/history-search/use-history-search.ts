@@ -117,8 +117,13 @@ export function useHistorySearch(
       let queued = false;
       let pending: CodeMatch[] = [];
       let progress = latest.current.progress;
+      let failed = false;
       const show = (next: Partial<HistorySearchState>) => {
-        if (!signal.aborted) publish({ ...latest.current, ...next });
+        if (!signal.aborted && !failed) publish({ ...latest.current, ...next });
+      };
+      const fail = (error: string) => {
+        show({ loading: false, progress: undefined, error });
+        failed = true;
       };
       const showPending = async () => {
         queued = false;
@@ -155,22 +160,21 @@ export function useHistorySearch(
           else for (const match of update.matches) pending.push(match);
           if (queued) return;
           queued = true;
-          order = order.then(() => {
-            if (!signal.aborted) return showPending();
-          });
+          order = order
+            .then(() => {
+              if (!signal.aborted && !failed) return showPending();
+            })
+            .catch(() => fail(searchFailed));
         },
         signal,
-      )
-        .then(() => order)
-        .then(
-          () => show({ loading: false, complete: true, progress: undefined }),
-          (error: unknown) =>
-            show({
-              loading: false,
-              progress: undefined,
-              error: describeFailure(requestFailure<RepositoryRejected>(error)),
-            }),
-        );
+      ).then(
+        () =>
+          order.then(() =>
+            show({ loading: false, complete: true, progress: undefined }),
+          ),
+        (error: unknown) =>
+          fail(describeFailure(requestFailure<RepositoryRejected>(error))),
+      );
     },
     [history, publish],
   );

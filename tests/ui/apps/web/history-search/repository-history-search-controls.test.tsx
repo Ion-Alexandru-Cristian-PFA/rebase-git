@@ -530,7 +530,10 @@ describe("history search controls", () => {
 
   it("searches changed lines in the filtered history, stops, and opens a match with its files", async () => {
     const reader = searchable(vi.fn<Search>());
-    const ask = vi.spyOn(reader, "ask");
+    const lookup = Promise.withResolvers<RepositoryCommit[]>();
+    const ask = vi
+      .spyOn(reader, "ask")
+      .mockImplementationOnce(() => lookup.promise as never);
     const { runs, subscribe } = codeSearches();
     const onNavigate = vi.fn(async () => {});
     const open = vi.fn(async () => {});
@@ -574,20 +577,32 @@ describe("history search controls", () => {
         _tag: "CodeMatches",
         matches: [{ oid: commit(1).oid, paths: ["src/a.ts", "src/b.ts"] }],
       });
+    });
+    await expect.poll(() => ask.mock.calls.length).toBe(1);
+    act(() => {
       latest?.accept({
         _tag: "CodeMatches",
         matches: [{ oid: commit(2).oid, paths: ["src/c.ts"] }],
       });
+      latest?.accept({
+        _tag: "CodeMatches",
+        matches: [{ oid: commit(3).oid, paths: ["src/d.ts"] }],
+      });
       latest?.accept({ _tag: "CodeSearchProgress", percent: 40 });
     });
+    lookup.resolve([commit(1)]);
     await expect
       .element(page.getByRole("button", { name: /Repair shallow history 1/ }))
       .toMatchTextContent("a.ts, b.ts");
     await expect
       .element(page.getByRole("progressbar", { name: "Code search progress" }))
       .toHaveAttribute("value", "40");
+    await expect
+      .element(page.getByRole("button", { name: /Repair shallow history 3/ }))
+      .toMatchTextContent("d.ts");
     expect(ask.mock.calls.map(([query]) => query)).toEqual([
-      { _tag: "Commits", oids: [commit(1).oid, commit(2).oid] },
+      { _tag: "Commits", oids: [commit(1).oid] },
+      { _tag: "Commits", oids: [commit(2).oid, commit(3).oid] },
     ]);
 
     await page.getByRole("button", { name: "Stop" }).click();
@@ -606,7 +621,42 @@ describe("history search controls", () => {
         expect.any(AbortSignal),
       );
     expect(onNavigate).not.toHaveBeenCalled();
-    await expect.element(page.getByText("1/2")).toBeVisible();
+    await expect.element(page.getByText("1/3")).toBeVisible();
+  });
+
+  it("reports a failed match lookup instead of searching forever", async () => {
+    const reader = searchable(vi.fn<Search>());
+    vi.spyOn(reader, "ask").mockRejectedValueOnce(new Error("Unavailable"));
+    const { runs, subscribe } = codeSearches();
+    await render(
+      <RepositoryScopeProvider scope={repositoryScope()}>
+        <RepositoryHistorySearchControls
+          history={reader}
+          snapshot={snapshot}
+          onNavigate={async () => {}}
+          code={{ roots: [commit(0).oid], open: async () => {} }}
+        />
+      </RepositoryScopeProvider>,
+      { environment: { subscribe } },
+    );
+
+    await page.getByRole("button", { name: "Search mode, Commits" }).click();
+    await page.getByRole("menuitemradio", { name: "Code" }).click();
+    await page.getByRole("searchbox", { name: "Search code" }).fill("needle");
+    await expect
+      .poll(() => runs.at(-1)?.input)
+      .toMatchObject({ text: "needle" });
+    act(() => {
+      runs.at(-1)?.accept({
+        _tag: "CodeMatches",
+        matches: [{ oid: commit(1).oid, paths: ["src/a.ts"] }],
+      });
+    });
+
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Could not search cached history.");
+    await expect.element(page.getByRole("progressbar")).not.toBeInTheDocument();
   });
 
   it("keeps pending navigation disabled and reports failures with a retry", async () => {
