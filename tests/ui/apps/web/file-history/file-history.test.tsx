@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 import {
   CommitInspectionApi,
   type InspectCommitDiff,
@@ -48,22 +49,38 @@ const histories: Record<string, ReturnType<typeof fileHistoryEntry>[]> = {
   "src/notes.md": [
     fileHistoryEntry({ oid: historyOid(0), path: "src/notes.md" }),
   ],
+  "src/long.ts": Array.from({ length: 250 }, (_, index) =>
+    fileHistoryEntry({
+      oid: historyOid(index),
+      path: "src/long.ts",
+      subject: `Change ${index}`,
+    }),
+  ),
 };
 
 async function fixture() {
   const diffs = vi.fn((command: InspectCommitDiff) => changeDiff(command.path));
+  const skips: number[] = [];
   const requests = fakeRequests(
     respond(CommitInspectionApi.inspect, (command) =>
       commitInspection({
         oid: command.oid,
-        files: [changedFile("src/app.ts"), changedFile("src/notes.md")],
+        files: [
+          changedFile("src/app.ts"),
+          changedFile("src/notes.md"),
+          changedFile("src/long.ts"),
+        ],
       }),
     ),
     respond(CommitInspectionApi.inspectDiff, (command) => diffs(command)),
-    respond(FileHistoryApi.read, (command) => ({
-      entries: histories[command.path] ?? [],
-      complete: true,
-    })),
+    respond(FileHistoryApi.read, ({ path, skip, limit }) => {
+      const history = histories[path] ?? [];
+      skips.push(skip);
+      return {
+        entries: history.slice(skip, skip + limit),
+        complete: history.length <= skip + limit,
+      };
+    }),
     respond(RepositoryRefsApi.read, () =>
       repositoryRefs({ worktrees: [worktree(mainPath, "main")] }),
     ),
@@ -114,7 +131,7 @@ async function fixture() {
       .click({ button: "right" });
     await screen.getByRole("menuitem", { name: "File history" }).click();
   };
-  return { screen, diffs, openHistory };
+  return { screen, diffs, skips, openHistory };
 }
 
 describe("file history", () => {
@@ -150,5 +167,41 @@ describe("file history", () => {
         .elements()
         .map((tab) => tab.textContent),
     ).toEqual(["Commit details", "app.ts", "notes.md"]);
+  });
+  it("renders only the visible commits and reads one more page at a time", async () => {
+    const { screen, skips, openHistory } = await fixture();
+
+    await openHistory("src/long.ts");
+    const list = screen.getByRole("listbox", { name: "Commits" });
+    await expect
+      .element(screen.getByText("100+ commits in"))
+      .toBeInTheDocument();
+    expect(list.getByRole("option").elements().length).toBeLessThan(100);
+    await list.getByRole("option", { name: /Change 0/ }).click();
+    await userEvent.keyboard("{End}");
+    await expect
+      .element(screen.getByText("200+ commits in"))
+      .toBeInTheDocument();
+    await userEvent.keyboard("{End}");
+
+    await expect
+      .element(screen.getByText("250 commits in"))
+      .toBeInTheDocument();
+    await userEvent.keyboard("{End}");
+    await expect
+      .element(list.getByRole("option", { name: /Change 249/ }))
+      .toBeInViewport();
+    expect(skips.filter((skip) => skip > 0)).toEqual([100, 200]);
+    const viewport = list.element();
+    viewport.scrollTop = 0;
+    viewport.dispatchEvent(new Event("scroll"));
+    await expect
+      .element(list.getByRole("option", { name: /Change 0/ }))
+      .toBeInViewport();
+    expect(
+      document.getElementById(
+        viewport.getAttribute("aria-activedescendant") ?? "",
+      ),
+    ).not.toBeNull();
   });
 });

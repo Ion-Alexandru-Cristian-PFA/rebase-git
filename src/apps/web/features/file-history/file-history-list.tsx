@@ -1,9 +1,17 @@
 import { IconGitCommit } from "@tabler/icons-react";
 import {
+  defaultRangeExtractor,
+  type Range,
+  useVirtualizer,
+} from "@tanstack/react-virtual";
+import {
   type KeyboardEvent,
   type MouseEvent,
+  useCallback,
+  useEffect,
   useEffectEvent,
   useId,
+  useRef,
 } from "react";
 import type { FileHistoryEntry } from "#contracts/file-history/file-history.contract.ts";
 import {
@@ -19,6 +27,8 @@ import {
 } from "#web/components/ui/context-menu.tsx";
 import { LineCounts } from "#web/features/file-diff/file-row-name.tsx";
 import { listKeyIndex } from "#web/lib/list-key-index.ts";
+
+const rowHeight = 44;
 
 export function HistoryList({
   entries,
@@ -39,29 +49,44 @@ export function HistoryList({
 }) {
   const listId = useId();
   const rowId = (oid: string) => `${listId}-${oid}`;
+  const viewport = useRef<HTMLDivElement>(null);
+  const rowKey = useCallback(
+    (index: number) => entries[index]?.oid ?? index,
+    [entries],
+  );
+  const activeIndex = entries.indexOf(active);
+  const withActive = useCallback(
+    (range: Range) => {
+      const indexes = defaultRangeExtractor(range);
+      return activeIndex < 0 || indexes.includes(activeIndex)
+        ? indexes
+        : [...indexes, activeIndex].sort((left, right) => left - right);
+    },
+    [activeIndex],
+  );
+  const rows = useVirtualizer({
+    count: entries.length,
+    getScrollElement: () => viewport.current,
+    getItemKey: rowKey,
+    estimateSize: () => rowHeight,
+    rangeExtractor: withActive,
+    overscan: 8,
+  });
+  const items = rows.getVirtualItems();
+  const lastShown = rows.range?.endIndex ?? -1;
   const loadMore = useEffectEvent(onLoadMore);
-  const observeEnd = (node: HTMLDivElement) => {
-    const observer = new IntersectionObserver((records) => {
-      if (records.some((record) => record.isIntersecting)) loadMore();
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  };
+  useEffect(() => {
+    if (!complete && lastShown >= entries.length - 1) loadMore();
+  }, [complete, entries.length, lastShown]);
 
   const moveTo = (index: number) => {
     const next = entries[index];
     if (next === undefined) return;
     onSelect(next);
-    document
-      .getElementById(rowId(next.oid))
-      ?.scrollIntoView({ block: "nearest" });
+    rows.scrollToIndex(index);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const target = listKeyIndex(
-      event.key,
-      entries.indexOf(active),
-      entries.length,
-    );
+    const target = listKeyIndex(event.key, activeIndex, entries.length);
     if (isContextMenuKey(event))
       openContextMenuAt(document.getElementById(rowId(active.oid)));
     else if (target !== undefined) moveTo(target);
@@ -69,6 +94,7 @@ export function HistoryList({
     event.preventDefault();
   };
   const selectRow = (event: MouseEvent<HTMLElement>) => {
+    event.currentTarget.focus({ preventScroll: true });
     const oid = (event.target as Element)
       .closest("[data-oid]")
       ?.getAttribute("data-oid");
@@ -100,6 +126,7 @@ export function HistoryList({
         <ContextMenuTrigger
           render={
             <div
+              ref={viewport}
               aria-activedescendant={rowId(active.oid)}
               aria-label="Commits"
               className="min-h-0 flex-1 overflow-y-auto px-1 outline-none focus-visible:ring-1 focus-visible:ring-sidebar-ring focus-visible:ring-inset"
@@ -109,17 +136,21 @@ export function HistoryList({
               role="listbox"
               tabIndex={0}
             >
-              {entries.map((row) => (
-                <HistoryRow
-                  key={row.oid}
-                  id={rowId(row.oid)}
-                  entry={row}
-                  chosen={row === active}
-                />
-              ))}
-              {complete ? null : (
-                <div key={entries.length} ref={observeEnd} className="h-px" />
-              )}
+              <div className="relative" style={{ height: rows.getTotalSize() }}>
+                {items.map((item) => {
+                  const row = entries[item.index];
+                  if (row === undefined) return null;
+                  return (
+                    <HistoryRow
+                      key={item.key}
+                      id={rowId(row.oid)}
+                      entry={row}
+                      chosen={row === active}
+                      top={item.start}
+                    />
+                  );
+                })}
+              </div>
             </div>
           }
         />
@@ -135,15 +166,18 @@ function HistoryRow({
   id,
   entry,
   chosen,
+  top,
 }: {
   readonly id: string;
   readonly entry: FileHistoryEntry;
   readonly chosen: boolean;
+  readonly top: number;
 }) {
   return (
     <div
       aria-selected={chosen}
-      className={`flex h-11 cursor-default flex-col justify-center rounded-control pr-1 pl-2.5 text-body select-none ${
+      style={{ transform: `translateY(${top}px)` }}
+      className={`absolute inset-x-0 top-0 flex h-11 cursor-default flex-col justify-center rounded-control pr-1 pl-2.5 text-body select-none ${
         chosen
           ? "bg-sidebar-accent text-sidebar-accent-foreground"
           : "text-sidebar-foreground hover:bg-sidebar-accent/75 hover:text-sidebar-accent-foreground"

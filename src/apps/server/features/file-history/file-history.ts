@@ -31,14 +31,15 @@ export function fileHistoryFeature(
 
 export async function readFileHistory(
   git: GitCommandRunner,
-  { worktreePath, path, limit }: ReadFileHistory,
+  { worktreePath, path, skip, limit }: ReadFileHistory,
 ) {
+  const end = skip + limit;
   const entries = parseFileHistory(
-    await readFileLog(git, worktreePath, path, limit),
+    await readFileLog(git, worktreePath, path, end),
   );
   return {
-    entries: entries.slice(0, limit),
-    complete: entries.length <= limit,
+    entries: entries.slice(skip, end),
+    complete: entries.length <= end,
   };
 }
 

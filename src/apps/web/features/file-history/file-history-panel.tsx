@@ -5,6 +5,7 @@ import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspect
 import {
   FileHistoryApi,
   type FileHistoryEntry,
+  type FileHistory as FileHistoryPage,
   fileHistoryPage,
   maximumFileHistory,
 } from "#contracts/file-history/file-history.contract.ts";
@@ -30,7 +31,7 @@ import { HistoryList } from "#web/features/file-history/file-history-list.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
-import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
+import { useEnvironmentQueries } from "#web/platform/query/environment-query.ts";
 import {
   type RepositoryScope,
   useRepositoryScope,
@@ -79,17 +80,23 @@ function FileHistory({
   const head = useActiveHead();
   const branch = head?.branch ?? head?.commit.slice(0, 8);
   const active = feature?.active !== false;
-  const [limit, setLimit] = useState(fileHistoryPage);
+  const [pageCount, setPageCount] = useState(1);
   const target = {
     repositoryId: scope.repositoryId,
     worktreePath: scope.worktreePath,
   };
-  const history = useEnvironmentQuery(
+  const pages = useEnvironmentQueries(
     FileHistoryApi.read,
-    { ...target, path, limit },
-    { changes: "refs", enabled: active, keepPrevious: true },
+    Array.from({ length: pageCount }, (_, page) => ({
+      ...target,
+      path,
+      skip: page * fileHistoryPage,
+      limit: fileHistoryPage,
+    })),
+    { changes: "refs", enabled: active },
   );
-  const entries = history.data?.entries ?? [];
+  const { entries, complete } = joinPages(pages);
+  const history = pages.find((page) => page.isError) ?? pages[0];
   const [selectedOid, setSelectedOid] = useState<string>();
   const entry =
     entries.find((candidate) => candidate.oid === selectedOid) ?? entries[0];
@@ -126,11 +133,10 @@ function FileHistory({
     setSelectedOid(next.oid);
     onSelectCommit?.(next.oid);
   };
-  const complete = history.data?.complete ?? true;
   const loadMore = () => {
-    if (!complete && !history.isFetching)
-      setLimit((current) =>
-        Math.min(maximumFileHistory, current + fileHistoryPage),
+    if (!complete && pages.every((page) => page.data !== undefined))
+      setPageCount((current) =>
+        Math.min(maximumFileHistory / fileHistoryPage, current + 1),
       );
   };
   const actionsFor = (row: FileHistoryEntry): readonly Action[] => [
@@ -157,7 +163,7 @@ function FileHistory({
         <p className="truncate text-body text-muted-foreground">
           {path.slice(0, path.length - name.length)}
         </p>
-        {branch === undefined || history.data === undefined ? null : (
+        {branch === undefined || history?.data === undefined ? null : (
           <div className="mt-2 flex items-center gap-2 text-body text-muted-foreground">
             <span>
               {entries.length === 0
@@ -173,11 +179,13 @@ function FileHistory({
           </div>
         )}
       </header>
-      {history.isError || history.data === undefined ? (
+      {history === undefined ||
+      history.isError ||
+      history.data === undefined ? (
         <QueryStatus
-          error={history.error}
+          error={history?.error ?? null}
           loading="Loading history…"
-          onRetry={() => void history.refetch()}
+          onRetry={() => void history?.refetch()}
         />
       ) : entry === undefined ? null : (
         <ResizablePanelGroup
@@ -225,6 +233,24 @@ function FileHistory({
       <RestoreConfirmation restore={restore} />
     </section>
   );
+}
+
+function joinPages(
+  pages: readonly { readonly data: FileHistoryPage | undefined }[],
+) {
+  const seen = new Set<string>();
+  const entries: FileHistoryEntry[] = [];
+  let complete = false;
+  for (const { data } of pages) {
+    if (data === undefined) return { entries, complete: false };
+    for (const entry of data.entries)
+      if (!seen.has(entry.oid)) {
+        seen.add(entry.oid);
+        entries.push(entry);
+      }
+    complete = data.complete;
+  }
+  return { entries, complete };
 }
 
 function commitFile(entry: FileHistoryEntry): CommitFile {
