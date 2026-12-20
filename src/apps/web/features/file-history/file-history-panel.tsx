@@ -96,23 +96,37 @@ function FileHistory({
     skip: page * fileHistoryPage,
     limit: fileHistoryPage,
   });
-  const changes = head === undefined ? "refs" : "none";
   const first = useEnvironmentQuery(FileHistoryApi.read, pageInput(0), {
-    changes,
+    changes: "refs",
     enabled: active,
     keepPrevious: true,
   });
   const rest = useEnvironmentQueries(
     FileHistoryApi.read,
     Array.from({ length: paging.count - 1 }, (_, page) => pageInput(page + 1)),
-    { changes, enabled: active && !first.isPlaceholderData },
+    {
+      changes: head === undefined ? "refs" : "none",
+      enabled: active && !first.isPlaceholderData,
+    },
   );
   const pages = [first, ...rest];
   const { entries, complete } = joinPages(pages);
+  const loading =
+    first.isPlaceholderData || pages.some((page) => page.data === undefined);
   const history = pages.find((page) => page.isError) ?? first;
-  const [selectedOid, setSelectedOid] = useState<string>();
+  const [chosen, setChosen] = useState<{
+    readonly oid: string | undefined;
+    readonly head: string | undefined;
+  }>({ oid: undefined, head: head?.commit });
+  if (!loading && chosen.head !== head?.commit)
+    setChosen({
+      oid: entries.some(({ oid }) => oid === chosen.oid)
+        ? chosen.oid
+        : undefined,
+      head: head?.commit,
+    });
   const entry =
-    entries.find((candidate) => candidate.oid === selectedOid) ?? entries[0];
+    entries.find((candidate) => candidate.oid === chosen.oid) ?? entries[0];
   const diff = useDiffRead(
     CommitInspectionApi.inspectDiff,
     entry === undefined
@@ -143,15 +157,11 @@ function FileHistory({
   const errorToast = useErrorToast();
   const blame = useBlameAction();
   const select = (next: FileHistoryEntry) => {
-    setSelectedOid(next.oid);
+    setChosen({ oid: next.oid, head: head?.commit });
     onSelectCommit?.(next.oid);
   };
   const loadMore = () => {
-    if (
-      !complete &&
-      !first.isPlaceholderData &&
-      pages.every((page) => page.data !== undefined)
-    )
+    if (!complete && !loading)
       setPaging((current) => ({
         ...current,
         count: Math.min(
@@ -243,6 +253,7 @@ function FileHistory({
               entries={entries}
               active={entry}
               complete={complete}
+              loading={loading}
               onSelect={select}
               onLoadMore={loadMore}
               actionsFor={actionsFor}

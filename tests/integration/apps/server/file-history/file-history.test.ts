@@ -82,6 +82,9 @@ describe("file history", () => {
     });
     expect(last).toEqual({ entries: all.entries.slice(2), complete: true });
     expect(pinned).toEqual({ entries: all.entries.slice(1), complete: true });
+    expect(
+      await history.read("moved/new name.txt", 0, 100, "0".repeat(40)),
+    ).toEqual({ entries: [], complete: true });
   });
 });
 

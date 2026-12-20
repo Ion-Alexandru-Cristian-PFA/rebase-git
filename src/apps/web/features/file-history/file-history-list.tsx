@@ -34,6 +34,7 @@ export function HistoryList({
   entries,
   active,
   complete,
+  loading,
   onSelect,
   onLoadMore,
   actionsFor,
@@ -42,6 +43,7 @@ export function HistoryList({
   readonly entries: readonly FileHistoryEntry[];
   readonly active: FileHistoryEntry;
   readonly complete: boolean;
+  readonly loading: boolean;
   readonly onSelect: (entry: FileHistoryEntry) => void;
   readonly onLoadMore: () => void;
   readonly actionsFor: (entry: FileHistoryEntry) => readonly Action[];
@@ -76,8 +78,8 @@ export function HistoryList({
   const lastShown = rows.range?.endIndex ?? -1;
   const loadMore = useEffectEvent(onLoadMore);
   useEffect(() => {
-    if (!complete && lastShown >= entries.length - 1) loadMore();
-  }, [complete, entries.length, lastShown]);
+    if (!complete && !loading && lastShown >= entries.length - 1) loadMore();
+  }, [complete, loading, entries.length, lastShown]);
 
   const moveTo = (index: number) => {
     const next = entries[index];

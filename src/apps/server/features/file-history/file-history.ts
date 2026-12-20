@@ -33,6 +33,8 @@ export async function readFileHistory(
   git: GitCommandRunner,
   { worktreePath, path, head, skip, limit }: ReadFileHistory,
 ) {
+  if (head !== undefined && /^0+$/.test(head))
+    return { entries: [], complete: true };
   const end = skip + limit;
   const entries = parseFileHistory(
     await readFileLog(git, worktreePath, head ?? "HEAD", path, end),

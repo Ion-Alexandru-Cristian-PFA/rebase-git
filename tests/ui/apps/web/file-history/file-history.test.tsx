@@ -243,6 +243,8 @@ describe("file history", () => {
     await expect
       .element(screen.getByText("200+ commits in"))
       .toBeInTheDocument();
+    await userEvent.keyboard("{End}");
+    await userEvent.keyboard("{ArrowUp>49/}");
 
     const release = moveHead();
     await expect.poll(() => skips).toContain("moved 0");
@@ -253,13 +255,16 @@ describe("file history", () => {
       .not.toBeInTheDocument();
     release();
     await expect
-      .element(list.getByRole("option", { name: /New change/ }))
-      .toBeInTheDocument();
-    await expect
-      .element(screen.getByText("100+ commits in"))
+      .element(screen.getByText("200+ commits in"))
       .toBeInTheDocument();
     expect(skips.filter((skip) => skip.startsWith("moved"))).toEqual([
       "moved 0",
+      "moved 100",
     ]);
+    expect(
+      document.getElementById(
+        list.element().getAttribute("aria-activedescendant") ?? "",
+      )?.textContent,
+    ).toContain("New change");
   });
 });
