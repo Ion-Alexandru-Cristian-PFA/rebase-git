@@ -296,7 +296,6 @@ export class HistoryReplica {
     let tips: RepositoryHistoryTips | undefined;
     let pending: StoredCommit[] = [];
     let announced = this.graph.size;
-    let unannounced = false;
     const flush = async () => {
       const stored = pending;
       pending = [];
@@ -317,11 +316,10 @@ export class HistoryReplica {
       for (const commit of stored)
         this.graph.add(commit.commit, historyRank(commit));
       if (recent) this.recentTopology += stored.length;
-      unannounced =
-        incremental || this.graph.size < announced * announcedGrowth;
-      if (unannounced) return;
+      this.revision += 1;
+      if (incremental || this.graph.size < announced * announcedGrowth) return;
       announced = this.graph.size;
-      this.changed();
+      this.announce();
     };
     try {
       await updateRepository(record);
@@ -358,13 +356,11 @@ export class HistoryReplica {
       this.record = record;
       this.synchronization = "complete";
       this.failure = undefined;
-      if (unannounced) this.revision += 1;
       this.applyRefTargets(tips.refTargets);
     } catch (error) {
       if (signal.aborted) return;
       this.failure = historyFailure(error);
       this.synchronization = this.graph.size > 0 ? "stale" : "idle";
-      if (unannounced) this.revision += 1;
       this.announce();
     }
   }

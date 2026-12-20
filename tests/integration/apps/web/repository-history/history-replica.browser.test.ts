@@ -44,23 +44,27 @@ describe("history replica in browser storage", () => {
     });
   });
 
-  it("shows the first batch at once and announces a long initial synchronization sparingly", async () => {
+  it("announces a long initial synchronization sparingly and finds commits between announcements", async () => {
     const f = fixture();
+    const scope = historyScope([historyOid(0)]);
+    let found: unknown;
+    f.afterUpdate(async (index) => {
+      if (index === 34) await f.replica.oids(scope, 0, 1);
+      if (index === 42) found = await f.replica.find(scope, historyOid(20_000));
+    });
 
-    await f.synchronize(tips([historyOid(0)]), linearHistory(20 * 512));
+    await f.synchronize(tips([historyOid(0)]), linearHistory(48 * 512));
 
     expect(
       f.snapshots
         .filter(({ synchronization }) => synchronization === "syncing")
         .map(({ commitCount }) => commitCount),
-    ).toEqual([0, 0, 512, 4_608, 8_704]);
+    ).toEqual([0, 0, 512, 4_608, 8_704, 12_800, 16_896, 24_576]);
+    expect(found).toEqual({ index: 20_000, expanded: [] });
     expect(f.snapshot()).toMatchObject({
       synchronization: "complete",
-      commitCount: 10_240,
+      commitCount: 24_576,
     });
-    expect(
-      await f.replica.oids(historyScope([historyOid(0)]), 10_238, 10_240),
-    ).toEqual([historyOid(10_238), historyOid(10_239)]);
   });
 
   it("follows a force push and keeps replaced commits out of the new scope", async () => {
@@ -194,11 +198,15 @@ function fixture(environmentId: string = crypto.randomUUID()) {
   const requests: SynchronizeRepositoryHistory[] = [];
   let updates: readonly RepositoryHistoryUpdate[] = [];
   let rejection: unknown;
+  let afterUpdate = async (_index: number) => {};
   const socket: EnvironmentSocket = {
     environmentId,
     synchronizeHistory: async (request, accept) => {
       requests.push(request);
-      for (const update of updates) await accept(update);
+      for (const [index, update] of updates.entries()) {
+        await accept(update);
+        await afterUpdate(index);
+      }
       if (rejection !== undefined) throw rejection;
     },
     closed: new Promise(() => {}),
@@ -218,6 +226,9 @@ function fixture(environmentId: string = crypto.randomUUID()) {
     snapshots,
     snapshot,
     socket,
+    afterUpdate: (next: (index: number) => Promise<void>) => {
+      afterUpdate = next;
+    },
     fail: async (next: RepositoryHistoryUpdate) => {
       updates = [next];
       rejection = { _tag: "Unanswered" };
