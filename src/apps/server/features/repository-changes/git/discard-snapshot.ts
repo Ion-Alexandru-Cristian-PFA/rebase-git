@@ -21,7 +21,11 @@ import { changeIo } from "#server/features/repository-changes/git/change-failure
 import { safeChangePaths } from "#server/features/repository-changes/git/change-files.ts";
 import { copyIndex } from "#server/features/repository-changes/git/change-index.ts";
 import { patchOptions } from "#server/features/repository-changes/git/mutate-changes.ts";
-import { readBlobs } from "#server/repository/comparison/read-blobs.ts";
+import {
+  readBlobSizes,
+  readBlobs,
+  unreadableBlob,
+} from "#server/repository/comparison/read-blobs.ts";
 
 interface TreeEntry {
   readonly mode: string;
@@ -126,26 +130,53 @@ export async function restoreDiscarded(
     ).catch((error) => {
       throw isGitFailed(error) ? changedSinceDiscard() : error;
     });
-  const blobs = await readBlobs(
+  const blobs = await readRestoredBlobs(
     git,
     directory,
     changed.flatMap(({ to }) => (to === null ? [] : [to.oid])),
-    blobBytesLimit,
   );
   const contents = changed.map(({ to }) => {
     if (to === null) return null;
-    const content = blobs.get(to.oid)?.content;
-    if (content === null || content === undefined)
-      throw changesFailed(
-        "Unsupported",
-        "A discarded file is too large to restore.",
-      );
+    const content = blobs.get(to.oid);
+    if (content === undefined) throw unreadableBlob();
     return content;
   });
   await changeIo(async () => {
     for (const [index, { path, to }] of changed.entries())
       await writeEntry(join(directory, path), to, contents[index] ?? null);
   });
+}
+
+async function readRestoredBlobs(
+  git: GitCommandRunner,
+  directory: string,
+  oids: readonly string[],
+) {
+  const contents = new Map<string, Buffer>();
+  if (oids.length === 0) return contents;
+  const sizes = await readBlobSizes(git, directory, [...new Set(oids)], {});
+  if ([...sizes.values()].some((bytes) => bytes > blobBytesLimit))
+    throw changesFailed(
+      "Unsupported",
+      "A discarded file is too large to restore.",
+    );
+  const batches: { oids: string[]; bytes: number }[] = [];
+  for (const [oid, bytes] of sizes) {
+    const last = batches.at(-1);
+    if (last !== undefined && last.bytes + bytes <= blobBytesLimit) {
+      last.oids.push(oid);
+      last.bytes += bytes;
+    } else batches.push({ oids: [oid], bytes });
+  }
+  for (const batch of batches)
+    for (const [oid, { content }] of await readBlobs(
+      git,
+      directory,
+      batch.oids,
+      blobBytesLimit,
+    ))
+      if (content !== null) contents.set(oid, content);
+  return contents;
 }
 
 async function readWorktree(

@@ -14,8 +14,23 @@ export async function safeChangePath(directory: string, path: string) {
 
 export function safeChangePaths(directory: string, paths: readonly string[]) {
   return changeIo(async () => {
-    const root = await realpath(directory);
     const folders = new Map<string, Promise<string>>();
+    const real = (folder: string): Promise<string> => {
+      const known =
+        folders.get(folder) ??
+        realpath(folder).catch((error) => {
+          const parent = dirname(folder);
+          if (
+            (error as NodeJS.ErrnoException).code !== "ENOENT" ||
+            parent === folder
+          )
+            throw error;
+          return real(parent);
+        });
+      folders.set(folder, known);
+      return known;
+    };
+    const root = await real(resolve(directory));
     return mapConcurrently(paths, async (path) => {
       if (
         isAbsolute(path) ||
@@ -26,10 +41,7 @@ export function safeChangePaths(directory: string, paths: readonly string[]) {
       )
         throw new Error("Invalid changed-file path.");
       const target = resolve(directory, path);
-      const folder = dirname(target);
-      const known = folders.get(folder) ?? realFolder(folder);
-      folders.set(folder, known);
-      const inside = relative(root, await known);
+      const inside = relative(root, await real(dirname(target)));
       if (
         isAbsolute(inside) ||
         inside === ".." ||
@@ -39,20 +51,6 @@ export function safeChangePaths(directory: string, paths: readonly string[]) {
       return target;
     });
   });
-}
-
-async function realFolder(folder: string) {
-  let parent = folder;
-  while (true) {
-    try {
-      return await realpath(parent);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      const next = dirname(parent);
-      if (next === parent) throw error;
-      parent = next;
-    }
-  }
 }
 
 export async function worktreeFile(directory: string, path: string) {

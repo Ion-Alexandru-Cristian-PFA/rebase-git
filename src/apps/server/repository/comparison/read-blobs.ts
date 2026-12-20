@@ -80,7 +80,7 @@ async function readBlobContents(
   return parseBatch(output, oids.length, byteLimit);
 }
 
-async function readBlobSizes(
+export async function readBlobSizes(
   git: GitCommandRunner,
   directory: string,
   oids: readonly string[],
