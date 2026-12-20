@@ -121,6 +121,8 @@ export function ComparisonCommits({
                 <li
                   key={commit.oid}
                   data-index={index}
+                  aria-posinset={index + 1}
+                  aria-setsize={commits.length}
                   className="absolute inset-x-0 top-0"
                   style={{ transform: `translateY(${start}px)` }}
                 >
