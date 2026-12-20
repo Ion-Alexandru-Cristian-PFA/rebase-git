@@ -71,7 +71,7 @@ export function repositoryWorktreesFeature(
           ),
         (input, git) => createWorktree(git, input),
       ),
-      command(api.remove, worktreePolicy, (input, git) =>
+      command(api.remove, withRemoteLock(worktreePolicy, true), (input, git) =>
         removeWorktree(git, input),
       ),
       command(api.unlock, worktreePolicy, (input, git) =>

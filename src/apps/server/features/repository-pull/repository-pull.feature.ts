@@ -95,7 +95,11 @@ function pullInCheckout(
     const prefetched =
       checkout === undefined
         ? undefined
-        : await prefetchUpstreamLargeFiles(git, lfs, checkout, command);
+        : await coordination.run(
+            checkout,
+            { name: "pull", locks: {}, duringOperation: "block" },
+            () => prefetchUpstreamLargeFiles(git, lfs, checkout, command),
+          );
     return coordination.run(
       directory,
       {
