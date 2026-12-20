@@ -4,16 +4,19 @@ import { useRef, useState } from "react";
 
 const initialWindow = 100;
 
-export function useBlameViewport(line: number | undefined) {
+export function useBlameViewport(line: number | undefined, text: string) {
   const virtualizer = useVirtualizer();
   const rendered = useRef<{
     readonly container: HTMLElement;
     readonly instance: File<number>;
   }>(undefined);
-  const pending = useRef(line);
+  const [start] = useState(() =>
+    line === undefined ? undefined : Math.min(line, lineCount(text)),
+  );
+  const pending = useRef(start);
   const [shown, setShown] = useState(() => ({
-    start: (line ?? 1) - initialWindow,
-    end: (line ?? 1) + initialWindow,
+    start: (start ?? 1) - initialWindow,
+    end: (start ?? 1) + initialWindow,
   }));
 
   const reveal = () => {
@@ -73,4 +76,15 @@ function renderedLines(container: HTMLElement) {
   const start = Number(lines?.[0]?.getAttribute("data-line"));
   const end = Number(lines?.[lines.length - 1]?.getAttribute("data-line"));
   return start > 0 && end >= start ? { start, end } : undefined;
+}
+
+function lineCount(text: string) {
+  let count = text.endsWith("\n") ? 0 : 1;
+  for (
+    let index = text.indexOf("\n");
+    index >= 0;
+    index = text.indexOf("\n", index + 1)
+  )
+    count += 1;
+  return Math.max(1, count);
 }

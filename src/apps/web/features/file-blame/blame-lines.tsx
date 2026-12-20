@@ -72,7 +72,7 @@ function BlameList({
   onOpenDetails,
 }: BlameLinesProps) {
   const theme = useTheme();
-  const viewport = useBlameViewport(line);
+  const viewport = useBlameViewport(line, text);
   const dispatch = usePanelFeature()?.dispatch;
   const errorToast = useErrorToast();
   const listId = useId();

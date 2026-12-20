@@ -180,7 +180,11 @@ function revealRange(
     );
   const first =
     row(range.start, range.side) ??
-    container.shadowRoot?.querySelector(`[data-line="${range.start}"]`);
+    (range.side === "deletions"
+      ? null
+      : container.shadowRoot?.querySelector(
+          `:is([data-additions], [data-unified]) [data-line="${range.start}"][data-line-type^="context"]`,
+        ));
   if (first) {
     row(range.end, range.endSide ?? range.side)?.scrollIntoView({
       block: "nearest",

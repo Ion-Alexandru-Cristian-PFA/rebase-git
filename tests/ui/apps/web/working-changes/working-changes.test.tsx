@@ -362,7 +362,7 @@ describe("working changes", () => {
       paths: [path, nestedPath],
     });
   });
-  it("loads folder diffs near the viewport and unmounts scrolled-past ones", async () => {
+  it("loads folder diffs near the viewport and empties scrolled-past ones", async () => {
     const paths = Array.from(
       { length: 40 },
       (_, index) => `src/z-${String(index).padStart(2, "0")}.ts`,
@@ -386,14 +386,7 @@ describe("working changes", () => {
       .querySelector<HTMLElement>(".overflow-auto");
     scroller?.scrollTo({ top: scroller.scrollHeight });
     await expect.poll(() => lines("src/z-39.ts")).toBeGreaterThan(0);
-    await expect
-      .poll(() =>
-        diff
-          .getByRole("article", { name: path, exact: true })
-          .element()
-          .querySelector("diffs-container"),
-      )
-      .toBeNull();
+    await expect.poll(() => lines(path)).toBe(0);
   });
   it("ignores a folder and untracks its tracked files only after confirmation", async () => {
     const f = await fixture(["src/nested/change.ts"]);
