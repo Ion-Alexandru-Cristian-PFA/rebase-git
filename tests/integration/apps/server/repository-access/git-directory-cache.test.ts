@@ -6,7 +6,10 @@ import {
   inRequest,
   requestScopedGit,
 } from "#server/adapters/environment-transport/environment-routes.ts";
-import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
+import type {
+  GitCommand,
+  GitCommandRunner,
+} from "#server/adapters/local-git/git-commands.ts";
 import {
   canonicalizePath,
   createWorktreeLocations,
@@ -32,11 +35,14 @@ beforeEach(async () => {
 });
 afterEach(() => removeTemporaryDirectory(worktree));
 
-function coordinationRun() {
-  const git: GitCommandRunner = {
+function locationGit(
+  answer: (command: GitCommand) => Promise<void> = async () => {},
+): GitCommandRunner {
+  return {
     stream: async function* () {},
-    run: async () => {
+    run: async (command) => {
       resolutions++;
+      await answer(command);
       return {
         exitCode: 0,
         stderr: "",
@@ -44,6 +50,10 @@ function coordinationRun() {
       };
     },
   };
+}
+
+function coordinationRun() {
+  const git = locationGit();
   const coordination = createRepositoryCoordination(
     git,
     createWorktreeLocations(git),
@@ -68,21 +78,15 @@ it("resolves a worktree's Git directories once until an operation fails", async 
 it("finishes a shared read when the request that started it is cancelled", async () => {
   const running = Promise.withResolvers<void>();
   const locations = createWorktreeLocations(
-    requestScopedGit({
-      stream: async function* () {},
-      run: async ({ signal }) => {
-        resolutions++;
-        await new Promise<void>((resolve, reject) => {
-          signal?.addEventListener("abort", () => reject(signal.reason));
-          void running.promise.then(resolve);
-        });
-        return {
-          exitCode: 0,
-          stderr: "",
-          stdout: `${worktree}\n${tmpdir()}\n${tmpdir()}\n`,
-        };
-      },
-    }),
+    requestScopedGit(
+      locationGit(
+        ({ signal }) =>
+          new Promise<void>((resolve, reject) => {
+            signal?.addEventListener("abort", () => reject(signal.reason));
+            void running.promise.then(resolve);
+          }),
+      ),
+    ),
   );
   const cancelled = new AbortController();
   const first = inRequest(
