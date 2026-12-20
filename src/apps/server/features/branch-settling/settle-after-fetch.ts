@@ -49,13 +49,14 @@ export function settleBranchesAfterFetch({
 }): AfterFetch {
   return async (directory, repositoryIds) => {
     try {
-      const config = await readSettlingConfig(git, directory);
+      const [config, worktrees, kept] = await Promise.all([
+        readSettlingConfig(git, directory),
+        readWorktrees(git, directory),
+        operationBranches(git, directory),
+      ]);
       const { autoSettle, deleteSettledAfter } = branchSettings(config);
       const marked = branchSettlements(config);
-      const main = (await readWorktrees(git, directory)).find(
-        (worktree) => worktree.main,
-      );
-      const kept = await operationBranches(git, directory);
+      const main = worktrees.find((worktree) => worktree.main);
       if (main?.head.branch !== undefined) kept.add(main.head.branch);
       const today = settledToday();
       const expired = new Set(
@@ -87,21 +88,10 @@ export function settleBranchesAfterFetch({
       );
       if (merged.length > 0)
         await writeSettlements(git, coordination, directory, merged, today);
-      const locals = await readLocalBranches(git, directory);
-      const tips = await mergedTips(
-        git,
-        directory,
-        locals,
-        new Map([...pullRequests].filter(([branch]) => expired.has(branch))),
-      );
-      const candidates = [...expired].flatMap((name) =>
-        deletionCandidate(
-          name,
-          pullRequests.get(name),
-          locals.get(name),
-          tips.get(name),
-        ),
-      );
+      const candidates =
+        expired.size === 0
+          ? []
+          : await expiredCandidates(git, directory, expired, pullRequests);
       const { deleted, skippedWorktrees } = await deleteSettledBranches(
         git,
         access,
@@ -114,6 +104,29 @@ export function settleBranchesAfterFetch({
       return skippedWorktrees;
     } catch {}
   };
+}
+
+async function expiredCandidates(
+  git: GitCommandRunner,
+  directory: string,
+  expired: ReadonlySet<string>,
+  pullRequests: ReadonlyMap<string, readonly HostedPullRequest[]>,
+) {
+  const locals = await readLocalBranches(git, directory);
+  const tips = await mergedTips(
+    git,
+    directory,
+    locals,
+    new Map([...pullRequests].filter(([branch]) => expired.has(branch))),
+  );
+  return [...expired].flatMap((name) =>
+    deletionCandidate(
+      name,
+      pullRequests.get(name),
+      locals.get(name),
+      tips.get(name),
+    ),
+  );
 }
 
 function deletionCandidate(
