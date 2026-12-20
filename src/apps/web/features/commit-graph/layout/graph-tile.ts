@@ -28,7 +28,7 @@ function graphTilePaths(
     const center = top + graphRowHeight / 2;
     const bottom = top + graphRowHeight;
     const nodeX = commitGraphNodePosition(row) - left;
-    const survivingLanes = new Set(row.lanesAfter.map((lane) => lane.id));
+    const lanesAfter = new Map(row.lanesAfter.map((lane) => [lane.id, lane]));
     for (const lane of row.lanesBefore) {
       if (lane.id === row.nodeLaneId && !row.nodeHasIncomingLane) continue;
       const x = graphLaneX(lane.slot) - left;
@@ -42,8 +42,7 @@ function graphTilePaths(
         );
         continue;
       }
-      const joinsNode =
-        lane.id !== row.nodeLaneId && !survivingLanes.has(lane.id);
+      const joinsNode = lane.id !== row.nodeLaneId && !lanesAfter.has(lane.id);
       const targetX = joinsNode ? nodeX : x;
       if (Math.max(x, targetX) < -4 || Math.min(x, targetX) > width + 4)
         continue;
@@ -56,7 +55,7 @@ function graphTilePaths(
       );
     }
     for (const id of row.parentLaneIds) {
-      const parent = row.lanesAfter.find((lane) => lane.id === id);
+      const parent = lanesAfter.get(id);
       if (parent === undefined) continue;
       const parentX = graphLaneX(parent.slot) - left;
       if (Math.max(parentX, nodeX) < -4 || Math.min(parentX, nodeX) > width + 4)
