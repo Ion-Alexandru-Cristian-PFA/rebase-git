@@ -86,7 +86,10 @@ export async function conflictRegions(
   markerSize: number,
 ) {
   const decoder = new TextDecoder("utf-8", { fatal: true });
-  const scanner = blockScanner(markerSize);
+  let regions = 0;
+  const scanner = blockScanner(markerSize, () => {
+    regions += 1;
+  });
   const kept = markerSize + 2;
   let head: Buffer = Buffer.alloc(0);
   let line = 0;
@@ -106,7 +109,7 @@ export async function conflictRegions(
   }
   if (!decodes(decoder)) return null;
   if (head.length > 0) scanner.line(head, line);
-  return scanner.blocks.length;
+  return regions;
 }
 
 function conflictBlocks(
@@ -114,21 +117,20 @@ function conflictBlocks(
   starts: readonly number[],
   size: number,
 ) {
-  const scanner = blockScanner(size);
+  const blocks: ConflictBlock[] = [];
+  const scanner = blockScanner(size, (block) => blocks.push(block));
   for (let line = 0; line + 1 < starts.length; line++)
     scanner.line(
       content.subarray(starts[line] ?? 0, starts[line + 1] ?? 0),
       line,
     );
-  return scanner.blocks;
+  return blocks;
 }
 
-function blockScanner(size: number) {
-  const blocks: ConflictBlock[] = [];
+function blockScanner(size: number, found: (block: ConflictBlock) => void) {
   let section: "outside" | "current" | "base" | "incoming" = "outside";
   let start = 0;
   return {
-    blocks,
     line: (bytes: Buffer, line: number) => {
       if (!markerBytes.has(bytes[0] ?? 0)) return;
       const is = (marker: number) => isMarker(bytes, marker, size);
@@ -139,7 +141,7 @@ function blockScanner(size: number) {
       else if ((section === "current" || section === "base") && is(separator))
         section = "incoming";
       else if (section === "incoming" && is(close)) {
-        blocks.push({ start, end: line });
+        found({ start, end: line });
         section = "outside";
       }
     },
