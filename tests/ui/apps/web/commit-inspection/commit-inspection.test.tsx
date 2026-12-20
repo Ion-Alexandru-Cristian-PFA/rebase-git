@@ -545,6 +545,22 @@ describe("commit inspection", () => {
       .toBeVisible();
   });
 
+  it("closes a menu whose last action goes away while it is open", async () => {
+    const { screen, grid, connect } = await fixture();
+    await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
+    const second = screen.getByRole("button", { name: /second.bin/ });
+    await screen.getByRole("button", { name: /first.bin/ }).click();
+    await second.click({ modifiers: ["Control"] });
+    await second.click({ button: "right" });
+    await expect
+      .element(screen.getByRole("menuitem", { name: "Restore" }))
+      .toBeVisible();
+
+    await connect(false);
+
+    await expect.element(screen.getByRole("menu")).not.toBeInTheDocument();
+  });
+
   it("hides the file tree beside the diff on a wide panel", async () => {
     const { screen } = await fixture(
       {},

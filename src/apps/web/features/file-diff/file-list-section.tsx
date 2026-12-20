@@ -8,6 +8,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   type KeyboardEvent,
   type ReactNode,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -18,6 +19,7 @@ import {
 } from "#web/components/ui/action-menu.tsx";
 import {
   ContextMenu,
+  type ContextMenuActions,
   ContextMenuContent,
   ContextMenuTrigger,
   isContextMenuKey,
@@ -92,6 +94,16 @@ export function FileListSection<File extends { readonly path: string }>({
     () => changeTreeRows(built, collapsed),
     [built, collapsed],
   );
+  const [menuKey, setMenuKey] = useState<string>();
+  const menuRow =
+    menuKey === undefined ? undefined : rows.find((row) => row.key === menuKey);
+  const emptied =
+    menuKey !== undefined &&
+    (menuRow === undefined || (menu?.(menuRow).length ?? 0) === 0);
+  const menuActions = useRef<ContextMenuActions>(null);
+  useEffect(() => {
+    if (emptied) menuActions.current?.close();
+  }, [emptied]);
   const virtualizer = useVirtualizer({
     count: open ? rows.length : 0,
     getScrollElement: () => scrollRef.current,
@@ -200,10 +212,16 @@ export function FileListSection<File extends { readonly path: string }>({
             ) : (
               <ContextMenu
                 key={row.key}
+                actionsRef={menuKey === row.key ? menuActions : undefined}
                 onOpenChange={(open, details) => {
-                  if (!open) onMenuClose?.();
-                  else if (menu(row).length === 0) details.cancel();
-                  else onMenuOpen?.(row);
+                  if (!open) {
+                    setMenuKey(undefined);
+                    onMenuClose?.();
+                  } else if (menu(row).length === 0) details.cancel();
+                  else {
+                    setMenuKey(row.key);
+                    onMenuOpen?.(row);
+                  }
                 }}
               >
                 <ContextMenuTrigger render={element} />

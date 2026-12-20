@@ -3,6 +3,8 @@
 import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu";
 import { cn } from "#web/lib/utils.ts";
 
+type ContextMenuActions = ContextMenuPrimitive.Root.Actions;
+
 function ContextMenu(props: ContextMenuPrimitive.Root.Props) {
   return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />;
 }
@@ -105,6 +107,7 @@ function openContextMenuAt(element: Element | null) {
 
 export {
   ContextMenu,
+  type ContextMenuActions,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,

@@ -318,6 +318,12 @@ export function BranchesSidebar({
   });
 
   const actionsFor = (row: BranchesSidebarRefRow) => {
+    if (
+      refs === undefined ||
+      selectedRows.size < 2 ||
+      !selectedRows.has(row.id)
+    )
+      return refActionsFor(row);
     const selection = rows.filter(
       (candidate): candidate is BranchesSidebarRefRow =>
         candidate.kind === "ref" && selectedRows.has(candidate.id),
