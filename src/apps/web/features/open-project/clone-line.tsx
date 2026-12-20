@@ -90,8 +90,8 @@ export function CloneLine({
             role="progressbar"
           >
             <div
-              className="h-full rounded-full bg-primary transition-[width]"
-              style={{ width: `${percent}%` }}
+              className="h-full rounded-full bg-primary transition-transform"
+              style={{ transform: `translateX(${percent - 100}%)` }}
             />
           </div>
         </div>
