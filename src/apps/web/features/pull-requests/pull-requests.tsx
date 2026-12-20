@@ -32,13 +32,14 @@ export interface PullRequests {
 }
 
 const none: readonly PullRequest[] = [];
+const pullRequestsFreshness = 60_000;
 
 export function usePullRequests(): PullRequests {
   const repositoryId = useRepositoryScope()?.repositoryId;
   const { data } = useEnvironmentQuery(
     PullRequestsApi.list,
     repositoryId === undefined ? skipToken : { repositoryId },
-    { changes: "refs", refetchOnWindowFocus: "always" },
+    { changes: "refs", staleTime: pullRequestsFreshness },
   );
   const byBranch = new Map(
     data?.branches.map(({ branch, pullRequests }) => [branch, pullRequests]),

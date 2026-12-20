@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import {
   CompareApi,
   type CompareRevisions,
@@ -22,6 +22,7 @@ import {
   TestWorkspacePanel,
   workspacePanelScope,
 } from "#tests-support/workspace-panel.tsx";
+import { ComparisonCommits } from "#web/features/comparison/comparison-commits.tsx";
 import { ComparisonPanel } from "#web/features/comparison/comparison-panel.tsx";
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
@@ -151,5 +152,32 @@ describe("comparison", () => {
     await expect
       .element(screen.getByText("feature moved"))
       .not.toBeInTheDocument();
+  });
+
+  it("renders only the visible commits and moves through the rest from the keyboard", async () => {
+    const commits = Array.from({ length: 1_000 }, (_, index) => ({
+      oid: historyOid(index + 10),
+      parentOid: historyOid(index + 11),
+      subject: `Commit ${index}`,
+    }));
+    const screen = await render(
+      <ComparisonCommits
+        commits={commits}
+        complete
+        run={undefined}
+        onRun={() => {}}
+      />,
+    );
+    const commit = (index: number) =>
+      screen.getByRole("button", { name: `Commit ${index}`, exact: true });
+    await expect.element(commit(0)).toBeVisible();
+    expect(document.querySelectorAll("[aria-pressed]").length).toBeLessThan(30);
+
+    await commit(0).click();
+    for (let step = 0; step < 20; step += 1)
+      await userEvent.keyboard("{ArrowDown}");
+
+    await expect.element(commit(20)).toHaveFocus();
+    await expect.element(commit(20)).toBeVisible();
   });
 });

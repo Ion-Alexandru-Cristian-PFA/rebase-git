@@ -29,6 +29,8 @@ import {
 } from "#web/platform/query/request-failure.ts";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
+const countsFreshness = 30_000;
+
 export interface WorktreeRow {
   readonly worktree: RepositoryWorktree;
   readonly name: string;
@@ -74,8 +76,7 @@ function useWorktreeQueries(enabled: boolean) {
   const status = useEnvironmentQuery(RepositoryWorktreesApi.status, input, {
     changes: "index",
     enabled,
-    staleTime: 0,
-    refetchOnMount: true,
+    staleTime: countsFreshness,
     persist: "query",
     gcTime: Number.POSITIVE_INFINITY,
   });
