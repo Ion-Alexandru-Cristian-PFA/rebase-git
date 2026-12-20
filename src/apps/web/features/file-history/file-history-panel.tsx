@@ -114,19 +114,15 @@ function FileHistory({
   const loading =
     first.isPlaceholderData || pages.some((page) => page.data === undefined);
   const history = pages.find((page) => page.isError) ?? first;
-  const [chosen, setChosen] = useState<{
-    readonly oid: string | undefined;
-    readonly head: string | undefined;
-  }>({ oid: undefined, head: head?.commit });
-  if (!loading && chosen.head !== head?.commit)
-    setChosen({
-      oid: entries.some(({ oid }) => oid === chosen.oid)
-        ? chosen.oid
-        : undefined,
-      head: head?.commit,
-    });
+  const [chosenOid, setChosenOid] = useState<string>();
+  if (
+    !loading &&
+    chosenOid !== undefined &&
+    !entries.some(({ oid }) => oid === chosenOid)
+  )
+    setChosenOid(undefined);
   const entry =
-    entries.find((candidate) => candidate.oid === chosen.oid) ?? entries[0];
+    entries.find((candidate) => candidate.oid === chosenOid) ?? entries[0];
   const diff = useDiffRead(
     CommitInspectionApi.inspectDiff,
     entry === undefined
@@ -157,7 +153,7 @@ function FileHistory({
   const errorToast = useErrorToast();
   const blame = useBlameAction();
   const select = (next: FileHistoryEntry) => {
-    setChosen({ oid: next.oid, head: head?.commit });
+    setChosenOid(next.oid);
     onSelectCommit?.(next.oid);
   };
   const loadMore = () => {

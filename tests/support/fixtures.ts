@@ -16,7 +16,10 @@ import type {
   BlameCommit,
   FileBlame,
 } from "#contracts/file-blame/file-blame.contract.ts";
-import type { FileHistoryEntry } from "#contracts/file-history/file-history.contract.ts";
+import type {
+  FileHistory,
+  FileHistoryEntry,
+} from "#contracts/file-history/file-history.contract.ts";
 import type { SigningKey } from "#contracts/git-signing/git-signing.contract.ts";
 import type { PullRequest } from "#contracts/pull-requests/pull-requests.contract.ts";
 import type { RepositoryCatalogEntry } from "#contracts/repository-catalog/repository-catalog.contract.ts";
@@ -434,6 +437,17 @@ export function repositoryScope(
     writable: true,
     switchWorktree: () => undefined,
     ...scope,
+  };
+}
+
+export function fileHistorySlice(
+  history: readonly FileHistoryEntry[],
+  skip: number,
+  limit: number,
+): FileHistory {
+  return {
+    entries: history.slice(skip, skip + limit),
+    complete: history.length <= skip + limit,
   };
 }
 

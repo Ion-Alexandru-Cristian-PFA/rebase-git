@@ -13,6 +13,7 @@ import {
   commitId,
   commitInspection,
   fileHistoryEntry,
+  fileHistorySlice,
   mainPath,
   repositoryRefs,
   repositoryScope,
@@ -90,10 +91,7 @@ async function fixture() {
           : []),
         ...(histories[path] ?? []),
       ];
-      return {
-        entries: history.slice(skip, skip + limit),
-        complete: history.length <= skip + limit,
-      };
+      return fileHistorySlice(history, skip, limit);
     }),
     respond(RepositoryRefsApi.read, () =>
       repositoryRefs({
