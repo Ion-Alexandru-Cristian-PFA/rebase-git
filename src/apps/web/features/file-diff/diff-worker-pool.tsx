@@ -9,7 +9,7 @@ import { diffThemes } from "#web/features/file-diff/diff-content.tsx";
 const poolOptions: WorkerPoolOptions = {
   workerFactory: () => new DiffWorker(),
   poolSize: 2,
-  totalASTLRUCacheSize: 8,
+  totalASTLRUCacheSize: 64,
 };
 
 const highlighterOptions: ComponentProps<
