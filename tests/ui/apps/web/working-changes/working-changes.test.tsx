@@ -392,6 +392,32 @@ describe("working changes", () => {
     await expect.poll(() => lines("src/z-39.ts")).toBeGreaterThan(0);
     await expect.poll(() => lines(path)).toBe(0);
   });
+  it("keeps a file's menu open while the list scrolls it out of view", async () => {
+    const paths = Array.from(
+      { length: 200 },
+      (_, index) => `src/z-${String(index).padStart(3, "0")}.ts`,
+    );
+    await fixture(paths);
+    const files = page.getByRole("region", { name: "Unstaged files" });
+    const scroller = files
+      .element()
+      .querySelector<HTMLElement>(".overflow-auto");
+    await files
+      .getByRole("button", { name: `Unstaged ${path}`, exact: true })
+      .click({ button: "right" });
+    const discard = page.getByRole("menuitem", { name: "Discard 1 file" });
+    await expect.element(discard).toBeVisible();
+
+    scroller?.scrollTo({ top: scroller.scrollHeight });
+    await expect
+      .poll(() =>
+        scroller?.querySelector('[aria-label="Unstaged src/z-199.ts"]'),
+      )
+      .not.toBeNull();
+
+    await expect.element(discard).toBeVisible();
+  });
+
   it("ignores a folder and untracks its tracked files only after confirmation", async () => {
     const f = await fixture(["src/nested/change.ts"]);
 

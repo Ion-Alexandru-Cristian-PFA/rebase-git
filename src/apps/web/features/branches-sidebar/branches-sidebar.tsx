@@ -328,8 +328,7 @@ export function BranchesSidebar({
       (candidate): candidate is BranchesSidebarRefRow =>
         candidate.kind === "ref" && selectedRows.has(candidate.id),
     );
-    if (refs === undefined || selection.length < 2 || !selectedRows.has(row.id))
-      return refActionsFor(row);
+    if (selection.length < 2) return refActionsFor(row);
     const names = selection.map(({ name }) => name);
     const access = { writable: editing.writable };
     return selection[0]?.target._tag === "Tag"
