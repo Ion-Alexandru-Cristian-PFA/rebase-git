@@ -1,6 +1,15 @@
 import { useSyncExternalStore } from "react";
 
 const minute = 60_000;
+const dayAndMonth = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "short",
+});
+const dayMonthAndYear = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
 
 export function useNow() {
   return useSyncExternalStore(noChanges, currentMinute, currentMinute);
@@ -14,13 +23,13 @@ export function ageLabel(seconds: number, now = Date.now()) {
   const date = new Date(seconds * 1_000);
   const yesterday = new Date(now - 86_400_000);
   if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return date.toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "short",
-    ...(date.getFullYear() === new Date(now).getFullYear()
-      ? {}
-      : { year: "numeric" }),
-  });
+  return shortDate(date, new Date(now));
+}
+
+export function shortDate(date: Date, now: Date) {
+  return (
+    date.getFullYear() === now.getFullYear() ? dayAndMonth : dayMonthAndYear
+  ).format(date);
 }
 
 function currentMinute() {

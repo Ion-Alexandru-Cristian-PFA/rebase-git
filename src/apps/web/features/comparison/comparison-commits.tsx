@@ -1,6 +1,15 @@
 import { IconChevronDown, IconGitCommit } from "@tabler/icons-react";
-import { type KeyboardEvent, type MouseEvent, useRef, useState } from "react";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ComparisonCommit } from "#contracts/repository-comparison/compare-revisions.contract.ts";
+
+const rowHeight = 32;
 
 export interface CommitRun {
   readonly first: number;
@@ -20,7 +29,28 @@ export function ComparisonCommits({
 }) {
   const [open, setOpen] = useState(true);
   const anchor = useRef(0);
-  const list = useRef<HTMLUListElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const [focused, setFocused] = useState<number>();
+  const virtualizer = useVirtualizer({
+    count: commits.length,
+    estimateSize: () => rowHeight,
+    getScrollElement: () => list.current,
+    overscan: 6,
+    rangeExtractor: (range) => {
+      const indexes = defaultRangeExtractor(range);
+      return focused === undefined ||
+        focused >= commits.length ||
+        indexes.includes(focused)
+        ? indexes
+        : [...indexes, focused].sort((left, right) => left - right);
+    },
+  });
+  useEffect(() => {
+    if (focused === undefined) return;
+    list.current
+      ?.querySelector<HTMLButtonElement>(`[data-index="${focused}"] button`)
+      ?.focus();
+  }, [focused]);
   const picked = (index: number) =>
     run !== undefined && index >= run.first && index <= run.last;
   const pick = (index: number, extend: boolean) => {
@@ -48,7 +78,7 @@ export function ComparisonCommits({
     const next = index + step;
     if (step === 0 || next < 0 || next >= commits.length) return;
     event.preventDefault();
-    list.current?.querySelectorAll("button")[next]?.focus();
+    setFocused(next);
     if (event.shiftKey) pick(next, run !== undefined);
   };
   const count =
@@ -79,29 +109,46 @@ export function ComparisonCommits({
         </button>
       </div>
       {open ? (
-        <ul ref={list} className="max-h-48 overflow-auto px-1">
-          {commits.map((commit, index) => (
-            <li key={commit.oid}>
-              <button
-                type="button"
-                aria-pressed={picked(index)}
-                onClick={(event) => click(event, index)}
-                onKeyDown={(event) => keyDown(event, index)}
-                className={`flex h-8 w-full cursor-default items-center gap-2 px-2.5 text-left text-body text-sidebar-foreground outline-none focus-visible:ring-1 focus-visible:ring-sidebar-ring focus-visible:ring-inset ${
-                  run === undefined
-                    ? "rounded-control hover:bg-sidebar-accent/75"
-                    : picked(index)
-                      ? "border-primary border-l-2 pl-2"
-                      : "rounded-control opacity-40 hover:opacity-100"
-                }`}
-              >
-                <span className="min-w-0 flex-1 truncate">
-                  {commit.subject}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div ref={list} className="max-h-48 overflow-auto px-1">
+          <ul
+            className="relative"
+            style={{ height: virtualizer.getTotalSize() }}
+          >
+            {virtualizer.getVirtualItems().map(({ index, start }) => {
+              const commit = commits[index];
+              if (commit === undefined) return null;
+              return (
+                <li
+                  key={commit.oid}
+                  data-index={index}
+                  aria-posinset={index + 1}
+                  aria-setsize={commits.length}
+                  className="absolute inset-x-0 top-0"
+                  style={{ transform: `translateY(${start}px)` }}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={picked(index)}
+                    onClick={(event) => click(event, index)}
+                    onFocus={() => setFocused(index)}
+                    onKeyDown={(event) => keyDown(event, index)}
+                    className={`flex h-8 w-full cursor-default items-center gap-2 px-2.5 text-left text-body text-sidebar-foreground outline-none focus-visible:ring-1 focus-visible:ring-sidebar-ring focus-visible:ring-inset ${
+                      run === undefined
+                        ? "rounded-control hover:bg-sidebar-accent/75"
+                        : picked(index)
+                          ? "border-primary border-l-2 pl-2"
+                          : "rounded-control opacity-40 hover:opacity-100"
+                    }`}
+                  >
+                    <span className="min-w-0 flex-1 truncate">
+                      {commit.subject}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       ) : null}
     </section>
   );

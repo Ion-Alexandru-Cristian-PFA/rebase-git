@@ -35,6 +35,7 @@ export type QueryFailure<Route extends EnvironmentRoute> = RequestFailure<
 
 export interface EnvironmentQueryOptions<Data> {
   readonly enabled?: boolean;
+  readonly cancelWhenDisabled?: boolean;
   readonly changes: EnvironmentChangeScope;
   readonly persist?: EnvironmentQueryPersistence;
   readonly version?: string;
@@ -83,6 +84,7 @@ export function useEnvironmentQuery<Route extends EnvironmentRoute>(
   input: RouteInput<Route> | SkipToken,
   {
     enabled = true,
+    cancelWhenDisabled = true,
     changes,
     persist,
     version,
@@ -133,7 +135,11 @@ export function useEnvironmentQuery<Route extends EnvironmentRoute>(
               : ({ state }) => refetchInterval(state.data),
         }),
   });
-  useCancelWhileInactive(useQueryClient(), hashKey(queryKey), active);
+  useCancelWhileInactive(
+    useQueryClient(),
+    hashKey(queryKey),
+    active || !cancelWhenDisabled,
+  );
   return query;
 }
 

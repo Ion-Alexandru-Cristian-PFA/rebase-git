@@ -3,6 +3,7 @@ import type {
   GitHostKind,
   HostRepositories,
 } from "#contracts/source-control/source-control.contract.ts";
+import { shortDate } from "#web/lib/age-label.ts";
 
 const repositoryNameCollator = new Intl.Collator(undefined, {
   numeric: true,
@@ -54,11 +55,7 @@ export function formatLastOpened(
   yesterday.setDate(yesterday.getDate() - 1);
   if (sameCalendarDay(openedAt, yesterday)) return "Yesterday";
 
-  return new Intl.DateTimeFormat(undefined, {
-    day: "numeric",
-    month: "short",
-    year: openedAt.getFullYear() === now.getFullYear() ? undefined : "numeric",
-  }).format(openedAt);
+  return shortDate(openedAt, now);
 }
 
 function compareRecentRepositories(

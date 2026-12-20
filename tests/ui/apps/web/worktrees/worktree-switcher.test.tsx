@@ -101,13 +101,16 @@ describe("worktree switcher", () => {
     );
   });
 
-  it("starts counting changes on hover and marks the list busy until they arrive", async () => {
+  it("starts counting changes on hover, keeps counting past a pointer leave and marks the list busy until they arrive", async () => {
     const counted = Promise.withResolvers<void>();
     const { screen, counting } = await renderSwitcher(counted.promise);
 
-    await screen.getByRole("button", { name: "Worktree repo" }).hover();
+    const trigger = screen.getByRole("button", { name: "Worktree repo" });
+    await trigger.hover();
     await vi.waitFor(() => expect(counting).toHaveBeenCalledOnce());
-    await screen.getByRole("button", { name: "Worktree repo" }).click();
+    await trigger.unhover();
+    await trigger.hover();
+    await trigger.click();
     const list = screen.getByRole("listbox", { name: "Worktrees" });
     await expect.element(list).toHaveAttribute("aria-busy", "true");
     counted.resolve();
@@ -116,6 +119,7 @@ describe("worktree switcher", () => {
       .element(screen.getByRole("option", { name: /1 unstaged, 1 staged$/ }))
       .toBeInTheDocument();
     await expect.element(list).toHaveAttribute("aria-busy", "false");
+    expect(counting).toHaveBeenCalledOnce();
   });
 
   it("creates a branch worktree in the repository folder, or offers the worktree that already has it", async () => {
