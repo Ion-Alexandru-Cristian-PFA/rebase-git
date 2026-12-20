@@ -36,8 +36,10 @@ async function pushRemoteBranch(
 ): Promise<RemoteBranchUpdated> {
   const directory = command.worktreePath;
   const destinationRef = `refs/heads/${command.destination.branch}`;
-  await requireDestination(git, directory, command.destination);
-  const target = await readBranchTip(git, directory, command.branch);
+  const [, target] = await Promise.all([
+    requireDestination(git, directory, command.destination),
+    readBranchTip(git, directory, command.branch),
+  ]);
   await runPush(
     git,
     directory,
@@ -148,16 +150,19 @@ async function requireDestination(
   directory: string,
   { remote, branch }: PushDestination,
 ) {
-  await requireRemote(git, directory, remote);
-  try {
-    await runRepositoryGit(git, directory, [
+  await Promise.all([
+    requireRemote(git, directory, remote),
+    runRepositoryGit(git, directory, [
       "check-ref-format",
       `refs/heads/${branch}`,
-    ]);
-  } catch (error) {
-    if (!isGitFailed(error)) throw error;
-    throw pushError("InvalidBranch", `"${branch}" is not a valid branch name.`);
-  }
+    ]).catch((error: unknown) => {
+      if (!isGitFailed(error)) throw error;
+      throw pushError(
+        "InvalidBranch",
+        `"${branch}" is not a valid branch name.`,
+      );
+    }),
+  ]);
 }
 
 async function readBranchTip(

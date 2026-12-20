@@ -93,12 +93,15 @@ export async function mergeSource(
   autostash: boolean,
 ): Promise<Integrated> {
   const revision = source.ref ?? source.commit;
-  const head = await readCommit(git, directory, "HEAD");
+  const [head, attached, sourceCommit] = await Promise.all([
+    readCommit(git, directory, "HEAD"),
+    onBranch(git, directory),
+    readCommit(git, directory, revision),
+  ]);
   if (head !== expectedHead)
     throw operationError("Stale", "HEAD moved. Try again.");
-  if (!(await onBranch(git, directory)))
-    throw operationError("Incompatible", "HEAD is detached.");
-  if ((await readCommit(git, directory, revision)) !== source.commit)
+  if (!attached) throw operationError("Incompatible", "HEAD is detached.");
+  if (sourceCommit !== source.commit)
     throw operationError("Stale", `${revision} moved. Try again.`);
   const base = await runRepositoryGit(
     git,
