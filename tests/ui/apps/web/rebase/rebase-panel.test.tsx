@@ -13,7 +13,6 @@ import {
   respond,
 } from "#tests-support/fake-requests.ts";
 import {
-  commitInspection,
   mainPath,
   repositoryChanges,
   repositoryOperation,
@@ -189,7 +188,9 @@ describe("interactive rebase tab", () => {
     const first = plan.getByRole("option").first();
     const last = plan.getByRole("option", { name: /Add engine/ });
     await first.click();
-    await expect.element(last).not.toBeInViewport();
+    expect(plan.element().scrollHeight).toBeGreaterThan(
+      plan.element().clientHeight,
+    );
     await userEvent.keyboard("{End}");
     await expect.element(last).toHaveAttribute("aria-selected", "true");
     await expect.element(last).toBeInViewport({ ratio: 1 });
@@ -336,8 +337,8 @@ async function fixture(
       }),
     ),
     respond(RepositoryChangesApi.read, async () => repositoryChanges()),
-    respond(CommitInspectionApi.inspect, async ({ oid }) =>
-      commitInspection({ oid, message: messages[oid] ?? "Commit" }),
+    respond(CommitInspectionApi.messages, async ({ oids }) =>
+      oids.map((oid) => ({ oid, message: messages[oid] ?? "Commit" })),
     ),
     respond(RepositoryOperationsApi.start, async (command) => {
       await started(command);

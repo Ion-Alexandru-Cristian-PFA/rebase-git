@@ -16,6 +16,7 @@ import { ChangeDiff } from "#contracts/repository-comparison/repository-comparis
 
 const Fingerprint = z.string().max(128);
 export const maximumRestorePaths = 1000;
+export const maximumMessageCommits = 1000;
 
 export const InspectCommit = z.object({
   ...WorktreeScope.shape,
@@ -54,6 +55,16 @@ export const CommitInspection = z.object({
   truncated: z.boolean(),
 });
 export type CommitInspection = z.infer<typeof CommitInspection>;
+export const ReadCommitMessages = z.object({
+  ...WorktreeScope.shape,
+  oids: z.array(ObjectId).min(1).max(maximumMessageCommits).readonly(),
+});
+export type ReadCommitMessages = z.infer<typeof ReadCommitMessages>;
+export const CommitMessage = z.object({
+  oid: ObjectId,
+  message: z.string(),
+});
+export type CommitMessage = z.infer<typeof CommitMessage>;
 export const RestoreSource = z.enum(["commit", "parent"]);
 export type RestoreSource = z.infer<typeof RestoreSource>;
 export const PreviewRestore = z.object({
@@ -81,6 +92,11 @@ export const CommitInspectionApi = {
   inspect: repositoryQuery("repositories/commits/inspect", {
     request: InspectCommit,
     success: CommitInspection,
+    failure: ChangesFailure,
+  }),
+  messages: repositoryQuery("repositories/commits/messages", {
+    request: ReadCommitMessages,
+    success: z.array(CommitMessage).readonly(),
     failure: ChangesFailure,
   }),
   inspectDiff: repositoryQuery("repositories/commits/diff", {

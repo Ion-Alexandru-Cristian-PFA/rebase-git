@@ -1,8 +1,10 @@
 import type {
   CommitFile,
   CommitInspection,
+  CommitMessage,
   InspectCommit,
   InspectCommitDiff,
+  ReadCommitMessages,
 } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
@@ -59,6 +61,32 @@ async function inspectCommit(
     ...metadata,
     ...fitFiles(files, Buffer.byteLength(JSON.stringify(metadata))),
   };
+}
+
+async function readCommitMessages(
+  git: GitCommandRunner,
+  { worktreePath, oids }: ReadCommitMessages,
+): Promise<readonly CommitMessage[]> {
+  const output = await runRepositoryGit(
+    git,
+    worktreePath,
+    [
+      "log",
+      "--no-walk=unsorted",
+      "--no-show-signature",
+      "-z",
+      "--format=%H%x00%B",
+      "--stdin",
+    ],
+    { ...originalObjects, input: `${oids.join("\n")}\n` },
+  );
+  const fields = output.split("\0");
+  return oids.map((oid, index) => {
+    const message = fields[index * 2 + 1];
+    if (fields[index * 2] !== oid || message === undefined)
+      throw changesFailed("Stale", "This commit is no longer available.");
+    return { oid, message };
+  });
 }
 
 export function fitFiles(files: readonly CommitFile[], reservedBytes: number) {
@@ -288,6 +316,7 @@ export function commitInspectionFeature(
   return {
     routes: [
       query(api.inspect, (input, git) => inspectCommit(git, input)),
+      query(api.messages, (input, git) => readCommitMessages(git, input)),
       query(api.inspectDiff, (input, git) => inspectCommitDiff(git, input)),
       query(api.previewRestore, (input, git) => previewRestore(git, input)),
       command(
