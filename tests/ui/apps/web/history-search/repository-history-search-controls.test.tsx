@@ -310,6 +310,40 @@ describe("history search controls", () => {
     await expect.poll(() => reader.search).toHaveBeenCalledTimes(3);
   });
 
+  it("refreshes matches for history changes only while they are shown", async () => {
+    const reader = searchable(
+      vi.fn<Search>().mockResolvedValue(result([commit(1)])),
+    );
+    const screen = await render(
+      <RepositoryHistorySearchControls
+        history={reader}
+        snapshot={snapshot}
+        onNavigate={async () => {}}
+        code={noCode}
+      />,
+    );
+    const input = page.getByRole("searchbox");
+    await input.fill("history");
+    await expect
+      .element(page.getByRole("button", { name: /Repair shallow history 1/ }))
+      .toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(input).toHaveAttribute("aria-expanded", "false");
+
+    await screen.rerender(
+      <RepositoryHistorySearchControls
+        history={reader}
+        snapshot={{ ...snapshot, revision: 2 }}
+        onNavigate={async () => {}}
+        code={noCode}
+      />,
+    );
+
+    expect(reader.search).toHaveBeenCalledOnce();
+    await input.click();
+    await expect.poll(() => reader.search).toHaveBeenCalledTimes(2);
+  });
+
   it("preserves the selected OID across content updates without navigating again", async () => {
     const reader = searchable(
       vi.fn<Search>().mockResolvedValue(result([commit(1), commit(2)])),

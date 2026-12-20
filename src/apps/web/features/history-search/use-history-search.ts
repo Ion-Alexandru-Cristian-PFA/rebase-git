@@ -70,6 +70,7 @@ const emptySearch: HistorySearchState = {
 export function useHistorySearch(
   history: RepositoryHistory,
   revision: number,
+  opened: boolean,
   onNavigate: (oid: string, signal: AbortSignal) => Promise<void>,
   code: CodeSearchScope,
 ) {
@@ -207,12 +208,13 @@ export function useHistorySearch(
   useEffect(() => {
     const previous = searched.current;
     const switched = previous.history !== history;
-    if (!switched && (navigating || previous.revision === revision)) return;
+    if (!switched && (!opened || navigating || previous.revision === revision))
+      return;
     searched.current = { history, revision };
     if (switched) search();
     else if (latest.current.mode === "Commits" && latest.current.text !== "")
       search(true);
-  }, [history, revision, navigating, search]);
+  }, [history, revision, opened, navigating, search]);
   useEffect(() => () => running.current?.abort(), []);
 
   const loadPage = async (signal: AbortSignal) => {

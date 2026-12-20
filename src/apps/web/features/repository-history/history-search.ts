@@ -21,6 +21,10 @@ const searchCache = new WeakMap<
   HistoryGraph,
   Map<number, CachedSearchCommit>
 >();
+const refIndexes = new WeakMap<
+  readonly RepositoryHistoryRefTarget[],
+  ReadonlyMap<string, readonly string[]>
+>();
 
 export async function searchHistory(
   repository: number,
@@ -59,7 +63,7 @@ export async function searchHistory(
     const missingIds: number[] = [];
     for (let i = 0; i < slice.length; i += 1) {
       const id = slice[i] as number;
-      if (!cache.has(id)) {
+      if (matcher.candidate(graph.oid(id)) && !cache.has(id)) {
         missingIds.push(id);
         missingOids.push(graph.oid(id));
       }
@@ -82,7 +86,8 @@ export async function searchHistory(
       next += 1;
       const id = slice[i] as number;
       const entry = cache.get(id) ?? fetched?.get(graph.oid(id));
-      if (entry !== undefined && matcher(entry)) commits.push(entry.commit);
+      if (entry !== undefined && matcher.matches(entry))
+        commits.push(entry.commit);
       if (commits.length === query.limit) break;
     }
   }
@@ -134,39 +139,57 @@ function createSearchMatcher(
 ) {
   const tokens = parseSearchTokens(text);
   if (tokens.length === 0) return undefined;
+  const refsByOid = refIndex(refs);
+  const needsRef = tokens.some((token) => token.kind === "ref");
+  return {
+    candidate: (oid: string) => !needsRef || refsByOid.has(oid),
+    matches: (entry: CachedSearchCommit) =>
+      matchesTokens(entry, tokens, refsByOid.get(entry.commit.oid)),
+  };
+}
+
+function refIndex(refs: readonly RepositoryHistoryRefTarget[]) {
+  const cached = refIndexes.get(refs);
+  if (cached !== undefined) return cached;
   const refsByOid = new Map<string, string[]>();
   for (const ref of refs) {
     const names = refsByOid.get(ref.oid) ?? [];
     names.push(ref.name.toLowerCase());
     refsByOid.set(ref.oid, names);
   }
-  return (entry: CachedSearchCommit) => {
-    const refNames = refsByOid.get(entry.commit.oid);
-    for (const token of tokens) {
-      if (token.kind === "author") {
-        if (
-          !entry.authorName.includes(token.value) &&
-          !entry.authorEmail.includes(token.value)
-        )
-          return false;
-      } else if (token.kind === "ref") {
-        if (
-          refNames === undefined ||
-          !refNames.some((name) => name.includes(token.value))
-        )
-          return false;
-      } else if (
-        !entry.subject.includes(token.value) &&
+  refIndexes.set(refs, refsByOid);
+  return refsByOid;
+}
+
+function matchesTokens(
+  entry: CachedSearchCommit,
+  tokens: readonly SearchToken[],
+  refNames: readonly string[] | undefined,
+) {
+  for (const token of tokens) {
+    if (token.kind === "author") {
+      if (
         !entry.authorName.includes(token.value) &&
-        !entry.authorEmail.includes(token.value) &&
-        !entry.oid.includes(token.value) &&
-        !refNames?.some((name) => name.includes(token.value))
-      ) {
+        !entry.authorEmail.includes(token.value)
+      )
         return false;
-      }
+    } else if (token.kind === "ref") {
+      if (
+        refNames === undefined ||
+        !refNames.some((name) => name.includes(token.value))
+      )
+        return false;
+    } else if (
+      !entry.subject.includes(token.value) &&
+      !entry.authorName.includes(token.value) &&
+      !entry.authorEmail.includes(token.value) &&
+      !entry.oid.includes(token.value) &&
+      !refNames?.some((name) => name.includes(token.value))
+    ) {
+      return false;
     }
-    return true;
-  };
+  }
+  return true;
 }
 
 function normalizeHistorySearch(text: string) {

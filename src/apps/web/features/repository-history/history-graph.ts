@@ -36,6 +36,7 @@ export class HistoryGraph {
   private reranked = false;
   private positions: Int32Array | undefined;
   private newestOrder: Int32Array | undefined;
+  private newestAdded: number[] = [];
 
   static fromTopology(topology: StoredTopology) {
     const graph = new HistoryGraph();
@@ -97,8 +98,8 @@ export class HistoryGraph {
       }
       return;
     }
-    this.newestOrder = undefined;
     const id = this.oids.length;
+    if (this.newestOrder !== undefined) this.newestAdded.push(id);
     this.ids.set(commit.oid, id);
     this.oids.push(commit.oid);
     this.ranks.push(rank);
@@ -193,12 +194,22 @@ export class HistoryGraph {
   }
 
   newest(): Int32Array {
-    this.newestOrder ??= Int32Array.from(this.ordered()).sort(
-      (left, right) =>
-        (this.timestamps[right] ?? 0) - (this.timestamps[left] ?? 0),
-    );
+    const added = this.newestAdded;
+    this.newestAdded = [];
+    this.newestOrder =
+      this.newestOrder === undefined
+        ? Int32Array.from(this.oids, (_, id) => id).sort(this.newer)
+        : mergeSorted(
+            this.newestOrder,
+            Int32Array.from(added).sort(this.newer),
+            this.newer,
+          );
     return this.newestOrder;
   }
+
+  private readonly newer = (left: number, right: number) =>
+    (this.timestamps[right] ?? 0) - (this.timestamps[left] ?? 0) ||
+    (this.ranks[left] ?? 0) - (this.ranks[right] ?? 0);
 
   order(reachable: Uint8Array, order: HistoryOrder): Int32Array {
     return (
@@ -397,6 +408,29 @@ export class HistoryGraph {
     }
     return this.positions;
   }
+}
+
+function mergeSorted(
+  left: Int32Array,
+  right: Int32Array,
+  compare: (left: number, right: number) => number,
+) {
+  if (right.length === 0) return left;
+  const merged = new Int32Array(left.length + right.length);
+  let from = 0;
+  let next = 0;
+  for (let index = 0; index < merged.length; index += 1) {
+    const a = left[from];
+    const b = right[next];
+    if (b === undefined || (a !== undefined && compare(a, b) <= 0)) {
+      merged[index] = a ?? 0;
+      from += 1;
+    } else {
+      merged[index] = b;
+      next += 1;
+    }
+  }
+  return merged;
 }
 
 function upperBound(values: Uint32Array, target: number) {
