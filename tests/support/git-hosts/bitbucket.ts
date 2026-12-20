@@ -33,7 +33,9 @@ export function fakeBitbucket(
 ) {
   const requests: { readonly url: string; readonly authorization: string }[] =
     [];
-  const nodes = Object.values(bySourceBranch).flat();
+  const nodes = Object.entries(bySourceBranch).flatMap(([branch, found]) =>
+    found.map((node) => ({ ...node, branch })),
+  );
   const answer = (body: unknown, status = 200) =>
     Promise.resolve({ status, body: JSON.stringify(body) });
   const bitbucket: BitbucketClient = {
@@ -97,7 +99,7 @@ export function fakeBitbucket(
           ).map((state) => ({ state })),
         });
       const fullName = pathname.split("/").slice(3, 5).join("/");
-      const asNode = (node: BitbucketPullRequestNode) => ({
+      const asNode = (node: BitbucketPullRequestNode & { branch: string }) => ({
         id: node.id,
         title: `Pull request ${node.id}`,
         state: node.state ?? "OPEN",
@@ -106,6 +108,7 @@ export function fakeBitbucket(
           repository: {
             full_name: node.fork === true ? "fork/rebase" : fullName,
           },
+          branch: { name: node.branch },
           commit: { hash: `head-${node.id}` },
         },
       });
@@ -117,13 +120,19 @@ export function fakeBitbucket(
           : answer(asNode(node));
       }
       const query = searchParams.get("q") ?? "";
-      const branch = /source\.branch\.name = "(.*)"/.exec(query)?.[1] ?? "";
+      const branches = new Set(
+        [...query.matchAll(/source\.branch\.name = "([^"]*)"/g)].map(
+          ([, branch]) => branch,
+        ),
+      );
       const source = /source\.repository\.full_name = "([^"]*)"/.exec(query);
       return answer({
         values: (source !== null && source[1] !== fullName
           ? []
-          : (bySourceBranch[branch] ?? [])
-        ).map(asNode),
+          : nodes.filter(({ branch }) => branches.has(branch))
+        )
+          .slice(0, Number(searchParams.get("pagelen") ?? nodes.length))
+          .map(asNode),
       });
     },
   };

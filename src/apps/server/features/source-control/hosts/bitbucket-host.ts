@@ -12,14 +12,16 @@ import {
   type AvatarAuthor,
   avatarUrl,
   decodeHostJson,
-  eachHead,
   foundAvatar,
   type GitHost,
+  type HeadAnswer,
   type HostedPullRequest,
   type HostJsonReader,
   type HostResponse,
   hostGet,
   hostJsonReader,
+  inBatches,
+  pageAnswer,
   pullRequest,
   unavailable,
 } from "#server/features/source-control/git-host.ts";
@@ -61,7 +63,7 @@ type SavedToken =
     };
 
 const pullRequestsPerBranch = 10;
-const branchesAtOnce = 8;
+const headsPerRequest = 5;
 
 export function createBitbucketClient(): BitbucketClient {
   return {
@@ -243,20 +245,44 @@ function listPullRequests(
   repository: BitbucketRepository,
   heads: readonly string[],
 ) {
-  return eachHead(heads, branchesAtOnce, async (head) => {
-    const { values } = await read(
-      pullRequestsUrl(repository, head),
-      PullRequests,
-    );
-    return Promise.all(
-      values
-        .filter(
-          (node) =>
-            node.source.repository?.full_name.toLowerCase() === repository.id,
-        )
-        .map((node) => withChecks(read, repository, node)),
-    );
-  });
+  return inBatches(heads, headsPerRequest, (batch) =>
+    readHeads(read, repository, batch),
+  );
+}
+
+async function readHeads(
+  read: HostJsonReader,
+  repository: BitbucketRepository,
+  heads: readonly string[],
+): Promise<HeadAnswer[]> {
+  const pageSize = heads.length * pullRequestsPerBranch;
+  const { values } = await read(
+    pullRequestsUrl(repository, heads, pageSize),
+    PullRequests,
+  );
+  if (heads.length > 1 && values.length === pageSize)
+    return (
+      await Promise.all(
+        heads.map((head) => readHeads(read, repository, [head])),
+      )
+    ).flat();
+  const own = values.filter(
+    (node) => node.source.repository?.full_name.toLowerCase() === repository.id,
+  );
+  return Promise.all(
+    heads.map(async (head) =>
+      pageAnswer(
+        values.length,
+        pageSize,
+        await Promise.all(
+          own
+            .filter((node) => node.source.branch?.name === head)
+            .slice(0, pullRequestsPerBranch)
+            .map((node) => withChecks(read, repository, node)),
+        ),
+      ),
+    ),
+  );
 }
 
 async function readPullRequest(
@@ -325,6 +351,7 @@ const pullRequestFields = [
   "state",
   "draft",
   "source.repository.full_name",
+  "source.branch.name",
   "source.commit.hash",
 ];
 
@@ -332,11 +359,17 @@ function repositoryPath({ workspace, slug }: BitbucketRepository) {
   return `${encodeURIComponent(workspace)}/${encodeURIComponent(slug)}`;
 }
 
-function pullRequestsUrl(repository: BitbucketRepository, head: string) {
+function pullRequestsUrl(
+  repository: BitbucketRepository,
+  heads: readonly string[],
+  pageSize: number,
+) {
   const query = new URLSearchParams({
-    q: `source.branch.name = ${bbqlString(head)}`,
+    q: heads
+      .map((head) => `source.branch.name = ${bbqlString(head)}`)
+      .join(" OR "),
     sort: "-updated_on",
-    pagelen: String(pullRequestsPerBranch),
+    pagelen: String(pageSize),
     fields: pullRequestFields.map((field) => `values.${field}`).join(","),
   });
   for (const state of ["OPEN", "MERGED", "DECLINED", "SUPERSEDED"])
@@ -373,6 +406,7 @@ const PullRequestNode = z.object({
   draft: z.boolean().optional(),
   source: z.object({
     repository: z.object({ full_name: z.string() }).nullable().optional(),
+    branch: z.object({ name: z.string() }).nullable().optional(),
     commit: z.object({ hash: z.string() }).nullable().optional(),
   }),
 });
