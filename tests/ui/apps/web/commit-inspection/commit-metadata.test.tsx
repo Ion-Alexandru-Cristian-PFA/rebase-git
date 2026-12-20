@@ -32,7 +32,9 @@ describe("commit metadata", () => {
     const write = vi
       .spyOn(navigator.clipboard, "writeText")
       .mockResolvedValue();
-    const screen = await render(<CommitMetadata details={details} />);
+    const screen = await render(
+      <CommitMetadata signature={undefined} details={details} />,
+    );
     const copy = screen.getByRole("button", { name: `Copy ${details.oid}` });
     await expect.element(copy).toHaveTextContent(details.oid.slice(0, 8));
     (copy.element() as HTMLButtonElement).focus();
@@ -47,7 +49,7 @@ describe("commit metadata", () => {
     const info = { ...details, message: `Refresh history\n\n${body}` };
     const screen = await render(
       <div style={{ width: 400 }}>
-        <CommitMetadata key={info.oid} details={info} />
+        <CommitMetadata signature={undefined} key={info.oid} details={info} />
       </div>,
     );
     const more = screen.getByRole("button", { name: "More", exact: true });
@@ -68,7 +70,11 @@ describe("commit metadata", () => {
     await more.click();
     await screen.rerender(
       <div style={{ width: 400 }}>
-        <CommitMetadata key="next" details={{ ...info, oid: "b".repeat(40) }} />
+        <CommitMetadata
+          signature={undefined}
+          key="next"
+          details={{ ...info, oid: "b".repeat(40) }}
+        />
       </div>,
     );
     await expect
@@ -84,7 +90,7 @@ describe("commit metadata", () => {
     };
     const screen = await render(
       <div style={{ width: 800 }}>
-        <CommitMetadata details={info} />
+        <CommitMetadata signature={undefined} details={info} />
       </div>,
     );
     await expect
@@ -97,7 +103,7 @@ describe("commit metadata", () => {
       .not.toBeInTheDocument();
     await screen.rerender(
       <div style={{ width: 210 }}>
-        <CommitMetadata details={info} />
+        <CommitMetadata signature={undefined} details={info} />
       </div>,
     );
     await expect
@@ -105,7 +111,7 @@ describe("commit metadata", () => {
       .toBeVisible();
     await screen.rerender(
       <div style={{ width: 800 }}>
-        <CommitMetadata details={info} />
+        <CommitMetadata signature={undefined} details={info} />
       </div>,
     );
     await expect
@@ -117,6 +123,7 @@ describe("commit metadata", () => {
     const screen = await render(
       <div style={{ width: 400 }}>
         <CommitMetadata
+          signature={undefined}
           details={{
             ...details,
             message: [

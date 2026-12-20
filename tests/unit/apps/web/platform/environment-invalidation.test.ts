@@ -1,5 +1,5 @@
-import { QueryObserver } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { focusManager, QueryObserver } from "@tanstack/react-query";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
   createEnvironmentInvalidation,
   invalidatedByChange,
@@ -66,5 +66,39 @@ describe("environment change invalidation", () => {
 
     expect(read).toHaveBeenCalledTimes(3);
     stopObserving();
+  });
+
+  it("reads a focus-scoped query once more when the window regains focus during its read", async () => {
+    const queryClient = createEnvironmentQueryClient();
+    const responses: Array<(result: string) => void> = [];
+    const read = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          responses.push(resolve);
+        }),
+    );
+    const invalidation = createEnvironmentInvalidation(queryClient);
+    const observer = new QueryObserver(queryClient, {
+      queryKey: ["signature", "one"],
+      queryFn: read,
+      meta: { changes: "focus", repositoryId: "one" },
+    });
+    const stopObserving = observer.subscribe(() => {});
+    onTestFinished(() => {
+      stopObserving();
+      invalidation.close();
+      focusManager.setFocused(undefined);
+    });
+    await expect.poll(() => read).toHaveBeenCalledOnce();
+
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    expect(read).toHaveBeenCalledOnce();
+    responses[0]?.("trusted");
+    await expect.poll(() => read).toHaveBeenCalledTimes(2);
+    responses[1]?.("revoked");
+
+    await expect.poll(() => observer.getCurrentResult().data).toBe("revoked");
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });

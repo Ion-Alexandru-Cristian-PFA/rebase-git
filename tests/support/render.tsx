@@ -25,9 +25,14 @@ import { createEnvironmentInvalidation } from "#web/platform/query/environment-i
 import { createEnvironmentQueryClient } from "#web/platform/query/environment-query.ts";
 
 const queryClients = new Set<QueryClient>();
+const invalidations = new Set<
+  ReturnType<typeof createEnvironmentInvalidation>
+>();
 
 afterEach(async () => {
   await cleanup();
+  for (const invalidation of invalidations) invalidation.close();
+  invalidations.clear();
   for (const queryClient of queryClients) queryClient.clear();
   queryClients.clear();
 });
@@ -112,5 +117,6 @@ export function pairingSession(
 
 export function testChanges(queryClient = createEnvironmentQueryClient()) {
   const invalidation = createEnvironmentInvalidation(queryClient);
+  invalidations.add(invalidation);
   return { queryClient, publish: invalidation.changed };
 }

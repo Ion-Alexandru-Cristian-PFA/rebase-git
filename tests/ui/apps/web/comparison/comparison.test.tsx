@@ -143,6 +143,7 @@ describe("comparison", () => {
     expect(compares.mock.calls.at(-1)?.[0]).toMatchObject({
       from: { _tag: "Commit", oid: base },
       to: { _tag: "Commit", oid: first },
+      commits: false,
     });
     await expect
       .element(screen.getByRole("button", { name: "First change" }))

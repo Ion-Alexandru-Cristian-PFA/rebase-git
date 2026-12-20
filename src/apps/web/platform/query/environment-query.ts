@@ -39,7 +39,7 @@ export interface EnvironmentQueryOptions<Data> {
   readonly changes: EnvironmentChangeScope;
   readonly persist?: EnvironmentQueryPersistence;
   readonly version?: string;
-  readonly staleTime?: number;
+  readonly staleTime?: number | ((data: Data | undefined) => number);
   readonly gcTime?: number;
   readonly select?: (data: Data) => Data;
   readonly refetchInterval?:
@@ -90,6 +90,7 @@ export function useEnvironmentQuery<Route extends EnvironmentRoute>(
     version,
     keepPrevious = false,
     refetchInterval,
+    staleTime,
     ...queryOptions
   }: EnvironmentQueryOptions<RouteSuccess<Route>>,
 ) {
@@ -126,6 +127,14 @@ export function useEnvironmentQuery<Route extends EnvironmentRoute>(
               : keepPreviousData,
         }
       : {}),
+    ...(staleTime === undefined
+      ? {}
+      : {
+          staleTime:
+            typeof staleTime === "number"
+              ? staleTime
+              : ({ state }) => staleTime(state.data),
+        }),
     ...(refetchInterval === undefined
       ? {}
       : {
@@ -164,8 +173,9 @@ export function useEnvironmentQueries<Route extends EnvironmentRoute>(
     refetchOnWindowFocus,
   }: Pick<
     EnvironmentQueryOptions<RouteSuccess<Route>>,
-    "enabled" | "changes" | "staleTime"
+    "enabled" | "changes"
   > & {
+    readonly staleTime?: number;
     readonly refetchOnWindowFocus?: (input: RouteInput<Route>) => boolean;
   },
 ) {
@@ -279,11 +289,23 @@ export function createEnvironmentQueryClient() {
 
 function listenForWindowFocus(onFocus: () => void) {
   if (typeof window === "undefined") return undefined;
-  const listener = () => onFocus();
-  window.addEventListener("visibilitychange", listener);
-  window.addEventListener("focus", listener);
+  let away = false;
+  const leave = () => {
+    away = true;
+  };
+  const back = () => {
+    if (document.visibilityState === "hidden") away = true;
+    else if (away) {
+      away = false;
+      onFocus();
+    }
+  };
+  window.addEventListener("blur", leave);
+  window.addEventListener("visibilitychange", back);
+  window.addEventListener("focus", back);
   return () => {
-    window.removeEventListener("visibilitychange", listener);
-    window.removeEventListener("focus", listener);
+    window.removeEventListener("blur", leave);
+    window.removeEventListener("visibilitychange", back);
+    window.removeEventListener("focus", back);
   };
 }

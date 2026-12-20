@@ -1,6 +1,7 @@
 import { IconChevronDown, IconChevronUp } from "@tabler/icons-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { CommitInspection } from "#contracts/commit-inspection/commit-inspection.contract.ts";
+import type { SignatureCheck } from "#contracts/signature-verification/signature-verification.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { CopyPill } from "#web/features/clipboard/copy-pill.tsx";
 import { SignatureStatus } from "#web/features/signature-verification/signature-status.tsx";
@@ -17,8 +18,10 @@ const blockStart = /^(\s{4}|\t|\s*([-*+>]\s|\d+[.)]\s)|[A-Za-z][\w-]*: )/;
 
 export function CommitMetadata({
   details,
+  signature,
 }: {
   readonly details: CommitInspection;
+  readonly signature: SignatureCheck | undefined;
 }) {
   const id = useId();
   const title = useRef<HTMLHeadingElement>(null);
@@ -79,7 +82,7 @@ export function CommitMetadata({
         >
           {details.oid.slice(0, 8)}
         </CopyPill>
-        <SignatureStatus kind="commit" object={details.oid} />
+        <SignatureStatus result={signature} />
         {expanded || clipped || lede !== body ? (
           <Button
             variant="ghost"

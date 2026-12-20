@@ -44,10 +44,12 @@ describe("compare revisions", () => {
     const narrowed = await compare.revisions(
       { _tag: "Tag", name: "v1" },
       { _tag: "Commit", oid: added },
+      false,
     );
     const diff = await compare.diff(narrowed.base, narrowed.to, "a.txt");
 
     expect(narrowed.files.map(({ path }) => path)).toEqual(["a.txt"]);
+    expect(narrowed).toMatchObject({ commits: [], commitsComplete: true });
     expect(diff).toMatchObject({ before: null, after: "a\n" });
   });
 
@@ -70,10 +72,15 @@ async function comparisonClient(path: string) {
   const environment = await openTestEnvironment();
   const repositoryId = (await environment.remember(path)).id;
   const routes = environment.routes(CompareApi);
-  const request = (from: ComparisonSide, to: ComparisonSide) =>
-    routes.compare({ repositoryId, worktreePath: path, from, to });
   return {
-    revisions: (from: ComparisonSide, to: ComparisonSide) => request(from, to),
+    revisions: (from: ComparisonSide, to: ComparisonSide, commits?: boolean) =>
+      routes.compare({
+        repositoryId,
+        worktreePath: path,
+        from,
+        to,
+        ...(commits === undefined ? {} : { commits }),
+      }),
     diff: (base: string | null, to: string, file: string) =>
       routes.diff({
         repositoryId,

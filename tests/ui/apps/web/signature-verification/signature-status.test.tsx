@@ -1,37 +1,23 @@
 import { describe, expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import {
-  type SignatureCheck,
-  SignatureVerificationApi,
-} from "#contracts/signature-verification/signature-verification.contract.ts";
-import { fakeRequests, respond } from "#tests-support/fake-requests.ts";
-import { commitInspection, repositoryScope } from "#tests-support/fixtures.ts";
+  commitInspection,
+  unknownKeySignature,
+  unsignedSignature,
+  verifiedSignature,
+} from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { CommitMetadata } from "#web/features/commit-inspection/commit-metadata.tsx";
-import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 const key = "SHA256:aFbW+AMOCtKlhfHTnE0UV4Ra0aQIWfa6u3japROpK2c";
 
 describe("signature status", () => {
   it("shows the result as one glyph and explains it on hover and from the keyboard", async () => {
-    const requests = fakeRequests(
-      respond(
-        SignatureVerificationApi.verify,
-        (): SignatureCheck => ({
-          _tag: "UnknownKey",
-          reason: "NotAllowedSigner",
-          signer: null,
-          key,
-        }),
-      ),
-    );
     const screen = await render(
-      <RepositoryScopeProvider scope={repositoryScope()}>
-        <CommitMetadata
-          details={commitInspection({ message: "Sign releases" })}
-        />
-      </RepositoryScopeProvider>,
-      { environment: { requests } },
+      <CommitMetadata
+        details={commitInspection({ message: "Sign releases" })}
+        signature={unknownKeySignature("NotAllowedSigner", key)}
+      />,
     );
     const glyph = screen.getByRole("button", {
       name: "Signature: Unknown key",
@@ -55,43 +41,25 @@ describe("signature status", () => {
       .toHaveTextContent("SHA256:aFbW+AM…ROpK2c");
   });
 
-  it("shows the commit straight away and nothing for unsigned commits or a check still running", async () => {
-    let answerUnsigned = () => {};
-    const unsignedAnswered = new Promise<void>((resolve) => {
-      answerUnsigned = resolve;
-    });
-    const requests = fakeRequests(
-      respond(
-        SignatureVerificationApi.verify,
-        async ({ object }): Promise<SignatureCheck> => {
-          if (object === "a".repeat(40)) {
-            answerUnsigned();
-            return { _tag: "Unsigned" };
-          }
-          if (object === "b".repeat(40)) {
-            await unsignedAnswered;
-            return { _tag: "Verified", signer: "Ana Pop", key };
-          }
-          return new Promise(() => {});
-        },
-      ),
-    );
+  it("shows nothing for unsigned commits or a check still running", async () => {
     const screen = await render(
-      <RepositoryScopeProvider scope={repositoryScope()}>
-        {["a", "b", "c"].map((character) => (
-          <CommitMetadata
-            key={character}
-            details={commitInspection({
-              oid: character.repeat(40),
-              message: `Commit ${character}`,
-            })}
-          />
-        ))}
-      </RepositoryScopeProvider>,
-      { environment: { requests } },
+      <>
+        {[unsignedSignature(), undefined, verifiedSignature()].map(
+          (signature, index) => (
+            <CommitMetadata
+              key={String(index)}
+              details={commitInspection({
+                oid: String(index).repeat(40),
+                message: `Commit ${index}`,
+              })}
+              signature={signature}
+            />
+          ),
+        )}
+      </>,
     );
 
-    await expect.element(screen.getByText("Commit c")).toBeVisible();
+    await expect.element(screen.getByText("Commit 2")).toBeVisible();
     await expect
       .element(screen.getByRole("button", { name: "Signature: Verified" }))
       .toBeVisible();

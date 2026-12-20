@@ -1,4 +1,9 @@
-export type EnvironmentChangeScope = "refs" | "index" | "terminals" | "none";
+export type EnvironmentChangeScope =
+  | "refs"
+  | "index"
+  | "terminals"
+  | "focus"
+  | "none";
 
 export type EnvironmentQueryPersistence = "snapshot" | "query";
 

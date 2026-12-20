@@ -1,6 +1,6 @@
 import { IconCode, IconX } from "@tabler/icons-react";
 import { skipToken } from "@tanstack/react-query";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   type CommitInspection as CommitDetails,
   CommitInspectionApi,
@@ -27,12 +27,13 @@ import { DiffWorkerPool } from "#web/features/file-diff/diff-worker-pool.tsx";
 import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
 import { useDiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
 import { useFileHistoryAction } from "#web/features/file-history/file-history.ts";
+import { useSignatureCheck } from "#web/features/signature-verification/signature-status.tsx";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 
-const CommitDiff = lazy(
-  () => import("#web/features/commit-inspection/commit-diff.tsx"),
-);
+const loadCommitDiff = () =>
+  import("#web/features/commit-inspection/commit-diff.tsx");
+const CommitDiff = lazy(loadCommitDiff);
 
 interface SelectedFile {
   readonly oid: string;
@@ -54,6 +55,13 @@ export function CommitInspection({
   const input = isCommitInput(feature?.input) ? feature.input : undefined;
   const oid = commitInputOid(input);
   const inspection = useCommitInspection(scope, oid, active);
+  const signature = useSignatureCheck(
+    oid === undefined ? undefined : { ...scope, kind: "commit", object: oid },
+    active,
+  );
+  useEffect(() => {
+    loadCommitDiff().catch(() => undefined);
+  }, []);
   const [widened, setWidened] = useState<unknown>();
   const match =
     typeof input === "object" && "match" in input && widened !== input
@@ -93,7 +101,11 @@ export function CommitInspection({
       />
       {details ? (
         <>
-          <CommitMetadata key={details.oid} details={details} />
+          <CommitMetadata
+            key={details.oid}
+            details={details}
+            signature={signature}
+          />
           {details.truncated ? (
             <p role="status" className="p-3 text-meta text-muted-foreground">
               The changed-file list is too large to show in full.
