@@ -20,7 +20,7 @@ import {
 } from "#server/adapters/local-git/git-commands.ts";
 import { readRepositoryRefs } from "#server/features/repository-refs/git/read-repository-refs.ts";
 import { acquireRepositoryChangePublisher } from "#server/features/repository-refs/repository-change-publisher.ts";
-import { createRepository, git } from "#tests-support/git.ts";
+import { createRepository, fastImport, git } from "#tests-support/git.ts";
 import { waitForObservation } from "#tests-support/observation.ts";
 import { interruptGit, openTestEnvironment } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
@@ -121,9 +121,8 @@ describe("repository refs", () => {
   it("stops reading remote branches past the limit and keeps every remote's default branch", async () => {
     const repositoryPath = join(await createTemporaryDirectory(), "repository");
     await createRepository(repositoryPath);
-    const head = await git(repositoryPath, "rev-parse", "HEAD");
-    await writeFile(
-      join(repositoryPath, ".git", "packed-refs"),
+    await fastImport(
+      repositoryPath,
       [
         ...Array.from(
           { length: 20_001 },
@@ -131,7 +130,7 @@ describe("repository refs", () => {
         ),
         "refs/remotes/upstream/main",
       ]
-        .map((ref) => `${head} ${ref}\n`)
+        .map((ref) => `reset ${ref}\nfrom refs/heads/main\n\n`)
         .join(""),
     );
     await git(
