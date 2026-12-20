@@ -197,8 +197,9 @@ async function fixture(
     emitChange: () => {
       publish([repositoryId], "Index");
     },
-    editOutside: () => {
+    editOutside: (next: ChangeDiff) => {
       snapshot = { ...snapshot, revision: crypto.randomUUID() };
+      diffs = { ...diffs, [path]: next };
     },
     advanceHead: (message: string) => {
       snapshot = {
@@ -955,12 +956,23 @@ describe("working changes", () => {
   it("keeps showing the viewed diff while it is read again after an outside edit", async () => {
     const f = await fixture();
     const shown = document.querySelector("diffs-container");
+    const edited = 'export const status = "edited";\n';
 
-    f.editOutside();
+    f.editOutside(
+      changeDiff(path, {
+        revision: "diff-edited",
+        kind: "text",
+        before,
+        after: edited,
+        patch: patch.replace(
+          '+export const status = "new";',
+          `+${edited.trim()}`,
+        ),
+      }),
+    );
     f.emitChange();
 
-    await expect.poll(f.diffReads).toBe(2);
-    await diffReady();
+    await expect.element(page.getByText('"edited"')).toBeVisible();
     expect(shown?.isConnected).toBe(true);
   });
   it("drops the diffs written for earlier revisions of the viewed file", async () => {
