@@ -42,6 +42,7 @@ export interface HistoryRow {
 }
 
 export interface HistoryRows {
+  readonly revision: number;
   readonly total: number;
   readonly start: number;
   readonly shift: number;

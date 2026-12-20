@@ -126,6 +126,7 @@ function visibleHistory(count: number): RepositoryHistory {
         return view.oids(query.start, query.end) as never;
       if (query._tag !== "Rows") return undefined as never;
       return {
+        revision: 0,
         total: view.total,
         start: query.start,
         shift: 0,

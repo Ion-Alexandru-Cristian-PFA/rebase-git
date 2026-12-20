@@ -11,6 +11,7 @@ import type { HistoryScopeQuery } from "#web/features/repository-history/history
 import type {
   HistoryFailure,
   HistoryRow,
+  HistoryRows,
 } from "#web/features/repository-history/history-worker-protocol.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 
@@ -22,6 +23,7 @@ export interface GraphRowsAnswer {
   readonly key: string;
   readonly scope: HistoryScopeQuery;
   readonly revision: number;
+  readonly served: number;
   readonly total: number;
   readonly start: number;
   readonly end: number;
@@ -59,6 +61,7 @@ export function useGraphRows({
   const shifted = useRef(0);
   const failed = useRef(false);
   const inFlight = useRef(false);
+  const reread = useRef(false);
   const sequence = useRef(0);
 
   const request = useCallback(() => {
@@ -96,23 +99,37 @@ export function useGraphRows({
       : undefined;
     const start = Math.max(0, first - margin);
     const end = last + margin + 1;
+    const missing = missingRows(
+      current?.history === targetHistory && !moved && !reread.current
+        ? current
+        : undefined,
+      start,
+      end,
+    );
     void targetHistory
       .ask({
         _tag: "Rows",
         scope: targetScope,
-        start,
-        end,
+        start: missing.start,
+        end: missing.end,
         ...(pinned === undefined ? {} : { anchor: pinned }),
       })
       .then(
-        (rows) => {
+        (answer) => {
+          const rows = missing.merge(answer);
           inFlight.current = false;
+          reread.current = rows === undefined;
+          if (rows === undefined) {
+            request();
+            return;
+          }
           sequence.current += 1;
           const next = {
             history: targetHistory,
             key: targetKey,
             scope: targetScope,
             revision: targetRevision,
+            served: rows.revision,
             total: rows.total,
             start: rows.start,
             end: end + rows.shift,
@@ -172,6 +189,46 @@ export function useGraphRows({
     retry,
     onRange,
   };
+}
+
+function missingRows(
+  shown: GraphRowsAnswer | undefined,
+  start: number,
+  end: number,
+) {
+  const whole = {
+    start,
+    end,
+    merge: (rows: HistoryRows): HistoryRows | undefined => rows,
+  };
+  if (shown === undefined) return whole;
+  const shownEnd = shown.start + shown.rows.length;
+  if (start >= shown.start && start < shownEnd && end > shownEnd)
+    return {
+      start: shownEnd,
+      end,
+      merge: (rows: HistoryRows) =>
+        rows.revision === shown.served
+          ? {
+              ...rows,
+              start,
+              rows: [...shown.rows.slice(start - shown.start), ...rows.rows],
+            }
+          : undefined,
+    };
+  if (end > shown.start && end <= shownEnd && start < shown.start)
+    return {
+      start,
+      end: shown.start,
+      merge: (rows: HistoryRows) =>
+        rows.revision === shown.served
+          ? {
+              ...rows,
+              rows: [...rows.rows, ...shown.rows.slice(0, end - shown.start)],
+            }
+          : undefined,
+    };
+  return whole;
 }
 
 function anchor(

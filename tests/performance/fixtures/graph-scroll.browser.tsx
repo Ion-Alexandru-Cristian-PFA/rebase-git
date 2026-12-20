@@ -108,6 +108,7 @@ export function mountGraph(laneCount: number) {
         const scoped = view(query.scope);
         shownView = scoped;
         return {
+          revision: 0,
           total: scoped.total,
           start: query.start,
           shift: 0,

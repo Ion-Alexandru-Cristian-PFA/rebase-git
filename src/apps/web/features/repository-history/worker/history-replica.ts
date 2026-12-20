@@ -141,6 +141,7 @@ export class HistoryReplica {
     anchor?: { readonly oid: string; readonly index: number },
   ): Promise<HistoryRows> {
     const view = await this.view(scope);
+    const revision = this.revision;
     const found = anchor === undefined ? undefined : view.row(anchor.oid);
     const shift =
       anchor === undefined || found === undefined ? 0 : found - anchor.index;
@@ -157,6 +158,7 @@ export class HistoryReplica {
           );
     const byOid = new Map(commits.map((commit) => [commit.oid, commit]));
     return {
+      revision,
       total: view.total,
       start,
       shift,

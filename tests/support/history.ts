@@ -173,6 +173,7 @@ export function fakeRepositoryHistory({
     ...snapshot,
   };
   let synchronizations = 0;
+  let served = 0;
   const listeners = new Set<() => void>();
   const asked: HistoryQuery[] = [];
   const view = (scope: HistoryScopeQuery) =>
@@ -189,6 +190,7 @@ export function fakeRepositoryHistory({
             : found - query.anchor.index;
         const start = Math.max(0, query.start + shift);
         return {
+          revision: served,
           total: scoped.total,
           start,
           shift,
@@ -269,6 +271,7 @@ export function fakeRepositoryHistory({
     },
     replace: (next, announce = true) => {
       current = next;
+      served += 1;
       graph = historyGraph(next);
       byOid = new Map(next.map((commit) => [commit.oid, commit]));
       if (announce) fake.publish({ commitCount: next.length });
