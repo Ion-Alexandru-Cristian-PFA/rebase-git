@@ -163,7 +163,9 @@ function processRows(
       process.parentPid !== null && pids.has(process.parentPid)
         ? process.parentPid
         : null;
-    children.set(parent, [...(children.get(parent) ?? []), process]);
+    const siblings = children.get(parent);
+    if (siblings === undefined) children.set(parent, [process]);
+    else siblings.push(process);
   }
   const rows: ProcessRow[] = [];
   const visit = (parent: number | null, depth: number) => {
