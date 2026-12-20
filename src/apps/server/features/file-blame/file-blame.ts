@@ -1,3 +1,5 @@
+import { lstat, readFile } from "node:fs/promises";
+import { isAbsolute, relative, resolve } from "node:path";
 import {
   type BlameCommit,
   type BlameRange,
@@ -44,6 +46,11 @@ async function readFileBlame(
   git: GitCommandRunner,
   { worktreePath, path, revision }: ReadFileBlame,
 ) {
+  const rejected =
+    revision === null
+      ? await workingFileUnblamable(worktreePath, path)
+      : await committedFileUnblamable(git, worktreePath, `${revision}:${path}`);
+  if (rejected !== null) return rejected;
   try {
     return parseFileBlame(
       await runRepositoryGit(
@@ -73,6 +80,39 @@ async function readFileBlame(
       return unblamable("large");
     throw error;
   }
+}
+
+async function workingFileUnblamable(worktreePath: string, path: string) {
+  const file = resolve(worktreePath, path);
+  const inside = relative(worktreePath, file);
+  if (inside.startsWith("..") || isAbsolute(inside)) return null;
+  const stats = await lstat(file).catch(() => null);
+  if (!stats?.isFile()) return null;
+  if (stats.size > previewByteLimit) return unblamable("large");
+  return binaryUnblamable(await readFile(file, "utf8").catch(() => ""));
+}
+
+async function committedFileUnblamable(
+  git: GitCommandRunner,
+  worktreePath: string,
+  object: string,
+) {
+  try {
+    return binaryUnblamable(
+      await runRepositoryGit(git, worktreePath, ["cat-file", "blob", object], {
+        globalArguments: ["--no-replace-objects"],
+        maxOutputBytes: previewByteLimit,
+      }),
+    );
+  } catch (error) {
+    if (isGitFailed(error) && error.reason === "OutputTooLarge")
+      return unblamable("large");
+    throw error;
+  }
+}
+
+function binaryUnblamable(text: string) {
+  return text.includes("\0") ? unblamable("binary") : null;
 }
 
 function parseFileBlame(output: string): FileBlame {

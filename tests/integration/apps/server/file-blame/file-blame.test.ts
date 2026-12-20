@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { FileBlameApi } from "#contracts/file-blame/file-blame.contract.ts";
+import { previewByteLimit } from "#server/repository/comparison/read-blobs.ts";
 import { createRepository, git } from "#tests-support/git.ts";
 import { openTestEnvironment } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
@@ -78,6 +79,28 @@ describe("file blame", () => {
       });
     },
   );
+
+  it("rejects large and binary files without running blame", async () => {
+    const path = await temporaryRepository();
+    await writeFile(join(path, "large.txt"), "a".repeat(previewByteLimit + 1));
+    await writeFile(join(path, "image.bin"), Buffer.from([1, 2, 0, 3]));
+    await commitAll(path, "Add large and binary files");
+    const head = await git(path, "rev-parse", "HEAD");
+    const blame = await blameClient(path);
+
+    const results = await Promise.all([
+      blame.read("large.txt", null),
+      blame.read("large.txt", head),
+      blame.read("image.bin", head),
+    ]);
+
+    expect(results).toEqual([
+      { _tag: "Unblamable", reason: "large" },
+      { _tag: "Unblamable", reason: "large" },
+      { _tag: "Unblamable", reason: "binary" },
+    ]);
+    expect(blame.commands).not.toContain("blame");
+  });
 });
 
 async function commitAll(path: string, message: string) {
@@ -86,10 +109,20 @@ async function commitAll(path: string, message: string) {
 }
 
 async function blameClient(path: string) {
-  const environment = await openTestEnvironment();
+  const commands: string[] = [];
+  const environment = await openTestEnvironment({
+    git: (runner) => ({
+      ...runner,
+      run: (command) => {
+        commands.push(command.arguments[0] ?? "");
+        return runner.run(command);
+      },
+    }),
+  });
   const repositoryId = (await environment.remember(path)).id;
   const routes = environment.routes(FileBlameApi);
   return {
+    commands,
     read: (file: string, revision: string | null) =>
       routes.read({ repositoryId, worktreePath: path, path: file, revision }),
   };
