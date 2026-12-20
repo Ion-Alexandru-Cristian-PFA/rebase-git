@@ -8,12 +8,14 @@ import {
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import {
-  forEachRefFormat,
-  localBranchFromRecord,
+  localBranchFormat,
+  localBranchFromFields,
   parseForEachRef,
-  remoteBranchFromRecord,
-  remoteDefaultBranchFromRecord,
-  tagFromRecord,
+  remoteBranchFromFields,
+  remoteDefaultBranchFromFields,
+  remoteRefFormat,
+  tagFormat,
+  tagFromFields,
 } from "#server/features/repository-refs/git/parse-for-each-ref.ts";
 import {
   canonicalizePath,
@@ -31,50 +33,74 @@ export async function readRepositoryRefs(
     readonly path: string;
   },
 ): Promise<RepositoryRefs> {
-  const [branches, remoteBranches, tags, worktrees, config] = await Promise.all(
-    [
-      listRefs(git, repository.path, "refs/heads", "-committerdate"),
-      listRefs(git, repository.path, "refs/remotes", "refname"),
-      listRefs(git, repository.path, "refs/tags", "-creatordate"),
-      readWorktrees(git, repository.path),
-      readRefsConfig(git, repository.path),
-    ],
-  );
-  return fitRepositoryRefs({
+  const [branches, remoteRefs, tags, worktrees, config] = await Promise.all([
+    listRefs(git, repository.path, {
+      format: localBranchFormat,
+      limit: 10_000,
+      pattern: "refs/heads",
+      sort: ["-committerdate"],
+    }),
+    listRefs(git, repository.path, {
+      format: remoteRefFormat,
+      limit: 20_000,
+      pattern: "refs/remotes",
+      sort: ["refname", "-symref"],
+    }),
+    listRefs(git, repository.path, {
+      format: tagFormat,
+      limit: 10_000,
+      pattern: "refs/tags",
+      sort: ["-creatordate"],
+    }),
+    readWorktrees(git, repository.path),
+    readRefsConfig(git, repository.path),
+  ]);
+  return {
     remoteProviders: remoteProvidersFromConfig(config),
     branches: withSettlements(
       await canonicalizeBranchWorktrees(
-        branches.flatMap(withDefined(localBranchFromRecord)),
+        branches.fields.flatMap(withDefined(localBranchFromFields)),
       ),
       branchSettlements(config),
     ),
     logicalRepositoryId: repository.logicalRepositoryId ?? repository.id,
-    remoteBranches: remoteBranches.flatMap(withDefined(remoteBranchFromRecord)),
-    remoteDefaultBranches: remoteBranches.flatMap(
-      withDefined(remoteDefaultBranchFromRecord),
+    remoteBranches: remoteRefs.fields.flatMap(
+      withDefined(remoteBranchFromFields),
+    ),
+    remoteDefaultBranches: remoteRefs.fields.flatMap(
+      withDefined(remoteDefaultBranchFromFields),
     ),
     repositoryId: repository.id,
-    tags: tags.flatMap(withDefined(tagFromRecord)),
-    truncated: { branches: false, remoteBranches: false, tags: false },
+    tags: tags.fields.flatMap(withDefined(tagFromFields)),
+    truncated: {
+      branches: branches.truncated,
+      remoteBranches: remoteRefs.truncated,
+      tags: tags.truncated,
+    },
     worktrees,
-  });
+  };
 }
 
 async function listRefs(
   git: GitCommandRunner,
   directory: string,
-  pattern: string,
-  sort: string,
+  namespace: {
+    readonly format: string;
+    readonly limit: number;
+    readonly pattern: string;
+    readonly sort: readonly string[];
+  },
 ) {
-  return parseForEachRef(
+  const fields = parseForEachRef(
     await runRepositoryGit(
       git,
       directory,
       [
         "for-each-ref",
-        `--format=${forEachRefFormat}`,
-        `--sort=${sort}`,
-        pattern,
+        `--format=${namespace.format}`,
+        ...namespace.sort.map((key) => `--sort=${key}`),
+        `--count=${namespace.limit + 1}`,
+        namespace.pattern,
       ],
       {
         maxOutputBytes: maximumRefsOutputBytes,
@@ -82,6 +108,10 @@ async function listRefs(
       },
     ),
   );
+  return {
+    fields: fields.slice(0, namespace.limit),
+    truncated: fields.length > namespace.limit,
+  };
 }
 
 function canonicalizeBranchWorktrees(branches: readonly LocalBranch[]) {
@@ -251,21 +281,4 @@ function providerForAddress(address: string): Provider {
   )
     return label;
   return "git";
-}
-
-export function fitRepositoryRefs(refs: RepositoryRefs): RepositoryRefs {
-  const branches = refs.branches.slice(0, 10_000);
-  const remoteBranches = refs.remoteBranches.slice(0, 20_000);
-  const tags = refs.tags.slice(0, 10_000);
-  return {
-    ...refs,
-    branches,
-    remoteBranches,
-    tags,
-    truncated: {
-      branches: branches.length < refs.branches.length,
-      remoteBranches: remoteBranches.length < refs.remoteBranches.length,
-      tags: tags.length < refs.tags.length,
-    },
-  };
 }

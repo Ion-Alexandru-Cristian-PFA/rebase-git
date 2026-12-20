@@ -14,7 +14,10 @@ import {
   RepositoryRefsApi,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type { EnvironmentEventPublisher } from "#server/adapters/environment-transport/environment-event-publisher.ts";
-import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
+import {
+  createLocalGitCommandRunner,
+  type GitCommandRunner,
+} from "#server/adapters/local-git/git-commands.ts";
 import { readRepositoryRefs } from "#server/features/repository-refs/git/read-repository-refs.ts";
 import { acquireRepositoryChangePublisher } from "#server/features/repository-refs/repository-change-publisher.ts";
 import { createRepository, git } from "#tests-support/git.ts";
@@ -111,6 +114,45 @@ describe("repository refs", () => {
     expect(refs.truncated).toEqual({
       branches: false,
       remoteBranches: false,
+      tags: false,
+    });
+  });
+
+  it("stops reading remote branches past the limit and keeps every remote's default branch", async () => {
+    const repositoryPath = join(await createTemporaryDirectory(), "repository");
+    await createRepository(repositoryPath);
+    const head = await git(repositoryPath, "rev-parse", "HEAD");
+    await writeFile(
+      join(repositoryPath, ".git", "packed-refs"),
+      [
+        ...Array.from(
+          { length: 20_001 },
+          (_, index) => `refs/remotes/origin/b${index}`,
+        ),
+        "refs/remotes/upstream/main",
+      ]
+        .map((ref) => `${head} ${ref}\n`)
+        .join(""),
+    );
+    await git(
+      repositoryPath,
+      "symbolic-ref",
+      "refs/remotes/upstream/HEAD",
+      "refs/remotes/upstream/main",
+    );
+
+    const refs = await readRepositoryRefs(createLocalGitCommandRunner(), {
+      id: "00000000-0000-4000-8000-000000000001",
+      path: repositoryPath,
+    });
+
+    expect(refs.remoteDefaultBranches).toEqual([
+      { name: "main", remote: "upstream" },
+    ]);
+    expect(refs.remoteBranches).toHaveLength(19_999);
+    expect(refs.truncated).toEqual({
+      branches: false,
+      remoteBranches: true,
       tags: false,
     });
   });
