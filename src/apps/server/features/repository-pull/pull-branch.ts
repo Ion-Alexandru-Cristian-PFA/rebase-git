@@ -59,8 +59,14 @@ export async function prefetchUpstreamLargeFiles(
   if (!(await lfs.installed())) return;
   const tracked = await readTrackedBranch(git, directory, branch);
   const upstreamTarget = await resolveUpstream(git, directory, tracked);
-  if (upstreamTarget !== tracked.target)
-    await fetchLargeFiles(lfs, git, directory, upstreamTarget);
+  if (upstreamTarget === tracked.target) return;
+  const { behind } = await countDivergence(
+    git,
+    directory,
+    tracked.target,
+    upstreamTarget,
+  );
+  if (behind > 0) await fetchLargeFiles(lfs, git, directory, upstreamTarget);
 }
 
 export async function pullBranch(

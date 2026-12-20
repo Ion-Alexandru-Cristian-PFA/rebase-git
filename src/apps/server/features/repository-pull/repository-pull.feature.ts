@@ -98,7 +98,7 @@ function pullInCheckout(
       directory,
       {
         name: "pull",
-        locks: { refs: "wait", worktree: "wait" },
+        locks: { remote: "wait", refs: "wait", worktree: "wait" },
         duringOperation: "block",
       },
       async () => {

@@ -114,25 +114,48 @@ it("drops a cancelled request from the lock queue and keeps the rest in order", 
     git,
     createWorktreeLocations(git),
   );
+  const entered = Promise.withResolvers<void>();
   const holding = Promise.withResolvers<void>();
   const ran: string[] = [];
-  const run = (name: string, wait?: Promise<void>) =>
-    coordination.run(worktree, recoverPolicy, async () => {
-      await wait;
-      ran.push(name);
-    });
-  const held = run("held", holding.promise);
-  const cancelled = new AbortController();
-  const waiting = inRequest(
-    { procedure: "cancelled", signal: cancelled.signal },
-    () => run("cancelled"),
-  );
-  const next = run("next");
+  const held = coordination.run(worktree, recoverPolicy, async () => {
+    entered.resolve();
+    await holding.promise;
+    ran.push("held");
+  });
+  await entered.promise;
+  const cancelled = queuedRequest(coordination, "cancelled", ran);
+  await cancelled.queued;
+  const next = queuedRequest(coordination, "next", ran);
+  await next.queued;
 
-  cancelled.abort();
-  await expect(waiting).rejects.toBe(cancelled.signal.reason);
+  cancelled.controller.abort();
+  await expect(cancelled.result).rejects.toBe(
+    cancelled.controller.signal.reason,
+  );
   holding.resolve();
-  await Promise.all([held, next]);
+  await Promise.all([held, next.result]);
 
   expect(ran).toEqual(["held", "next"]);
 });
+
+function queuedRequest(
+  coordination: ReturnType<typeof createRepositoryCoordination>,
+  name: string,
+  ran: string[],
+) {
+  const controller = new AbortController();
+  const queued = Promise.withResolvers<void>();
+  const subscribe = controller.signal.addEventListener.bind(controller.signal);
+  controller.signal.addEventListener = (
+    ...listener: Parameters<AbortSignal["addEventListener"]>
+  ) => {
+    queued.resolve();
+    subscribe(...listener);
+  };
+  const result = inRequest({ procedure: name, signal: controller.signal }, () =>
+    coordination.run(worktree, recoverPolicy, async () => {
+      ran.push(name);
+    }),
+  );
+  return { controller, queued: queued.promise, result };
+}

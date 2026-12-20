@@ -52,6 +52,15 @@ const tagPolicy: RepositoryWritePolicy = {
   duringOperation: "proceed",
 };
 
+function alsoOnRemote(
+  policy: RepositoryWritePolicy,
+  remote: boolean,
+): RepositoryWritePolicy {
+  return remote
+    ? { ...policy, locks: { ...policy.locks, remote: "wait" } }
+    : policy;
+}
+
 export function repositoryRefsFeature(
   dependencies: RepositoryDependencies & {
     readonly events: EnvironmentEventPublisher;
@@ -83,8 +92,14 @@ export function repositoryRefsFeature(
       command(branches.rename, branchPolicy, (input, git) =>
         renameBranch(git, access, input),
       ),
-      command(branches.delete, branchPolicy, (input, git) =>
-        deleteBranches(git, access, input),
+      command(
+        branches.delete,
+        (input) =>
+          alsoOnRemote(
+            branchPolicy,
+            input.branches.some(({ remote }) => remote !== undefined),
+          ),
+        (input, git) => deleteBranches(git, access, input),
       ),
       query(branches.unmerged, (input, git) =>
         readUnmergedBranches(git, input),
@@ -92,8 +107,10 @@ export function repositoryRefsFeature(
       command(RepositoryTagsApi.create, tagPolicy, (input, git) =>
         createTag(git, input),
       ),
-      command(RepositoryTagsApi.delete, tagPolicy, (input, git) =>
-        deleteTag(git, input),
+      command(
+        RepositoryTagsApi.delete,
+        (input) => alsoOnRemote(tagPolicy, input.remote !== undefined),
+        (input, git) => deleteTag(git, input),
       ),
       query(RepositoryTagsApi.annotation, (input, git) =>
         readTagAnnotation(git, input),
