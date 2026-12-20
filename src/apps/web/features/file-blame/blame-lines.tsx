@@ -105,7 +105,7 @@ function BlameList({
     setSelectedLine(range.start);
     if (range.oid !== null) onSelectCommit?.(range.oid);
     const element = document.getElementById(rowId(index));
-    if (element === null) viewport.scrollToLine(range.start);
+    if (element === null) viewport.revealLine(range.start);
     else element.scrollIntoView({ block: "nearest" });
   };
   const open = (range: BlameRange) => {
@@ -177,6 +177,7 @@ function BlameList({
     return -1;
   };
   const onClick = (event: MouseEvent<HTMLElement>) => {
+    event.currentTarget.focus({ preventScroll: true });
     const index = rangeAt(event);
     if (index >= 0 && index !== selected) select(index);
   };

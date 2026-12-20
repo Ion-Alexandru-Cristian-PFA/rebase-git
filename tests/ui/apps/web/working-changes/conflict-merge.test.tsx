@@ -129,7 +129,7 @@ it("keeps remaining choices on the saved revision while an edit is pending", asy
   expect(edits[1]?.revision).toBe("saved-1");
 });
 
-it("virtualizes many excerpts and jumps into off-screen excerpts", async () => {
+it("mounts only the excerpts near the viewport while scrolling", async () => {
   const excerptCount = 30;
   const excerpts = Array.from({ length: excerptCount }, (_, index) => ({
     line: index * 100 + 1,

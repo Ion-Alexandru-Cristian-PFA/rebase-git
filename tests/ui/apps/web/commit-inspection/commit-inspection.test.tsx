@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import {
   CommitInspectionApi,
   type CommitInspection as Details,
@@ -287,29 +287,50 @@ describe("commit inspection", () => {
     expect(client.diff.mock.calls.at(-1)?.[0].whole).toBe(true);
   });
 
-  it("renders only the visible part of a large expanded diff", async () => {
+  it("renders only the visible part of a large diff and scrolls to the focused line", async () => {
     const lines = Array.from({ length: 600 }, (_, index) => `row${index + 1}`);
-    const patch =
-      "--- src/first.bin\n+++ src/first.bin\n@@ -550,3 +550,3 @@\n row550\n-row551\n+changed\n row552\n";
-    const { screen, grid } = await fixture({
-      diff: (command) => ({
-        ...diff(command.path),
-        kind: "text",
-        before: `${lines.join("\n")}\n`,
-        after: `${lines.map((line) => (line === "row551" ? "changed" : line)).join("\n")}\n`,
-        patch,
-      }),
-    });
-    await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
-    await screen.getByRole("button", { name: "Show unchanged lines" }).click();
-    const rendered = () =>
+    const patch = `--- src/first.bin\n+++ src/first.bin\n@@ -1,600 +1,600 @@\n${lines
+      .map((line) => (line === "row551" ? "-row551\n+changed" : ` ${line}`))
+      .join("\n")}\n`;
+    const { screen } = await fixture(
+      {
+        diff: (command) => ({
+          ...diff(command.path),
+          kind: "text",
+          before: `${lines.join("\n")}\n`,
+          after: `${lines.map((line) => (line === "row551" ? "changed" : line)).join("\n")}\n`,
+          patch,
+        }),
+      },
+      {
+        tabs: ["commit"],
+        active: "commit",
+        open: true,
+        inputs: {
+          commit: {
+            oid: historyOid(0),
+            path: "src/first.bin",
+            lines: { start: 551, end: 551 },
+          },
+        },
+      },
+    );
+    const shadow = () =>
       screen
         .getByRole("region", { name: "Commit file diff" })
         .element()
-        .querySelector("diffs-container")
-        ?.shadowRoot?.querySelectorAll("[data-line]").length ?? 0;
-    await expect.poll(rendered).toBeGreaterThan(0);
-    expect(rendered()).toBeLessThan(lines.length);
+        .querySelector("diffs-container")?.shadowRoot;
+    const focused = () =>
+      shadow()?.querySelector<HTMLElement>(
+        '[data-line="551"][data-line-type="change-addition"]',
+      ) ?? null;
+    await expect.poll(focused).not.toBeNull();
+    await expect
+      .element(page.elementLocator(focused() as HTMLElement))
+      .toBeInViewport();
+    expect(shadow()?.querySelectorAll("[data-line]").length).toBeLessThan(
+      lines.length,
+    );
   });
 
   it("reveals ten hidden lines of a large file per click and the whole gap on shift-click", async () => {
@@ -332,24 +353,22 @@ describe("commit inspection", () => {
           : { ...diff(command.path), kind: "partial", patch },
     });
     await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
-    const shadow = () =>
+    const container = () =>
       screen
         .getByRole("region", { name: "Commit file diff" })
         .element()
-        .querySelector("diffs-container")?.shadowRoot;
-    const content = () => shadow()?.textContent;
+        .querySelector("diffs-container");
+    const content = () => container()?.shadowRoot?.textContent;
     const expander = () =>
-      [
-        ...(shadow()?.querySelectorAll<HTMLElement>("[data-expand-button]") ??
-          []),
-      ].find((button) => button.checkVisibility());
-    await expect.poll(expander).toBeDefined();
-    await userEvent.click(expander() as HTMLElement);
+      page
+        .elementLocator(container() as HTMLElement)
+        .getByRole("button")
+        .first();
+    await expect.poll(container).not.toBeNull();
+    await expander().click();
     await expect.poll(content).toContain("row12");
     expect(content()).not.toContain("row11");
-    await userEvent.keyboard("{Shift>}");
-    await userEvent.click(expander() as HTMLElement);
-    await userEvent.keyboard("{/Shift}");
+    await expander().click({ modifiers: ["Shift"] });
     await expect.poll(content).toContain("row01");
   });
 

@@ -5,6 +5,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   type CSSProperties,
   type KeyboardEvent,
+  useCallback,
   useEffect,
   useEffectEvent,
   useRef,
@@ -75,10 +76,14 @@ export function ConflictMerge({
   });
   const [total] = useState(document.file.openRegions);
   const pane = useRef<HTMLElement>(null);
+  const excerptKey = useCallback(
+    (index: number) => document.excerpts[index]?.line ?? index,
+    [document.excerpts],
+  );
   const rows = useVirtualizer({
     count: document.excerpts.length,
     getScrollElement: () => pane.current,
-    getItemKey: (index) => document.excerpts[index]?.line ?? index,
+    getItemKey: excerptKey,
     estimateSize: (index) => excerptHeight(document.excerpts[index]),
     overscan: 2,
   });

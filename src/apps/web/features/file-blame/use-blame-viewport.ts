@@ -10,60 +10,53 @@ export function useBlameViewport(line: number | undefined) {
     readonly container: HTMLElement;
     readonly instance: File<number>;
   }>(undefined);
-  const revealed = useRef<"jumped" | "done">(undefined);
+  const pending = useRef(line);
   const [shown, setShown] = useState(() => ({
     start: (line ?? 1) - initialWindow,
     end: (line ?? 1) + initialWindow,
   }));
 
-  const scrollToLine = (target: number, at: number) => {
+  const reveal = () => {
+    const target = pending.current;
     const root = virtualizer?.getRoot();
     const { container, instance } = rendered.current ?? {};
-    const position =
-      instance instanceof VirtualizedFile
-        ? instance.getLinePosition(target)
-        : undefined;
     if (
+      target === undefined ||
       virtualizer === undefined ||
-      position === undefined ||
       container === undefined ||
-      !(root instanceof HTMLElement)
-    )
-      return;
-    virtualizer.scrollTo({
-      top:
-        virtualizer.getOffsetInScrollContainer(container) +
-        position.top -
-        root.clientHeight * at,
-    });
-  };
-
-  const revealLine = (container: HTMLElement) => {
-    const root = virtualizer?.getRoot();
-    if (
-      line === undefined ||
-      revealed.current === "done" ||
       !(root instanceof HTMLElement) ||
       root.clientHeight === 0
     )
       return;
-    const target = container.shadowRoot?.querySelector(`[data-line="${line}"]`);
-    if (target) {
-      revealed.current = "done";
-      target.scrollIntoView({ block: "center" });
-    } else if (revealed.current === undefined) {
-      revealed.current = "jumped";
-      scrollToLine(line, 1 / 2);
+    const row = container.shadowRoot?.querySelector(`[data-line="${target}"]`);
+    if (row) {
+      pending.current = undefined;
+      row.scrollIntoView({ block: "center" });
+      return;
     }
+    const position =
+      instance instanceof VirtualizedFile
+        ? instance.getLinePosition(target)
+        : undefined;
+    if (position !== undefined)
+      virtualizer.scrollTo({
+        top:
+          virtualizer.getOffsetInScrollContainer(container) +
+          position.top -
+          root.clientHeight / 2,
+      });
   };
 
   return {
     shows: (lineNumber: number) =>
       lineNumber >= shown.start && lineNumber <= shown.end,
-    scrollToLine: (target: number) => scrollToLine(target, 1 / 3),
+    revealLine: (target: number) => {
+      pending.current = target;
+      reveal();
+    },
     rendered: (container: HTMLElement, instance: File<number>) => {
       rendered.current = { container, instance };
-      revealLine(container);
+      queueMicrotask(reveal);
       const next = renderedLines(container);
       if (next !== undefined)
         setShown((current) =>

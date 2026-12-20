@@ -248,8 +248,8 @@ export default function ChangeDiffViewer({
           {...(lineActions
             ? { selection: { range: selected, onChange: selectLines } }
             : {})}
-          onRender={(reveal) => {
-            revealRange.current = reveal;
+          onRender={(revealIn) => {
+            revealRange.current = revealIn;
             if (pendingReveal.current) reveal(pendingReveal.current);
           }}
         />

@@ -153,9 +153,15 @@ function DiffFile({
           if (phase === "unmount") return;
           const reveal = (range: SelectedLineRange) =>
             revealRange(container, instance, virtualizer, range);
-          if (focused !== null && revealed.current !== focus && reveal(focused))
-            revealed.current = focus;
-          onRender?.(reveal);
+          queueMicrotask(() => {
+            if (
+              focused !== null &&
+              revealed.current !== focus &&
+              reveal(focused)
+            )
+              revealed.current = focus;
+            onRender?.(reveal);
+          });
         },
       }}
     />
@@ -172,7 +178,9 @@ function revealRange(
     container.shadowRoot?.querySelector(
       `[data-line="${line}"][data-line-type="${side === "deletions" ? "change-deletion" : "change-addition"}"]`,
     );
-  const first = row(range.start, range.side);
+  const first =
+    row(range.start, range.side) ??
+    container.shadowRoot?.querySelector(`[data-line="${range.start}"]`);
   if (first) {
     row(range.end, range.endSide ?? range.side)?.scrollIntoView({
       block: "nearest",
@@ -198,7 +206,7 @@ function revealRange(
       position.top -
       root.clientHeight / 3,
   });
-  return true;
+  return false;
 }
 
 function wholeFiles(

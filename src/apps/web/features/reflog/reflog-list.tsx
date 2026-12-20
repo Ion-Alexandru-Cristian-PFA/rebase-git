@@ -1,10 +1,9 @@
 import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import {
   type KeyboardEvent,
   type MouseEvent,
-  type RefObject,
-  useEffect,
+  useCallback,
   useMemo,
   useRef,
   useState,
@@ -54,6 +53,20 @@ export function ReflogList({
     () => (entries === undefined ? [] : reflogRows(entries, expanded)),
     [entries, expanded],
   );
+  const now = useNow();
+  const headings = useMemo(() => dayHeadings(rows, now), [rows, now]);
+  const rowKey = useCallback(
+    (index: number) => rows[index]?.id ?? index,
+    [rows],
+  );
+  const virtual = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => viewport.current,
+    getItemKey: rowKey,
+    estimateSize: (index) =>
+      headings[index] === undefined ? rowHeight : rowHeight + headingHeight,
+    overscan: 8,
+  });
   const active = rows.find((row) => row.id === activeId) ?? rows[0];
 
   const toggleGroup = (row: ReflogRow, open: boolean) => {
@@ -70,6 +83,7 @@ export function ReflogList({
     const row = rows[index];
     if (row === undefined) return;
     setActiveId(row.id);
+    virtual.scrollToIndex(index);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -85,6 +99,7 @@ export function ReflogList({
   };
 
   const selectRow = (event: MouseEvent<HTMLElement>) => {
+    event.currentTarget.focus({ preventScroll: true });
     const id = (event.target as Element)
       .closest("[data-row-id]")
       ?.getAttribute("data-row-id");
@@ -116,7 +131,8 @@ export function ReflogList({
             tabIndex={0}
           >
             <ReflogRows
-              viewport={viewport}
+              virtual={virtual}
+              headings={headings}
               activeId={active?.id}
               onToggle={toggleGroup}
               rows={rows}
@@ -140,32 +156,20 @@ export function ReflogList({
 }
 
 function ReflogRows({
-  viewport,
+  virtual,
+  headings,
   rows,
   activeId,
   status,
   onToggle,
 }: {
-  readonly viewport: RefObject<HTMLDivElement | null>;
+  readonly virtual: Virtualizer<HTMLDivElement, Element>;
+  readonly headings: readonly (string | undefined)[];
   readonly rows: readonly ReflogRow[];
   readonly activeId: string | undefined;
   readonly status: "pending" | "error" | "success";
   readonly onToggle: (row: ReflogRow, open: boolean) => void;
 }) {
-  const now = useNow();
-  const headings = useMemo(() => dayHeadings(rows, now), [rows, now]);
-  const virtual = useVirtualizer({
-    count: rows.length,
-    getScrollElement: () => viewport.current,
-    getItemKey: (index) => rows[index]?.id ?? index,
-    estimateSize: (index) =>
-      headings[index] === undefined ? rowHeight : rowHeight + headingHeight,
-    overscan: 8,
-  });
-  const activeIndex = rows.findIndex((row) => row.id === activeId);
-  useEffect(() => {
-    if (activeIndex >= 0) virtual.scrollToIndex(activeIndex);
-  }, [activeIndex, virtual]);
   if (rows.length === 0)
     return (
       <div className="px-4 py-6 text-muted-foreground">

@@ -85,7 +85,7 @@ describe("reflog panel", () => {
       .toBeVisible();
   });
 
-  it("virtualizes large reflogs and scrolls to the last entry with End", async () => {
+  it("renders only visible reflog rows and keeps keyboard navigation across them", async () => {
     const count = 400;
     const baseTime = Math.floor(Date.now() / 1_000);
     const entries = Array.from({ length: count }, (_, index) =>
@@ -110,21 +110,26 @@ describe("reflog panel", () => {
       })),
     );
     const screen = await renderPanel({ requests, resets: [] });
-    const tree = screen.getByRole("tree", { name: "Reflog entries" });
     await expect
       .element(screen.getByRole("treeitem", { name: /Entry 1\b/ }))
       .toBeVisible();
     expect(screen.getByRole("treeitem").elements().length).toBeLessThan(count);
 
-    (tree.element() as HTMLElement).focus();
+    await screen.getByRole("treeitem", { name: /Entry 2\b/ }).click();
     await userEvent.keyboard("{End}");
     const last = screen.getByRole("treeitem", {
       name: new RegExp(`Entry ${count}\\b`),
     });
     await expect.element(last).toHaveAttribute("aria-selected", "true");
+    await expect.element(last).toBeInViewport();
+    await userEvent.keyboard("{ArrowUp}");
     await expect
-      .element(screen.getByRole("treeitem", { name: /Entry 1\b/ }))
-      .not.toBeInTheDocument();
+      .element(
+        screen.getByRole("treeitem", {
+          name: new RegExp(`Entry ${count - 1}\\b`),
+        }),
+      )
+      .toHaveAttribute("aria-selected", "true");
   });
 });
 

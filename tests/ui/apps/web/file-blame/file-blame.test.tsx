@@ -169,7 +169,7 @@ describe("file blame", () => {
       .toMatchObject({ path: "lib/app.ts", revision: added.oid });
   });
 
-  it("virtualizes long blamed files and avoids loading off-screen range avatars", async () => {
+  it("renders only visible blame rows and keeps keyboard navigation across them", async () => {
     const rangeCount = 60;
     const linesPerRange = 10;
     const text = Array.from(
@@ -259,14 +259,23 @@ describe("file blame", () => {
     );
     expect(avatarEmails).not.toContain(`author-${rangeCount}@example.test`);
 
-    (listbox.element() as HTMLElement).focus();
+    await screen.getByRole("option", { name: /Change range 2\b/ }).click();
     await userEvent.keyboard("{End}");
     const lastOption = screen.getByRole("option", {
       name: new RegExp(`Change range ${rangeCount}\\b`),
     });
     await expect.element(lastOption).toHaveAttribute("aria-selected", "true");
+    await expect.element(lastOption).toBeInViewport();
     await expect
       .poll(() => avatarEmails)
       .toContain(`author-${rangeCount}@example.test`);
+    await userEvent.keyboard("{ArrowUp}");
+    await expect
+      .element(
+        screen.getByRole("option", {
+          name: new RegExp(`Change range ${rangeCount - 1}\\b`),
+        }),
+      )
+      .toHaveAttribute("aria-selected", "true");
   });
 });

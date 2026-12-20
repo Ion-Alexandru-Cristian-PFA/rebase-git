@@ -75,27 +75,34 @@ function FolderFile({
 }) {
   const virtualizer = useVirtualizer();
   const article = useRef<HTMLElement>(null);
-  const [near, setNear] = useState(false);
+  const [place, setPlace] = useState<{
+    readonly near: boolean;
+    readonly height?: number;
+  }>({ near: false });
   const diff = useChangeDiff(
     view.scope,
-    near ? { section, path: file.path } : null,
+    place.near ? { section, path: file.path } : null,
     view.changes,
     view.active,
-    true,
+    place.near,
   );
   useEffect(() => {
     const root = virtualizer?.getRoot();
-    if (near || article.current === null || !(root instanceof HTMLElement))
-      return;
+    if (article.current === null || !(root instanceof HTMLElement)) return;
     const observer = new IntersectionObserver(
       (records) => {
-        if (records.some((record) => record.isIntersecting)) setNear(true);
+        const record = records.at(-1);
+        if (record !== undefined)
+          setPlace({
+            near: record.isIntersecting,
+            height: record.boundingClientRect.height,
+          });
       },
       { root, rootMargin: "50% 0px" },
     );
     observer.observe(article.current);
     return () => observer.disconnect();
-  }, [near, virtualizer]);
+  }, [virtualizer]);
   const { metadata } = createChangeDiffModel(
     diff.value ?? null,
     file.previousPath,
@@ -105,12 +112,14 @@ function FolderFile({
       aria-label={file.path}
       ref={article}
       className="border-border border-b"
+      style={
+        diff.value === undefined
+          ? { height: place.height ?? estimatedHeight(file) }
+          : undefined
+      }
     >
       {diff.value === undefined ? (
-        <div
-          className="flex items-start gap-2 px-3 pt-2.5 text-body text-muted-foreground"
-          style={{ height: estimatedHeight(file) }}
-        >
+        <div className="flex items-start gap-2 px-3 pt-2.5 text-body text-muted-foreground">
           <FileIcon path={file.path} />
           <span className="min-w-0 truncate">{file.path}</span>
           <LineCounts lines={file.lines} className="ml-auto" />
