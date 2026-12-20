@@ -25,10 +25,20 @@ import {
   streamRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
-import { safeChangePath } from "#server/features/repository-changes/git/change-files.ts";
+import {
+  mapConcurrently,
+  safeChangePath,
+} from "#server/features/repository-changes/git/change-files.ts";
 
 const binaryProbeBytes = 8_000;
 const matchTextLength = 512;
+const matchRecordLength = 8_192;
+const nameOrder = new Intl.Collator();
+
+interface NameMatch {
+  readonly path: string;
+  readonly rank: number;
+}
 
 export function worktreeFilesFeature(
   dependencies: RepositoryDependencies,
@@ -57,8 +67,7 @@ export async function listWorktreeFolder(
   { worktreePath, folder }: ListWorktreeFolder,
 ) {
   const target = await folderPath(worktreePath, folder);
-  const entries = await changeIo(() => readFolder(target));
-  const listed = entries.slice(0, maximumFolderEntries);
+  const { listed, complete } = await changeIo(() => readFolder(target));
   const ignored = await ignoredNames(
     git,
     worktreePath,
@@ -70,7 +79,7 @@ export async function listWorktreeFolder(
       ...entry,
       ignored: ignored.has(entry.name),
     })),
-    complete: entries.length <= maximumFolderEntries,
+    complete,
   };
 }
 
@@ -99,7 +108,8 @@ export async function searchWorktreeNames(
   { worktreePath, query }: SearchWorktree,
 ) {
   const needle = query.trim().toLowerCase();
-  const paths = new Set<string>();
+  const best: NameMatch[] = [];
+  let found = 0;
   for await (const path of splitRecords(
     streamRepositoryGit(git, worktreePath, [
       "ls-files",
@@ -107,26 +117,24 @@ export async function searchWorktreeNames(
       "--cached",
       "--others",
       "--exclude-standard",
+      "--deduplicate",
     ]),
     "\0",
-  ))
+  )) {
     if (
-      path !== "" &&
-      !path.endsWith("/") &&
-      path.toLowerCase().includes(needle)
+      path === "" ||
+      path.endsWith("/") ||
+      !path.toLowerCase().includes(needle)
     )
-      paths.add(path);
-  const ranked = [...paths]
-    .map((path) => ({ path, rank: nameRank(path, needle) }))
-    .sort(
-      (left, right) =>
-        left.rank - right.rank ||
-        left.path.length - right.path.length ||
-        (left.path < right.path ? -1 : 1),
-    );
+      continue;
+    found += 1;
+    best.push({ path, rank: nameRank(path, needle) });
+    if (best.length >= 2 * maximumSearchResults) keepBest(best);
+  }
+  keepBest(best);
   return {
-    paths: ranked.slice(0, maximumSearchResults).map((match) => match.path),
-    complete: ranked.length <= maximumSearchResults,
+    paths: best.map((match) => match.path),
+    complete: found <= maximumSearchResults,
   };
 }
 
@@ -150,6 +158,7 @@ export async function searchWorktreeText(
         query,
       ]),
       /\r?\n|\r/,
+      matchRecordLength,
     )) {
       const match = parseMatch(line);
       if (match === undefined) continue;
@@ -174,19 +183,25 @@ async function folderPath(worktreePath: string, folder: string) {
 }
 
 async function readFolder(target: string) {
-  const entries: Omit<WorktreeEntry, "ignored">[] = [];
-  for (const entry of await readdir(target, { withFileTypes: true })) {
-    if (entry.name === ".git") continue;
-    const kind = entry.isSymbolicLink()
-      ? "symlink"
-      : entry.isDirectory()
-        ? await folderKind(join(target, entry.name))
-        : entry.isFile()
-          ? "file"
-          : undefined;
-    if (kind !== undefined) entries.push({ name: entry.name, kind });
-  }
-  return entries.sort((left, right) => left.name.localeCompare(right.name));
+  const entries = (await readdir(target, { withFileTypes: true }))
+    .filter(
+      (entry) =>
+        entry.name !== ".git" &&
+        (entry.isSymbolicLink() || entry.isDirectory() || entry.isFile()),
+    )
+    .sort((left, right) => nameOrder.compare(left.name, right.name));
+  const listed = await mapConcurrently(
+    entries.slice(0, maximumFolderEntries),
+    async (entry): Promise<Omit<WorktreeEntry, "ignored">> => ({
+      name: entry.name,
+      kind: entry.isSymbolicLink()
+        ? "symlink"
+        : entry.isDirectory()
+          ? await folderKind(join(target, entry.name))
+          : "file",
+    }),
+  );
+  return { listed, complete: entries.length <= maximumFolderEntries };
 }
 
 async function entryKind(target: string) {
@@ -272,11 +287,12 @@ async function submoduleOid(
 async function* splitRecords(
   chunks: AsyncIterable<string>,
   separator: string | RegExp,
+  maximumLength = Number.POSITIVE_INFINITY,
 ) {
   let pending = "";
   for await (const chunk of chunks) {
     const parts = (pending + chunk).split(separator);
-    pending = parts.pop() ?? "";
+    pending = (parts.pop() ?? "").slice(0, maximumLength);
     yield* parts;
   }
   if (pending !== "") yield pending;
@@ -292,6 +308,16 @@ function parseMatch(line: string) {
     line: lineNumber,
     text: text.join("\0").slice(0, matchTextLength),
   } satisfies WorktreeTextMatch;
+}
+
+function keepBest(matches: NameMatch[]) {
+  matches.sort(
+    (left, right) =>
+      left.rank - right.rank ||
+      left.path.length - right.path.length ||
+      (left.path < right.path ? -1 : 1),
+  );
+  matches.length = Math.min(matches.length, maximumSearchResults);
 }
 
 function nameRank(path: string, needle: string) {
