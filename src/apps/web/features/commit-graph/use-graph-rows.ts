@@ -156,10 +156,9 @@ export function useGraphRows({
     const element = scrollRef.current;
     if (answer.shift !== 0 && element !== null) {
       element.scrollTop += answer.shift * graphRowHeight;
-      range.current = {
-        first: range.current.first + answer.shift,
-        last: range.current.last + answer.shift,
-      };
+      const { first, last } = range.current;
+      const top = Math.floor(element.scrollTop / graphRowHeight);
+      range.current = { first: top, last: top + last - first };
     }
     request();
   }, [answer, scrollRef, request]);
