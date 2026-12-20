@@ -63,6 +63,8 @@ export function buildChangeDiff(
       previousPath,
       before.identity,
       after.identity,
+      before.largeFile ?? "",
+      after.largeFile ?? "",
       revisionContent(before),
       revisionContent(after),
     ),
@@ -111,9 +113,7 @@ function text(file: RepositoryFileContent) {
 }
 
 function revisionContent(file: RepositoryFileContent) {
-  return isObjectId(file.identity)
-    ? (file.largeFile ?? "")
-    : (file.content ?? "");
+  return isObjectId(file.identity) ? "" : (file.content ?? "");
 }
 
 function payloadBytes(diff: ChangeDiff) {

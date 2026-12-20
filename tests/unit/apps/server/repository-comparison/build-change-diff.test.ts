@@ -78,25 +78,30 @@ it("sends only the patch of a large text file unless the whole file is asked for
   expect(whole.after).toContain("after\n");
 });
 
-it("changes the revision when a large file's content is downloaded", () => {
-  const pointer = "a".repeat(40);
-  const missing = {
+it.each([
+  ["a committed", "a".repeat(40)],
+  ["a working", "10:1:1:33188"],
+])("changes the revision when %s large file is downloaded", (_, identity) => {
+  const file = (largeFile: "missing" | "local") => ({
     content: null,
-    bytes: 10,
+    bytes: 5_000_000,
     mode: "100644",
-    identity: pointer,
-    largeFile: "missing" as const,
-  };
-  const local = {
-    content: Buffer.from("downloaded"),
-    bytes: 10,
-    mode: "100644",
-    identity: pointer,
-    largeFile: "local" as const,
-  };
+    identity,
+    largeFile,
+  });
 
-  const before = buildChangeDiff("asset.bin", "base", missing, missing);
-  const after = buildChangeDiff("asset.bin", "base", missing, local);
+  const before = buildChangeDiff(
+    "asset.bin",
+    "base",
+    file("missing"),
+    file("missing"),
+  );
+  const after = buildChangeDiff(
+    "asset.bin",
+    "base",
+    file("missing"),
+    file("local"),
+  );
 
   expect(after.revision).not.toBe(before.revision);
 });
