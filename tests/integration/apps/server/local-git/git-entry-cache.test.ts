@@ -76,3 +76,36 @@ it("reads again after the repository is forgotten", async () => {
 
   expect(reads).toEqual([path, path]);
 });
+
+it("shares a read that is still running", async () => {
+  const path = await repository("concurrent");
+  const running = Promise.withResolvers<number>();
+  const cache = cacheByGitEntry((directory) => {
+    reads.push(directory);
+    return running.promise;
+  });
+  const values = Promise.all([
+    cache.read(path),
+    cache.read(path),
+    cache.read(path),
+  ]);
+  await expect.poll(() => reads.length).toBeGreaterThan(0);
+
+  running.resolve(1);
+
+  await expect(values).resolves.toEqual([1, 1, 1]);
+  expect(reads).toEqual([path]);
+});
+
+it("reads again after a read fails", async () => {
+  const path = await repository("failing");
+  const cache = cacheByGitEntry(async (directory) => {
+    reads.push(directory);
+    if (reads.length === 1) throw new Error("unreadable");
+    return reads.length;
+  });
+
+  await expect(cache.read(path)).rejects.toThrow("unreadable");
+
+  await expect(cache.read(path)).resolves.toBe(2);
+});

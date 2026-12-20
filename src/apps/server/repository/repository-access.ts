@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import type { RepositoryCatalogEntry } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import type { RepositoryWorktree } from "#contracts/repository-refs/repository-refs.contract.ts";
+import { uninterruptible } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   cacheByGitEntry,
   type GitCommandRunner,
@@ -43,7 +44,9 @@ export interface WorktreeLocations {
 export function createWorktreeLocations(
   git: GitCommandRunner,
 ): WorktreeLocations {
-  return cacheByGitEntry((directory) => readWorktreeLocation(git, directory));
+  return cacheByGitEntry((directory) =>
+    uninterruptible(() => readWorktreeLocation(git, directory)),
+  );
 }
 
 export function createRepositoryAccess(
@@ -89,7 +92,10 @@ export function createRepositoryAccess(
       const owner = await locations
         .read(entry.path)
         .catch(() => Promise.reject(worktreesUnreadable()));
-      const worktree = await worktreeLocation(scope.worktreePath);
+      const worktree =
+        scope.worktreePath === entry.path
+          ? owner
+          : await worktreeLocation(scope.worktreePath);
       if (
         worktree?.root !== scope.worktreePath ||
         worktree.commonDirectory !== owner.commonDirectory
