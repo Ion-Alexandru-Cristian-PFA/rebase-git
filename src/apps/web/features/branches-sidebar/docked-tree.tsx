@@ -40,6 +40,7 @@ interface MountedRow {
 
 interface RegionLayout {
   readonly items: readonly BranchesSidebarItem[];
+  readonly mounted: string;
   readonly rows: ReadonlyMap<string, MountedRow>;
 }
 
@@ -195,7 +196,11 @@ export function DockedTree({
                 className={`bg-sidebar ${pinned ? "sticky z-10" : ""}`}
                 data-index={row.index}
                 key={row.item.id}
-                ref={virtualizer.measureElement}
+                ref={
+                  row.item.kind === "row"
+                    ? undefined
+                    : virtualizer.measureElement
+                }
                 style={
                   pinned
                     ? {
@@ -247,7 +252,13 @@ function useRowMotion(
     const list = listRef.current;
     if (list === null) return;
     const before = previous.current;
-    const after = { items, rows: mountedRows(list, placed, viewport) };
+    const mounted = mountedKey(placed, viewport);
+    if (before?.items === items && before.mounted === mounted) return;
+    const after = {
+      items,
+      mounted,
+      rows: mountedRows(list, placed, viewport),
+    };
     previous.current = after;
     if (
       before !== undefined &&
@@ -256,6 +267,21 @@ function useRowMotion(
     )
       animateRows(list, before, after);
   });
+}
+
+function mountedKey(placed: readonly PlacedRow[], viewport: Viewport) {
+  const last = placed.at(-1);
+  let key = `${placed[0]?.index}:${last?.index}:${last?.start}:${placed.length}`;
+  for (const row of placed)
+    if (pinnedRow(row, viewport)) key += `:${row.index}`;
+  return key;
+}
+
+function pinnedRow({ item, size, start }: PlacedRow, viewport: Viewport) {
+  return (
+    isSectionItem(item) &&
+    (start < viewport.top || start + size > viewport.top + viewport.height)
+  );
 }
 
 function mountedRows(
@@ -271,12 +297,11 @@ function mountedRows(
     ),
   );
   return new Map(
-    placed.flatMap(({ index, item, size, start }) => {
-      const node = nodes.get(index);
-      const pinned =
-        isSectionItem(item) &&
-        (start < viewport.top || start + size > viewport.top + viewport.height);
-      return node === undefined || pinned ? [] : [[item.id, { node, start }]];
+    placed.flatMap((row) => {
+      const node = nodes.get(row.index);
+      return node === undefined || pinnedRow(row, viewport)
+        ? []
+        : [[row.item.id, { node, start: row.start }]];
     }),
   );
 }
