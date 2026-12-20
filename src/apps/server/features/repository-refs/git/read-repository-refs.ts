@@ -38,19 +38,19 @@ export async function readRepositoryRefs(
       format: localBranchFormat,
       limit: 10_000,
       pattern: "refs/heads",
-      sort: "-committerdate",
+      sort: ["-committerdate"],
     }),
     listRefs(git, repository.path, {
       format: remoteRefFormat,
       limit: 20_000,
       pattern: "refs/remotes",
-      sort: "refname",
+      sort: ["refname", "-symref"],
     }),
     listRefs(git, repository.path, {
       format: tagFormat,
       limit: 10_000,
       pattern: "refs/tags",
-      sort: "-creatordate",
+      sort: ["-creatordate"],
     }),
     readWorktrees(git, repository.path),
     readRefsConfig(git, repository.path),
@@ -88,7 +88,7 @@ async function listRefs(
     readonly format: string;
     readonly limit: number;
     readonly pattern: string;
-    readonly sort: string;
+    readonly sort: readonly string[];
   },
 ) {
   const fields = parseForEachRef(
@@ -98,7 +98,7 @@ async function listRefs(
       [
         "for-each-ref",
         `--format=${namespace.format}`,
-        `--sort=${namespace.sort}`,
+        ...namespace.sort.map((key) => `--sort=${key}`),
         `--count=${namespace.limit + 1}`,
         namespace.pattern,
       ],

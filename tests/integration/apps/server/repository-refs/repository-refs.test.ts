@@ -20,7 +20,7 @@ import {
 } from "#server/adapters/local-git/git-commands.ts";
 import { readRepositoryRefs } from "#server/features/repository-refs/git/read-repository-refs.ts";
 import { acquireRepositoryChangePublisher } from "#server/features/repository-refs/repository-change-publisher.ts";
-import { createRepository, fastImport, git } from "#tests-support/git.ts";
+import { createRepository, git } from "#tests-support/git.ts";
 import { waitForObservation } from "#tests-support/observation.ts";
 import { interruptGit, openTestEnvironment } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
@@ -118,15 +118,27 @@ describe("repository refs", () => {
     });
   });
 
-  it("stops reading a ref namespace past its limit and reports it truncated", async () => {
+  it("stops reading remote branches past the limit and keeps every remote's default branch", async () => {
     const repositoryPath = join(await createTemporaryDirectory(), "repository");
     await createRepository(repositoryPath);
-    await fastImport(
+    const head = await git(repositoryPath, "rev-parse", "HEAD");
+    await writeFile(
+      join(repositoryPath, ".git", "packed-refs"),
+      [
+        ...Array.from(
+          { length: 20_001 },
+          (_, index) => `refs/remotes/origin/b${index}`,
+        ),
+        "refs/remotes/upstream/main",
+      ]
+        .map((ref) => `${head} ${ref}\n`)
+        .join(""),
+    );
+    await git(
       repositoryPath,
-      Array.from(
-        { length: 10_001 },
-        (_, index) => `reset refs/tags/t${index}\nfrom refs/heads/main\n\n`,
-      ).join(""),
+      "symbolic-ref",
+      "refs/remotes/upstream/HEAD",
+      "refs/remotes/upstream/main",
     );
 
     const refs = await readRepositoryRefs(createLocalGitCommandRunner(), {
@@ -134,11 +146,14 @@ describe("repository refs", () => {
       path: repositoryPath,
     });
 
-    expect(refs.tags).toHaveLength(10_000);
+    expect(refs.remoteDefaultBranches).toEqual([
+      { name: "main", remote: "upstream" },
+    ]);
+    expect(refs.remoteBranches).toHaveLength(19_999);
     expect(refs.truncated).toEqual({
       branches: false,
-      remoteBranches: false,
-      tags: true,
+      remoteBranches: true,
+      tags: false,
     });
   });
 
