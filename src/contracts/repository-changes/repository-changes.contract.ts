@@ -46,6 +46,7 @@ export type ViewedChange = z.infer<typeof ViewedChange>;
 export const ReadChangeDiff = z.object({
   ...ChangesScope.shape,
   ...ViewedChange.shape,
+  previousPath: RepositoryPath.nullable(),
   whole: z.boolean().optional(),
 });
 export type ReadChangeDiff = z.infer<typeof ReadChangeDiff>;

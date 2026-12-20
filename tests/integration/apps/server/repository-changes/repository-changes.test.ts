@@ -69,7 +69,8 @@ async function fixture(
     section: "staged" | "unstaged" = "unstaged",
     amend = false,
     path = "file.txt",
-  ) => service.diff({ ...scope, amend, section, path });
+    previousPath: string | null = null,
+  ) => service.diff({ ...scope, amend, section, path, previousPath });
   const mutate = async (
     action: MutateChanges["action"],
     section: MutateChanges["section"],
@@ -676,7 +677,7 @@ describe("renamed files through Git", () => {
         lfs: false,
       },
     ]);
-    const diff = await f.diff("staged", false, "moved.txt");
+    const diff = await f.diff("staged", false, "moved.txt", "file.txt");
     expect(diff.before).toBe(original);
     expect(diff.after).toBe(edited);
   });
@@ -705,7 +706,7 @@ describe("renamed files through Git", () => {
   });
   it("keeps the rename staged when unstaging selected lines", async () => {
     const f = await renamed();
-    const diff = await f.diff("staged", false, "moved.txt");
+    const diff = await f.diff("staged", false, "moved.txt", "file.txt");
     await f.mutate("unstage", "staged", {
       _tag: "Lines",
       path: "moved.txt",

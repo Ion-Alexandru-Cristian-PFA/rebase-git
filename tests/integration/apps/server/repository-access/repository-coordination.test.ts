@@ -140,7 +140,12 @@ it("reads changes while a commit holds the worktree", async () => {
 
   await Promise.all([
     changes.read(scope),
-    changes.diff({ ...scope, section: "staged", path: "file.txt" }),
+    changes.diff({
+      ...scope,
+      section: "staged",
+      path: "file.txt",
+      previousPath: null,
+    }),
   ]);
   releaseCommit.resolve();
   await committing;

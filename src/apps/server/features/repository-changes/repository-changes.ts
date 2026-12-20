@@ -40,7 +40,6 @@ import { readChangeDiff } from "#server/features/repository-changes/git/read-cha
 import {
   readChanges,
   readComparisonBase,
-  readStagedPreviousPath,
 } from "#server/features/repository-changes/git/read-changes.ts";
 import type { GitLfs } from "#server/features/repository-lfs/git-lfs.ts";
 import { atRebaseEditStop } from "#server/repository/repository-coordination.ts";
@@ -56,18 +55,7 @@ export async function readRepositoryChangeDiff(
   command: ReadChangeDiff,
   git: GitCommandRunner,
 ) {
-  await safeChangePath(command.worktreePath, command.path);
-  const base = await readComparisonBase(git, command);
-  const previousPath =
-    command.section === "unstaged"
-      ? null
-      : await readStagedPreviousPath(
-          git,
-          command.worktreePath,
-          base,
-          command.path,
-        );
-  return readChangeDiff(git, command, { base, previousPath });
+  return readChangeDiff(git, command, await readComparisonBase(git, command));
 }
 
 export async function mutateRepositoryChanges(
@@ -242,8 +230,9 @@ async function readWritten(
             worktreePath: scope.worktreePath,
             amend: scope.amend,
             ...viewed,
+            previousPath: file.previousPath,
           },
-          { base, previousPath: file.previousPath },
+          base,
         ).catch((error) => {
           if (error instanceof Error) throw error;
           return null;
