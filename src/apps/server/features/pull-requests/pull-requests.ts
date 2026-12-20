@@ -125,8 +125,11 @@ export async function listPullRequests(
   const found = await sourceControl.hostedRepository(directory);
   if (found === undefined) return undefined;
   const { host, repository, urls } = found;
-  const branches = (await readLocalBranches(git, directory)).filter(wanted);
-  const links = await readLinks(git, directory);
+  const [localBranches, links] = await Promise.all([
+    readLocalBranches(git, directory),
+    readLinks(git, directory),
+  ]);
+  const branches = localBranches.filter(wanted);
   const automatic = branches.flatMap(({ upstream, ...branch }) => {
     const url = upstream && urls.get(upstream.remote);
     return upstream === undefined ||
@@ -136,22 +139,22 @@ export async function listPullRequests(
       ? []
       : [{ branch: branch.branch, head: upstream.head }];
   });
-  const byHead =
-    automatic.length === 0
-      ? new Map<string, readonly HostedPullRequest[]>()
-      : await repository.pullRequests([
-          ...new Set(automatic.map(({ head }) => head)),
-        ]);
-  const heads = new Map(automatic.map(({ branch, head }) => [branch, head]));
   const numbers = new Set(
     branches.flatMap(({ branch }) => [...(links.get(branch)?.linked ?? [])]),
   );
+  const [byHead, linkedPullRequests] = await Promise.all([
+    automatic.length === 0
+      ? new Map<string, readonly HostedPullRequest[]>()
+      : repository.pullRequests([
+          ...new Set(automatic.map(({ head }) => head)),
+        ]),
+    mapConcurrently(numbers, linkedAtOnce, (number) =>
+      repository.pullRequest(number),
+    ),
+  ]);
+  const heads = new Map(automatic.map(({ branch, head }) => [branch, head]));
   const linked = new Map(
-    (
-      await mapConcurrently(numbers, linkedAtOnce, (number) =>
-        repository.pullRequest(number),
-      )
-    ).flatMap((pullRequest) =>
+    linkedPullRequests.flatMap((pullRequest) =>
       pullRequest === undefined
         ? []
         : [[pullRequest.number, pullRequest] as const],

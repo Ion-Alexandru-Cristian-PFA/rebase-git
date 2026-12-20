@@ -72,6 +72,41 @@ describe("Bitbucket pull requests", () => {
     );
   });
 
+  it("asks for several branches at once and asks each branch alone when a busy branch fills the page", async () => {
+    const { bitbucket, requests } = fakeBitbucket({
+      "remote-topic": Array.from({ length: 20 }, (_, index) => ({
+        id: 100 + index,
+        state: "MERGED" as const,
+      })),
+      quiet: [{ id: 3, state: "MERGED" }],
+    });
+    const f = await pullRequestsFixture(
+      { origin: "git@bitbucket.org:Acme/rebase.git" },
+      { bitbucket },
+    );
+    await f.track("topic", "origin", "remote-topic");
+    await f.track("mirrored", "origin", "quiet");
+    await f.sourceControl.saveBitbucketToken({
+      _tag: "AccessToken",
+      token: "access-token",
+    });
+
+    const listed = await f.list();
+
+    expect(
+      listed.map(({ branch, pullRequests }) => [branch, pullRequests.length]),
+    ).toEqual([
+      ["mirrored", 1],
+      ["topic", 10],
+    ]);
+    expect(
+      requests
+        .map(({ url }) => new URL(url))
+        .filter(({ pathname }) => pathname.endsWith("/pullrequests"))
+        .map(({ searchParams }) => searchParams.get("pagelen")),
+    ).toEqual(["20", "10", "10"]);
+  });
+
   it("asks Bitbucket nothing until a token is saved", async () => {
     const { bitbucket, requests } = fakeBitbucket({ main: [{ id: 1 }] });
     const f = await pullRequestsFixture(
