@@ -362,6 +362,32 @@ describe("working changes", () => {
       paths: [path, nestedPath],
     });
   });
+  it("loads folder diffs near the viewport and empties scrolled-past ones", async () => {
+    const paths = Array.from(
+      { length: 40 },
+      (_, index) => `src/z-${String(index).padStart(2, "0")}.ts`,
+    );
+    const f = await fixture(paths);
+    await page
+      .getByRole("button", { name: "Folder src/", exact: true })
+      .click();
+    const diff = page.getByRole("region", { name: "Diff of src/" });
+    const lines = (name: string) =>
+      diff
+        .getByRole("article", { name, exact: true })
+        .element()
+        .querySelector("diffs-container")
+        ?.shadowRoot?.querySelectorAll("[data-line]").length ?? 0;
+    await expect.poll(() => lines(path)).toBeGreaterThan(0);
+    expect(f.diffReads()).toBeLessThan(paths.length);
+
+    const scroller = diff
+      .element()
+      .querySelector<HTMLElement>(".overflow-auto");
+    scroller?.scrollTo({ top: scroller.scrollHeight });
+    await expect.poll(() => lines("src/z-39.ts")).toBeGreaterThan(0);
+    await expect.poll(() => lines(path)).toBe(0);
+  });
   it("ignores a folder and untracks its tracked files only after confirmation", async () => {
     const f = await fixture(["src/nested/change.ts"]);
 

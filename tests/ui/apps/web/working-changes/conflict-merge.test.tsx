@@ -128,3 +128,66 @@ it("keeps remaining choices on the saved revision while an edit is pending", asy
   await expect.poll(() => edits.length).toBe(2);
   expect(edits[1]?.revision).toBe("saved-1");
 });
+
+it("virtualizes many excerpts and jumps into off-screen excerpts", async () => {
+  const excerptCount = 30;
+  const excerpts = Array.from({ length: excerptCount }, (_, index) => ({
+    line: index * 100 + 1,
+    text: [
+      `export function block${index}() {`,
+      "<<<<<<< HEAD",
+      `  return ${index} * 2;`,
+      "=======",
+      `  return ${index} * 3;`,
+      ">>>>>>> topic",
+      "}",
+      "",
+    ].join("\n"),
+  }));
+  const input = { repositoryId, worktreePath: "/repo", path };
+  const document = {
+    ...conflictDocument(
+      path,
+      excerpts.map((excerpt) => excerpt.text).join("\n"),
+    ),
+    excerpts,
+  };
+  const requests = fakeRequests(
+    respond(RepositoryConflictsApi.document, () => document),
+  );
+  await render(
+    <div className="dark text-foreground" style={{ width: 700, height: 420 }}>
+      <ConflictMerge
+        view={{ select: () => {} }}
+        input={input}
+        document={document}
+        writable
+      />
+    </div>,
+    { environment: { requests } },
+  );
+  const file = page.getByRole("region", { name: "Working file" });
+  await expect
+    .element(file.getByRole("button", { name: "Accept both" }).first())
+    .toBeVisible();
+  expect(
+    file.element().querySelectorAll("diffs-container").length,
+  ).toBeLessThan(excerptCount);
+  await expect
+    .element(
+      page.getByText(`Line ${((excerptCount - 1) * 100 + 1).toLocaleString()}`),
+    )
+    .not.toBeInTheDocument();
+
+  const scroller = file.element();
+  scroller.scrollTop = scroller.scrollHeight;
+  scroller.dispatchEvent(new Event("scroll"));
+  await expect
+    .element(
+      page.getByText(`Line ${((excerptCount - 1) * 100 + 1).toLocaleString()}`),
+    )
+    .toBeVisible();
+  await expect
+    .element(page.getByText("Line 1", { exact: true }))
+    .not.toBeInTheDocument();
+});

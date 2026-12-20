@@ -36,7 +36,7 @@ export default function CommitDiff({
   );
   return (
     <section
-      className="flex min-h-0 min-w-0 flex-col"
+      className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
       aria-label="Commit file diff"
       aria-busy={diff.loading}
       ref={region}

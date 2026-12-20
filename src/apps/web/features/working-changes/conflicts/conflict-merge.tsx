@@ -1,6 +1,7 @@
 import { UnresolvedFile } from "@pierre/diffs";
 import { useWorkerPool } from "@pierre/diffs/react";
 import { IconArrowDown, IconArrowUp } from "@tabler/icons-react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -74,6 +75,13 @@ export function ConflictMerge({
   });
   const [total] = useState(document.file.openRegions);
   const pane = useRef<HTMLElement>(null);
+  const rows = useVirtualizer({
+    count: document.excerpts.length,
+    getScrollElement: () => pane.current,
+    getItemKey: (index) => document.excerpts[index]?.line ?? index,
+    estimateSize: (index) => excerptHeight(document.excerpts[index]),
+    overscan: 2,
+  });
   const disabled = !writable || actions.busy || edits.running;
   const undo = async () => {
     const previous = history.at(-1);
@@ -171,15 +179,28 @@ export function ConflictMerge({
         className="min-h-0 flex-1 overflow-auto"
         style={diffsStyle}
       >
-        {document.excerpts.map((excerpt) => (
-          <ExcerptBlocks
-            key={`${revision}:${failures}:${excerpt.line}`}
-            path={input.path}
-            revision={revision}
-            excerpt={excerpt}
-            onResolve={resolveBlock}
-          />
-        ))}
+        <div className="relative" style={{ height: rows.getTotalSize() }}>
+          {rows.getVirtualItems().map((item) => {
+            const excerpt = document.excerpts[item.index];
+            if (excerpt === undefined) return null;
+            return (
+              <div
+                key={`${revision}:${failures}:${excerpt.line}`}
+                data-index={item.index}
+                ref={rows.measureElement}
+                className="absolute inset-x-0 top-0"
+                style={{ transform: `translateY(${item.start}px)` }}
+              >
+                <ExcerptBlocks
+                  path={input.path}
+                  revision={revision}
+                  excerpt={excerpt}
+                  onResolve={resolveBlock}
+                />
+              </div>
+            );
+          })}
+        </div>
       </section>
     </section>
   );
@@ -243,6 +264,10 @@ function ExcerptBlocks({
       <div ref={container} />
     </>
   );
+}
+
+function excerptHeight(excerpt: ConflictExcerpt | undefined) {
+  return 28 + 20 * (excerpt?.text.split("\n").length ?? 10);
 }
 
 function jumpToBlock(pane: HTMLElement | null, direction: 1 | -1) {

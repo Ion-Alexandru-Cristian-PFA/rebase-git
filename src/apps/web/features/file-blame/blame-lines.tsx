@@ -1,9 +1,10 @@
-import { File } from "@pierre/diffs/react";
+import { File, Virtualizer } from "@pierre/diffs/react";
 import {
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
   useId,
+  useMemo,
   useState,
 } from "react";
 import type {
@@ -24,21 +25,44 @@ import {
 import { copyCommitMenu } from "#web/features/clipboard/copy-commit-menu.ts";
 import type { CommitInput } from "#web/features/commit-inspection/commit-input.ts";
 import { RangeRow } from "#web/features/file-blame/range-row.tsx";
+import { useBlameViewport } from "#web/features/file-blame/use-blame-viewport.ts";
 import {
   diffSurfaceCSS,
   diffThemes,
+  diffVirtualizerConfig,
 } from "#web/features/file-diff/diff-content.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { useTheme } from "#web/features/theme/theme.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 import { listKeyIndex } from "#web/lib/list-key-index.ts";
 
+const blameCSS = `${diffSurfaceCSS}\n[data-line-annotation] { min-height: 24px; }`;
+
 export interface BlameHandlers {
   readonly onSelectCommit?: ((oid: string) => void) | undefined;
   readonly onOpenDetails?: ((input: CommitInput) => void) | undefined;
 }
 
-export function BlameLines({
+type BlameLinesProps = BlameHandlers & {
+  readonly path: string;
+  readonly text: string;
+  readonly line: number | undefined;
+  readonly ranges: readonly BlameRange[];
+  readonly commits: readonly BlameCommit[];
+};
+
+export function BlameLines(props: BlameLinesProps) {
+  return (
+    <Virtualizer
+      className="min-h-0 flex-1 overflow-auto has-focus-visible:ring-1 has-focus-visible:ring-sidebar-ring has-focus-visible:ring-inset"
+      config={diffVirtualizerConfig}
+    >
+      <BlameList {...props} />
+    </Virtualizer>
+  );
+}
+
+function BlameList({
   path,
   text,
   line,
@@ -46,14 +70,9 @@ export function BlameLines({
   commits,
   onSelectCommit,
   onOpenDetails,
-}: BlameHandlers & {
-  readonly path: string;
-  readonly text: string;
-  readonly line: number | undefined;
-  readonly ranges: readonly BlameRange[];
-  readonly commits: readonly BlameCommit[];
-}) {
+}: BlameLinesProps) {
   const theme = useTheme();
+  const viewport = useBlameViewport(line);
   const dispatch = usePanelFeature()?.dispatch;
   const errorToast = useErrorToast();
   const listId = useId();
@@ -61,7 +80,20 @@ export function BlameLines({
   const found =
     selectedLine === undefined ? -1 : rangeContaining(ranges, selectedLine);
   const selected = found < 0 ? undefined : found;
-  const commitsByOid = new Map(commits.map((commit) => [commit.oid, commit]));
+  const commitsByOid = useMemo(
+    () => new Map(commits.map((commit) => [commit.oid, commit])),
+    [commits],
+  );
+  const file = useMemo(() => ({ name: path, contents: text }), [path, text]);
+  const lineAnnotations = useMemo(
+    () =>
+      ranges.flatMap((range, index) =>
+        range.start > 1
+          ? [{ lineNumber: range.start - 1, metadata: index }]
+          : [],
+      ),
+    [ranges],
+  );
   const commitOf = (range: BlameRange | undefined) =>
     range?.oid == null ? undefined : commitsByOid.get(range.oid);
   const rowId = (index: number) => `${listId}-${index}`;
@@ -72,7 +104,9 @@ export function BlameLines({
     if (range === undefined) return;
     setSelectedLine(range.start);
     if (range.oid !== null) onSelectCommit?.(range.oid);
-    document.getElementById(rowId(index))?.scrollIntoView({ block: "nearest" });
+    const element = document.getElementById(rowId(index));
+    if (element === null) viewport.scrollToLine(range.start);
+    else element.scrollIntoView({ block: "nearest" });
   };
   const open = (range: BlameRange) => {
     const commit = commitOf(range);
@@ -182,17 +216,17 @@ export function BlameLines({
               selected === undefined ? undefined : rowId(selected)
             }
             aria-label="Blamed lines"
-            className="min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-1 focus-visible:ring-sidebar-ring focus-visible:ring-inset"
+            className="outline-none"
             onClick={onClick}
             onContextMenuCapture={onClick}
             onDoubleClick={onDoubleClick}
             onKeyDown={onKeyDown}
             role="listbox"
-            data-reveal-line={line}
             ref={observeWidth}
             tabIndex={0}
           >
             <File
+              className="min-h-px"
               style={
                 {
                   "--diffs-font-family": "var(--font-mono)",
@@ -200,13 +234,13 @@ export function BlameLines({
                   "--diffs-line-height": "20px",
                 } as CSSProperties
               }
-              file={{ name: path, contents: text }}
-              lineAnnotations={ranges.flatMap((range, index) =>
-                range.start > 1
-                  ? [{ lineNumber: range.start - 1, metadata: index }]
-                  : [],
-              )}
-              renderAnnotation={(annotation) => row(annotation.metadata)}
+              file={file}
+              lineAnnotations={lineAnnotations}
+              renderAnnotation={(annotation) =>
+                viewport.shows(annotation.lineNumber)
+                  ? row(annotation.metadata)
+                  : null
+              }
               renderCustomHeader={() => (
                 <div className="pl-(--blame-gutter)">{row(0)}</div>
               )}
@@ -222,10 +256,12 @@ export function BlameLines({
                 theme: diffThemes,
                 themeType: theme,
                 overflow: "wrap",
-                unsafeCSS: diffSurfaceCSS,
-                onPostRender: (container, _instance, phase) => {
+                unsafeCSS: blameCSS,
+                onPostRender: (container, instance, phase) => {
+                  if (phase === "unmount") return;
                   const list = container.closest<HTMLElement>("[role=listbox]");
-                  if (phase !== "unmount" && list !== null) measure(list);
+                  if (list !== null) measure(list);
+                  viewport.rendered(container, instance);
                 },
               }}
             />
@@ -261,14 +297,4 @@ function measure(list: HTMLElement) {
     "--blame-row",
     `${list.clientWidth - (gutter ?? 0)}px`,
   );
-  const line = list.dataset.revealLine;
-  const target = list
-    .querySelector("diffs-container")
-    ?.shadowRoot?.querySelector(`[data-line="${line}"]`);
-  if (target && list.clientHeight > 0 && !revealed.has(list)) {
-    revealed.add(list);
-    target.scrollIntoView({ block: "center" });
-  }
 }
-
-const revealed = new WeakSet<Element>();

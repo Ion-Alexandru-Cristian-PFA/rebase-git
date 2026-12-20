@@ -17,10 +17,8 @@ import {
   type ErrorToast,
   useErrorToast,
 } from "#web/features/notifications/notifications.tsx";
-import {
-  ReflogList,
-  type ReflogRow,
-} from "#web/features/reflog/reflog-list.tsx";
+import { ReflogList } from "#web/features/reflog/reflog-list.tsx";
+import type { ReflogRow } from "#web/features/reflog/reflog-rows.ts";
 import { createRefActions } from "#web/features/refs/ref-actions.ts";
 import {
   useActiveHead,

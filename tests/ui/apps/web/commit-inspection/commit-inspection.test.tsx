@@ -287,6 +287,31 @@ describe("commit inspection", () => {
     expect(client.diff.mock.calls.at(-1)?.[0].whole).toBe(true);
   });
 
+  it("renders only the visible part of a large expanded diff", async () => {
+    const lines = Array.from({ length: 600 }, (_, index) => `row${index + 1}`);
+    const patch =
+      "--- src/first.bin\n+++ src/first.bin\n@@ -550,3 +550,3 @@\n row550\n-row551\n+changed\n row552\n";
+    const { screen, grid } = await fixture({
+      diff: (command) => ({
+        ...diff(command.path),
+        kind: "text",
+        before: `${lines.join("\n")}\n`,
+        after: `${lines.map((line) => (line === "row551" ? "changed" : line)).join("\n")}\n`,
+        patch,
+      }),
+    });
+    await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
+    await screen.getByRole("button", { name: "Show unchanged lines" }).click();
+    const rendered = () =>
+      screen
+        .getByRole("region", { name: "Commit file diff" })
+        .element()
+        .querySelector("diffs-container")
+        ?.shadowRoot?.querySelectorAll("[data-line]").length ?? 0;
+    await expect.poll(rendered).toBeGreaterThan(0);
+    expect(rendered()).toBeLessThan(lines.length);
+  });
+
   it("reveals ten hidden lines of a large file per click and the whole gap on shift-click", async () => {
     const rows = (changed: string) =>
       Array.from({ length: 30 }, (_, index) =>
