@@ -34,6 +34,8 @@ type BranchTreeNode<Ref extends TreeRef> =
       readonly children: Map<string, BranchTreeNode<Ref>>;
     };
 
+const labelOrder = new Intl.Collator();
+
 export function buildBranchTree<Ref extends TreeRef>(
   refs: readonly Ref[],
   folders: ReadonlyMap<string, boolean>,
@@ -93,7 +95,7 @@ function flattenBranchTree<Ref extends TreeRef>(
   ) {
     const sorted = [...children.values()].sort((left, right) => {
       if (left.kind !== right.kind) return left.kind === "folder" ? -1 : 1;
-      return left.label.localeCompare(right.label);
+      return labelOrder.compare(left.label, right.label);
     });
     for (const [index, node] of sorted.entries()) {
       const hierarchy = {

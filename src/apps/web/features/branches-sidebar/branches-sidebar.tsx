@@ -544,6 +544,7 @@ export function BranchesSidebar({
       <DockedTree
         activeRowId={activeRowId}
         busy={activation.checkingOut}
+        editedRowId={edit?.kind === "rename" ? edit.rowId : undefined}
         items={items}
         onKeyDown={handleTreeKeyDown}
         renderItem={renderItem}

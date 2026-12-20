@@ -144,8 +144,22 @@ describe("ref editing", () => {
       name: "Rename feature/spike",
     });
     await expect.element(name).toHaveFocus();
+    const tags = tree.getByRole("treeitem", { name: /^Tags/ });
+    const docked = () => tags.element().getBoundingClientRect().top;
+    const shown = docked();
+    await name.fill("main");
+    await expect
+      .element(screen.getByText("main already exists."))
+      .toBeVisible();
+    await expect.poll(docked).toBe(shown);
     await userEvent.keyboard("{Escape}");
     await expect.element(name).not.toBeInTheDocument();
+    await expect.element(tree).toHaveFocus();
+    await expect.poll(docked).toBe(shown);
+    await userEvent.keyboard("{F2}");
+    await expect.element(name).toHaveFocus();
+    await expect.poll(docked).toBe(shown);
+    await userEvent.keyboard("{Escape}");
     await expect.element(tree).toHaveFocus();
 
     environment.rejectNext("rename", {
@@ -172,6 +186,7 @@ describe("ref editing", () => {
     await expect
       .element(tree.getByRole("treeitem", { name: "feature/spike" }))
       .not.toBeInTheDocument();
+    await expect.element(tree).toHaveFocus();
     expect(environment.requested).toHaveBeenLastCalledWith("rename", {
       ...scope,
       expectedTarget: spike,

@@ -132,7 +132,15 @@ export function buildBranchesSidebarRows(
   const filtering = searching || scope !== "all";
   const currentBranch = activeHead(refs, activeWorktreePath)?.branch;
   const mainPath = refs.worktrees.find((worktree) => worktree.main)?.path;
-  const localRefs = (branches: readonly LocalBranch[]): SectionDraft["refs"] =>
+  const listed = <Source>(
+    source: readonly Source[],
+    build: (source: readonly Source[]) => readonly RefDraft[],
+  ): Pick<SectionDraft, "size" | "refs"> => {
+    if (!searching) return { size: source.length, refs: () => build(source) };
+    const built = build(source);
+    return { size: built.length, refs: () => built };
+  };
+  const localRefs = (branches: readonly LocalBranch[]): readonly RefDraft[] =>
     branches
       .toSorted(
         (left, right) =>
@@ -159,10 +167,14 @@ export function buildBranchesSidebarRows(
               },
             }),
       }));
+  const listedStashes = searching
+    ? stashes.list.filter((stash) => matches(stash.name))
+    : stashes.list;
   const sections: readonly SectionDraft[] = [
     {
-      refs: localRefs(
+      ...listed(
         refs.branches.filter((branch) => branch.settled === undefined),
+        localRefs,
       ),
       sectionId: localBranchesSectionId,
       scope: "local",
@@ -170,8 +182,9 @@ export function buildBranchesSidebarRows(
       truncated: refs.truncated.branches,
     },
     {
-      refs: localRefs(
+      ...listed(
         refs.branches.filter((branch) => branch.settled !== undefined),
+        localRefs,
       ),
       sectionId: settledSectionId,
       scope: "settled",
@@ -179,34 +192,43 @@ export function buildBranchesSidebarRows(
       truncated: false,
     },
     ...groupByRemote(refs.remoteBranches).map(([remote, branches]) => ({
-      refs: branches
-        .filter((branch) => matches(branch.name))
-        .map((branch) => ({
-          current: false,
-          name: branch.name,
-          target: { _tag: "RemoteBranch", name: branch.name, remote } as const,
-        })),
+      ...listed(branches, (source) =>
+        source
+          .filter((branch) => matches(branch.name))
+          .map((branch) => ({
+            current: false,
+            name: branch.name,
+            target: {
+              _tag: "RemoteBranch",
+              name: branch.name,
+              remote,
+            } as const,
+          })),
+      ),
       sectionId: remoteSectionId(remote),
       scope: "remote" as const,
       title: remote,
       truncated: refs.truncated.remoteBranches,
     })),
     {
-      refs: refs.tags
-        .filter((tag) => matches(tag.name))
-        .map((tag) => ({
-          current: false,
-          name: tag.name,
-          target: { _tag: "Tag", name: tag.name } as const,
-        })),
+      ...listed(refs.tags, (source) =>
+        source
+          .filter((tag) => matches(tag.name))
+          .map((tag) => ({
+            current: false,
+            name: tag.name,
+            target: { _tag: "Tag", name: tag.name } as const,
+          })),
+      ),
       sectionId: tagsSectionId,
       scope: "tags",
       title: "Tags",
       truncated: refs.truncated.tags,
     },
     {
-      refs: [],
-      stashes: stashes.list.filter((stash) => matches(stash.name)),
+      size: listedStashes.length,
+      stashes: listedStashes,
+      refs: () => [],
       sectionId: stashesSectionId,
       scope: "stashes",
       title: "Stashes",
@@ -219,11 +241,11 @@ export function buildBranchesSidebarRows(
     .filter(
       (section) =>
         (section.scope === "stashes" && stashes.drafting) ||
-        ((!filtering || sectionSize(section) > 0) &&
+        ((!filtering || section.size > 0) &&
           ((section.scope !== "tags" && section.scope !== "settled") ||
-            section.refs.length > 0 ||
+            section.size > 0 ||
             section.truncated) &&
-          (section.scope !== "stashes" || sectionSize(section) > 0)),
+          (section.scope !== "stashes" || section.size > 0)),
     );
   return visibleSections.flatMap((section, index): BranchesSidebarRow[] => {
     const expanded =
@@ -235,7 +257,7 @@ export function buildBranchesSidebarRows(
       level: 1,
       position: index + 1,
       setSize: visibleSections.length,
-      count: sectionSize(section),
+      count: section.size,
       expanded,
       id: `section:${section.sectionId}`,
       kind: "section",
@@ -261,7 +283,8 @@ export function buildBranchesSidebarRows(
           }),
         ),
       ];
-    const refRows = section.refs.map(
+    const sectionRefs = section.refs();
+    const refRows = sectionRefs.map(
       (ref, position): BranchesSidebarRefRow => ({
         ...ref,
         id: refRowId(section.sectionId, ref.name),
@@ -271,7 +294,7 @@ export function buildBranchesSidebarRows(
         level: 2,
         parentId: header.id,
         position: position + 1,
-        setSize: section.refs.length,
+        setSize: sectionRefs.length,
       }),
     );
     return [
@@ -465,10 +488,6 @@ function draftPosition(rows: readonly BranchesSidebarRow[], sectionId: string) {
   return sectionId === localBranchesSectionId ? 0 : rows.length;
 }
 
-function sectionSize(section: SectionDraft) {
-  return section.refs.length + (section.stashes?.length ?? 0);
-}
-
 function createMatcher(query: string) {
   const normalized = query.trim().toLocaleLowerCase();
   return (name: string) =>
@@ -497,18 +516,21 @@ function groupByRemote(
   return [...groups.entries()];
 }
 
+type RefDraft = Omit<
+  BranchesSidebarRefRow,
+  | "id"
+  | "kind"
+  | "sectionId"
+  | "label"
+  | "level"
+  | "parentId"
+  | "position"
+  | "setSize"
+>;
+
 interface SectionDraft {
-  readonly refs: readonly Omit<
-    BranchesSidebarRefRow,
-    | "id"
-    | "kind"
-    | "sectionId"
-    | "label"
-    | "level"
-    | "parentId"
-    | "position"
-    | "setSize"
-  >[];
+  readonly size: number;
+  readonly refs: () => readonly RefDraft[];
   readonly stashes?: readonly RepositoryStash[];
   readonly sectionId: string;
   readonly scope: BranchesSidebarSectionScope;
