@@ -14,6 +14,7 @@ import {
 import { CommitGraphFixture } from "#tests-support/commit-graph-fixture.tsx";
 import { fakeRequests, respond } from "#tests-support/fake-requests.ts";
 import {
+  commitMessages,
   conflictedRebase,
   mainPath,
   operationStarted,
@@ -217,7 +218,7 @@ async function renderDrop({
           ),
           respond(RepositoryChangesApi.read, async () => repositoryChanges()),
           respond(CommitInspectionApi.messages, async ({ oids }) =>
-            oids.map((oid) => ({ oid, message: messages[oid] ?? "Commit" })),
+            commitMessages(oids, messages),
           ),
           respond(RepositoryOperationsApi.start, async (input) => {
             started.push(input);

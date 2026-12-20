@@ -11,6 +11,8 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuTrigger,
+  isContextMenuKey,
+  openContextMenuAt,
 } from "#web/components/ui/context-menu.tsx";
 import { folds, type PlanRow } from "#web/features/rebase/rebase-plan.ts";
 import { cn } from "#web/lib/utils.ts";
@@ -111,6 +113,12 @@ export function PlanList({
     ];
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (isContextMenuKey(event)) {
+      event.preventDefault();
+      if (activeId !== undefined)
+        openContextMenuAt(document.getElementById(activeId));
+      return;
+    }
     if (event.ctrlKey || event.metaKey) return;
     const key = event.altKey
       ? `Alt+${event.key}`
@@ -145,13 +153,13 @@ export function PlanList({
             className="min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
             onKeyDown={onKeyDown}
             onContextMenuCapture={(event) => {
-              if (
-                !(event.target instanceof Element) ||
-                event.target.closest("[role=option]") === null
-              ) {
+              if (offRow(event.target)) {
                 event.preventDefault();
                 event.stopPropagation();
               }
+            }}
+            onTouchStartCapture={(event) => {
+              if (offRow(event.target)) event.stopPropagation();
             }}
           />
         }
@@ -171,6 +179,8 @@ export function PlanList({
                 tabIndex={-1}
                 onFocus={() => list.current?.focus()}
                 aria-selected={index === selected}
+                aria-posinset={index + 1}
+                aria-setsize={rows.length}
                 aria-invalid={index === invalid}
                 draggable={!row.merge && !disabled}
                 onPointerDown={() => select(index)}
@@ -226,5 +236,11 @@ export function PlanList({
         <ActionMenuItems actions={rowActions(selected)} />
       </ContextMenuContent>
     </ContextMenu>
+  );
+}
+
+function offRow(target: EventTarget) {
+  return (
+    !(target instanceof Element) || target.closest("[role=option]") === null
   );
 }

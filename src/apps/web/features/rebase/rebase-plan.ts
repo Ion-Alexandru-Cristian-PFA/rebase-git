@@ -167,60 +167,43 @@ export function moveRow(
   return next;
 }
 
-function foldTargets(rows: readonly PlanRow[]) {
+function planFolds(rows: readonly PlanRow[]) {
   const targets: (number | undefined)[] = [];
+  const sources = new Map<number, string[]>();
   let next: number | undefined;
   for (let index = rows.length - 1; index >= 0; index -= 1) {
-    targets[index] = next;
     const row = rows[index];
-    if (row !== undefined && row.action !== "drop" && !folds(row.action))
-      next = index;
+    if (row === undefined) continue;
+    targets[index] = next;
+    if (row.action === "squash" && next !== undefined) {
+      const owner = sources.get(next) ?? [rows[next]?.commit ?? ""];
+      owner.push(row.commit);
+      sources.set(next, owner);
+    }
+    if (row.action === "drop" || folds(row.action)) continue;
+    next = index;
+    if (row.action === "reword") sources.set(index, [row.commit]);
   }
-  return targets;
+  return { targets, sources };
 }
 
 export function messageSources(rows: readonly PlanRow[]) {
-  return sourcesOf(rows, foldTargets(rows));
-}
-
-function sourcesOf(
-  rows: readonly PlanRow[],
-  targets: readonly (number | undefined)[],
-): ReadonlyMap<number, readonly string[]> {
-  const squashed = new Map<number, string[]>();
-  for (let index = rows.length - 1; index >= 0; index -= 1) {
-    const target = targets[index];
-    const row = rows[index];
-    if (row?.action !== "squash" || target === undefined) continue;
-    const commits = squashed.get(target) ?? [];
-    commits.push(row.commit);
-    squashed.set(target, commits);
-  }
-  const sources = new Map<number, readonly string[]>();
-  for (const [index, row] of rows.entries()) {
-    const squashes = squashed.get(index);
-    if (row.action === "reword" || squashes !== undefined)
-      sources.set(index, [row.commit, ...(squashes ?? [])]);
-  }
-  return sources;
+  return planFolds(rows).sources;
 }
 
 export function messageOwner(rows: readonly PlanRow[], index: number) {
   const row = rows[index];
   if (row === undefined || row.action === "drop") return undefined;
-  const targets = foldTargets(rows);
+  const { targets, sources } = planFolds(rows);
   const owner = folds(row.action) ? targets[index] : index;
-  return owner !== undefined && sourcesOf(rows, targets).has(owner)
-    ? owner
-    : undefined;
+  return owner !== undefined && sources.has(owner) ? owner : undefined;
 }
 
 export function planProblem(
   rows: readonly PlanRow[],
   messages: PlanMessages,
 ): { readonly index: number; readonly text: string } | undefined {
-  const targets = foldTargets(rows);
-  const owners = sourcesOf(rows, targets);
+  const { targets, sources: owners } = planFolds(rows);
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const row = rows[index];
     if (row === undefined) continue;
