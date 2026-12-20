@@ -177,7 +177,7 @@ for (const order of ["CLI first", "simultaneous"] as const) {
       const desktop = await connectedWindow(application);
       await expect(page.getByRole("row", { name: /^initial,/ })).toBeVisible();
       const origin = await desktop.evaluate(
-        () => window.rebaseHost?.environmentOrigin,
+        async () => (await window.rebaseHost?.getEnvironmentAccess())?.origin,
       );
       expect(origin).toBe(new URL(url).origin);
       const status = await cli(env, home, "status");
@@ -253,10 +253,13 @@ async function openRepository(window: Page, repositoryName: string) {
 }
 
 function environmentCredential(window: Page) {
-  return window.evaluate(() =>
-    (
-      globalThis as { readonly rebaseHost?: DesktopHostBridge }
-    ).rebaseHost?.getEnvironmentCredential(),
+  return window.evaluate(
+    async () =>
+      (
+        await (
+          globalThis as { readonly rebaseHost?: DesktopHostBridge }
+        ).rebaseHost?.getEnvironmentAccess()
+      )?.credential,
   );
 }
 

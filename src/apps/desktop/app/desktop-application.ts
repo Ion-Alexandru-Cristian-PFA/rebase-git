@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
+import type { DesktopEnvironmentAccess } from "#contracts/desktop-host/desktop-host.contract.ts";
 import {
   EnvironmentPairingExchanged,
   type ExchangeEnvironmentPairing,
@@ -14,26 +15,19 @@ export type DesktopRenderer =
   | { readonly type: "file"; readonly path: string }
   | { readonly type: "url"; readonly url: string };
 
-export interface DesktopWindowOptions {
-  readonly environmentOrigin: string;
-  readonly credential: string;
-  readonly renderer: DesktopRenderer;
-}
-
 export async function connectDesktop(
   launch: ServerLaunch,
-  renderer: DesktopRenderer,
-): Promise<DesktopWindowOptions> {
+): Promise<DesktopEnvironmentAccess> {
   const { origin, pairingUrl } = await openServer(
     homedir(),
-    await serverLaunch(launch),
+    () => serverLaunch(launch),
     { client: "desktop" },
   );
   const { credential } = await exchangeEnvironmentPairing(origin, {
     label: "Rebase desktop",
     pairingMaterial: new URL(pairingUrl).hash.slice(1),
   });
-  return { environmentOrigin: origin, credential, renderer };
+  return { origin, credential };
 }
 
 export async function exchangeEnvironmentPairing(

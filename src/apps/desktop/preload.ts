@@ -12,9 +12,8 @@ import {
 } from "#desktop/ipc-channels.ts";
 
 const host = Object.freeze({
-  environmentOrigin: readRequiredArgument("--rebase-environment-origin="),
-  getEnvironmentCredential: () =>
-    ipcRenderer.invoke(desktopApplicationIpc.getEnvironmentCredential),
+  getEnvironmentAccess: () =>
+    ipcRenderer.invoke(desktopApplicationIpc.getEnvironmentAccess),
   revealRepository: (path: string) =>
     ipcRenderer.invoke(repositoryFilesystemIpc.revealRepository, path),
   updates: process.argv.includes("--rebase-app-updates")
@@ -22,20 +21,6 @@ const host = Object.freeze({
     : undefined,
 }) satisfies DesktopHostBridge;
 contextBridge.exposeInMainWorld("rebaseHost", host);
-
-function readRequiredArgument(prefix: string) {
-  const value = process.argv
-    .find((argument) => argument.startsWith(prefix))
-    ?.slice(prefix.length);
-
-  if (value === undefined) {
-    throw new Error(
-      `The Electron host did not provide ${prefix.slice(2, -1)}.`,
-    );
-  }
-
-  return value;
-}
 
 function createDesktopUpdatesBridge(): DesktopUpdates {
   return Object.freeze({

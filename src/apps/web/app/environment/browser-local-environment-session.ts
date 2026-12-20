@@ -21,10 +21,7 @@ import {
   type EnvironmentCredential,
 } from "#web/platform/environment/environment-connection.ts";
 
-type DesktopEnvironmentHost = Pick<
-  DesktopHostBridge,
-  "environmentOrigin" | "getEnvironmentCredential"
->;
+type DesktopEnvironmentHost = Pick<DesktopHostBridge, "getEnvironmentAccess">;
 
 const unavailable: EnvironmentConnectionFailure = {
   _tag: "EnvironmentUnavailable",
@@ -36,29 +33,27 @@ export function createBrowserLocalEnvironmentSession(
     readonly onConnect?: (access: EnvironmentAccess) => void;
   },
 ): LocalEnvironmentSession {
-  const bootstrap = resolveLocalEnvironmentBootstrap(window.location, host);
-  let pairingMaterial = bootstrap.pairingMaterial;
+  let origin = window.location.origin;
+  let pairingMaterial =
+    host === undefined ? readPairingMaterial(window.location) : undefined;
   let initialRepositoryPath: string | undefined;
   const session = createLocalEnvironmentSession({
     invalidation: lifetime.invalidation,
-    onConnect: (credential) =>
-      lifetime.onConnect?.({ origin: bootstrap.environmentOrigin, credential }),
+    onConnect: (credential) => lifetime.onConnect?.({ origin, credential }),
     gateway: {
       authorize: async (): Promise<EnvironmentCredential> => {
         if (host !== undefined) {
-          const value = await host
-            .getEnvironmentCredential()
+          const access = await host
+            .getEnvironmentAccess()
             .catch(() => Promise.reject(unavailable));
-          return { type: "bearer", value };
+          origin = access.origin;
+          return { type: "bearer", value: access.credential };
         }
         if (pairingMaterial !== undefined) {
-          const paired = await createBrowserSession(
-            bootstrap.environmentOrigin,
-            {
-              label: "Rebase browser",
-              pairingMaterial,
-            },
-          );
+          const paired = await createBrowserSession(origin, {
+            label: "Rebase browser",
+            pairingMaterial,
+          });
           initialRepositoryPath = paired.repositoryPath;
           pairingMaterial = undefined;
           window.history.replaceState(null, "", "/");
@@ -66,11 +61,7 @@ export function createBrowserLocalEnvironmentSession(
         return { type: "browser-session" };
       },
       connect: (credential) =>
-        connectEnvironment(
-          bootstrap.environmentOrigin,
-          credential,
-          lifetime.invalidation,
-        ),
+        connectEnvironment(origin, credential, lifetime.invalidation),
     },
   });
   return {
@@ -78,17 +69,6 @@ export function createBrowserLocalEnvironmentSession(
     get initialRepositoryPath() {
       return initialRepositoryPath;
     },
-  };
-}
-
-export function resolveLocalEnvironmentBootstrap(
-  location: Pick<Location, "hash" | "origin" | "pathname">,
-  host: Pick<DesktopHostBridge, "environmentOrigin"> | undefined,
-) {
-  return {
-    environmentOrigin: host?.environmentOrigin ?? location.origin,
-    pairingMaterial:
-      host === undefined ? readPairingMaterial(location) : undefined,
   };
 }
 
@@ -113,7 +93,9 @@ async function createBrowserSession(
     : unavailable;
 }
 
-function readPairingMaterial(location: Pick<Location, "hash" | "pathname">) {
+export function readPairingMaterial(
+  location: Pick<Location, "hash" | "pathname">,
+) {
   if (location.pathname !== "/pair" || location.hash.length <= 1) {
     return undefined;
   }

@@ -135,10 +135,10 @@ async function open(
 ) {
   const ready = await openServer(
     home,
-    {
+    async () => ({
       command: process.execPath,
       arguments: [fileURLToPath(import.meta.url)],
-    },
+    }),
     { client: "browser", repositoryPath },
     address,
   );

@@ -57,13 +57,13 @@ export async function findRunningServer(home: string) {
 
 export async function openServer(
   home: string,
-  launch: ServerLaunch,
+  launch: () => Promise<ServerLaunch>,
   request: LocalPairingRequest,
   address: ServerAddress = {},
 ): Promise<ServerReady> {
   const marker =
     (await findRunningServer(home)) ??
-    (await startServer(home, launch, address));
+    (await startServer(home, await launch(), address));
   if (
     (address.host !== undefined && address.host !== marker.host) ||
     (address.port !== undefined && address.port !== marker.port)
