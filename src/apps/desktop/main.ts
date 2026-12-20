@@ -71,8 +71,12 @@ async function start() {
   const updater = () => (applicationUpdater ??= createUpdater());
   if (appUpdates) registerApplicationUpdaterIpc(updater, trusted);
   registerRepositoryFilesystemIpc(trusted);
-  const activate = () =>
-    openWindow(connectDesktop(launch), renderer, trusted, appUpdates);
+  let connecting: Promise<DesktopEnvironmentAccess> | undefined;
+  const connect = () =>
+    (connecting ??= connectDesktop(launch).finally(() => {
+      connecting = undefined;
+    }));
+  const activate = () => openWindow(connect(), renderer, trusted, appUpdates);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0)
       void activate().catch(reportStartupFailure);
