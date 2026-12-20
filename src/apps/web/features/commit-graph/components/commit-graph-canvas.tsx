@@ -27,6 +27,15 @@ export function CommitGraphCanvas({
   const theme = useTheme();
   const laneColors = graphCanvasLaneColors(theme);
   const [left, setLeft] = useState(0);
+  const [pixelRatio, setPixelRatio] = useState(
+    () => window.devicePixelRatio || 1,
+  );
+  useLayoutEffect(() => {
+    const query = window.matchMedia(`(resolution: ${pixelRatio}dppx)`);
+    const refresh = () => setPixelRatio(window.devicePixelRatio || 1);
+    query.addEventListener("change", refresh);
+    return () => query.removeEventListener("change", refresh);
+  }, [pixelRatio]);
   useLayoutEffect(() => {
     const element = scrollRef.current;
     if (element === null) return;
@@ -41,7 +50,8 @@ export function CommitGraphCanvas({
   );
   const graphWidth = commitGraphGutterWidth(laneRows);
   const maximumWidth = Math.min(graphWidth, viewportWidth + 768);
-  const maximumRatio = Math.min(
+  const ratio = Math.min(
+    pixelRatio,
     2,
     Math.sqrt(
       (63 * 1_048_576) /
@@ -56,7 +66,7 @@ export function CommitGraphCanvas({
       laneRows={laneRows}
       left={left}
       maximumWidth={maximumWidth}
-      maximumRatio={maximumRatio}
+      ratio={ratio}
       laneColors={laneColors}
     />
   ));
@@ -68,7 +78,7 @@ const GraphTile = memo(function GraphTile({
   laneRows,
   left,
   maximumWidth,
-  maximumRatio,
+  ratio,
   laneColors,
 }: {
   readonly tile: number;
@@ -76,11 +86,10 @@ const GraphTile = memo(function GraphTile({
   readonly laneRows: readonly CommitLaneRow[];
   readonly left: number;
   readonly maximumWidth: number;
-  readonly maximumRatio: number;
+  readonly ratio: number;
   readonly laneColors: readonly string[];
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [ratio, setRatio] = useState(() => window.devicePixelRatio || 1);
   const start = Math.max(0, tile * tileRows - offset);
   const end = Math.min(laneRows.length, (tile + 1) * tileRows - offset);
   const rows = laneRows.slice(start, end);
@@ -88,24 +97,10 @@ const GraphTile = memo(function GraphTile({
   const width = Math.max(0, Math.min(gutterWidth - left, maximumWidth));
   const height = rows.length * graphRowHeight;
   useLayoutEffect(() => {
-    const query = window.matchMedia(`(resolution: ${ratio}dppx)`);
-    const refresh = () => setRatio(window.devicePixelRatio || 1);
-    query.addEventListener("change", refresh);
-    return () => query.removeEventListener("change", refresh);
-  }, [ratio]);
-
-  useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (canvas === null) return;
-    drawGraphTile(
-      canvas,
-      rows,
-      left,
-      width,
-      Math.min(ratio, maximumRatio),
-      laneColors,
-    );
-  }, [rows, width, ratio, left, maximumRatio, laneColors]);
+    drawGraphTile(canvas, rows, left, width, ratio, laneColors);
+  }, [rows, width, ratio, left, laneColors]);
 
   return (
     <tr
