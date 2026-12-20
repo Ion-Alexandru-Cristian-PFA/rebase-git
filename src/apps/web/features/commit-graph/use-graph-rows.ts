@@ -154,8 +154,13 @@ export function useGraphRows({
     if (answer === undefined || shifted.current === answer.sequence) return;
     shifted.current = answer.sequence;
     const element = scrollRef.current;
-    if (answer.shift !== 0 && element !== null)
+    if (answer.shift !== 0 && element !== null) {
       element.scrollTop += answer.shift * graphRowHeight;
+      range.current = {
+        first: range.current.first + answer.shift,
+        last: range.current.last + answer.shift,
+      };
+    }
     request();
   }, [answer, scrollRef, request]);
 

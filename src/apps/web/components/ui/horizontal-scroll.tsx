@@ -3,7 +3,6 @@ import {
   type KeyboardEvent,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -16,7 +15,10 @@ let resizeObserver: ResizeObserver | undefined;
 
 function observeResize(elements: readonly Element[], listener: () => void) {
   resizeObserver ??= new ResizeObserver((entries) => {
-    for (const entry of entries) resized.get(entry.target)?.();
+    const listeners = new Set(
+      entries.map((entry) => resized.get(entry.target)),
+    );
+    for (const listener of listeners) listener?.();
   });
   for (const element of elements) {
     resized.set(element, listener);
@@ -51,11 +53,10 @@ export function useHorizontalScroll() {
         : next,
     );
   }, []);
-  useLayoutEffect(() => {
+  useEffect(() => {
     const node = viewport.current;
     const text = content.current;
     if (node === null || text === null) return;
-    measure();
     return observeResize([node, text], measure);
   }, [measure]);
   useEffect(() => {
