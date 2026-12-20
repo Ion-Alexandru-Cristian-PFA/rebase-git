@@ -209,7 +209,13 @@ async function unmergedBranch(
     await runRepositoryGit(
       git,
       directory,
-      ["log", "--format=%H%x00%s", `--max-count=${listedCommits}`, "--stdin"],
+      [
+        "log",
+        "--no-show-signature",
+        "--format=%H%x00%s",
+        `--max-count=${listedCommits}`,
+        "--stdin",
+      ],
       { ...refCommand, input: revisions },
     ),
   );
