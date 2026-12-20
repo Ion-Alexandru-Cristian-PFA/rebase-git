@@ -18,6 +18,7 @@ import {
   readRefTargets,
   unmergedBranches,
 } from "#server/features/repository-refs/git/branches/delete-branches.ts";
+import { readRefTarget } from "#server/features/repository-refs/git/ref-git.ts";
 import { removeWorktree } from "#server/features/repository-worktrees/repository-worktrees.ts";
 import type { RepositoryAccess } from "#server/repository/repository-access.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
@@ -118,13 +119,13 @@ async function deleteSettledGroup(
   );
   const worktrees = await access.worktrees(directory);
   const busy = await operationBranches(git, directory);
-  let deleted = false;
+  const deletable = [];
   for (const { local } of settled) {
     if (unmerged.has(local.name) || busy.has(local.name)) continue;
     const holder = worktreeHolding(worktrees, local.name);
     if (holder !== undefined) {
       if (
-        (await readRefTargets(git, directory)).get(branchRef(local.name)) !==
+        (await readRefTarget(git, directory, branchRef(local.name))) !==
         local.target
       )
         continue;
@@ -139,8 +140,9 @@ async function deleteSettledGroup(
         continue;
       }
     }
-    deleted = true;
-    await deleteLocals(git, directory, [local]).catch(() => undefined);
+    deletable.push(local);
   }
-  return deleted;
+  if (deletable.length === 0) return false;
+  await deleteLocals(git, directory, deletable).catch(() => undefined);
+  return true;
 }

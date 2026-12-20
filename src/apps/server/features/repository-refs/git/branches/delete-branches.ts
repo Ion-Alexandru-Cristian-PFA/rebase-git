@@ -205,18 +205,26 @@ async function unmergedBranch(
   branch: BranchDeletion,
   revisions: string,
 ): Promise<UnmergedBranch | undefined> {
-  const [count, log] = await Promise.all([
-    countCommits(git, directory, revisions),
-    runRepositoryGit(
+  const commits = parseCommits(
+    await runRepositoryGit(
       git,
       directory,
-      ["log", "--format=%H%x00%s", `--max-count=${listedCommits}`, "--stdin"],
+      [
+        "log",
+        "--no-show-signature",
+        "--format=%H%x00%s",
+        `--max-count=${listedCommits}`,
+        "--stdin",
+      ],
       { ...refCommand, input: revisions },
     ),
-  ]);
-  return count === 0
-    ? undefined
-    : { branch, commits: parseCommits(log), count };
+  );
+  if (commits.length === 0) return undefined;
+  const count =
+    commits.length < listedCommits
+      ? commits.length
+      : await countCommits(git, directory, revisions);
+  return { branch, commits, count };
 }
 
 async function countCommits(

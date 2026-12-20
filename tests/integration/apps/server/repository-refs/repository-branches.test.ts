@@ -170,6 +170,32 @@ describe("repository branches", () => {
     ).resolves.toBe("");
   });
 
+  it("counts every unmerged commit while listing only the latest twenty", async () => {
+    const fixture = await createFixture();
+    await fastImport(
+      fixture.repositoryPath,
+      Array.from(
+        { length: 21 },
+        (_, index) =>
+          `commit refs/heads/long\ncommitter Rebase test <rebase@example.test> ${index} +0000\ndata 4\nlong\n${index === 0 ? "from refs/heads/main\n" : ""}\n`,
+      ).join(""),
+    );
+    const target = await git(fixture.repositoryPath, "rev-parse", "long");
+
+    const [unmerged] = await withBranches(
+      fixture,
+      ({ branches, repositoryId }) =>
+        branches.unmerged({
+          branches: [{ local: { name: "long", target } }],
+          repositoryId,
+          worktreePath: fixture.repositoryPath,
+        }),
+    );
+
+    expect(unmerged?.count).toBe(21);
+    expect(unmerged?.commits).toHaveLength(20);
+  });
+
   it("lists the commits only on an unmerged branch, before and instead of deleting it, and deletes it when forced", async () => {
     const fixture = await createFixture();
     const spike = await git(fixture.repositoryPath, "rev-parse", "spike");
