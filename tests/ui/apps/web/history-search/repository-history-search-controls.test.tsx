@@ -310,6 +310,123 @@ describe("history search controls", () => {
     await expect.poll(() => reader.search).toHaveBeenCalledTimes(3);
   });
 
+  it("refreshes hidden matches only when they are shown or opened by keyboard", async () => {
+    const reader = searchable(
+      vi.fn<Search>().mockResolvedValue(result([commit(1)])),
+    );
+    const onNavigate = vi.fn(async () => {});
+    const screen = await render(
+      <RepositoryHistorySearchControls
+        history={reader}
+        snapshot={snapshot}
+        onNavigate={onNavigate}
+        code={noCode}
+      />,
+    );
+    const input = page.getByRole("searchbox");
+    await input.fill("history");
+    await expect
+      .element(page.getByRole("button", { name: /Repair shallow history 1/ }))
+      .toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(input).toHaveAttribute("aria-expanded", "false");
+    reader.search.mockResolvedValue(result([commit(3)]));
+
+    await screen.rerender(
+      <RepositoryHistorySearchControls
+        history={reader}
+        snapshot={{ ...snapshot, revision: 2 }}
+        onNavigate={onNavigate}
+        code={noCode}
+      />,
+    );
+    expect(reader.search).toHaveBeenCalledOnce();
+    reader.search.mockRejectedValueOnce(new Error("Storage is busy"));
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => reader.search).toHaveBeenCalledTimes(2);
+    await expect.element(input).not.toHaveAttribute("aria-busy", "true");
+    expect(onNavigate).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Enter}");
+
+    await expect
+      .poll(() => onNavigate)
+      .toHaveBeenCalledWith(commit(3).oid, expect.any(AbortSignal));
+    expect(reader.search).toHaveBeenCalledTimes(3);
+  });
+
+  it("opens the clicked match when a pending refresh moves it", async () => {
+    const reader = searchable(
+      vi.fn<Search>().mockResolvedValue(result([commit(1)])),
+    );
+    const onNavigate = vi.fn(async () => {});
+    const screen = await render(
+      <RepositoryHistorySearchControls
+        history={reader}
+        snapshot={snapshot}
+        onNavigate={onNavigate}
+        code={noCode}
+      />,
+    );
+    await page.getByRole("searchbox").fill("history");
+    const match = page.getByRole("button", {
+      name: /Repair shallow history 1/,
+    });
+    await expect.element(match).toBeVisible();
+    reader.search
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValue(result([commit(3), commit(1)]));
+    await screen.rerender(
+      <RepositoryHistorySearchControls
+        history={reader}
+        snapshot={{ ...snapshot, revision: 2 }}
+        onNavigate={onNavigate}
+        code={noCode}
+      />,
+    );
+
+    await match.click();
+
+    await expect
+      .poll(() => onNavigate)
+      .toHaveBeenCalledWith(commit(1).oid, expect.any(AbortSignal));
+  });
+
+  it("searches typed text once after hidden matches went stale", async () => {
+    const reader = searchable(
+      vi.fn<Search>().mockResolvedValue(result([commit(1)])),
+    );
+    const screen = await render(
+      <RepositoryHistorySearchControls
+        history={reader}
+        snapshot={snapshot}
+        onNavigate={async () => {}}
+        code={noCode}
+      />,
+    );
+    const input = page.getByRole("searchbox");
+    await input.fill("history");
+    await expect
+      .element(page.getByRole("button", { name: /Repair shallow history 1/ }))
+      .toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await screen.rerender(
+      <RepositoryHistorySearchControls
+        history={reader}
+        snapshot={{ ...snapshot, revision: 2 }}
+        onNavigate={async () => {}}
+        code={noCode}
+      />,
+    );
+
+    await input.fill("shallow");
+
+    await expect.element(input).toHaveAttribute("aria-expanded", "true");
+    expect(reader.search.mock.calls.map(([query]) => query.text)).toEqual([
+      "history",
+      "shallow",
+    ]);
+  });
+
   it("preserves the selected OID across content updates without navigating again", async () => {
     const reader = searchable(
       vi.fn<Search>().mockResolvedValue(result([commit(1), commit(2)])),

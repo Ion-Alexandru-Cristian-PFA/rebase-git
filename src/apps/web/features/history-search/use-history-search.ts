@@ -70,6 +70,7 @@ const emptySearch: HistorySearchState = {
 export function useHistorySearch(
   history: RepositoryHistory,
   revision: number,
+  opened: boolean,
   onNavigate: (oid: string, signal: AbortSignal) => Promise<void>,
   code: CodeSearchScope,
 ) {
@@ -83,9 +84,13 @@ export function useHistorySearch(
   const selectedOid = useRef<string | undefined>(undefined);
   const navigate = useRef(onNavigate);
   const scope = useRef({ code, repository, subscribe });
+  const currentRevision = useRef(revision);
+  const searched = useRef({ history, revision });
+  const shownRevision = useRef(revision);
   useLayoutEffect(() => {
     navigate.current = onNavigate;
     scope.current = { code, repository, subscribe };
+    currentRevision.current = revision;
   });
   const publish = useCallback((next: HistorySearchState) => {
     latest.current = next;
@@ -159,6 +164,34 @@ export function useHistorySearch(
     [history, publish],
   );
 
+  const restore = useCallback(
+    async (signal: AbortSignal) => {
+      const revision = currentRevision.current;
+      searched.current = { history, revision };
+      const page = await restoreResults(
+        history,
+        latest.current.text,
+        selectedOid.current,
+        signal,
+      );
+      if (signal.aborted) return;
+      const selected = page.commits.findIndex(
+        (commit) => commit.oid === selectedOid.current,
+      );
+      if (selected < 0) selectedOid.current = undefined;
+      shownRevision.current = revision;
+      publish({
+        ...latest.current,
+        commits: page.commits,
+        cursor: page.cursor,
+        complete: page.complete,
+        loading: false,
+        selected,
+      });
+    },
+    [history, publish],
+  );
+
   const search = useCallback(
     (keepResults = false) => {
       const signal = begin();
@@ -178,41 +211,24 @@ export function useHistorySearch(
         searchCode(signal);
         return;
       }
-      void restoreResults(history, text, selectedOid.current, signal).then(
-        (page) => {
-          if (signal.aborted) return;
-          const selected = page.commits.findIndex(
-            (commit) => commit.oid === selectedOid.current,
-          );
-          if (selected < 0) selectedOid.current = undefined;
-          publish({
-            ...latest.current,
-            commits: page.commits,
-            cursor: page.cursor,
-            complete: page.complete,
-            loading: false,
-            selected,
-          });
-        },
-        () => {
-          if (!signal.aborted)
-            publish({ ...latest.current, loading: false, error: searchFailed });
-        },
-      );
+      restore(signal).catch(() => {
+        if (!signal.aborted)
+          publish({ ...latest.current, loading: false, error: searchFailed });
+      });
     },
-    [begin, history, publish, searchCode],
+    [begin, publish, restore, searchCode],
   );
 
-  const searched = useRef({ history, revision });
   useEffect(() => {
     const previous = searched.current;
     const switched = previous.history !== history;
-    if (!switched && (navigating || previous.revision === revision)) return;
+    if (!switched && (!opened || navigating || previous.revision === revision))
+      return;
     searched.current = { history, revision };
     if (switched) search();
     else if (latest.current.mode === "Commits" && latest.current.text !== "")
       search(true);
-  }, [history, revision, navigating, search]);
+  }, [history, revision, opened, navigating, search]);
   useEffect(() => () => running.current?.abort(), []);
 
   const loadPage = async (signal: AbortSignal) => {
@@ -229,7 +245,7 @@ export function useHistorySearch(
     });
   };
 
-  const open = (index: number) => {
+  const open = (pick: () => number, refresh: boolean) => {
     const current = latest.current;
     if (current.navigating || (current.mode === "Commits" && current.loading))
       return;
@@ -239,6 +255,14 @@ export function useHistorySearch(
         : begin();
     publish({ ...current, navigating: true, error: undefined });
     void (async () => {
+      if (
+        refresh &&
+        latest.current.mode === "Commits" &&
+        latest.current.text !== "" &&
+        shownRevision.current !== currentRevision.current
+      )
+        await restore(signal);
+      const index = pick();
       if (index >= latest.current.commits.length) await loadPage(signal);
       const commit = latest.current.commits[index];
       if (commit === undefined) return;
@@ -312,13 +336,24 @@ export function useHistorySearch(
           publish({ ...latest.current, loading: false, error: searchFailed });
       });
     },
-    navigate: open,
-    next: () => open(latest.current.selected + 1),
+    navigate: (index: number) => {
+      const oid = state.commits[index]?.oid;
+      open(
+        () =>
+          oid === undefined
+            ? index
+            : latest.current.commits.findIndex((commit) => commit.oid === oid),
+        false,
+      );
+    },
+    next: () => open(() => latest.current.selected + 1, true),
     previous: () =>
       open(
-        latest.current.selected < 0
-          ? latest.current.commits.length - 1
-          : latest.current.selected - 1,
+        () =>
+          latest.current.selected < 0
+            ? latest.current.commits.length - 1
+            : latest.current.selected - 1,
+        true,
       ),
   };
 }

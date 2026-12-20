@@ -14,6 +14,26 @@ describe("history graph order", () => {
 
     expect(graph.topology().oids).toEqual(["retried", "older"]);
   });
+
+  it("merges commits added after a search into the newest-first order", () => {
+    const graph = new HistoryGraph();
+    graph.add(commit("a", [], 5), 5);
+    graph.add(commit("b", [], 3), 6);
+    graph.add(commit("c", [], 3), 7);
+    graph.newest();
+    graph.add(commit("d", [], 4), 1);
+    graph.add(commit("e", [], 3), 2);
+    graph.add(commit("f", [], 9), 3);
+
+    expect(Array.from(graph.newest(), (id) => graph.oid(id))).toEqual([
+      "f",
+      "a",
+      "d",
+      "e",
+      "b",
+      "c",
+    ]);
+  });
 });
 
 describe("history graph relation", () => {

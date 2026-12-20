@@ -46,7 +46,13 @@ export function RepositoryHistorySearchControls({
   const input = useRef<HTMLInputElement>(null);
   const resultsId = useId();
   const [opened, setOpened] = useState(false);
-  const search = useHistorySearch(history, snapshot.revision, onNavigate, code);
+  const search = useHistorySearch(
+    history,
+    snapshot.revision,
+    opened,
+    onNavigate,
+    code,
+  );
   const codeMode = search.mode === "Code";
   const running = codeMode && search.loading;
   const open = () => {
