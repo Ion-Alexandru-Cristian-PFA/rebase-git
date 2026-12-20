@@ -271,13 +271,15 @@ function branchLabel({
   return local?.name ?? remote?.name ?? "";
 }
 
-export function upstreamBranch(
-  refs: RepositoryRefs,
-  upstreamName: string | undefined,
-): RemoteBranch | undefined {
-  return refs.remoteBranches.find(
-    ({ name, remote }) => `${remote}/${name}` === upstreamName,
+export function upstreamBranches(refs: RepositoryRefs) {
+  const byName = new Map(
+    refs.remoteBranches.map((branch) => [
+      `${branch.remote}/${branch.name}`,
+      branch,
+    ]),
   );
+  return (upstreamName: string | undefined): RemoteBranch | undefined =>
+    upstreamName === undefined ? undefined : byName.get(upstreamName);
 }
 
 function confirmsFirst(deletion: RefDeletion) {
@@ -333,11 +335,9 @@ function deletedBranches(
   );
   if (restorable.length === 0 || restorable.length !== branches.length)
     return undefined;
+  const upstream = refs === undefined ? undefined : upstreamBranches(refs);
   return restorable.map((local) => {
-    const track =
-      refs === undefined
-        ? undefined
-        : upstreamBranch(refs, local.upstream?.name);
+    const track = upstream?.(local.upstream?.name);
     return {
       name: local.name,
       target: local.target,

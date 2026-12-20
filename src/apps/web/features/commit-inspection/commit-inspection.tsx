@@ -118,18 +118,21 @@ export function CommitInspection({
               select={select}
               preferences={preferences}
               choosePreferences={choosePreferences}
-              actionsFor={(paths, anchor) => [
-                ...restore.actionsFor(paths, anchor),
-                ...fileHistory(paths),
-                ...blame(
-                  paths.filter((path) =>
-                    details.files.some(
-                      (file) => file.path === path && file.status !== "D",
-                    ),
+              actionsFor={(paths, anchor) => {
+                const deleted = new Set(
+                  details.files
+                    .filter((file) => file.status === "D")
+                    .map((file) => file.path),
+                );
+                return [
+                  ...restore.actionsFor(paths, anchor),
+                  ...fileHistory(paths),
+                  ...blame(
+                    paths.filter((path) => !deleted.has(path)),
+                    details.oid,
                   ),
-                  details.oid,
-                ),
-              ]}
+                ];
+              }}
               onMenuClose={restore.endPreview}
             >
               {(treeToggle) => (

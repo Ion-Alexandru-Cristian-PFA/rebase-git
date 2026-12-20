@@ -88,6 +88,7 @@ function diff(path: string, bytes = 100) {
 async function fixture(
   overrides: Partial<InspectionClient> = {},
   saved?: object,
+  writable = true,
 ) {
   const client = {
     inspect: vi.fn(
@@ -150,7 +151,7 @@ async function fixture(
                         worktreePath: "/repo",
                       }}
                       connected={connected}
-                      writable
+                      writable={writable}
                     />
                   ),
                   changes: (
@@ -525,6 +526,39 @@ describe("commit inspection", () => {
     await userEvent.keyboard("{Escape}");
     await expect.element(files).toBeVisible();
     await expect.element(second).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("opens no menu for files that offer no actions", async () => {
+    const { screen, grid } = await fixture({}, undefined, false);
+    await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
+    const first = screen.getByRole("button", { name: /first.bin/ });
+    const second = screen.getByRole("button", { name: /second.bin/ });
+    await first.click();
+    await second.click({ modifiers: ["Control"] });
+
+    await second.click({ button: "right" });
+    await expect.element(screen.getByRole("menu")).not.toBeInTheDocument();
+    await first.click();
+    await first.click({ button: "right" });
+    await expect
+      .element(screen.getByRole("menuitem", { name: "File history" }))
+      .toBeVisible();
+  });
+
+  it("closes a menu whose last action goes away while it is open", async () => {
+    const { screen, grid, connect } = await fixture();
+    await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
+    const second = screen.getByRole("button", { name: /second.bin/ });
+    await screen.getByRole("button", { name: /first.bin/ }).click();
+    await second.click({ modifiers: ["Control"] });
+    await second.click({ button: "right" });
+    await expect
+      .element(screen.getByRole("menuitem", { name: "Restore" }))
+      .toBeVisible();
+
+    await connect(false);
+
+    await expect.element(screen.getByRole("menu")).not.toBeInTheDocument();
   });
 
   it("hides the file tree beside the diff on a wide panel", async () => {

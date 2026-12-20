@@ -4,10 +4,12 @@ import {
   IconFolder,
   IconFolderOpen,
 } from "@tabler/icons-react";
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import {
   type KeyboardEvent,
   type ReactNode,
+  useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -18,6 +20,7 @@ import {
 } from "#web/components/ui/action-menu.tsx";
 import {
   ContextMenu,
+  type ContextMenuActions,
   ContextMenuContent,
   ContextMenuTrigger,
   isContextMenuKey,
@@ -92,6 +95,17 @@ export function FileListSection<File extends { readonly path: string }>({
     () => changeTreeRows(built, collapsed),
     [built, collapsed],
   );
+  const [menuKey, setMenuKey] = useState<string>();
+  const menuIndex =
+    menuKey === undefined ? -1 : rows.findIndex((row) => row.key === menuKey);
+  const menuRow = rows[menuIndex];
+  const shown = menuRow === undefined ? undefined : menu?.(menuRow);
+  const emptied = menuKey !== undefined && (shown?.length ?? 0) === 0;
+  const menuActions = useRef<ContextMenuActions>(null);
+  const closeMenu = useEffectEvent(() => {
+    setMenuKey(undefined);
+    onMenuClose?.();
+  });
   const virtualizer = useVirtualizer({
     count: open ? rows.length : 0,
     getScrollElement: () => scrollRef.current,
@@ -99,8 +113,20 @@ export function FileListSection<File extends { readonly path: string }>({
       tree || rows[index]?.file === undefined ? 32 : 44,
     overscan: 6,
     getItemKey: (index) => rows[index]?.key ?? index,
+    rangeExtractor: (range) => {
+      const indexes = defaultRangeExtractor(range);
+      return menuIndex < 0 || indexes.includes(menuIndex)
+        ? indexes
+        : [...indexes, menuIndex].sort((left, right) => left - right);
+    },
   });
   const items = virtualizer.getVirtualItems();
+  const hidden =
+    menuKey !== undefined && !items.some((item) => item.index === menuIndex);
+  useEffect(() => {
+    if (hidden) closeMenu();
+    else if (emptied) menuActions.current?.close();
+  }, [emptied, hidden]);
   const totalSize = virtualizer.getTotalSize();
   const toggle = (key: string) =>
     setCollapsed((current) => {
@@ -195,20 +221,30 @@ export function FileListSection<File extends { readonly path: string }>({
                 })}
               </div>
             );
-            const actions = menu?.(row) ?? [];
-            return actions.length === 0 ? (
+            return menu === undefined ? (
               element
             ) : (
               <ContextMenu
                 key={row.key}
-                onOpenChange={(open) => {
-                  if (open) onMenuOpen?.(row);
-                  else onMenuClose?.();
+                actionsRef={menuKey === row.key ? menuActions : undefined}
+                onOpenChange={(open, details) => {
+                  if (!open) closeMenu();
+                  else if (menu(row).length === 0) details.cancel();
+                  else {
+                    setMenuKey(row.key);
+                    onMenuOpen?.(row);
+                  }
                 }}
               >
                 <ContextMenuTrigger render={element} />
                 <ContextMenuContent className="w-max min-w-48 max-w-md">
-                  <ActionMenuItems actions={actions} />
+                  <ActionMenuItems
+                    actions={
+                      row === menuRow && shown !== undefined
+                        ? shown
+                        : () => menu(row)
+                    }
+                  />
                 </ContextMenuContent>
               </ContextMenu>
             );

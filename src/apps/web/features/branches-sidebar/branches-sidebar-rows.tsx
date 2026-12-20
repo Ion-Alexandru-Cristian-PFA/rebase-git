@@ -139,7 +139,7 @@ export function RefRow({
   row,
   selectedInHistory,
 }: {
-  readonly actions: readonly RefAction[];
+  readonly actions: () => readonly RefAction[];
   readonly active: boolean;
   readonly card: BranchCardHandle | undefined;
   readonly selected: boolean;
@@ -184,7 +184,7 @@ export function RefRow({
               }}
               onContextMenu={() => onActivate("keep")}
               onDoubleClick={() =>
-                runAction(actions.find(({ id }) => id === "checkout"))
+                runAction(actions().find(({ id }) => id === "checkout"))
               }
               role="treeitem"
               tabIndex={-1}
