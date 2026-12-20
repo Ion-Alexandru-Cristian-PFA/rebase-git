@@ -59,11 +59,19 @@ export function createEnvironmentQueryPersistence(): EnvironmentQueryPersistence
 function indexedStorage<Value>(database: string, table: string) {
   const store = createStore(database, table);
   return {
-    getItem: (key: string) => get<Value>(key, store).catch(() => undefined),
+    getItem: (key: string) => quietly(() => get<Value>(key, store)),
     setItem: (key: string, value: Value) =>
-      set(key, value, store).catch(() => undefined),
-    removeItem: (key: string) => del(key, store).catch(() => undefined),
+      quietly(() => set(key, value, store)),
+    removeItem: (key: string) => quietly(() => del(key, store)),
   };
+}
+
+async function quietly<Value>(run: () => Promise<Value>) {
+  try {
+    return await run();
+  } catch {
+    return undefined;
+  }
 }
 
 function persistedQuery(query: Query) {

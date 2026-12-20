@@ -3,7 +3,10 @@ import {
   persistQueryClientRestore,
   persistQueryClientSave,
 } from "@tanstack/react-query-persist-client";
+import { createStore, keys } from "idb-keyval";
 import { expect, it } from "vite-plus/test";
+import { AuthorAvatarsApi } from "#contracts/author-avatars/author-avatars.contract.ts";
+import type { RouteInput } from "#contracts/environment-connection/environment-route.contract.ts";
 import type { RepositoryCommit } from "#contracts/repository-history/repository-history.contract.ts";
 import { RepositoryBranchesApi } from "#contracts/repository-refs/repository-branches.contract.ts";
 import {
@@ -15,9 +18,10 @@ import {
   respond,
   unanswered,
 } from "#tests-support/fake-requests.ts";
-import { repositoryScope } from "#tests-support/fixtures.ts";
+import { avatarPixel, repositoryScope } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { RepositoryWorkspace } from "#web/app/workspace/repository-workspace.tsx";
+import { AuthorAvatar } from "#web/features/author-avatars/author-avatar.tsx";
 import { useRepositoryRefs } from "#web/features/refs/repository-refs.ts";
 import {
   openRepository,
@@ -236,6 +240,49 @@ it.each(["Automatic", "Custom"] as const)(
     );
   },
 );
+
+it("shows the remembered avatar after a reload without asking the server", async () => {
+  const environmentId = crypto.randomUUID();
+  const first = await renderAvatar(environmentId);
+  await expect.poll(() => document.querySelector("img")?.src).toBe(avatarPixel);
+  const remembered = createStore("rebase-environment-query", "queries");
+  await expect
+    .poll(async () =>
+      (await keys(remembered)).some((key) =>
+        String(key).includes(environmentId),
+      ),
+    )
+    .toBe(true);
+  await first.screen.unmount();
+
+  const reloaded = await renderAvatar(environmentId);
+
+  await expect.poll(() => document.querySelector("img")?.src).toBe(avatarPixel);
+  expect(reloaded.asked).toEqual([]);
+});
+
+async function renderAvatar(environmentId: string) {
+  const asked: RouteInput<typeof AuthorAvatarsApi.read>[] = [];
+  const screen = await render(
+    <RepositoryScopeProvider scope={repositoryScope()}>
+      <AuthorAvatar
+        author={{ name: "Alexandru Ion", email: "alex@example.test" }}
+      />
+    </RepositoryScopeProvider>,
+    {
+      environment: {
+        environmentId,
+        requests: fakeRequests(
+          respond(AuthorAvatarsApi.read, (input) => {
+            asked.push(input);
+            return avatarPixel;
+          }),
+        ),
+      },
+    },
+  );
+  return { asked, screen };
+}
 
 function RefsProbe({ repositoryId }: { readonly repositoryId: string }) {
   const { error, refs, restored, retry } = useRepositoryRefs(repositoryId);

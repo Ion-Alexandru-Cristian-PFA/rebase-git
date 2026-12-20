@@ -2,13 +2,14 @@ import { describe, expect, it } from "vite-plus/test";
 import { AuthorAvatarsApi } from "#contracts/author-avatars/author-avatars.contract.ts";
 import type { RouteInput } from "#contracts/environment-connection/environment-route.contract.ts";
 import { fakeRequests, respond } from "#tests-support/fake-requests.ts";
-import { repositoryId, repositoryScope } from "#tests-support/fixtures.ts";
+import {
+  avatarPixel,
+  repositoryId,
+  repositoryScope,
+} from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { AuthorAvatar } from "#web/features/author-avatars/author-avatar.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
-
-const pixel =
-  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 
 async function renderAvatar(image: string | null) {
   const asked: RouteInput<typeof AuthorAvatarsApi.read>[] = [];
@@ -34,9 +35,11 @@ async function renderAvatar(image: string | null) {
 
 describe("author avatar", () => {
   it("shows the avatar the server found for the author", async () => {
-    const { asked } = await renderAvatar(pixel);
+    const { asked } = await renderAvatar(avatarPixel);
 
-    await expect.poll(() => document.querySelector("img")?.src).toBe(pixel);
+    await expect
+      .poll(() => document.querySelector("img")?.src)
+      .toBe(avatarPixel);
     expect(asked).toEqual([{ repositoryId, email: "alex@example.test" }]);
   });
 
@@ -48,7 +51,7 @@ describe("author avatar", () => {
   });
 
   it("falls back to initials when the image cannot be shown", async () => {
-    const { screen } = await renderAvatar(pixel);
+    const { screen } = await renderAvatar(avatarPixel);
     await expect.poll(() => document.querySelector("img")).not.toBeNull();
 
     document.querySelector("img")?.dispatchEvent(new Event("error"));
