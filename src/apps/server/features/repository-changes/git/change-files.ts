@@ -7,35 +7,52 @@ import {
 } from "#server/repository/comparison/read-blobs.ts";
 import type { RepositoryFileContent } from "#server/repository/comparison/read-object-file.ts";
 
-export function safeChangePath(directory: string, path: string) {
+export async function safeChangePath(directory: string, path: string) {
+  const [target] = await safeChangePaths(directory, [path]);
+  return target as string;
+}
+
+export function safeChangePaths(directory: string, paths: readonly string[]) {
   return changeIo(async () => {
-    if (
-      isAbsolute(path) ||
-      path.includes("\0") ||
-      path
-        .split(/[\\/]/)
-        .some((part) => part === ".." || part.toLowerCase() === ".git")
-    )
-      throw new Error("Invalid changed-file path.");
-    const target = resolve(directory, path);
     const root = await realpath(directory);
-    let parent = dirname(target);
-    while (true) {
-      try {
-        parent = await realpath(parent);
-        break;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        const next = dirname(parent);
-        if (next === parent) throw error;
-        parent = next;
-      }
-    }
-    const inside = relative(root, parent);
-    if (isAbsolute(inside) || inside === ".." || inside.startsWith(`..${sep}`))
-      throw new Error("The file is outside this worktree.");
-    return target;
+    const folders = new Map<string, Promise<string>>();
+    return mapConcurrently(paths, async (path) => {
+      if (
+        isAbsolute(path) ||
+        path.includes("\0") ||
+        path
+          .split(/[\\/]/)
+          .some((part) => part === ".." || part.toLowerCase() === ".git")
+      )
+        throw new Error("Invalid changed-file path.");
+      const target = resolve(directory, path);
+      const folder = dirname(target);
+      const known = folders.get(folder) ?? realFolder(folder);
+      folders.set(folder, known);
+      const inside = relative(root, await known);
+      if (
+        isAbsolute(inside) ||
+        inside === ".." ||
+        inside.startsWith(`..${sep}`)
+      )
+        throw new Error("The file is outside this worktree.");
+      return target;
+    });
   });
+}
+
+async function realFolder(folder: string) {
+  let parent = folder;
+  while (true) {
+    try {
+      return await realpath(parent);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      const next = dirname(parent);
+      if (next === parent) throw error;
+      parent = next;
+    }
+  }
 }
 
 export async function worktreeFile(directory: string, path: string) {

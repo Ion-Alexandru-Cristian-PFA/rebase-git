@@ -16,7 +16,10 @@ import {
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
-import { safeChangePath } from "#server/features/repository-changes/git/change-files.ts";
+import {
+  safeChangePath,
+  safeChangePaths,
+} from "#server/features/repository-changes/git/change-files.ts";
 
 const argumentCharacters = 24_000;
 
@@ -33,7 +36,7 @@ export async function ignorePaths(
       "Unsupported",
       "Git can't ignore a name with a line break.",
     );
-  for (const path of paths) await safeChangePath(directory, path);
+  await safeChangePaths(directory, paths);
   const tracked = await trackedFiles(git, index, directory, pathspecs);
   const [first] = tracked;
   if (first !== undefined && !command.untrack)

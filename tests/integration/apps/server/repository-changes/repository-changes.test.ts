@@ -7,6 +7,7 @@ import {
   readdir,
   readFile,
   rm,
+  symlink,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -793,6 +794,17 @@ describe("renamed files through Git", () => {
 });
 
 describe("ignoring paths through Git", () => {
+  it("refuses a path that leaves the worktree through a linked folder", async () => {
+    const f = await fixture();
+    const outside = join(f.directory, "..", "outside");
+    await mkdir(outside);
+    await symlink(outside, join(f.directory, "linked"), "junction");
+    await expect(
+      f.ignore(["notes.txt", "linked/secret.txt"]),
+    ).rejects.toMatchObject({
+      detail: "The file is outside this worktree.",
+    });
+  });
   it("appends anchored rules to .gitignore without touching its other lines", async () => {
     const f = await fixture();
     await writeFile(join(f.directory, ".gitignore"), "# build\r\ndist/");
