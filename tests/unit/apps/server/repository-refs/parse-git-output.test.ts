@@ -2,27 +2,33 @@ import { describe, expect, it } from "vite-plus/test";
 import { gitFailed } from "#server/adapters/local-git/git-commands.ts";
 import { checkoutFailure } from "#server/features/repository-refs/git/checkout-repository-ref.ts";
 import {
-  localBranchFromRecord,
+  localBranchFromFields,
   parseForEachRef,
-  remoteBranchFromRecord,
-  remoteDefaultBranchFromRecord,
-  tagFromRecord,
+  remoteBranchFromFields,
+  remoteDefaultBranchFromFields,
+  tagFromFields,
 } from "#server/features/repository-refs/git/parse-for-each-ref.ts";
-import { fitRepositoryRefs } from "#server/features/repository-refs/git/read-repository-refs.ts";
 import { parseWorktreeList } from "#server/repository/repository-access.ts";
 
 const commit = "a".repeat(40);
 
 describe("git ref parsing", () => {
   it("reads tracking, worktree, and upstream details from for-each-ref records", () => {
-    const stdout = [
-      record("refs/heads/main", "origin/main", "behind 2", "/repo"),
-      record("refs/heads/feature", "origin/feature", "ahead 3, behind 1", ""),
-      record("refs/heads/orphan", "origin/orphan", "gone", ""),
-      record("refs/heads/local", "", "", "/repo/../worktrees/local"),
-    ].join("\n");
+    const stdout = lines(
+      ["refs/heads/main", commit, "origin/main", "behind 2", "/repo", ""],
+      [
+        "refs/heads/feature",
+        commit,
+        "origin/feature",
+        "ahead 3, behind 1",
+        "",
+        "",
+      ],
+      ["refs/heads/orphan", commit, "origin/orphan", "gone", "", ""],
+      ["refs/heads/local", commit, "", "", "/repo/../worktrees/local", ""],
+    );
 
-    const branches = parseForEachRef(`${stdout}\n`).map(localBranchFromRecord);
+    const branches = parseForEachRef(`${stdout}\n`).map(localBranchFromFields);
 
     expect(branches).toEqual([
       {
@@ -51,25 +57,19 @@ describe("git ref parsing", () => {
 
   it("splits remote branches on the remote name and skips symbolic refs", () => {
     const records = parseForEachRef(
-      [
-        record(
-          "refs/remotes/origin/HEAD",
-          "",
-          "",
-          "",
-          "refs/remotes/origin/main",
-        ),
-        record("refs/remotes/origin/feature/REB-1/nested", "", "", ""),
-        record("refs/remotes/upstream/main", "", "", ""),
-      ].join("\n"),
+      lines(
+        ["refs/remotes/origin/HEAD", commit, "refs/remotes/origin/main"],
+        ["refs/remotes/origin/feature/REB-1/nested", commit, ""],
+        ["refs/remotes/upstream/main", commit, ""],
+      ),
     );
 
-    expect(records.map(remoteBranchFromRecord)).toEqual([
+    expect(records.map(remoteBranchFromFields)).toEqual([
       undefined,
       { name: "feature/REB-1/nested", remote: "origin", target: commit },
       { name: "main", remote: "upstream", target: commit },
     ]);
-    expect(records.map(remoteDefaultBranchFromRecord)).toEqual([
+    expect(records.map(remoteDefaultBranchFromFields)).toEqual([
       { name: "main", remote: "origin" },
       undefined,
       undefined,
@@ -113,23 +113,14 @@ describe("git ref parsing", () => {
   it("uses commit targets for tags and keeps an annotated tag's own object", () => {
     const peeledCommit = "b".repeat(40);
     const records = parseForEachRef(
-      [
-        record("refs/tags/lightweight", "", "", ""),
-        record(
-          "refs/tags/annotated",
-          "",
-          "",
-          "",
-          "",
-          "tag",
-          peeledCommit,
-          "commit",
-        ),
-        record("refs/tags/tree", "", "", "", "", "tag", "c".repeat(40), "tree"),
-      ].join("\n"),
+      lines(
+        ["refs/tags/lightweight", commit, "commit", "", ""],
+        ["refs/tags/annotated", commit, "tag", peeledCommit, "commit"],
+        ["refs/tags/tree", commit, "tag", "c".repeat(40), "tree"],
+      ),
     );
 
-    expect(records.map(tagFromRecord)).toEqual([
+    expect(records.map(tagFromFields)).toEqual([
       { name: "lightweight", target: commit },
       { name: "annotated", target: peeledCommit, object: commit },
       undefined,
@@ -167,55 +158,10 @@ describe("git ref parsing", () => {
       });
     }
   });
-
-  it("enforces the ref collection limits", () => {
-    const fitted = fitRepositoryRefs({
-      branches: Array.from({ length: 5 }, (_, index) => ({
-        name: `branch-${index}`,
-      })),
-      remoteBranches: Array.from({ length: 30_000 }, (_, index) => ({
-        name: `feature/${index}-${"x".repeat(40)}`,
-        remote: "origin",
-      })),
-      repositoryId: "00000000-0000-4000-8000-000000000001",
-      tags: [{ name: "v1.0.0" }],
-      truncated: { branches: false, remoteBranches: false, tags: false },
-      worktrees: [
-        { head: { branch: "main", commit }, main: true, path: "/repo" },
-      ],
-    });
-
-    expect(fitted.branches).toHaveLength(5);
-    expect(fitted.remoteBranches).toHaveLength(20_000);
-    expect(fitted.tags).toEqual([{ name: "v1.0.0" }]);
-    expect(fitted.truncated).toMatchObject({
-      branches: false,
-      remoteBranches: true,
-    });
-  });
 });
 
-function record(
-  name: string,
-  upstream: string,
-  track: string,
-  worktreePath: string,
-  symref = "",
-  objectType = "commit",
-  peeledObject = "",
-  peeledObjectType = "",
-) {
-  return [
-    name,
-    commit,
-    objectType,
-    peeledObject,
-    peeledObjectType,
-    upstream,
-    track,
-    worktreePath,
-    symref,
-  ].join("\0");
+function lines(...records: readonly (readonly string[])[]) {
+  return records.map((fields) => fields.join("\0")).join("\n");
 }
 
 function rejectedByGit(detail: string) {

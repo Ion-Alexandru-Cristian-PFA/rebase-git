@@ -14,8 +14,8 @@ import {
 } from "#server/adapters/local-git/git-commands.ts";
 import { branchWriteFailed } from "#server/features/repository-refs/git/branches/branch-failures.ts";
 import {
-  forEachRefFormat,
-  localBranchFromRecord,
+  localBranchFormat,
+  localBranchFromFields,
   parseForEachRef,
 } from "#server/features/repository-refs/git/parse-for-each-ref.ts";
 import {
@@ -65,15 +65,15 @@ export async function readLocalBranch(
   const output = await runRepositoryGit(
     git,
     directory,
-    ["for-each-ref", `--format=${forEachRefFormat}`, branchRef(name)],
+    ["for-each-ref", `--format=${localBranchFormat}`, branchRef(name)],
     refCommand,
   );
-  const record = parseForEachRef(output).find(
-    (candidate) => candidate.name === branchRef(name),
+  const fields = parseForEachRef(output).find(
+    ([refName]) => refName === branchRef(name),
   );
-  const { worktreePath: _raw, ...branch } = (record === undefined
+  const { worktreePath: _raw, ...branch } = (fields === undefined
     ? undefined
-    : localBranchFromRecord(record)) ?? { name };
+    : localBranchFromFields(fields)) ?? { name };
   const holder = worktreeHolding(worktrees, name);
   return holder === undefined
     ? branch

@@ -14,10 +14,13 @@ import {
   RepositoryRefsApi,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type { EnvironmentEventPublisher } from "#server/adapters/environment-transport/environment-event-publisher.ts";
-import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
+import {
+  createLocalGitCommandRunner,
+  type GitCommandRunner,
+} from "#server/adapters/local-git/git-commands.ts";
 import { readRepositoryRefs } from "#server/features/repository-refs/git/read-repository-refs.ts";
 import { acquireRepositoryChangePublisher } from "#server/features/repository-refs/repository-change-publisher.ts";
-import { createRepository, git } from "#tests-support/git.ts";
+import { createRepository, fastImport, git } from "#tests-support/git.ts";
 import { waitForObservation } from "#tests-support/observation.ts";
 import { interruptGit, openTestEnvironment } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
@@ -112,6 +115,30 @@ describe("repository refs", () => {
       branches: false,
       remoteBranches: false,
       tags: false,
+    });
+  });
+
+  it("stops reading a ref namespace past its limit and reports it truncated", async () => {
+    const repositoryPath = join(await createTemporaryDirectory(), "repository");
+    await createRepository(repositoryPath);
+    await fastImport(
+      repositoryPath,
+      Array.from(
+        { length: 10_001 },
+        (_, index) => `reset refs/tags/t${index}\nfrom refs/heads/main\n\n`,
+      ).join(""),
+    );
+
+    const refs = await readRepositoryRefs(createLocalGitCommandRunner(), {
+      id: "00000000-0000-4000-8000-000000000001",
+      path: repositoryPath,
+    });
+
+    expect(refs.tags).toHaveLength(10_000);
+    expect(refs.truncated).toEqual({
+      branches: false,
+      remoteBranches: false,
+      tags: true,
     });
   });
 

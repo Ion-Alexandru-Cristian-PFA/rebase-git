@@ -5,98 +5,74 @@ import type {
   RepositoryTag,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 
-export const forEachRefFormat = [
+export const localBranchFormat = [
   "%(refname)",
   "%(objectname)",
-  "%(objecttype)",
-  "%(*objectname)",
-  "%(*objecttype)",
   "%(upstream:short)",
   "%(upstream:track,nobracket)",
   "%(worktreepath)",
   "%(symref)",
 ].join("%00");
 
-export interface ForEachRefRecord {
-  readonly commit: string;
-  readonly name: string;
-  readonly objectType: string;
-  readonly peeledObject: string;
-  readonly peeledObjectType: string;
-  readonly symref: string;
-  readonly track: string;
-  readonly upstream: string;
-  readonly worktreePath: string;
-}
+export const remoteRefFormat = [
+  "%(refname)",
+  "%(objectname)",
+  "%(symref)",
+].join("%00");
+
+export const tagFormat = [
+  "%(refname)",
+  "%(objectname)",
+  "%(objecttype)",
+  "%(*objectname)",
+  "%(*objecttype)",
+].join("%00");
+
+export type RefFields = readonly string[];
 
 const localBranchPrefix = "refs/heads/";
 const remoteBranchPrefix = "refs/remotes/";
 const tagPrefix = "refs/tags/";
+const aheadPattern = /ahead (\d+)/;
+const behindPattern = /behind (\d+)/;
 
-export function parseForEachRef(stdout: string): readonly ForEachRefRecord[] {
+export function parseForEachRef(stdout: string): readonly RefFields[] {
   return stdout
     .split("\n")
     .filter((line) => line.length > 0)
-    .flatMap((line) => {
-      const [
-        name,
-        commit,
-        objectType,
-        peeledObject,
-        peeledObjectType,
-        upstream,
-        track,
-        worktreePath,
-        symref,
-      ] = line.split("\0");
-      return name === undefined || commit === undefined
-        ? []
-        : [
-            {
-              commit,
-              name,
-              objectType: objectType ?? "",
-              peeledObject: peeledObject ?? "",
-              peeledObjectType: peeledObjectType ?? "",
-              symref: symref ?? "",
-              track: track ?? "",
-              upstream: upstream ?? "",
-              worktreePath: worktreePath ?? "",
-            },
-          ];
-    });
+    .map((line) => line.split("\0"));
 }
 
-export function localBranchFromRecord(
-  record: ForEachRefRecord,
-): LocalBranch | undefined {
-  if (!record.name.startsWith(localBranchPrefix) || record.symref.length > 0) {
+export function localBranchFromFields([
+  name = "",
+  target = "",
+  upstream = "",
+  track = "",
+  worktreePath = "",
+  symref = "",
+]: RefFields): LocalBranch | undefined {
+  if (!name.startsWith(localBranchPrefix) || symref.length > 0) {
     return undefined;
   }
   return {
-    name: record.name.slice(localBranchPrefix.length),
-    target: record.commit,
-    ...(record.upstream.length === 0
+    name: name.slice(localBranchPrefix.length),
+    target,
+    ...(upstream.length === 0
       ? {}
-      : {
-          upstream: {
-            ...parseTracking(record.track),
-            name: record.upstream,
-          },
-        }),
-    ...(record.worktreePath.length === 0
-      ? {}
-      : { worktreePath: record.worktreePath }),
+      : { upstream: { ...parseTracking(track), name: upstream } }),
+    ...(worktreePath.length === 0 ? {} : { worktreePath }),
   };
 }
 
-export function remoteBranchFromRecord(
-  record: ForEachRefRecord,
-): RemoteBranch | undefined {
-  if (!record.name.startsWith(remoteBranchPrefix) || record.symref.length > 0) {
+export function remoteBranchFromFields([
+  name = "",
+  target = "",
+  symref = "",
+]: RefFields): RemoteBranch | undefined {
+  if (!name.startsWith(remoteBranchPrefix) || symref.length > 0) {
     return undefined;
   }
-  const qualified = record.name.slice(remoteBranchPrefix.length);
+  const qualified = name.slice(remoteBranchPrefix.length);
   const separator = qualified.indexOf("/");
   if (separator <= 0 || separator === qualified.length - 1) {
     return undefined;
@@ -104,58 +80,64 @@ export function remoteBranchFromRecord(
   return {
     name: qualified.slice(separator + 1),
     remote: qualified.slice(0, separator),
-    target: record.commit,
+    target,
   };
 }
 
-export function remoteDefaultBranchFromRecord(
-  record: ForEachRefRecord,
-): RemoteDefaultBranch | undefined {
+export function remoteDefaultBranchFromFields([
+  name = "",
+  ,
+  symref = "",
+]: RefFields): RemoteDefaultBranch | undefined {
   if (
-    !record.name.startsWith(remoteBranchPrefix) ||
-    !record.name.endsWith("/HEAD") ||
-    !record.symref.startsWith(remoteBranchPrefix)
+    !name.startsWith(remoteBranchPrefix) ||
+    !name.endsWith("/HEAD") ||
+    !symref.startsWith(remoteBranchPrefix)
   ) {
     return undefined;
   }
-  const remote = record.name.slice(remoteBranchPrefix.length, -"/HEAD".length);
-  const target = record.symref.slice(remoteBranchPrefix.length);
+  const remote = name.slice(remoteBranchPrefix.length, -"/HEAD".length);
+  const target = symref.slice(remoteBranchPrefix.length);
   if (!target.startsWith(`${remote}/`)) {
     return undefined;
   }
-  const name = target.slice(remote.length + 1);
-  return name.length === 0 ? undefined : { name, remote };
+  const branch = target.slice(remote.length + 1);
+  return branch.length === 0 ? undefined : { name: branch, remote };
 }
 
-export function tagFromRecord(
-  record: ForEachRefRecord,
-): RepositoryTag | undefined {
-  if (!record.name.startsWith(tagPrefix)) {
+export function tagFromFields([
+  name = "",
+  object = "",
+  objectType = "",
+  peeledObject = "",
+  peeledObjectType = "",
+]: RefFields): RepositoryTag | undefined {
+  if (!name.startsWith(tagPrefix)) {
     return undefined;
   }
   const target =
-    record.objectType === "commit"
-      ? record.commit
-      : record.peeledObjectType === "commit"
-        ? record.peeledObject
+    objectType === "commit"
+      ? object
+      : peeledObjectType === "commit"
+        ? peeledObject
         : undefined;
   if (target === undefined) return undefined;
   return {
-    name: record.name.slice(tagPrefix.length),
+    name: name.slice(tagPrefix.length),
     target,
-    ...(record.objectType === "tag" ? { object: record.commit } : {}),
+    ...(objectType === "tag" ? { object } : {}),
   };
 }
 
 function parseTracking(track: string) {
   return {
-    ahead: trackingCount(track, "ahead"),
-    behind: trackingCount(track, "behind"),
+    ahead: trackingCount(track, aheadPattern),
+    behind: trackingCount(track, behindPattern),
     gone: track === "gone",
   };
 }
 
-function trackingCount(track: string, direction: "ahead" | "behind") {
-  const match = new RegExp(`${direction} (\\d+)`).exec(track);
+function trackingCount(track: string, pattern: RegExp) {
+  const match = pattern.exec(track);
   return match?.[1] === undefined ? 0 : Number(match[1]);
 }
