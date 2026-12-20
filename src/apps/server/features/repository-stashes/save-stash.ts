@@ -10,12 +10,12 @@ import {
   isGitFailed,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
-import {
-  createdFilesPatch,
-  patchOptions,
-} from "#server/features/repository-changes/git/mutate-changes.ts";
+import { patchOptions } from "#server/features/repository-changes/git/mutate-changes.ts";
 import { readChanges } from "#server/features/repository-changes/git/read-changes.ts";
-import { mutateRepositoryChanges } from "#server/features/repository-changes/repository-changes.ts";
+import {
+  applyChanges,
+  verifyChangedFiles,
+} from "#server/features/repository-changes/repository-changes.ts";
 import type { GitLfs } from "#server/features/repository-lfs/git-lfs.ts";
 import {
   describeStash,
@@ -39,7 +39,7 @@ export async function saveStash(
 ) {
   const directory = command.worktreePath;
   const scope = { ...command, amend: false };
-  const { snapshot } = await readChanges(git, scope);
+  const { snapshot, files: worktree } = await readChanges(git, scope);
   if (snapshot.revision !== command.revision)
     throw changesFailed(
       "Stale",
@@ -59,19 +59,27 @@ export async function saveStash(
         }
       : await readTarget(git, directory, command.into);
   const patches = await readPatches(git, directory, command, head, files);
-  const trees = await withTemporaryIndex(git, directory, async (indexFile) => {
-    const tree = (from: string | null, ...changes: readonly string[]) =>
-      buildTree(git, directory, indexFile, from, changes);
-    return {
-      index: await tree(target.index, patches.staged),
-      worktree: await tree(target.worktree, patches.staged, patches.unstaged),
-      untracked:
-        target.untracked === null && patches.untracked === ""
-          ? null
-          : await tree(target.untracked, patches.untracked),
-    };
-  });
-  const label = await baseLabel(git, directory, target);
+  const [trees, label] = await Promise.all([
+    withTemporaryIndex(git, directory, async (indexFile) => {
+      const tree = (from: string | null, ...changes: readonly string[]) =>
+        buildTree(git, directory, indexFile, from, changes);
+      return {
+        index: await tree(target.index, patches.staged),
+        worktree: await tree(target.worktree, patches.staged, patches.unstaged),
+        untracked:
+          target.untracked === null && patches.untracked.length === 0
+            ? null
+            : await untrackedTree(
+                git,
+                directory,
+                indexFile,
+                target.untracked,
+                patches.untracked,
+              ),
+      };
+    }),
+    baseLabel(git, directory, target),
+  ]);
   const message =
     target.subject ??
     (command.name === undefined
@@ -89,7 +97,7 @@ export async function saveStash(
     oid,
   ]);
   try {
-    await mutateRepositoryChanges(
+    await applyChanges(
       {
         ...scope,
         action: "discard",
@@ -97,9 +105,14 @@ export async function saveStash(
       },
       git,
       lfs,
+      false,
     );
   } catch (error) {
-    if (!(error instanceof Error))
+    const untouched = await verifyChangedFiles(directory, worktree).then(
+      () => true,
+      () => false,
+    );
+    if (!(error instanceof Error) && untouched)
       await requireStashIndex(git, directory, oid)
         .then((entry) => dropEntry(git, directory, entry))
         .catch(() => undefined);
@@ -116,9 +129,8 @@ function selectedFiles(
   files: readonly ChangedFile[],
   paths: readonly string[],
 ) {
-  const selected = paths.map((path) =>
-    files.find((file) => file.path === path),
-  );
+  const byPath = new Map(files.map((file) => [file.path, file]));
+  const selected = paths.map((path) => byPath.get(path));
   if (selected.some((file) => file === undefined))
     throw changesFailed(
       "Stale",
@@ -191,7 +203,7 @@ async function readPatches(
         ),
       ),
       unstaged: "",
-      untracked: "",
+      untracked: [],
     };
   const created = files.filter((file) => file.status === "?");
   return {
@@ -200,12 +212,7 @@ async function readPatches(
       [],
       files.filter((file) => file.status !== "?").map((file) => file.path),
     ),
-    untracked: await createdFilesPatch(
-      git,
-      {},
-      directory,
-      created.map((file) => file.path),
-    ),
+    untracked: created.map((file) => file.path),
   };
 }
 
@@ -237,6 +244,7 @@ async function buildTree(
   indexFile: string,
   from: string | null,
   patches: readonly string[],
+  added: readonly string[] = [],
 ) {
   await runRepositoryGit(
     git,
@@ -253,9 +261,41 @@ async function buildTree(
     ).catch((error) => {
       throw isGitFailed(error) ? stashRejected("DoesNotFit") : error;
     });
+  if (added.length > 0)
+    await runRepositoryGit(
+      git,
+      directory,
+      ["update-index", "-z", "--add", "--stdin"],
+      { indexFile, input: `${added.join("\0")}\0` },
+    );
   return (
     await runRepositoryGit(git, directory, ["write-tree"], { indexFile })
   ).trim();
+}
+
+async function untrackedTree(
+  git: GitCommandRunner,
+  directory: string,
+  indexFile: string,
+  from: string | null,
+  paths: readonly string[],
+) {
+  if (from !== null) {
+    const stashed = new Set(
+      (
+        await runRepositoryGit(git, directory, [
+          "ls-tree",
+          "-r",
+          "-z",
+          "--name-only",
+          from,
+        ])
+      ).split("\0"),
+    );
+    if (paths.some((path) => stashed.has(path)))
+      throw stashRejected("DoesNotFit");
+  }
+  return buildTree(git, directory, indexFile, from, [], paths);
 }
 
 async function commitStash(
@@ -283,11 +323,12 @@ async function commitStash(
         text,
       ])
     ).trim();
-  const index = await commit(trees.index, `index on ${label}`, [target.base]);
-  const untracked =
+  const [index, untracked] = await Promise.all([
+    commit(trees.index, `index on ${label}`, [target.base]),
     trees.untracked === null
       ? null
-      : await commit(trees.untracked, `untracked files on ${label}`, []);
+      : commit(trees.untracked, `untracked files on ${label}`, []),
+  ]);
   return commit(trees.worktree, message, [
     target.base,
     index,
@@ -300,25 +341,22 @@ async function baseLabel(
   directory: string,
   target: StashSnapshot,
 ) {
-  const branch =
+  const [branch, commit] = await Promise.all([
     target.subject === null
-      ? (
-          await runRepositoryGit(
-            git,
-            directory,
-            ["symbolic-ref", "--short", "--quiet", "HEAD"],
-            { exitCodes: [0, 1] },
-          )
-        ).trim()
-      : (describeStash(target.subject).branch ?? "");
-  const commit = (
-    await runRepositoryGit(git, directory, [
+      ? runRepositoryGit(
+          git,
+          directory,
+          ["symbolic-ref", "--short", "--quiet", "HEAD"],
+          { exitCodes: [0, 1] },
+        ).then((output) => output.trim())
+      : (describeStash(target.subject).branch ?? ""),
+    runRepositoryGit(git, directory, [
       "log",
       "-1",
       "--format=%h %s",
       target.base,
       "--",
-    ])
-  ).trim();
+    ]).then((output) => output.trim()),
+  ]);
   return { branch: branch === "" ? "(no branch)" : branch, commit };
 }

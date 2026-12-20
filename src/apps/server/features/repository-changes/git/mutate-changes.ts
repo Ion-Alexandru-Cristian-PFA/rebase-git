@@ -1,3 +1,5 @@
+import { rm, rmdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { createTwoFilesPatch, diffLines } from "diff";
 import {
   changesFailed,
@@ -11,7 +13,10 @@ import {
   isGitFailed,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
-import { safeChangePath } from "#server/features/repository-changes/git/change-files.ts";
+import {
+  mapConcurrently,
+  safeChangePath,
+} from "#server/features/repository-changes/git/change-files.ts";
 import { readChangeDiff } from "#server/features/repository-changes/git/read-change-diff.ts";
 
 type Verify = () => Promise<void>;
@@ -174,9 +179,8 @@ async function discardFiles(
         return status === "?" || status === "A";
       }),
     );
-    const patch = await createdFilesPatch(git, index, directory, [...created]);
     await verify();
-    await applyChangePatch(git, index, command, patch, true);
+    await removeCreatedFiles(directory, [...created]);
     await pathspecGit(
       git,
       index,
@@ -243,23 +247,19 @@ export const patchOptions = [
   "--dst-prefix=b/",
 ];
 
-export async function createdFilesPatch(
-  git: GitCommandRunner,
-  index: GitCommandOptions,
-  directory: string,
-  paths: readonly string[],
-) {
-  const patches: string[] = [];
-  for (const path of paths)
-    patches.push(
-      await runRepositoryGit(
-        git,
-        directory,
-        ["diff", "--no-index", ...patchOptions, "--", "/dev/null", path],
-        { ...index, exitCodes: [0, 1] },
-      ),
-    );
-  return patches.join("\n");
+function removeCreatedFiles(directory: string, paths: readonly string[]) {
+  return mapConcurrently(paths, async (path) => {
+    if (!(await succeeded(rm(join(directory, path), { force: true })))) return;
+    for (let folder = dirname(path); folder !== "."; folder = dirname(folder))
+      if (!(await succeeded(rmdir(join(directory, folder))))) return;
+  });
+}
+
+function succeeded(operation: Promise<unknown>) {
+  return operation.then(
+    () => true,
+    () => false,
+  );
 }
 
 async function pathspecGit(

@@ -75,8 +75,24 @@ export async function mutateRepositoryChanges(
   git: GitCommandRunner,
   lfs: GitLfs,
 ) {
+  const discarded = await applyChanges(
+    command,
+    git,
+    lfs,
+    command.action === "discard",
+  );
+  const written = await readWritten(git, command, command.viewed);
+  return { ...written, discarded } satisfies ChangesMutated;
+}
+
+export function applyChanges(
+  command: MutateChanges,
+  git: GitCommandRunner,
+  lfs: GitLfs,
+  undoable: boolean,
+) {
   const directory = command.worktreePath;
-  const discarded = await withChangeIndex(git, directory, async (indexFile) => {
+  return withChangeIndex(git, directory, async (indexFile) => {
     const current = await verifyChanges(git, command);
     const unchanged = () => verifyChangedFiles(directory, current.files);
     const { touched, apply } = await planChanges(
@@ -87,9 +103,9 @@ export async function mutateRepositoryChanges(
       unchanged,
       await lfs.installed(),
     );
-    if (command.action !== "discard") {
+    if (!undoable) {
       await apply();
-      await unchanged();
+      if (command.action !== "discard") await unchanged();
       return null;
     }
     const capture = () =>
@@ -101,8 +117,6 @@ export async function mutateRepositoryChanges(
     await apply();
     return { before, after: await capture() };
   });
-  const written = await readWritten(git, command, command.viewed);
-  return { ...written, discarded } satisfies ChangesMutated;
 }
 
 export async function undoRepositoryDiscard(
@@ -257,7 +271,7 @@ async function verifyChanges(
   return current;
 }
 
-async function verifyChangedFiles(
+export async function verifyChangedFiles(
   directory: string,
   files: {
     readonly paths: readonly string[];

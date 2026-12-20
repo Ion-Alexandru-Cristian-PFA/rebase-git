@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import type { ChangeSection } from "#contracts/repository-changes/repository-changes.contract.ts";
-import { createLocalGitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
+import {
+  createLocalGitCommandRunner,
+  type GitCommandRunner,
+} from "#server/adapters/local-git/git-commands.ts";
 import { readRepositoryChanges } from "#server/features/repository-changes/repository-changes.ts";
 import { createGitLfs } from "#server/features/repository-lfs/git-lfs.ts";
 import {
@@ -14,6 +17,7 @@ import {
 import { saveStash } from "#server/features/repository-stashes/save-stash.ts";
 import { listStashes } from "#server/features/repository-stashes/stash-entries.ts";
 import { createRepository, git } from "#tests-support/git.ts";
+import { interruptGit } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 
 const repositoryId = "00000000-0000-4000-8000-000000000001";
@@ -204,24 +208,47 @@ describe("repository stashes", () => {
     );
   });
 
-  it("refuses changes that overlap the target stash and leaves everything in place", async () => {
+  it("keeps the stash when the discard fails after removing files", async () => {
     const worktreePath = await fixture();
     await edit(worktreePath, "a.txt", lines("one", "two stashed", "three"));
-    await git(worktreePath, "stash", "push", "-m", "Target");
-    const target = await stashOid(worktreePath, "Target");
-    await edit(worktreePath, "a.txt", lines("one", "two again", "three"));
-
+    await edit(worktreePath, "notes.md", "notes\n");
     await expect(
-      save(worktreePath, "unstaged", ["a.txt"], { into: target }),
-    ).rejects.toMatchObject({
-      _tag: "StashRejected",
-      reason: "DoesNotFit",
-    });
-    await expect(names(worktreePath)).resolves.toEqual(["Target"]);
-    await expect(git(worktreePath, "diff", "--name-only")).resolves.toBe(
-      "a.txt",
+      save(worktreePath, "unstaged", ["a.txt", "notes.md"], {
+        git: interruptGit("restore", false)(runner),
+      }),
+    ).rejects.toMatchObject({ _tag: "GitFailed" });
+    await expect(names(worktreePath)).resolves.toEqual(["WIP on main"]);
+    await git(worktreePath, "checkout", "--", "a.txt");
+    await git(worktreePath, "stash", "pop", "--quiet");
+    await expect(git(worktreePath, "status", "--porcelain")).resolves.toBe(
+      ["M a.txt", "?? notes.md"].join("\n"),
     );
   });
+
+  it.each([
+    { kind: "tracked", path: "a.txt", status: "M a.txt" },
+    { kind: "untracked", path: "notes.md", status: "?? notes.md" },
+  ])(
+    "refuses $kind changes that overlap the target stash and leaves everything in place",
+    async ({ path, status }) => {
+      const worktreePath = await fixture();
+      await edit(worktreePath, path, lines("one", "two stashed", "three"));
+      await git(worktreePath, "stash", "push", "-u", "-m", "Target");
+      const target = await stashOid(worktreePath, "Target");
+      await edit(worktreePath, path, lines("one", "two again", "three"));
+
+      await expect(
+        save(worktreePath, "unstaged", [path], { into: target }),
+      ).rejects.toMatchObject({
+        _tag: "StashRejected",
+        reason: "DoesNotFit",
+      });
+      await expect(names(worktreePath)).resolves.toEqual(["Target"]);
+      await expect(git(worktreePath, "status", "--porcelain")).resolves.toBe(
+        status,
+      );
+    },
+  );
 });
 
 async function fixture() {
@@ -249,13 +276,18 @@ async function save(
   {
     into = null,
     name,
-  }: { readonly into?: string | null; readonly name?: string } = {},
+    git = runner,
+  }: {
+    readonly into?: string | null;
+    readonly name?: string;
+    readonly git?: GitCommandRunner;
+  } = {},
 ) {
   const { revision } = await readRepositoryChanges(
     { repositoryId, worktreePath, amend: false },
     runner,
   );
-  return saveStash(runner, createGitLfs(runner), {
+  return saveStash(git, createGitLfs(runner), {
     repositoryId,
     worktreePath,
     revision,
