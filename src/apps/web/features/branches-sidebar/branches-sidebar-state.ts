@@ -167,7 +167,9 @@ export function buildBranchesSidebarRows(
               },
             }),
       }));
-  const listedStashes = stashes.list.filter((stash) => matches(stash.name));
+  const listedStashes = searching
+    ? stashes.list.filter((stash) => matches(stash.name))
+    : stashes.list;
   const sections: readonly SectionDraft[] = [
     {
       ...listed(

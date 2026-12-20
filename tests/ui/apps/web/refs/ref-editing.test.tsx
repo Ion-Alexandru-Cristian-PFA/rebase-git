@@ -186,6 +186,7 @@ describe("ref editing", () => {
     await expect
       .element(tree.getByRole("treeitem", { name: "feature/spike" }))
       .not.toBeInTheDocument();
+    await expect.element(tree).toHaveFocus();
     expect(environment.requested).toHaveBeenLastCalledWith("rename", {
       ...scope,
       expectedTarget: spike,
