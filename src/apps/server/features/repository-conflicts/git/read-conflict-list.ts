@@ -9,7 +9,7 @@ import {
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import {
-  readConflictSnapshots,
+  readConflictFiles,
   readUnmergedEntries,
 } from "#server/features/repository-conflicts/git/conflict-files.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
@@ -24,10 +24,9 @@ export async function readConflictList(
     readUnmergedEntries(git, directory),
     readConflictSides(git, directory, operation),
   ]);
-  const snapshots = await readConflictSnapshots(git, directory, unmerged);
   return {
     sides,
-    files: snapshots.map((snapshot) => snapshot.file),
+    files: await readConflictFiles(git, directory, unmerged),
   } satisfies ConflictList;
 }
 

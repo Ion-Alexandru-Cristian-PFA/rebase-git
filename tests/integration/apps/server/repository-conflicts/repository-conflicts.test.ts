@@ -128,14 +128,18 @@ describe("repository conflicts", () => {
   it("reads only the conflict blocks of a working file, however large", async () => {
     const f = await fixture();
     const original = await f.content("two.txt");
-    const filler = "unchanged line\n".repeat(20_000);
+    const fillerLines = 300_000;
+    const filler = "unchanged line\n".repeat(fillerLines);
     await writeFile(join(f.directory, "two.txt"), `${filler}${original}`);
 
     const document = await f.document("two.txt");
     const added = await f.document("added.txt");
 
+    expect(await f.file("two.txt")).toEqual(document.file);
     expect(document.file.openRegions).toBe(2);
-    expect(document.excerpts.map(({ line }) => line)).toEqual([19_999]);
+    expect(document.excerpts.map(({ line }) => line)).toEqual([
+      fillerLines - 1,
+    ]);
     expect(document.excerpts[0]?.text).toBe(
       `unchanged line\nunchanged line\n${original}`,
     );

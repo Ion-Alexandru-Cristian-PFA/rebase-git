@@ -1,6 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import {
   conflictExcerpts,
+  conflictRegions,
   conflictText,
 } from "#server/features/repository-conflicts/git/conflict-text.ts";
 
@@ -62,4 +63,27 @@ it("sends each block with three lines around it and joins blocks whose context t
       text: `${[...numbered(30, 3), ...block("c"), "last"].join("\n")}\n`,
     },
   ]);
+});
+
+it("counts the same blocks when the file arrives in chunks that split lines and markers", async () => {
+  const content = Buffer.from(
+    `${["ä", ...block("a"), "<<<<<<<", "x", "=======", "y", ">>>>>>>"].join("\r\n")}`,
+  );
+  async function* chunks(size: number, bytes = content) {
+    for (let at = 0; at < bytes.length; at += size)
+      yield bytes.subarray(at, at + size);
+  }
+
+  const counts = await Promise.all(
+    [1, 3, 7, 64].map((size) => conflictRegions(chunks(size), 7)),
+  );
+
+  expect(conflictText(content, 7).blocks).toHaveLength(2);
+  expect(counts).toEqual([2, 2, 2, 2]);
+  await expect(
+    conflictRegions(chunks(1, Buffer.from([0x61, 0x00])), 7),
+  ).resolves.toBeNull();
+  await expect(
+    conflictRegions(chunks(1, Buffer.from([0x61, 0xc3])), 7),
+  ).resolves.toBeNull();
 });
