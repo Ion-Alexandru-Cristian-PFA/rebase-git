@@ -3,6 +3,7 @@ import { type KeyboardEvent, useId } from "react";
 import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
 import { useWorktreeOperation } from "#web/features/operation-recovery/use-operation.ts";
+import { useDraftText } from "#web/features/working-changes/hooks/use-commit-draft.ts";
 import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 
@@ -13,7 +14,6 @@ type CommitEditorView = Pick<
   WorkingChangesView,
   | "changes"
   | "draft"
-  | "editDraft"
   | "amend"
   | "toggleAmend"
   | "busy"
@@ -29,7 +29,8 @@ export function CommitEditor({
   readonly view: CommitEditorView;
   readonly writable: boolean;
 }) {
-  const { draft, busy, loading, amend, changes } = view;
+  const { busy, loading, amend, changes } = view;
+  const [draft, editDraft] = useDraftText(view.draft);
   const recovery = useWorktreeOperation(usePanelFeature()?.scope);
   const operation = recovery?.operation;
   const editStop = operation?.kind === "rebase" && operation.phase === "edit";
@@ -80,7 +81,7 @@ export function CommitEditor({
           maxLength={2000}
           onKeyDown={onFieldKeyDown}
           onChange={(event) =>
-            view.editDraft({ ...draft, subject: event.target.value })
+            editDraft({ ...draft, subject: event.target.value })
           }
         />
         <span
@@ -115,7 +116,7 @@ export function CommitEditor({
         maxLength={28000}
         onKeyDown={onFieldKeyDown}
         onChange={(event) =>
-          view.editDraft({ ...draft, description: event.target.value })
+          editDraft({ ...draft, description: event.target.value })
         }
       />
       <label className="flex items-center gap-2 py-1 text-control text-muted-foreground has-disabled:opacity-50">
