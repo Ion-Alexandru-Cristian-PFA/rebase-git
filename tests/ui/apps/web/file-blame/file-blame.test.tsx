@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
+import { AuthorAvatarsApi } from "#contracts/author-avatars/author-avatars.contract.ts";
 import {
   CommitInspectionApi,
   type InspectCommitDiff,
@@ -166,5 +167,115 @@ describe("file blame", () => {
     await expect
       .poll(() => blames.mock.calls.at(-1)?.[0])
       .toMatchObject({ path: "lib/app.ts", revision: added.oid });
+  });
+
+  it("renders only visible blame rows and keeps keyboard navigation across them", async () => {
+    const rangeCount = 60;
+    const linesPerRange = 10;
+    const text = Array.from(
+      { length: rangeCount * linesPerRange },
+      (_, index) => `const line${index + 1} = ${index + 1};`,
+    ).join("\n");
+    const commits = Array.from({ length: rangeCount }, (_, index) =>
+      blameCommit({
+        oid: `${index.toString(16).padStart(40, "0")}`,
+        subject: `Change range ${index + 1}`,
+        author: `Author ${index + 1}`,
+        email: `author-${index + 1}@example.test`,
+      }),
+    );
+    const ranges = commits.map((commit, index) => ({
+      start: index * linesPerRange + 1,
+      count: linesPerRange,
+      oid: commit.oid,
+      originalLine: index * linesPerRange + 1,
+    }));
+    const avatarEmails: string[] = [];
+    const requests = fakeRequests(
+      respond(FileBlameApi.read, () => fileBlame({ text, ranges, commits })),
+      respond(CommitInspectionApi.inspect, (command) =>
+        commitInspection({
+          oid: command.oid,
+          files: [changedFile("src/large.ts")],
+        }),
+      ),
+      respond(CommitInspectionApi.inspectDiff, (command) =>
+        changeDiff(command.path),
+      ),
+      respond(AuthorAvatarsApi.read, (request) => {
+        avatarEmails.push(request.email);
+        return null;
+      }),
+      respond(RepositoryRefsApi.read, () =>
+        repositoryRefs({ worktrees: [worktree(mainPath, "main")] }),
+      ),
+    );
+    const panelScope = workspacePanelScope();
+    saveWorkspacePanel(panelScope, {
+      tabs: ["commit"],
+      active: "commit",
+      open: true,
+      inputs: { commit: historyOid(0) },
+    });
+    const screen = await render(
+      <div
+        className="dark text-foreground"
+        style={{ width: 1200, height: 480 }}
+      >
+        <TestWorkspacePanel scope={panelScope}>
+          <Workspace />
+        </TestWorkspacePanel>
+      </div>,
+      { environment: { requests } },
+    );
+
+    await screen
+      .getByRole("button", { name: "src/large.ts", exact: true })
+      .click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Blame" }).click();
+
+    const listbox = screen.getByRole("listbox", { name: "Blamed lines" });
+    await expect
+      .element(screen.getByRole("option", { name: /Change range 1\b/ }))
+      .toBeVisible();
+    await expect
+      .poll(
+        () =>
+          listbox
+            .element()
+            .querySelector("diffs-container")
+            ?.shadowRoot?.querySelectorAll("[data-line]").length ?? 0,
+      )
+      .toBeGreaterThan(0);
+
+    const renderedLines =
+      listbox
+        .element()
+        .querySelector("diffs-container")
+        ?.shadowRoot?.querySelectorAll("[data-line]").length ?? 0;
+    expect(renderedLines).toBeLessThan(rangeCount * linesPerRange);
+    expect(screen.getByRole("option").elements().length).toBeLessThan(
+      rangeCount,
+    );
+    expect(avatarEmails).not.toContain(`author-${rangeCount}@example.test`);
+
+    await screen.getByRole("option", { name: /Change range 2\b/ }).click();
+    await userEvent.keyboard("{End}");
+    const lastOption = screen.getByRole("option", {
+      name: new RegExp(`Change range ${rangeCount}\\b`),
+    });
+    await expect.element(lastOption).toHaveAttribute("aria-selected", "true");
+    await expect.element(lastOption).toBeInViewport();
+    await expect
+      .poll(() => avatarEmails)
+      .toContain(`author-${rangeCount}@example.test`);
+    await userEvent.keyboard("{ArrowUp}");
+    await expect
+      .element(
+        screen.getByRole("option", {
+          name: new RegExp(`Change range ${rangeCount - 1}\\b`),
+        }),
+      )
+      .toHaveAttribute("aria-selected", "true");
   });
 });

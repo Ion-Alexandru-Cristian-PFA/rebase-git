@@ -5,7 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   DiffContent,
-  revealRange,
+  type RevealRange,
 } from "#web/features/file-diff/diff-content.tsx";
 import { DiffDisplayControls } from "#web/features/file-diff/diff-display-controls.tsx";
 import {
@@ -90,13 +90,11 @@ export default function ChangeDiffViewer({
   const [selected, setSelected] = useState<SelectedLineRange | null>(() =>
     current === null ? null : (hunks[current]?.range ?? null),
   );
-  const container = useRef<HTMLElement | null>(null);
+  const revealRange = useRef<RevealRange>(undefined);
   const region = useRef<HTMLElement>(null);
   const pendingReveal = useRef(selected);
   const reveal = (range: SelectedLineRange) => {
-    pendingReveal.current = revealRange(container.current, range)
-      ? null
-      : range;
+    pendingReveal.current = revealRange.current?.(range) ? null : range;
   };
   const selectHunk = (index: number) => {
     const range = hunks[index]?.range;
@@ -250,8 +248,8 @@ export default function ChangeDiffViewer({
           {...(lineActions
             ? { selection: { range: selected, onChange: selectLines } }
             : {})}
-          onRender={(rendered) => {
-            container.current = rendered;
+          onRender={(revealIn) => {
+            revealRange.current = revealIn;
             if (pendingReveal.current) reveal(pendingReveal.current);
           }}
         />

@@ -1,5 +1,13 @@
 import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
-import { type KeyboardEvent, type MouseEvent, useMemo, useState } from "react";
+import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ReflogEntry } from "#contracts/repository-reflog/repository-reflog.contract.ts";
 import {
   type Action,
@@ -14,22 +22,17 @@ import {
   isContextMenuKey,
   openContextMenuAt,
 } from "#web/components/ui/context-menu.tsx";
+import {
+  dayHeadings,
+  type ReflogRow,
+  reflogRows,
+  timeLabel,
+} from "#web/features/reflog/reflog-rows.ts";
 import { useNow } from "#web/lib/age-label.ts";
 import { listKeyIndex } from "#web/lib/list-key-index.ts";
 
-export interface ReflogRow {
-  readonly id: string;
-  readonly oid: string;
-  readonly action: string;
-  readonly description: string;
-  readonly subject: string;
-  readonly range: string;
-  readonly recordedAt: number;
-  readonly orphaned: boolean;
-  readonly nested: boolean;
-  readonly group?: { readonly expanded: boolean };
-}
-
+const rowHeight = 28;
+const headingHeight = 30;
 export function ReflogList({
   entries,
   status,
@@ -45,10 +48,25 @@ export function ReflogList({
 }) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [activeId, setActiveId] = useState<string>();
+  const viewport = useRef<HTMLDivElement>(null);
   const rows = useMemo(
     () => (entries === undefined ? [] : reflogRows(entries, expanded)),
     [entries, expanded],
   );
+  const now = useNow();
+  const headings = useMemo(() => dayHeadings(rows, now), [rows, now]);
+  const rowKey = useCallback(
+    (index: number) => rows[index]?.id ?? index,
+    [rows],
+  );
+  const virtual = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => viewport.current,
+    getItemKey: rowKey,
+    estimateSize: (index) =>
+      headings[index] === undefined ? rowHeight : rowHeight + headingHeight,
+    overscan: 8,
+  });
   const active = rows.find((row) => row.id === activeId) ?? rows[0];
 
   const toggleGroup = (row: ReflogRow, open: boolean) => {
@@ -65,9 +83,7 @@ export function ReflogList({
     const row = rows[index];
     if (row === undefined) return;
     setActiveId(row.id);
-    document
-      .getElementById(rowElementId(row.id))
-      ?.scrollIntoView({ block: "nearest" });
+    virtual.scrollToIndex(index);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -83,6 +99,7 @@ export function ReflogList({
   };
 
   const selectRow = (event: MouseEvent<HTMLElement>) => {
+    event.currentTarget.focus({ preventScroll: true });
     const id = (event.target as Element)
       .closest("[data-row-id]")
       ?.getAttribute("data-row-id");
@@ -98,6 +115,7 @@ export function ReflogList({
       <ContextMenuTrigger
         render={
           <div
+            ref={viewport}
             aria-activedescendant={
               active === undefined ? undefined : rowElementId(active.id)
             }
@@ -113,6 +131,8 @@ export function ReflogList({
             tabIndex={0}
           >
             <ReflogRows
+              virtual={virtual}
+              headings={headings}
               activeId={active?.id}
               onToggle={toggleGroup}
               rows={rows}
@@ -136,17 +156,20 @@ export function ReflogList({
 }
 
 function ReflogRows({
+  virtual,
+  headings,
   rows,
   activeId,
   status,
   onToggle,
 }: {
+  readonly virtual: Virtualizer<HTMLDivElement, Element>;
+  readonly headings: readonly (string | undefined)[];
   readonly rows: readonly ReflogRow[];
   readonly activeId: string | undefined;
   readonly status: "pending" | "error" | "success";
   readonly onToggle: (row: ReflogRow, open: boolean) => void;
 }) {
-  const now = useNow();
   if (rows.length === 0)
     return (
       <div className="px-4 py-6 text-muted-foreground">
@@ -157,44 +180,53 @@ function ReflogRows({
         )}
       </div>
     );
-  const headings = dayHeadings(rows, now);
-  return rows.map((row, index) => {
-    const heading = headings[index];
-    return (
-      <div key={row.id}>
-        {heading === undefined ? null : (
-          <p
-            aria-hidden="true"
-            className="px-3 pt-2.5 pb-1 text-badge font-semibold tracking-wide text-muted-foreground uppercase"
+  return (
+    <div className="relative" style={{ height: virtual.getTotalSize() }}>
+      {virtual.getVirtualItems().map((item) => {
+        const row = rows[item.index];
+        if (row === undefined) return null;
+        const heading = headings[item.index];
+        return (
+          <div
+            key={item.key}
+            className="absolute inset-x-0 top-0"
+            style={{ transform: `translateY(${item.start}px)` }}
           >
-            {heading}
-          </p>
-        )}
-        <div
-          aria-expanded={row.group?.expanded}
-          aria-level={row.nested ? 2 : 1}
-          aria-selected={row.id === activeId}
-          className={`grid h-7 cursor-default grid-cols-[14px_4.25rem_minmax(0,1fr)_auto_2.5rem] items-center gap-2 pr-3 whitespace-nowrap select-none aria-selected:bg-primary/12 ${row.nested ? "pl-8 text-muted-foreground" : "pl-3"}`}
-          data-row-id={row.id}
-          id={rowElementId(row.id)}
-          role="treeitem"
-          tabIndex={-1}
-        >
-          <RowMarker onToggle={onToggle} row={row} />
-          <span className="font-mono text-meta text-muted-foreground">
-            {row.action}
-          </span>
-          <span className="truncate">{row.description}</span>
-          <span className="text-right font-mono text-meta text-muted-foreground">
-            {row.range}
-          </span>
-          <span className="text-right text-meta text-muted-foreground">
-            {row.nested ? "" : timeLabel(row.recordedAt)}
-          </span>
-        </div>
-      </div>
-    );
-  });
+            {heading === undefined ? null : (
+              <p
+                aria-hidden="true"
+                className="flex h-7.5 items-end px-3 pb-1 text-badge font-semibold tracking-wide text-muted-foreground uppercase"
+              >
+                {heading}
+              </p>
+            )}
+            <div
+              aria-expanded={row.group?.expanded}
+              aria-level={row.nested ? 2 : 1}
+              aria-selected={row.id === activeId}
+              className={`grid h-7 cursor-default grid-cols-[14px_4.25rem_minmax(0,1fr)_auto_2.5rem] items-center gap-2 pr-3 whitespace-nowrap select-none aria-selected:bg-primary/12 ${row.nested ? "pl-8 text-muted-foreground" : "pl-3"}`}
+              data-row-id={row.id}
+              id={rowElementId(row.id)}
+              role="treeitem"
+              tabIndex={-1}
+            >
+              <RowMarker onToggle={onToggle} row={row} />
+              <span className="font-mono text-meta text-muted-foreground">
+                {row.action}
+              </span>
+              <span className="truncate">{row.description}</span>
+              <span className="text-right font-mono text-meta text-muted-foreground">
+                {row.range}
+              </span>
+              <span className="text-right text-meta text-muted-foreground">
+                {row.nested ? "" : timeLabel(row.recordedAt)}
+              </span>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 function RowMarker({
@@ -235,83 +267,6 @@ function RowMarker({
   );
 }
 
-function reflogRows(
-  entries: readonly ReflogEntry[],
-  expanded: ReadonlySet<string>,
-): ReflogRow[] {
-  return entries.flatMap((entry, index) => {
-    const id = `${entries.length - index}`;
-    const open = expanded.has(id);
-    const row: ReflogRow = {
-      id,
-      oid: entry.oid,
-      action: entry.action,
-      description: entry.description,
-      subject: entry.subject,
-      range:
-        entry.previousOid === null ||
-        entry.action === "commit" ||
-        entry.action === "switch"
-          ? short(entry.oid)
-          : `${short(entry.previousOid)} → ${short(entry.oid)}`,
-      recordedAt: entry.recordedAt,
-      orphaned: entry.orphaned,
-      nested: false,
-      ...(entry.steps.length === 0 ? {} : { group: { expanded: open } }),
-    };
-    if (!open) return [row];
-    return [
-      row,
-      ...entry.steps.map(
-        (step, stepIndex): ReflogRow => ({
-          id: `${id}.${stepIndex}`,
-          oid: step.oid,
-          action: step.label,
-          description: step.description,
-          subject: step.description,
-          range: short(step.oid),
-          recordedAt: entry.recordedAt,
-          orphaned: false,
-          nested: true,
-        }),
-      ),
-    ];
-  });
-}
-
 function rowElementId(id: string) {
   return `reflog-row-${id.replace(".", "-")}`;
-}
-
-export function short(oid: string | null) {
-  return oid === null ? "unknown" : oid.slice(0, 7);
-}
-
-function dayLabel(seconds: number, now: number) {
-  const date = new Date(seconds * 1_000);
-  const today = new Date(now);
-  if (date.toDateString() === today.toDateString()) return "Today";
-  return date.toLocaleDateString(undefined, {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    ...(date.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }),
-  });
-}
-
-function timeLabel(seconds: number) {
-  return new Date(seconds * 1_000).toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-function dayHeadings(rows: readonly ReflogRow[], now: number) {
-  let day: string | undefined;
-  return rows.map((row) => {
-    const rowDay = row.nested ? day : dayLabel(row.recordedAt, now);
-    const heading = rowDay !== day ? rowDay : undefined;
-    day = rowDay;
-    return heading;
-  });
 }

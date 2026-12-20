@@ -1,10 +1,14 @@
-import { useRef, useState } from "react";
+import { useVirtualizer, Virtualizer } from "@pierre/diffs/react";
+import { useEffect, useRef, useState } from "react";
 import type {
   ChangedFile,
   ChangeSection,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { FileIcon } from "#web/components/ui/file-icon.tsx";
-import { DiffContent } from "#web/features/file-diff/diff-content.tsx";
+import {
+  DiffContent,
+  diffVirtualizerConfig,
+} from "#web/features/file-diff/diff-content.tsx";
 import { DiffDisplayControls } from "#web/features/file-diff/diff-display-controls.tsx";
 import { createChangeDiffModel } from "#web/features/file-diff/diff-model.ts";
 import { LineCounts } from "#web/features/file-diff/file-row-name.tsx";
@@ -28,7 +32,6 @@ export default function FolderDiff({
   readonly folder: FolderSelection;
 }) {
   const region = useRef<HTMLElement>(null);
-  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const files = (view.changes?.[folder.section] ?? []).filter((file) =>
     inFolder(folder.folder, file.path),
   );
@@ -44,19 +47,19 @@ export default function FolderDiff({
         onPreferences={view.choosePreferences}
         region={region}
       />
-      <div ref={setScroller} className="min-h-0 flex-1 overflow-auto">
-        {scroller === null
-          ? null
-          : files.map((file) => (
-              <FolderFile
-                key={file.path}
-                view={view}
-                section={folder.section}
-                file={file}
-                scroller={scroller}
-              />
-            ))}
-      </div>
+      <Virtualizer
+        className="min-h-0 flex-1 overflow-auto"
+        config={diffVirtualizerConfig}
+      >
+        {files.map((file) => (
+          <FolderFile
+            key={file.path}
+            view={view}
+            section={folder.section}
+            file={file}
+          />
+        ))}
+      </Virtualizer>
     </section>
   );
 }
@@ -65,13 +68,13 @@ function FolderFile({
   view,
   section,
   file,
-  scroller,
 }: {
   readonly view: FolderView;
   readonly section: ChangeSection;
   readonly file: ChangedFile;
-  readonly scroller: HTMLElement;
 }) {
+  const virtualizer = useVirtualizer();
+  const article = useRef<HTMLElement>(null);
   const [near, setNear] = useState(false);
   const diff = useChangeDiff(
     view.scope,
@@ -80,16 +83,19 @@ function FolderFile({
     view.active,
     true,
   );
-  const observe = (node: HTMLElement) => {
+  useEffect(() => {
+    const root = virtualizer?.getRoot();
+    if (near || article.current === null || !(root instanceof HTMLElement))
+      return;
     const observer = new IntersectionObserver(
       (records) => {
         if (records.some((record) => record.isIntersecting)) setNear(true);
       },
-      { root: scroller, rootMargin: "50% 0px" },
+      { root, rootMargin: "50% 0px" },
     );
-    observer.observe(node);
+    observer.observe(article.current);
     return () => observer.disconnect();
-  };
+  }, [near, virtualizer]);
   const { metadata } = createChangeDiffModel(
     diff.value ?? null,
     file.previousPath,
@@ -97,7 +103,7 @@ function FolderFile({
   return (
     <article
       aria-label={file.path}
-      ref={near ? undefined : observe}
+      ref={article}
       className="border-border border-b"
     >
       {diff.value === undefined ? (

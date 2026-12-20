@@ -1,5 +1,10 @@
-import type { SelectedLineRange } from "@pierre/diffs";
-import { FileDiff } from "@pierre/diffs/react";
+import {
+  type FileDiff as FileDiffInstance,
+  type SelectedLineRange,
+  VirtualizedFileDiff,
+  type Virtualizer as VirtualizerInstance,
+} from "@pierre/diffs";
+import { FileDiff, useVirtualizer, Virtualizer } from "@pierre/diffs/react";
 import { IconFileDiff } from "@tabler/icons-react";
 import { type CSSProperties, useRef } from "react";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
@@ -13,19 +18,19 @@ export const diffThemes = { dark: "pierre-dark", light: "pierre-light" };
 export const diffSurfaceCSS =
   ":host { --diffs-bg: var(--repository); background-color: var(--repository); }";
 
-export function DiffContent({
-  diff,
-  metadata,
-  preferences,
-  expandContext,
-  loadWhole,
-  selection,
-  focus,
-  onRender,
-}: {
+export const diffVirtualizerConfig = {
+  overscrollSize: 600,
+  intersectionObserverMargin: 1200,
+};
+
+export type RevealRange = (range: SelectedLineRange) => boolean;
+
+type Metadata = ReturnType<typeof createChangeDiffModel>["metadata"];
+
+interface DiffContentProps {
   readonly focus?: { readonly start: number; readonly end: number } | undefined;
   readonly diff: ChangeDiff;
-  readonly metadata: ReturnType<typeof createChangeDiffModel>["metadata"];
+  readonly metadata: Metadata;
   readonly preferences: DiffPreferences;
   readonly expandContext: boolean;
   readonly loadWhole?: (() => Promise<ChangeDiff>) | undefined;
@@ -33,57 +38,23 @@ export function DiffContent({
     readonly range: SelectedLineRange | null;
     readonly onChange: (range: SelectedLineRange | null) => void;
   };
-  readonly onRender?: (container: HTMLElement) => void;
-}) {
-  const theme = useTheme();
-  const revealed = useRef<object>(undefined);
-  const focused =
-    focus === undefined ? null : { ...focus, side: "additions" as const };
-  const rendered = (container: HTMLElement) => {
-    if (
-      focused !== null &&
-      revealed.current !== focus &&
-      revealRange(container, focused)
-    )
-      revealed.current = focus;
-    onRender?.(container);
-  };
+  readonly onRender?: (reveal: RevealRange) => void;
+}
+
+export function DiffContent(props: DiffContentProps) {
+  const { diff, metadata } = props;
+  const outer = useVirtualizer();
   return metadata ? (
-    <div className="min-h-0 flex-1 overflow-auto">
-      <FileDiff
-        style={
-          {
-            "--diffs-font-family": "var(--font-mono)",
-            "--diffs-font-size": "var(--text-meta)",
-            "--diffs-line-height": "20px",
-          } as CSSProperties
-        }
-        fileDiff={metadata}
-        selectedLines={selection?.range ?? focused}
-        options={{
-          theme: diffThemes,
-          themeType: theme,
-          unsafeCSS: diffSurfaceCSS,
-          diffStyle: preferences.split ? "split" : "unified",
-          overflow: preferences.wrap ? "wrap" : "scroll",
-          expandUnchanged: expandContext && !metadata.isPartial,
-          expansionLineCount: 10,
-          ...(loadWhole === undefined
-            ? {}
-            : {
-                loadDiffFiles: async () =>
-                  wholeFiles(diff.revision, await loadWhole()),
-              }),
-          enableLineSelection: selection !== undefined,
-          ...(selection === undefined
-            ? {}
-            : { onLineSelectionEnd: selection.onChange }),
-          onPostRender: (container, _instance, phase) => {
-            if (phase !== "unmount") rendered(container);
-          },
-        }}
-      />
-    </div>
+    outer === undefined ? (
+      <Virtualizer
+        className="min-h-0 flex-1 overflow-auto"
+        config={diffVirtualizerConfig}
+      >
+        <DiffFile {...props} metadata={metadata} />
+      </Virtualizer>
+    ) : (
+      <DiffFile {...props} metadata={metadata} />
+    )
   ) : diff.kind === "missing" ? (
     <NotDownloaded
       path={diff.path}
@@ -133,21 +104,113 @@ export function DiffContent({
   );
 }
 
-export function revealRange(
-  container: HTMLElement | null,
+function DiffFile({
+  diff,
+  metadata,
+  preferences,
+  expandContext,
+  loadWhole,
+  selection,
+  focus,
+  onRender,
+}: DiffContentProps & { readonly metadata: NonNullable<Metadata> }) {
+  const theme = useTheme();
+  const virtualizer = useVirtualizer();
+  const revealed = useRef<object>(undefined);
+  const focused =
+    focus === undefined ? null : { ...focus, side: "additions" as const };
+  return (
+    <FileDiff
+      className="min-h-px"
+      style={
+        {
+          "--diffs-font-family": "var(--font-mono)",
+          "--diffs-font-size": "var(--text-meta)",
+          "--diffs-line-height": "20px",
+        } as CSSProperties
+      }
+      fileDiff={metadata}
+      selectedLines={selection?.range ?? focused}
+      options={{
+        theme: diffThemes,
+        themeType: theme,
+        unsafeCSS: diffSurfaceCSS,
+        diffStyle: preferences.split ? "split" : "unified",
+        overflow: preferences.wrap ? "wrap" : "scroll",
+        expandUnchanged: expandContext && !metadata.isPartial,
+        expansionLineCount: 10,
+        ...(loadWhole === undefined
+          ? {}
+          : {
+              loadDiffFiles: async () =>
+                wholeFiles(diff.revision, await loadWhole()),
+            }),
+        enableLineSelection: selection !== undefined,
+        ...(selection === undefined
+          ? {}
+          : { onLineSelectionEnd: selection.onChange }),
+        onPostRender: (container, instance, phase) => {
+          if (phase === "unmount") return;
+          const reveal = (range: SelectedLineRange) =>
+            revealRange(container, instance, virtualizer, range);
+          queueMicrotask(() => {
+            if (
+              focused !== null &&
+              revealed.current !== focus &&
+              reveal(focused)
+            )
+              revealed.current = focus;
+            onRender?.(reveal);
+          });
+        },
+      }}
+    />
+  );
+}
+
+function revealRange(
+  container: HTMLElement,
+  instance: FileDiffInstance<undefined>,
+  virtualizer: VirtualizerInstance | undefined,
   range: SelectedLineRange,
 ) {
   const row = (line: number, side: SelectedLineRange["side"]) =>
-    container?.shadowRoot?.querySelector(
+    container.shadowRoot?.querySelector(
       `[data-line="${line}"][data-line-type="${side === "deletions" ? "change-deletion" : "change-addition"}"]`,
     );
-  const first = row(range.start, range.side);
-  if (!first) return false;
-  row(range.end, range.endSide ?? range.side)?.scrollIntoView({
-    block: "nearest",
+  const first =
+    row(range.start, range.side) ??
+    (range.side === "deletions"
+      ? null
+      : container.shadowRoot?.querySelector(
+          `:is([data-additions], [data-unified]) [data-line="${range.start}"][data-line-type^="context"]`,
+        ));
+  if (first) {
+    row(range.end, range.endSide ?? range.side)?.scrollIntoView({
+      block: "nearest",
+    });
+    first.scrollIntoView({ block: "nearest" });
+    return true;
+  }
+  const root = virtualizer?.getRoot();
+  const position =
+    instance instanceof VirtualizedFileDiff
+      ? instance.getLinePosition(range.start, range.side)
+      : undefined;
+  if (
+    virtualizer === undefined ||
+    position === undefined ||
+    !(root instanceof HTMLElement) ||
+    root.clientHeight === 0
+  )
+    return false;
+  virtualizer.scrollTo({
+    top:
+      virtualizer.getOffsetInScrollContainer(container) +
+      position.top -
+      root.clientHeight / 3,
   });
-  first.scrollIntoView({ block: "nearest" });
-  return true;
+  return false;
 }
 
 function wholeFiles(

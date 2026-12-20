@@ -84,6 +84,53 @@ describe("reflog panel", () => {
       .element(screen.getByText("The commit is not in the cached history."))
       .toBeVisible();
   });
+
+  it("renders only visible reflog rows and keeps keyboard navigation across them", async () => {
+    const count = 400;
+    const baseTime = Math.floor(Date.now() / 1_000);
+    const entries = Array.from({ length: count }, (_, index) =>
+      reflogEntry({
+        description: `Entry ${index + 1}`,
+        subject: `Entry ${index + 1}`,
+        oid: `${(index + 1).toString(16).padStart(40, "0")}`,
+        recordedAt: baseTime - index * 3_600,
+      }),
+    );
+    const requests = fakeRequests(
+      idleOperation,
+      respond(RepositoryRefsApi.read, async () =>
+        repositoryRefs({
+          branches: [{ name: "main", target: head, worktreePath: mainPath }],
+          worktrees: [worktree(mainPath, "main")],
+        }),
+      ),
+      respond(RepositoryReflogApi.read, async () => ({
+        truncated: false,
+        entries,
+      })),
+    );
+    const screen = await renderPanel({ requests, resets: [] });
+    await expect
+      .element(screen.getByRole("treeitem", { name: /Entry 1\b/ }))
+      .toBeVisible();
+    expect(screen.getByRole("treeitem").elements().length).toBeLessThan(count);
+
+    await screen.getByRole("treeitem", { name: /Entry 2\b/ }).click();
+    await userEvent.keyboard("{End}");
+    const last = screen.getByRole("treeitem", {
+      name: new RegExp(`Entry ${count}\\b`),
+    });
+    await expect.element(last).toHaveAttribute("aria-selected", "true");
+    await expect.element(last).toBeInViewport();
+    await userEvent.keyboard("{ArrowUp}");
+    await expect
+      .element(
+        screen.getByRole("treeitem", {
+          name: new RegExp(`Entry ${count - 1}\\b`),
+        }),
+      )
+      .toHaveAttribute("aria-selected", "true");
+  });
 });
 
 function reflogFixture() {
