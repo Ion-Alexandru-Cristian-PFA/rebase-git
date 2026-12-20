@@ -46,6 +46,32 @@ describe("diff selection coordinates", () => {
       }),
     ).toEqual(["-6", "+6"]);
   });
+  it("selects lines within one hunk and across several hunks", () => {
+    const hunks = {
+      hunks: [1, 10, 20].map((from) => ({
+        hunkContent: [
+          {
+            type: "change" as const,
+            deletions: 1,
+            deletionLineIndex: from,
+            additions: 1,
+            additionLineIndex: from,
+          },
+        ],
+      })),
+    };
+    expect(
+      selectedDiffLines(hunks, { side: "additions", start: 11, end: 11 }),
+    ).toEqual(["+11"]);
+    expect(
+      selectedDiffLines(hunks, {
+        side: "deletions",
+        start: 2,
+        endSide: "additions",
+        end: 21,
+      }),
+    ).toEqual(["-2", "+2", "-11", "+11", "-21", "+21"]);
+  });
   it("selects every changed line of a hunk and no context", () => {
     const hunk = {
       hunkContent: [

@@ -1,7 +1,7 @@
 import type { Hunk, SelectedLineRange } from "@pierre/diffs";
 import { IconCheck, IconChevronDown, IconChevronUp } from "@tabler/icons-react";
-import { skipToken } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
+import type { IgnoreRule } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   DiffContent,
@@ -17,10 +17,7 @@ import type {
   ChangeAction,
   WorkingChangesView,
 } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
-import {
-  IgnoreRuleLine,
-  useIgnoreRule,
-} from "#web/features/working-changes/ignore-paths.tsx";
+import { IgnoreRuleLine } from "#web/features/working-changes/ignore-paths.tsx";
 
 type DiffView = Pick<
   WorkingChangesView,
@@ -32,8 +29,6 @@ type DiffView = Pick<
   | "busy"
   | "loading"
   | "ignore"
-  | "scope"
-  | "active"
 >;
 
 export default function ChangeDiffViewer({
@@ -42,8 +37,10 @@ export default function ChangeDiffViewer({
   act,
   hunk,
   onHunk,
+  ignoreRule,
 }: {
   readonly view: DiffView;
+  readonly ignoreRule: IgnoreRule | null;
   readonly writable: boolean;
   readonly act: ChangeAction;
   readonly hunk: number | null;
@@ -57,24 +54,9 @@ export default function ChangeDiffViewer({
     (entry) => entry.path === viewedChange(selection)?.path,
   );
   const previousPath = file?.previousPath ?? null;
-  const ignoreRule = useIgnoreRule(
-    view.active &&
-      file !== undefined &&
-      file.status !== "?" &&
-      file.status !== "U" &&
-      !(section === "staged" && file.status === "D")
-      ? {
-          repositoryId: view.scope.repositoryId,
-          worktreePath: view.scope.worktreePath,
-          path: file.path,
-          includeTracked: true,
-        }
-      : skipToken,
-    changes?.revision,
-  );
-  const { metadata, hasHiddenContext } = createChangeDiffModel(
-    diff,
-    previousPath,
+  const { metadata, hasHiddenContext } = useMemo(
+    () => createChangeDiffModel(diff, previousPath),
+    [diff, previousPath],
   );
   const lineActions = diff?.kind === "text";
   const hunks = useMemo(
@@ -311,18 +293,27 @@ export function selectedDiffLines(
   if (range === null) return [];
   const side = range.side ?? "additions";
   const endSide = range.endSide ?? side;
-  const rows = diff.hunks.flatMap(hunkRows);
-  if (side === endSide)
-    return rows
-      .filter(
-        (row) =>
-          row.id &&
-          (side === "deletions" ? row.old : row.next) >=
-            Math.min(range.start, range.end) &&
-          (side === "deletions" ? row.old : row.next) <=
-            Math.max(range.start, range.end),
-      )
+  if (side === endSide) {
+    const low = Math.min(range.start, range.end);
+    const high = Math.max(range.start, range.end);
+    const line = (row: ReturnType<typeof hunkRows>[number]) =>
+      side === "deletions" ? row.old : row.next;
+    return diff.hunks
+      .filter((hunk) => overlaps(hunkSpan(hunk, side), low, high))
+      .flatMap(hunkRows)
+      .filter((row) => row.id && line(row) >= low && line(row) <= high)
       .map((row) => row.id);
+  }
+  const first = diff.hunks.findIndex((hunk) =>
+    overlaps(hunkSpan(hunk, side), range.start, range.start),
+  );
+  const last = diff.hunks.findIndex((hunk) =>
+    overlaps(hunkSpan(hunk, endSide), range.end, range.end),
+  );
+  if (first < 0 || last < 0) return [];
+  const rows = diff.hunks
+    .slice(Math.min(first, last), Math.max(first, last) + 1)
+    .flatMap(hunkRows);
   const start = rows.findIndex(
     (row) => (side === "deletions" ? row.old : row.next) === range.start,
   );
@@ -334,4 +325,32 @@ export function selectedDiffLines(
     : rows
         .slice(Math.min(start, end), Math.max(start, end) + 1)
         .flatMap((row) => (row.id ? [row.id] : []));
+}
+
+function hunkSpan(
+  { hunkContent }: Pick<Hunk, "hunkContent">,
+  side: "deletions" | "additions",
+) {
+  const first = hunkContent[0];
+  const last = hunkContent.at(-1);
+  if (first === undefined || last === undefined) return null;
+  const index = (content: typeof first) =>
+    side === "deletions"
+      ? content.deletionLineIndex
+      : content.additionLineIndex;
+  const length =
+    last.type === "context"
+      ? last.lines
+      : side === "deletions"
+        ? last.deletions
+        : last.additions;
+  return { from: index(first) + 1, to: index(last) + length };
+}
+
+function overlaps(
+  span: { readonly from: number; readonly to: number } | null,
+  start: number,
+  end: number,
+) {
+  return span !== null && span.from <= end && span.to >= start;
 }
