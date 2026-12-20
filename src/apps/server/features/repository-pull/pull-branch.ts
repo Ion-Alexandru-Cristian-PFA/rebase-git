@@ -48,6 +48,7 @@ export interface PullTarget {
   readonly branch: string;
   readonly checkedOut: boolean;
   readonly strategy: PullBranch["strategy"];
+  readonly prefetched: string | undefined;
 }
 
 export async function prefetchUpstreamLargeFiles(
@@ -56,28 +57,33 @@ export async function prefetchUpstreamLargeFiles(
   directory: string,
   branch: string,
 ) {
-  if (!(await lfs.installed())) return;
+  if (!(await lfs.installed())) return undefined;
   const tracked = await readTrackedBranch(git, directory, branch);
   const upstreamTarget = await resolveUpstream(git, directory, tracked);
-  if (upstreamTarget === tracked.target) return;
+  if (upstreamTarget === tracked.target) return undefined;
   const { behind } = await countDivergence(
     git,
     directory,
     tracked.target,
     upstreamTarget,
   );
-  if (behind > 0) await fetchLargeFiles(lfs, git, directory, upstreamTarget);
+  if (behind === 0) return undefined;
+  await fetchLargeFiles(lfs, git, directory, upstreamTarget);
+  return upstreamTarget;
 }
 
 export async function pullBranch(
   git: GitCommandRunner,
   coordination: RepositoryCoordination,
-  { directory, branch, checkedOut, strategy }: PullTarget,
+  { directory, branch, checkedOut, strategy, prefetched }: PullTarget,
   stored: () => Promise<PullStrategy>,
 ): Promise<BranchPulled> {
   const tracked = await readTrackedBranch(git, directory, branch);
   const upstreamTarget = await resolveUpstream(git, directory, tracked);
-  if (strategy !== undefined && strategy.upstream !== upstreamTarget)
+  if (
+    (strategy !== undefined && strategy.upstream !== upstreamTarget) ||
+    (prefetched !== undefined && prefetched !== upstreamTarget)
+  )
     throw { _tag: "UpstreamMoved" } satisfies PullFailure;
   const { ahead, behind } = await countDivergence(
     git,

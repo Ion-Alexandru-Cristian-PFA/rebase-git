@@ -36,7 +36,10 @@ import {
   setWorktreeFolder,
 } from "#server/features/repository-worktrees/worktree-folder.ts";
 import { readWorktrees } from "#server/repository/repository-access.ts";
-import type { RepositoryWritePolicy } from "#server/repository/repository-coordination.ts";
+import {
+  type RepositoryWritePolicy,
+  withRemoteLock,
+} from "#server/repository/repository-coordination.ts";
 
 const worktreeCommand = { ...refCommand, timeoutMilliseconds: 300_000 };
 
@@ -59,8 +62,14 @@ export function repositoryWorktreesFeature(
       query(api.folder, (input, git) =>
         readWorktreeFolder(git, input.worktreePath),
       ),
-      command(api.create, worktreePolicy, (input, git) =>
-        createWorktree(git, input),
+      command(
+        api.create,
+        (input) =>
+          withRemoteLock(
+            worktreePolicy,
+            input.start._tag === "NewBranch" && input.start.track !== undefined,
+          ),
+        (input, git) => createWorktree(git, input),
       ),
       command(api.remove, worktreePolicy, (input, git) =>
         removeWorktree(git, input),

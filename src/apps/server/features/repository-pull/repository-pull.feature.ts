@@ -92,8 +92,10 @@ function pullInCheckout(
   return async (command: PullBranch, git: GitCommandRunner) => {
     const checkout = await findCheckout(git, command);
     const directory = checkout ?? command.worktreePath;
-    if (checkout !== undefined)
-      await prefetchUpstreamLargeFiles(git, lfs, checkout, command.branch);
+    const prefetched =
+      checkout === undefined
+        ? undefined
+        : await prefetchUpstreamLargeFiles(git, lfs, checkout, command.branch);
     return coordination.run(
       directory,
       {
@@ -112,6 +114,7 @@ function pullInCheckout(
             branch: command.branch,
             checkedOut: checkout !== undefined,
             strategy: command.strategy,
+            prefetched,
           },
           async () => {
             try {

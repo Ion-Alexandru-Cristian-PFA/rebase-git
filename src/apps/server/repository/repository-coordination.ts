@@ -31,6 +31,15 @@ export const atRebaseEditStop: RepositoryWritePolicy["duringOperation"] = {
     operation.kind === "rebase" && operation.phase === "edit",
 };
 
+export function withRemoteLock(
+  policy: RepositoryWritePolicy,
+  needed: boolean,
+): RepositoryWritePolicy {
+  return needed
+    ? { ...policy, locks: { ...policy.locks, remote: "wait" } }
+    : policy;
+}
+
 export interface RepositoryCoordination {
   readonly run: <Value>(
     directory: string,
