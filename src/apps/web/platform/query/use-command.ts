@@ -263,6 +263,7 @@ async function settle<Route extends EnvironmentRoute>(
           answers(result.value, input),
         )
       : new Set<string>();
+  if (repositoryId === null && answered.size > 0) return;
   const waits = result._tag === "Ok" && answered.size === 0;
   const stale = (query: Query) =>
     !answered.has(query.queryHash) && readsFrom(query, repositoryId, changes);

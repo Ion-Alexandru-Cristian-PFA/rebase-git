@@ -16,9 +16,7 @@ import {
   useCommand,
 } from "#web/platform/query/use-command.ts";
 
-const operationRefreshMilliseconds = 10_000;
-
-type OperationRead = "observe" | "recovery" | "poll";
+type OperationRead = "observe" | "recovery";
 
 export function useOperation(
   scope: WorktreeScope | undefined,
@@ -31,9 +29,6 @@ export function useOperation(
       changes: "index",
       refetchOnWindowFocus: "always",
       ...(mode === "observe" ? {} : { staleTime: 0 }),
-      ...(mode === "poll"
-        ? { refetchInterval: operationRefreshMilliseconds }
-        : {}),
     },
   );
 }
