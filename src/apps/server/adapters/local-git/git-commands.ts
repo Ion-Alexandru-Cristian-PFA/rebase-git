@@ -1,7 +1,7 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
-import type { Readable } from "node:stream";
+import { pipeline, type Readable, type Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 
 export interface GitCommand {
@@ -9,7 +9,7 @@ export interface GitCommand {
   readonly directory: string;
   readonly environment?: Readonly<Record<string, string>>;
   readonly globalArguments?: readonly string[];
-  readonly input?: string;
+  readonly input?: string | AsyncIterable<string>;
   readonly indexFile?: string;
   readonly literalPathspecs?: boolean;
   readonly objectDirectory?: string;
@@ -269,13 +269,19 @@ function startGit(command: GitStreamCommand, outputLimit?: number) {
     windowsHide: true,
   });
   child.stdin.once("error", () => undefined);
-  child.stdin.end(command.input);
   let ended: GitFailed["reason"] | "Stopped" | undefined;
+  let inputFailure: { readonly cause: unknown } | undefined;
   const stop = (reason: GitFailed["reason"] | "Stopped") => {
     if (ended !== undefined || !running(child)) return;
     ended = reason;
     killGit(child);
   };
+  if (typeof command.input === "object")
+    pipeInput(child.stdin, command.input, (cause) => {
+      inputFailure = { cause };
+      stop("Failed");
+    });
+  else child.stdin.end(command.input);
   const abort = () => stop("Failed");
   command.signal?.addEventListener("abort", abort, { once: true });
   const deadline = setTimeout(
@@ -295,6 +301,7 @@ function startGit(command: GitStreamCommand, outputLimit?: number) {
     );
     child.once("close", (code) => {
       if (command.signal?.aborted) reject(command.signal.reason);
+      else if (inputFailure !== undefined) reject(inputFailure.cause);
       else if (ended === "Stopped")
         reject(gitFailed("Failed", "Stopped from Diagnostics."));
       else if (ended !== undefined) reject(gitFailed(ended));
@@ -329,6 +336,25 @@ function collectOutput(
     else chunks.push(chunk);
   });
   return chunks;
+}
+
+function pipeInput(
+  stdin: Writable,
+  input: AsyncIterable<string>,
+  failed: (cause: unknown) => void,
+) {
+  pipeline(
+    async function* () {
+      try {
+        yield* input;
+      } catch (cause) {
+        failed(cause);
+        throw cause;
+      }
+    },
+    stdin,
+    () => undefined,
+  );
 }
 
 function running(child: ChildProcess) {
