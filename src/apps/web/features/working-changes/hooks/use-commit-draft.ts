@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import type { RepositoryChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
+import type { Store } from "#web/platform/store/store.ts";
 import {
   createStoredStore,
   useStoredStore,
@@ -9,6 +10,11 @@ import { useStore } from "#web/platform/store/use-store.ts";
 export interface CommitDraft {
   readonly subject: string;
   readonly description: string;
+}
+
+export interface CommitDraftText {
+  readonly store: Store<CommitDraft | null>;
+  readonly fallback: CommitDraft;
 }
 
 const emptyCommitDraft: CommitDraft = { subject: "", description: "" };
@@ -25,23 +31,27 @@ export function useCommitDraft(
   settled: boolean,
 ) {
   const store = useStoredStore(draftStorageKey(key, amendHead), decodeDraft);
-  const stored = useStore(store);
+  const amendEdited = useStore(
+    store,
+    (draft) => Boolean(amendHead) && isEdited(draft),
+  );
   const recovery = useStoredStore(
     `rebase:amend-recovery:v1:${key}`,
     decodeHeads,
   );
   const heads = useStore(recovery);
   const head = amendHead ?? changes?.head;
-  const edited = Boolean(stored?.subject.trim() || stored?.description.trim());
+  const fallback =
+    amendHead && changes ? draftFromMessage(changes.message) : emptyCommitDraft;
   useEffect(() => {
     if (!head || (!amendHead && !settled)) return;
-    if (amendHead && edited) {
+    if (amendEdited) {
       if (heads[0] !== head)
         recovery.set([head, ...heads.filter((item) => item !== head)]);
     } else if (heads.includes(head)) {
       recovery.set(heads.filter((item) => item !== head));
     }
-  }, [amendHead, edited, head, heads, recovery, settled]);
+  }, [amendHead, amendEdited, head, heads, recovery, settled]);
   const interrupted = useMemo(() => {
     if (head === undefined) return;
     for (const previous of heads) {
@@ -65,23 +75,28 @@ export function useCommitDraft(
     if (amendHead) forget(amendHead);
   };
   return {
-    edited,
+    edited: () => isEdited(store.getSnapshot()),
     stopAmend,
     notice: interrupted && {
       ...interrupted,
       dismiss: () => forget(interrupted.head),
     },
-    draft:
-      stored ??
-      (amendHead && changes
-        ? draftFromMessage(changes.message)
-        : emptyCommitDraft),
-    edit: (draft: CommitDraft) => store.set(draft),
+    text: { store, fallback },
+    message: () => commitMessage(store.getSnapshot() ?? fallback),
     clear: () => {
       store.set(null);
       stopAmend();
     },
   };
+}
+
+export function useDraftText({ store, fallback }: CommitDraftText) {
+  const draft = useStore(store) ?? fallback;
+  return [draft, (next: CommitDraft) => store.set(next)] as const;
+}
+
+function isEdited(draft: CommitDraft | null) {
+  return Boolean(draft?.subject.trim() || draft?.description.trim());
 }
 
 function decodeHeads(saved: unknown): string[] {

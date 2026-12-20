@@ -20,11 +20,7 @@ import {
   useChangeSelection,
   viewedChange,
 } from "#web/features/working-changes/hooks/use-change-selection.ts";
-import {
-  type CommitDraft,
-  commitMessage,
-  useCommitDraft,
-} from "#web/features/working-changes/hooks/use-commit-draft.ts";
+import { useCommitDraft } from "#web/features/working-changes/hooks/use-commit-draft.ts";
 import { useDiscardUndo } from "#web/features/working-changes/hooks/use-discard-undo.ts";
 import {
   type Amend,
@@ -90,7 +86,7 @@ export function useWorkingChangesView({
     settled,
   );
   useAmendHead(amend, setAmend, settled ? changes : undefined, () => {
-    if (!draft.edited) statusToast.warning("commit", headMovedMessage);
+    if (!draft.edited()) statusToast.warning("commit", headMovedMessage);
   });
   const loading =
     changes === undefined || (amend.on && amend.head === undefined);
@@ -145,7 +141,7 @@ export function useWorkingChangesView({
       amend: scope.amend,
       ...viewing(selection),
       revision: current.revision,
-      message: commitMessage(draft.draft),
+      message: draft.message(),
     });
     if (result._tag !== "Ok") return errorToast.failure("commit", result);
     draft.clear();
@@ -169,8 +165,7 @@ export function useWorkingChangesView({
         }
       } else if (begin() !== undefined) setAmend({ on: true });
     },
-    draft: draft.draft,
-    editDraft: (next: CommitDraft) => draft.edit(next),
+    draft: draft.text,
     busy,
     loading,
     discardNotice: discardUndo.notice,
