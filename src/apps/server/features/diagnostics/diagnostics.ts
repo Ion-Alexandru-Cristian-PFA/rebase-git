@@ -7,6 +7,7 @@ import {
   type DiagnosticsProcess,
   type DiagnosticsSample,
 } from "#contracts/diagnostics/diagnostics.contract.ts";
+import type { EnvironmentEventPublisher } from "#server/adapters/environment-transport/environment-event-publisher.ts";
 import {
   type EnvironmentFeature,
   route,
@@ -27,6 +28,7 @@ interface DiagnosticsDependencies {
   readonly activity: DiagnosticsActivity;
   readonly monitor: ProcessMonitor;
   readonly changes: RepositoryChangePublisher;
+  readonly events: EnvironmentEventPublisher;
   readonly dataFolder: string;
   readonly git: GitCommandRunner;
 }
@@ -45,6 +47,7 @@ export function acquireDiagnosticsFeature({
   activity,
   monitor,
   changes,
+  events,
   dataFolder,
   git,
 }: DiagnosticsDependencies) {
@@ -119,7 +122,8 @@ export function acquireDiagnosticsFeature({
     while (true) {
       await nextTick();
       if (stopped.signal.aborted) return;
-      await sample();
+      if (watching > 0 || events.listening()) await sample();
+      else latest = undefined;
     }
   })();
 

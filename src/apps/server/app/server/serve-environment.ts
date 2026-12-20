@@ -235,6 +235,7 @@ export function acquireEnvironment(home: string, runner: GitCommandRunner) {
       await acquireDiagnosticsFeature({
         activity,
         changes,
+        events,
         dataFolder: paths.root,
         git,
         monitor,
