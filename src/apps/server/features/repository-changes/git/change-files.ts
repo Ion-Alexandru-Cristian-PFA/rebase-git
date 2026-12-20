@@ -7,34 +7,51 @@ import {
 } from "#server/repository/comparison/read-blobs.ts";
 import type { RepositoryFileContent } from "#server/repository/comparison/read-object-file.ts";
 
-export function safeChangePath(directory: string, path: string) {
+export async function safeChangePath(directory: string, path: string) {
+  const [target] = await safeChangePaths(directory, [path]);
+  return target as string;
+}
+
+export function safeChangePaths(directory: string, paths: readonly string[]) {
   return changeIo(async () => {
-    if (
-      isAbsolute(path) ||
-      path.includes("\0") ||
-      path
-        .split(/[\\/]/)
-        .some((part) => part === ".." || part.toLowerCase() === ".git")
-    )
-      throw new Error("Invalid changed-file path.");
-    const target = resolve(directory, path);
-    const root = await realpath(directory);
-    let parent = dirname(target);
-    while (true) {
-      try {
-        parent = await realpath(parent);
-        break;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        const next = dirname(parent);
-        if (next === parent) throw error;
-        parent = next;
-      }
-    }
-    const inside = relative(root, parent);
-    if (isAbsolute(inside) || inside === ".." || inside.startsWith(`..${sep}`))
-      throw new Error("The file is outside this worktree.");
-    return target;
+    const folders = new Map<string, Promise<string>>();
+    const real = (folder: string): Promise<string> => {
+      const known =
+        folders.get(folder) ??
+        realpath(folder).catch((error) => {
+          const parent = dirname(folder);
+          if (
+            (error as NodeJS.ErrnoException).code !== "ENOENT" ||
+            parent === folder
+          )
+            throw error;
+          return real(parent);
+        });
+      folders.set(folder, known);
+      return known;
+    };
+    const worktree = resolve(directory);
+    folders.set(worktree, realpath(worktree));
+    const root = await real(worktree);
+    return mapConcurrently(paths, async (path) => {
+      if (
+        isAbsolute(path) ||
+        path.includes("\0") ||
+        path
+          .split(/[\\/]/)
+          .some((part) => part === ".." || part.toLowerCase() === ".git")
+      )
+        throw new Error("Invalid changed-file path.");
+      const target = resolve(directory, path);
+      const inside = relative(root, await real(dirname(target)));
+      if (
+        isAbsolute(inside) ||
+        inside === ".." ||
+        inside.startsWith(`..${sep}`)
+      )
+        throw new Error("The file is outside this worktree.");
+      return target;
+    });
   });
 }
 

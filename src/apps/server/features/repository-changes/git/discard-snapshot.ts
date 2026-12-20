@@ -16,12 +16,16 @@ import {
   type GitCommandRunner,
   isGitFailed,
   runRepositoryGit,
-  runRepositoryGitBytes,
 } from "#server/adapters/local-git/git-commands.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
-import { safeChangePath } from "#server/features/repository-changes/git/change-files.ts";
+import { safeChangePaths } from "#server/features/repository-changes/git/change-files.ts";
 import { copyIndex } from "#server/features/repository-changes/git/change-index.ts";
 import { patchOptions } from "#server/features/repository-changes/git/mutate-changes.ts";
+import {
+  readBlobSizes,
+  readBlobs,
+  unreadableBlob,
+} from "#server/repository/comparison/read-blobs.ts";
 
 interface TreeEntry {
   readonly mode: string;
@@ -105,7 +109,7 @@ export async function restoreDiscarded(
     before.worktree,
   );
   const paths = changed.map((entry) => entry.path);
-  for (const path of paths) await safeChangePath(directory, path);
+  await safeChangePaths(directory, paths);
   const current = await readWorktree(git, directory, paths);
   if (!changed.every(({ path, from }) => same(current.get(path), from)))
     throw changedSinceDiscard();
@@ -126,13 +130,53 @@ export async function restoreDiscarded(
     ).catch((error) => {
       throw isGitFailed(error) ? changedSinceDiscard() : error;
     });
-  const contents: (Buffer | null)[] = [];
-  for (const { to } of changed)
-    contents.push(to === null ? null : await readBlob(git, directory, to.oid));
+  const blobs = await readRestoredBlobs(
+    git,
+    directory,
+    changed.flatMap(({ to }) => (to === null ? [] : [to.oid])),
+  );
+  const contents = changed.map(({ to }) => {
+    if (to === null) return null;
+    const content = blobs.get(to.oid);
+    if (content === undefined) throw unreadableBlob();
+    return content;
+  });
   await changeIo(async () => {
     for (const [index, { path, to }] of changed.entries())
       await writeEntry(join(directory, path), to, contents[index] ?? null);
   });
+}
+
+async function readRestoredBlobs(
+  git: GitCommandRunner,
+  directory: string,
+  oids: readonly string[],
+) {
+  const contents = new Map<string, Buffer>();
+  if (oids.length === 0) return contents;
+  const sizes = await readBlobSizes(git, directory, [...new Set(oids)], {});
+  if ([...sizes.values()].some((bytes) => bytes > blobBytesLimit))
+    throw changesFailed(
+      "Unsupported",
+      "A discarded file is too large to restore.",
+    );
+  const batches: { oids: string[]; bytes: number }[] = [];
+  for (const [oid, bytes] of sizes) {
+    const last = batches.at(-1);
+    if (last !== undefined && last.bytes + bytes <= blobBytesLimit) {
+      last.oids.push(oid);
+      last.bytes += bytes;
+    } else batches.push({ oids: [oid], bytes });
+  }
+  for (const batch of batches)
+    for (const [oid, { content }] of await readBlobs(
+      git,
+      directory,
+      batch.oids,
+      blobBytesLimit,
+    ))
+      if (content !== null) contents.set(oid, content);
+  return contents;
 }
 
 async function readWorktree(
@@ -166,6 +210,7 @@ async function readWorktree(
           .trim()
           .split("\n");
   const entries = new Map<string, WorktreeEntry>();
+  let fileIndex = 0;
   for (const [index, path] of paths.entries()) {
     const stat = stats[index];
     if (stat === null || stat === undefined) entries.set(path, "missing");
@@ -175,7 +220,7 @@ async function readWorktree(
           process.platform !== "win32" && (stat.mode & 0o111) !== 0
             ? "100755"
             : "100644",
-        oid: fileOids[files.indexOf(path)] ?? "",
+        oid: fileOids[fileIndex++] ?? "",
       });
     else if (stat.isSymbolicLink()) {
       const target = await changeIo(() => readlink(join(directory, path)));
@@ -220,12 +265,6 @@ async function changedEntries(
     });
   }
   return changed;
-}
-
-async function readBlob(git: GitCommandRunner, directory: string, oid: string) {
-  return runRepositoryGitBytes(git, directory, ["cat-file", "blob", oid], {
-    maxOutputBytes: blobBytesLimit,
-  });
 }
 
 async function writeEntry(

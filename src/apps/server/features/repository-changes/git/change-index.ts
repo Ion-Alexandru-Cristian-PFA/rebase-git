@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { constants } from "node:fs";
 import { copyFile, open, rename, rm, stat, utimes } from "node:fs/promises";
 import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import { uninterruptible } from "#server/adapters/environment-transport/environment-routes.ts";
@@ -63,6 +64,6 @@ export async function withChangeIndex<Value>(
 
 export async function copyIndex(index: string, temporary: string) {
   const { atime, mtime } = await stat(index);
-  await copyFile(index, temporary);
+  await copyFile(index, temporary, constants.COPYFILE_FICLONE);
   await utimes(temporary, atime, mtime);
 }

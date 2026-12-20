@@ -15,7 +15,7 @@ import {
 } from "#server/adapters/local-git/git-commands.ts";
 import {
   mapConcurrently,
-  safeChangePath,
+  safeChangePaths,
 } from "#server/features/repository-changes/git/change-files.ts";
 import { readChangeDiff } from "#server/features/repository-changes/git/read-change-diff.ts";
 
@@ -46,8 +46,9 @@ export async function planChanges(
         ? [...new Set(selection.paths)]
         : [selection.path];
   if (paths.length === 0) return { touched: [], apply: async () => {} };
+  const byPath = new Map(files.map((file) => [file.path, file]));
   for (const path of paths) {
-    const file = files.find((file) => file.path === path);
+    const file = byPath.get(path);
     if (file === undefined)
       throw changesFailed(
         "Stale",
@@ -63,8 +64,8 @@ export async function planChanges(
         "Conflict",
         "Resolve this file's merge conflict before unstaging or discarding it.",
       );
-    await safeChangePath(command.worktreePath, path);
   }
+  await safeChangePaths(command.worktreePath, paths);
   const sources = renameSources(files, paths);
   return {
     touched: [...paths, ...sources],
