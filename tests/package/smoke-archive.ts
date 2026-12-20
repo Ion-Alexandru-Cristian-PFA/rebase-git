@@ -225,7 +225,7 @@ async function serveRelease() {
     );
   }
   const server = createServer((request, response) => {
-    if (request.url === "/releases?per_page=100") {
+    if (request.url === "/releases?per_page=20") {
       const entries = [
         { tag_name: `v${stable}` },
         { tag_name: "v1.0.0-beta.1" },

@@ -37,7 +37,7 @@ if [ -z "$version" ]; then
     nightly)
       api=https://api.github.com/repos/Ion-Alexandru-Cristian-PFA/rebase-git/releases
       if [ -n "${REBASE_RELEASE_BASE_URL:-}" ]; then api="$releases/releases"; fi
-      entries="$(curl -fsSL "$api?per_page=100")" || fail "could not list releases."
+      entries="$(curl -fsSL "$api?per_page=20")" || fail "could not list releases."
       version="$(printf '%s' "$entries" |
         grep -o '"tag_name":[[:space:]]*"v[0-9]*\.[0-9]*\.[0-9]*-nightly\.[0-9]*\.[0-9]*"' |
         head -n 1 | sed 's/.*"v\([^"]*\)"$/\1/')"

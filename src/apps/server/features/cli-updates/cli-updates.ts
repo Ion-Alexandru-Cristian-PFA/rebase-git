@@ -47,7 +47,7 @@ export async function latestVersion(current: string, request?: AbortSignal) {
     const api = process.env.REBASE_RELEASE_BASE_URL
       ? `${releasesUrl()}/releases`
       : "https://api.github.com/repos/Ion-Alexandru-Cristian-PFA/rebase-git/releases";
-    const response = await fetch(`${api}?per_page=100`, { signal });
+    const response = await fetch(`${api}?per_page=20`, { signal });
     if (!response.ok)
       throw new Error(`Could not list releases: HTTP ${response.status}.`);
     const nightly = z

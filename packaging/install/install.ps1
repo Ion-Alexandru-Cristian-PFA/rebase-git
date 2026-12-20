@@ -38,7 +38,7 @@ $arch = switch ([Environment]::GetEnvironmentVariable("PROCESSOR_ARCHITECTURE", 
 $version = $env:REBASE_VERSION
 if (-not $version -and $env:REBASE_CHANNEL -eq "nightly") {
   $api = if ($env:REBASE_RELEASE_BASE_URL) { "$releases/releases" } else { "https://api.github.com/repos/Ion-Alexandru-Cristian-PFA/rebase-git/releases" }
-  $version = (Invoke-RestMethod -UseBasicParsing -Uri "${api}?per_page=100").tag_name |
+  $version = (Invoke-RestMethod -UseBasicParsing -Uri "${api}?per_page=20").tag_name |
     Where-Object { $_ -cmatch '^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]+\.[0-9]+\z' } |
     Select-Object -First 1
   if (-not $version) { throw "Could not find the latest nightly." }
