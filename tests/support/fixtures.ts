@@ -241,7 +241,9 @@ export function conflictDocument(
   path: string,
   content: string,
   revision = path,
+  excerptStarts: readonly number[] = [1],
 ): ConflictDocument {
+  const lines = content.split(/(?<=\n)/);
   return {
     file: {
       path,
@@ -257,7 +259,12 @@ export function conflictDocument(
         .filter((line) => line.startsWith(">>>>>>>")).length,
       choices: ["current", "incoming"],
     },
-    excerpts: [{ line: 1, text: content }],
+    excerpts: excerptStarts.map((line, index) => ({
+      line,
+      text: lines
+        .slice(line - 1, (excerptStarts[index + 1] ?? lines.length + 1) - 1)
+        .join(""),
+    })),
   };
 }
 

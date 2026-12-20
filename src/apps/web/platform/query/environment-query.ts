@@ -46,7 +46,7 @@ export interface EnvironmentQueryOptions<Data> {
     | ((data: Data | undefined) => number | false);
   readonly refetchOnWindowFocus?: boolean | "always";
   readonly refetchOnMount?: boolean;
-  readonly keepPrevious?: boolean;
+  readonly keepPrevious?: boolean | "version";
 }
 
 export function environmentQueryKey<Route extends EnvironmentRoute>(
@@ -109,7 +109,21 @@ export function useEnvironmentQuery<Route extends EnvironmentRoute>(
     enabled: active,
     meta: { changes, repositoryId, persist },
     ...(persist === "query" ? { persister: queryPersister } : {}),
-    ...(keepPrevious ? { placeholderData: keepPreviousData } : {}),
+    ...(keepPrevious
+      ? {
+          placeholderData:
+            keepPrevious === "version"
+              ? previousVersion(
+                  environmentQueryKey(
+                    environmentId,
+                    repositoryId,
+                    route,
+                    input === skipToken ? null : input,
+                  ),
+                )
+              : keepPreviousData,
+        }
+      : {}),
     ...(refetchInterval === undefined
       ? {}
       : {
@@ -121,6 +135,17 @@ export function useEnvironmentQuery<Route extends EnvironmentRoute>(
   });
   useCancelWhileInactive(useQueryClient(), hashKey(queryKey), active);
   return query;
+}
+
+function previousVersion(inputKey: readonly unknown[]) {
+  return <Data>(
+    previous: Data | undefined,
+    query: { readonly queryKey: readonly unknown[] } | undefined,
+  ) =>
+    query !== undefined &&
+    hashKey(query.queryKey.slice(0, inputKey.length)) === hashKey(inputKey)
+      ? previous
+      : undefined;
 }
 
 export function useEnvironmentQueries<Route extends EnvironmentRoute>(

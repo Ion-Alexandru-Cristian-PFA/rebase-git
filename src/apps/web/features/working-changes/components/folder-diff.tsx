@@ -81,7 +81,6 @@ function FolderFile({
     near ? { section, path: file.path } : null,
     view.changes,
     view.active,
-    true,
   );
   useEffect(() => {
     const root = virtualizer?.getRoot();

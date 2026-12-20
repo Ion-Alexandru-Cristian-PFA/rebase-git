@@ -45,7 +45,10 @@ export function useDiffRead<Route extends DiffRoute>(
   const expanded = revision !== null && revision === expandedRevision;
   const whole = useEnvironmentQuery(
     route,
-    input !== skipToken && expanded && read.data?.kind === "partial"
+    input !== skipToken &&
+      expanded &&
+      !read.isPlaceholderData &&
+      read.data?.kind === "partial"
       ? { ...input, whole: true }
       : skipToken,
     { ...options, keepPrevious: false },

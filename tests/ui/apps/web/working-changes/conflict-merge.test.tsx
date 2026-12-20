@@ -1,13 +1,19 @@
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import {
+  type ConflictPath,
   type EditConflict,
   RepositoryConflictsApi,
 } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
-import { fakeRequests, respond } from "#tests-support/fake-requests.ts";
+import {
+  fakeRequests,
+  rejected,
+  respond,
+} from "#tests-support/fake-requests.ts";
 import { conflictDocument, repositoryId } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { ConflictMerge } from "#web/features/working-changes/conflicts/conflict-merge.tsx";
+import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 
 const path = "src/steps.ts";
 const content = Array.from({ length: 12 }, (_, index) => [
@@ -32,35 +38,58 @@ function applyEdit(
   return lines.join("");
 }
 
-async function fixture(waitForSave: () => Promise<void> = async () => {}) {
+function excerpted(text: string, revision?: string) {
+  const middle = text.split(/(?<=\n)/).indexOf("export function step6() {\n");
+  return conflictDocument(path, text, revision, [1, middle + 1]);
+}
+
+function QueriedMerge({ input }: { readonly input: ConflictPath }) {
+  const query = useEnvironmentQuery(RepositoryConflictsApi.document, input, {
+    changes: "index",
+  });
+  if (query.data === undefined) return null;
+  return (
+    <ConflictMerge
+      view={{ select: () => {} }}
+      input={input}
+      document={query.data}
+      writable
+    />
+  );
+}
+
+async function fixture({
+  waitForSave = async () => {},
+  stale = false,
+}: {
+  readonly waitForSave?: () => Promise<void>;
+  readonly stale?: boolean;
+} = {}) {
   const edits: EditConflict[] = [];
   let saved = content;
+  let documentReads = 0;
   const input = { repositoryId, worktreePath: "/repo", path };
-  const lines = content.split(/(?<=\n)/);
-  const document = {
-    ...conflictDocument(path, content),
-    excerpts: [
-      { line: 1, text: lines.slice(0, 48).join("") },
-      { line: 49, text: lines.slice(48).join("") },
-    ],
-  };
   const requests = fakeRequests(
-    respond(RepositoryConflictsApi.document, () => document),
+    respond(RepositoryConflictsApi.document, () => {
+      documentReads += 1;
+      return excerpted(saved);
+    }),
     respond(RepositoryConflictsApi.edit, async (command) => {
       edits.push(command);
+      if (stale)
+        throw rejected({
+          _tag: "ConflictFailed",
+          reason: "Stale",
+          detail: "The conflict changed on disk.",
+        });
       await waitForSave();
       saved = applyEdit(saved, command);
-      return conflictDocument(path, saved, `saved-${edits.length}`);
+      return excerpted(saved, `saved-${edits.length}`);
     }),
   );
   await render(
     <div className="dark text-foreground" style={{ width: 700, height: 500 }}>
-      <ConflictMerge
-        view={{ select: () => {} }}
-        input={input}
-        document={document}
-        writable
-      />
+      <QueriedMerge input={input} />
     </div>,
     { environment: { requests } },
   );
@@ -68,7 +97,12 @@ async function fixture(waitForSave: () => Promise<void> = async () => {}) {
   await expect
     .element(file.getByRole("button", { name: "Accept both" }).first())
     .toBeVisible();
-  return { edits, file, saved: () => saved };
+  return {
+    edits,
+    file,
+    saved: () => saved,
+    documentReads: () => documentReads,
+  };
 }
 
 it("jumps between conflict blocks across excerpts with the toolbar and the keyboard", async () => {
@@ -115,7 +149,7 @@ it("keeps remaining choices on the saved revision while an edit is pending", asy
   const saving = new Promise<void>((resolve) => {
     complete = resolve;
   });
-  const { edits, file } = await fixture(() => saving);
+  const { edits, file } = await fixture({ waitForSave: () => saving });
   const incoming = file.getByRole("button", { name: "Accept incoming change" });
 
   await incoming.first().click();
@@ -127,6 +161,38 @@ it("keeps remaining choices on the saved revision while an edit is pending", asy
   await incoming.first().click();
   await expect.poll(() => edits.length).toBe(2);
   expect(edits[1]?.revision).toBe("saved-1");
+});
+
+it("keeps the unchanged excerpt mounted when a conflict in another one is resolved", async () => {
+  const { edits, file } = await fixture();
+  await expect.element(page.getByText("Line 49")).toBeInTheDocument();
+  const second = file.element().querySelectorAll("diffs-container")[1];
+
+  await file
+    .getByRole("button", { name: "Accept incoming change" })
+    .first()
+    .click();
+
+  await expect.element(page.getByText("Line 45")).toBeInTheDocument();
+  expect(second?.isConnected).toBe(true);
+  await file
+    .getByRole("button", { name: "Accept incoming change" })
+    .nth(5)
+    .click();
+  await expect.poll(() => edits.length).toBe(2);
+  expect(edits[1]).toMatchObject({ line: 46, revision: "saved-1" });
+});
+
+it("reads the document again when an edit finds the file changed on disk", async () => {
+  const { edits, file, documentReads } = await fixture({ stale: true });
+
+  await file
+    .getByRole("button", { name: "Accept incoming change" })
+    .first()
+    .click();
+
+  await expect.poll(() => edits.length).toBe(1);
+  await expect.poll(documentReads).toBe(2);
 });
 
 it("mounts only the excerpts near the viewport while scrolling", async () => {
