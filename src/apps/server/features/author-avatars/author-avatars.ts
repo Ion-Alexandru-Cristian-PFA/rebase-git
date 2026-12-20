@@ -6,6 +6,7 @@ import {
 } from "#contracts/author-avatars/author-avatars.contract.ts";
 import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import {
+  currentRequest,
   type EnvironmentFeature,
   type RepositoryDependencies,
   route,
@@ -69,6 +70,7 @@ export function authorAvatarsFeature({
   };
 
   const lookup = async (lookups: AuthorLookups, email: string) => {
+    currentRequest()?.signal.throwIfAborted();
     const host = await hostAnswer(lookups, email);
     const hosted =
       host.answered && host.source !== undefined

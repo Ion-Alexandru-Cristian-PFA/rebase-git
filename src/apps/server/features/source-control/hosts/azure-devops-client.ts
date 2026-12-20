@@ -24,6 +24,7 @@ export function createAzureDevOpsClient(): AzureDevOpsClient {
     hostCommandOutput("az", args, { shim: true });
   let token: { readonly value: string; readonly renewAt: number } | undefined;
   let reading: Promise<string> | undefined;
+  let observedAccount: string | undefined;
   const readToken = async () => {
     const [value = "", expiresOn = ""] = (
       await az([
@@ -55,19 +56,20 @@ export function createAzureDevOpsClient(): AzureDevOpsClient {
       }
     },
     account: async () => {
-      try {
-        const output = await az([
-          "account",
-          "show",
-          "--query",
-          "user.name",
-          "--output",
-          "tsv",
-        ]);
-        return output.trim() || undefined;
-      } catch {
-        return undefined;
-      }
+      const signedIn = await az([
+        "account",
+        "show",
+        "--query",
+        "user.name",
+        "--output",
+        "tsv",
+      ]).then(
+        (output) => output.trim() || undefined,
+        () => undefined,
+      );
+      if (signedIn !== observedAccount) token = undefined;
+      observedAccount = signedIn;
+      return signedIn;
     },
     accessToken: () => {
       if (token !== undefined && Date.now() < token.renewAt)
@@ -81,6 +83,7 @@ export function createAzureDevOpsClient(): AzureDevOpsClient {
       const { status, body } = await hostGet(url, {
         authorization: `Bearer ${accessToken}`,
       });
+      if (status === 401) token = undefined;
       if (status < 200 || status >= 300) throw unavailable;
       return body;
     },
