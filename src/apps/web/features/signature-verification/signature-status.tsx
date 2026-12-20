@@ -62,7 +62,12 @@ export function useSignatureCheck(
   const check = useEnvironmentQuery(
     SignatureVerificationApi.verify,
     request ?? skipToken,
-    { changes: "focus", enabled },
+    {
+      changes: "focus",
+      enabled,
+      staleTime: (data) =>
+        data?._tag === "CantCheck" ? 0 : Number.POSITIVE_INFINITY,
+    },
   );
   return check.isError
     ? { _tag: "CantCheck", reason: "Unreadable" }

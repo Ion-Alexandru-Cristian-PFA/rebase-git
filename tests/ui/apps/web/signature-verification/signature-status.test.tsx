@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import {
   commitInspection,
+  unknownKeySignature,
   verifiedSignature,
 } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
@@ -14,12 +15,7 @@ describe("signature status", () => {
     const screen = await render(
       <CommitMetadata
         details={commitInspection({ message: "Sign releases" })}
-        signature={{
-          _tag: "UnknownKey",
-          reason: "NotAllowedSigner",
-          signer: null,
-          key,
-        }}
+        signature={unknownKeySignature("NotAllowedSigner", key)}
       />,
     );
     const glyph = screen.getByRole("button", {

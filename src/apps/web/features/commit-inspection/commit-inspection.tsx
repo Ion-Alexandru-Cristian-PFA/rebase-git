@@ -60,7 +60,7 @@ export function CommitInspection({
     active,
   );
   useEffect(() => {
-    void loadCommitDiff();
+    loadCommitDiff().catch(() => undefined);
   }, []);
   const [widened, setWidened] = useState<unknown>();
   const match =

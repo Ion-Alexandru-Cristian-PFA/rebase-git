@@ -106,7 +106,7 @@ function ComparisonBody({
     { changes: "none", enabled: active },
   );
   useEffect(() => {
-    void loadCommitDiff();
+    loadCommitDiff().catch(() => undefined);
   }, []);
   const { refs } = useScopedRepositoryRefs();
   if (comparison.isError || comparison.data === undefined)

@@ -30,9 +30,11 @@ import {
   changeDiff,
   changedFile,
   repositoryScope,
+  uncheckedSignature,
+  unknownKeySignature,
   verifiedSignature,
 } from "#tests-support/fixtures.ts";
-import { render } from "#tests-support/render.tsx";
+import { render, testChanges } from "#tests-support/render.tsx";
 import {
   saveWorkspacePanel,
   TestWorkspacePanel,
@@ -179,7 +181,10 @@ async function fixture(
       </TestWorkspacePanel>
     </div>
   );
-  const screen = await render(tree(), { environment: { requests } });
+  const screen = await render(tree(), {
+    environment: { requests },
+    queryClient: testChanges().queryClient,
+  });
   return {
     screen,
     client,
@@ -217,6 +222,34 @@ describe("commit inspection", () => {
     expect(verified).toEqual([historyOid(0)]);
   });
 
+  it("checks a signature that could not be checked again when its commit is reopened", async () => {
+    const { screen, grid, verified, signatures } = await fixture();
+    signatures.set(historyOid(0), uncheckedSignature("TimedOut"));
+    const open = async (index: number) => {
+      await grid
+        .getByRole("row", { name: new RegExp(`^Commit ${index},`) })
+        .dblClick();
+      await expect
+        .element(
+          screen.getByRole("heading", { name: `Message ${historyOid(index)}` }),
+        )
+        .toBeVisible();
+    };
+
+    await open(0);
+    await expect
+      .element(screen.getByRole("button", { name: "Signature: Can't check" }))
+      .toBeVisible();
+    signatures.set(historyOid(0), verifiedSignature());
+    await open(1);
+    await open(0);
+
+    await expect
+      .element(screen.getByRole("button", { name: "Signature: Verified" }))
+      .toBeVisible();
+    expect(verified).toEqual([historyOid(0), historyOid(1), historyOid(0)]);
+  });
+
   it("checks a commit's signature again only after the window regains focus", async () => {
     const { screen, grid, verified, signatures } = await fixture();
     signatures.set(historyOid(0), verifiedSignature());
@@ -242,12 +275,12 @@ describe("commit inspection", () => {
     await expect.element(signature("Verified")).toBeVisible();
     expect(verified).toEqual([historyOid(0), historyOid(1)]);
 
-    signatures.set(historyOid(1), { _tag: "CantCheck", reason: "Unreadable" });
+    signatures.set(historyOid(1), unknownKeySignature("KeyMissing"));
     window.dispatchEvent(new Event("focus"));
     await expect.poll(() => verified).toHaveLength(3);
     await open(1);
 
-    await expect.element(signature("Can't check")).toBeVisible();
+    await expect.element(signature("Unknown key")).toBeVisible();
     expect(verified).toEqual([
       historyOid(0),
       historyOid(1),

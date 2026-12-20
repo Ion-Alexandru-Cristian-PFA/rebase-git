@@ -1,4 +1,8 @@
-import type { Query, QueryClient } from "@tanstack/react-query";
+import {
+  focusManager,
+  type Query,
+  type QueryClient,
+} from "@tanstack/react-query";
 import type { RepositoryChangeKind } from "#contracts/environment-connection/environment-rpc.contract.ts";
 import type { EnvironmentQueryMeta } from "#web/platform/query/environment-query-meta.ts";
 
@@ -25,17 +29,19 @@ export function createEnvironmentInvalidation(
       { cancelRefetch: false },
     );
   });
+  const invalidate = (predicate: (query: Query) => boolean) => {
+    for (const query of cache.findAll({ predicate, fetchStatus: "fetching" }))
+      changedWhileFetching.add(query);
+    void queryClient.invalidateQueries({ predicate }, { cancelRefetch: false });
+  };
+  focusManager.subscribe((focused) => {
+    if (focused) invalidate((query) => query.meta?.changes === "focus");
+  });
   return {
-    changed: (repositoryIds, kind) => {
-      const predicate = (query: Query) =>
-        invalidatedByChange(query.meta, repositoryIds, kind);
-      for (const query of cache.findAll({ predicate, fetchStatus: "fetching" }))
-        changedWhileFetching.add(query);
-      void queryClient.invalidateQueries(
-        { predicate },
-        { cancelRefetch: false },
-      );
-    },
+    changed: (repositoryIds, kind) =>
+      invalidate((query) =>
+        invalidatedByChange(query.meta, repositoryIds, kind),
+      ),
   };
 }
 

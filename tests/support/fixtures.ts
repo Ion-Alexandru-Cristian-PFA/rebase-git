@@ -708,9 +708,24 @@ export function signingKey(key: Partial<SigningKey> = {}): SigningKey {
   };
 }
 
+const signatureKey = "SHA256:aFbW+AMOCtKlhfHTnE0UV4Ra0aQIWfa6u3japROpK2c";
+
 export function verifiedSignature(
   signer = "Ana Pop",
-  key = "SHA256:aFbW+AMOCtKlhfHTnE0UV4Ra0aQIWfa6u3japROpK2c",
+  key = signatureKey,
 ): SignatureCheck {
   return { _tag: "Verified", signer, key };
+}
+
+export function unknownKeySignature(
+  reason: Extract<SignatureCheck, { _tag: "UnknownKey" }>["reason"],
+  key = signatureKey,
+): SignatureCheck {
+  return { _tag: "UnknownKey", reason, signer: null, key };
+}
+
+export function uncheckedSignature(
+  reason: Extract<SignatureCheck, { _tag: "CantCheck" }>["reason"],
+): SignatureCheck {
+  return { _tag: "CantCheck", reason };
 }
