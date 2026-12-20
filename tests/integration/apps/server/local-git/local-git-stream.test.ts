@@ -43,6 +43,46 @@ it("streams stdout and reports a rejected command with its exit code and stderr"
   });
 });
 
+it("feeds input from an iterable and fails with the input's own failure", async () => {
+  const oids = (
+    await collect(
+      git.stream({ arguments: ["log", "--format=%H", "-3"], directory }),
+    )
+  )
+    .join("")
+    .trim()
+    .split("\n");
+  const failure = new Error("input failed");
+  async function* lines(failing: boolean) {
+    for (const oid of oids) yield `${oid}\n`;
+    if (failing) throw failure;
+  }
+
+  const checked = await collect(
+    git.stream({
+      arguments: ["cat-file", "--batch-check"],
+      directory,
+      input: lines(false),
+    }),
+  );
+  const failed = collect(
+    git.stream({
+      arguments: ["cat-file", "--batch-check"],
+      directory,
+      input: lines(true),
+    }),
+  );
+
+  await expect(failed).rejects.toBe(failure);
+  expect(
+    checked
+      .join("")
+      .trim()
+      .split("\n")
+      .map((line) => line.split(" ").slice(0, 2).join(" ")),
+  ).toEqual(oids.map((oid) => `${oid} commit`));
+});
+
 it("fails with a timeout when the command outlives its deadline", async () => {
   const consume = async () => {
     for await (const _ of git.stream({

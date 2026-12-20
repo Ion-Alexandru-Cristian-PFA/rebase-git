@@ -21,7 +21,6 @@ import type { RepositoryAccess } from "#server/repository/repository-access.ts";
 const commitMarker = "\x1e";
 const progressMarker = "\x1f";
 const recordStart = new RegExp(`(?=[${commitMarker}${progressMarker}])`);
-const progressSteps = 100;
 const matchBatch = 256;
 const searchTimeoutMilliseconds = 30 * 60_000;
 const finished: CodeSearchUpdate = { _tag: "CodeSearchProgress", percent: 100 };
@@ -50,12 +49,7 @@ async function* searchCode(
 ) {
   try {
     await access.requireWorktree(input);
-    yield* searchCommits(
-      git,
-      input,
-      await listCommits(git, input, signal),
-      signal,
-    );
+    yield* searchCommits(git, input, signal);
   } catch (error) {
     throw isGitFailed(error)
       ? repositoryRejected("GitFailed", error.detail)
@@ -63,35 +57,29 @@ async function* searchCode(
   }
 }
 
-async function listCommits(
-  git: GitCommandRunner,
-  { worktreePath, roots, path }: SearchCode,
-  signal: AbortSignal,
-) {
-  const output = await runRepositoryGit(
-    git,
-    worktreePath,
-    ["rev-list", "--stdin", "--", ...(path === undefined ? [] : [path])],
-    {
-      input: `${roots.join("\n")}\n`,
-      maxOutputBytes: 64 * 1_048_576,
-      timeoutMilliseconds: searchTimeoutMilliseconds,
-      signal,
-    },
-  );
-  return output.split("\n").filter(Boolean);
-}
-
 async function* searchCommits(
   git: GitCommandRunner,
-  { worktreePath, text, path }: SearchCode,
-  oids: readonly string[],
+  { worktreePath, roots, text, path }: SearchCode,
   signal: AbortSignal,
 ): AsyncGenerator<CodeSearchUpdate> {
-  if (oids.length === 0) {
-    yield finished;
-    return;
-  }
+  const pathspec = path === undefined ? [] : [path];
+  const revisions = {
+    input: `${roots.join("\n")}\n`,
+    timeoutMilliseconds: searchTimeoutMilliseconds,
+    signal,
+  };
+  const total = runRepositoryGit(
+    git,
+    worktreePath,
+    ["rev-list", "--count", "--stdin", "--", ...pathspec],
+    revisions,
+  ).then(Number);
+  const oids = streamRepositoryGit(
+    git,
+    worktreePath,
+    ["rev-list", "--stdin", "--", ...pathspec],
+    revisions,
+  );
   const parser = createCodeMatchParser();
   const chunks = streamRepositoryGit(
     git,
@@ -109,10 +97,10 @@ async function* searchCommits(
       `--format=${commitMarker}%H`,
       `-G${escapeRegularExpression(text)}`,
       "--",
-      ...(path === undefined ? [] : [path]),
+      ...pathspec,
     ],
     {
-      input: withProgressMarkers(oids),
+      input: withProgressMarkers(oids, total),
       timeoutMilliseconds: searchTimeoutMilliseconds,
       signal,
     },
@@ -128,15 +116,37 @@ async function* searchCommits(
   }
 }
 
-function withProgressMarkers(oids: readonly string[]) {
-  const step = Math.ceil(oids.length / progressSteps);
-  return `${oids
-    .map((oid, index) =>
-      (index + 1) % step === 0 && index + 1 < oids.length
-        ? `${oid}\n${progressMarker}${Math.floor(((index + 1) * 100) / oids.length)}\n`
-        : `${oid}\n`,
-    )
-    .join("")}${progressMarker}100\n`;
+async function* withProgressMarkers(
+  oids: AsyncIterable<string>,
+  total: Promise<number>,
+) {
+  let count: number | undefined;
+  total.then(
+    (value) => {
+      count = value;
+    },
+    () => undefined,
+  );
+  let rest = "";
+  let listed = 0;
+  let reported = 0;
+  for await (const chunk of oids) {
+    const lines = `${rest}${chunk}`.split("\n");
+    rest = lines.pop() ?? "";
+    let input = "";
+    for (const oid of lines) {
+      listed += 1;
+      input += `${oid}\n`;
+      const percent =
+        count === undefined ? 0 : Math.floor((listed * 100) / count);
+      if (percent > reported && percent < 100) {
+        reported = percent;
+        input += `${progressMarker}${percent}\n`;
+      }
+    }
+    yield input;
+  }
+  yield `${progressMarker}100\n`;
 }
 
 function createCodeMatchParser() {
@@ -175,7 +185,15 @@ function createCodeMatchParser() {
   };
   return {
     accept: (chunk: string) => {
-      const records = `${rest}${chunk}`.split(recordStart);
+      const start = chunk.search(recordStart);
+      if (start < 0) {
+        rest += chunk;
+        return [];
+      }
+      const records = [
+        `${rest}${chunk.slice(0, start)}`,
+        ...chunk.slice(start).split(recordStart),
+      ];
       rest = records.pop() ?? "";
       return records.flatMap(read);
     },
