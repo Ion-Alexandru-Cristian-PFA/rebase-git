@@ -284,33 +284,21 @@ export function findInHistory(
     return id === undefined ? [] : [id];
   });
   const direct = graph.ancestryRoute(roots, target);
-  const containing =
+  const found =
     direct === undefined
       ? containingRef(graph, refTargets, scope, target)
-      : "inScope";
-  const root =
-    containing === "inScope"
-      ? undefined
-      : (containing ?? {
-          name: graph.oid(target).slice(0, 7),
-          oid: graph.oid(target),
-          type: "commit" as const,
-        });
-  const route =
-    direct ??
-    (root === undefined
-      ? undefined
-      : graph.ancestryRoute([...roots, graph.id(root.oid) ?? -1], target));
-  if (route === undefined) return undefined;
+      : { root: undefined, edges: direct.edges };
+  if (found === undefined) return undefined;
   const index = view({
     ...scope,
-    roots: root === undefined ? scope.roots : [...scope.roots, root],
-    expanded: [...scope.expanded, ...route.edges],
+    roots:
+      found.root === undefined ? scope.roots : [...scope.roots, found.root],
+    expanded: [...scope.expanded, ...found.edges],
   }).row(oid);
   if (index === undefined) return undefined;
-  return root === undefined
-    ? { index, expanded: route.edges }
-    : { index, expanded: route.edges, root };
+  return found.root === undefined
+    ? { index, expanded: found.edges }
+    : { index, expanded: found.edges, root: found.root };
 }
 
 function containingRef(
@@ -318,7 +306,12 @@ function containingRef(
   refTargets: readonly RepositoryHistoryRefTarget[],
   scope: HistoryScopeQuery,
   target: number,
-) {
+):
+  | {
+      readonly root: RepositoryHistoryRefTarget;
+      readonly edges: readonly HistoryParentEdge[];
+    }
+  | undefined {
   for (const type of ["branch", "remote-branch", "tag"] as const) {
     const candidates = refTargets
       .filter((ref) => ref.type === type && graph.has(ref.oid))
@@ -333,8 +326,9 @@ function containingRef(
       scope.roots.some(
         (current) => current.type === root.type && current.name === root.name,
       )
-      ? "inScope"
-      : root;
+      ? undefined
+      : { root, edges: route.edges };
   }
-  return undefined;
+  const oid = graph.oid(target);
+  return { root: { name: oid.slice(0, 7), oid, type: "commit" }, edges: [] };
 }

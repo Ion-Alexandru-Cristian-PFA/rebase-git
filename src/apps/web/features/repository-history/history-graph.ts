@@ -174,21 +174,31 @@ export class HistoryGraph {
     const head = this.ids.get(headOid);
     const onto = this.ids.get(ontoOid);
     if (head === undefined || onto === undefined) return undefined;
+    const painted: number[] = [];
+    const moving = this.paint(head, onto, (id, mark) => {
+      if (mark === 1) painted.push(id);
+      return true;
+    })
+      ? painted
+      : this.unreachable(head, onto);
+    return {
+      moving: moving.slice(0, rangeOids).map((id) => this.oid(id)),
+      count: moving.length,
+      based:
+        head === onto || moving.some((id) => this.parentIds(id).includes(onto)),
+    };
+  }
+
+  private unreachable(head: number, onto: number) {
     const base = this.reachable([onto], () => true);
-    if (base[head]) return { moving: [], count: 0, based: head === onto };
-    let based = false;
-    const moving = this.reachable([head], (_child, _slot, parent) => {
-      if (parent === onto) based = true;
-      return !base[parent];
-    });
-    const oids: string[] = [];
-    let count = 0;
-    for (let id = 0; id < moving.length; id += 1) {
-      if (!moving[id]) continue;
-      count += 1;
-      if (oids.length < rangeOids) oids.push(this.oid(id));
-    }
-    return { moving: oids, count, based };
+    const moving = this.reachable(
+      [head],
+      (_child, _slot, parent) => !base[parent],
+    );
+    const ids: number[] = [];
+    for (let id = 0; id < moving.length; id += 1)
+      if (moving[id] && !base[id]) ids.push(id);
+    return ids;
   }
 
   newest(): Int32Array {
@@ -279,12 +289,26 @@ export class HistoryGraph {
     const source = this.ids.get(from);
     const target = this.ids.get(to);
     if (source === undefined || target === undefined) return undefined;
+    const relation = { ahead: 0, behind: 0 };
+    const known = this.paint(source, target, (id, mark) => {
+      if (this.parentIds(id).some((parent) => parent < 0)) return false;
+      if (mark === 1) relation.ahead += 1;
+      if (mark === 2) relation.behind += 1;
+      return true;
+    });
+    return known ? relation : undefined;
+  }
+
+  private paint(
+    source: number,
+    target: number,
+    visit: (id: number, mark: number) => boolean,
+  ) {
     const positions = this.positionsOf();
     const marks = new Uint8Array(this.oids.length);
     const queue = new HistoryQueue(
       (left, right) => (positions[left] ?? 0) - (positions[right] ?? 0),
     );
-    const relation = { ahead: 0, behind: 0 };
     let open = 0;
     const paint = (id: number, mark: number) => {
       const current = marks[id] ?? 0;
@@ -298,17 +322,15 @@ export class HistoryGraph {
     paint(target, 2);
     for (let id = queue.pop(); id !== undefined && open > 0; id = queue.pop()) {
       const mark = marks[id] ?? 0;
-      if (mark !== 3) {
-        open -= 1;
-        if (mark === 1) relation.ahead += 1;
-        else relation.behind += 1;
-      }
+      if (mark !== 3) open -= 1;
+      if (!visit(id, mark)) return false;
       for (const parent of this.parentIds(id)) {
-        if (parent < 0) return undefined;
+        if (parent < 0) continue;
+        if ((positions[parent] ?? 0) <= (positions[id] ?? 0)) return false;
         paint(parent, mark);
       }
     }
-    return relation;
+    return true;
   }
 
   ancestryRoute(roots: readonly number[], target: number) {
