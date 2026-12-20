@@ -32,27 +32,34 @@ export async function readScopedConfig<Key extends string>(
   directory: string,
   { keys, type }: ConfigKeys<Key>,
 ): Promise<ScopedConfig<Key>> {
-  const values = new Map<Key, readonly ScopedValue[]>();
-  for (const key of keys)
-    values.set(
-      key,
-      scopedValues(
-        await runRepositoryGit(
-          git,
-          directory,
-          [
-            "config",
-            "-z",
-            "--show-scope",
-            "--show-origin",
-            ...(type === undefined ? [] : [`--type=${type}`]),
-            "--get-all",
-            key,
-          ],
-          { exitCodes: [0, 1] },
-        ),
-      ),
-    );
+  const names = new Map(keys.map((key) => [canonicalKey(key), key]));
+  const output = await runRepositoryGit(
+    git,
+    directory,
+    [
+      "config",
+      "-z",
+      "--show-scope",
+      "--show-origin",
+      ...(type === undefined ? [] : [`--type=${type}`]),
+      "--get-regexp",
+      `^(${[...names.keys()].map(escapeRegex).join("|")})$`,
+    ],
+    { exitCodes: [0, 1] },
+  );
+  const values = new Map<Key, ScopedValue[]>(keys.map((key) => [key, []]));
+  const parts = output.split("\0");
+  for (let index = 0; index + 2 < parts.length; index += 3) {
+    const entry = parts[index + 2] ?? "";
+    const newline = entry.indexOf("\n");
+    const key = names.get(newline < 0 ? entry : entry.slice(0, newline));
+    if (key === undefined) continue;
+    values.get(key)?.push({
+      scope: parts[index] ?? "",
+      origin: parts[index + 1] ?? "",
+      value: newline < 0 ? "" : entry.slice(newline + 1),
+    });
+  }
   return values;
 }
 
@@ -105,16 +112,14 @@ export async function saveScopedConfig<Key extends string>(
   return values;
 }
 
-function scopedValues(output: string): readonly ScopedValue[] {
-  const parts = output.split("\0");
-  const values: ScopedValue[] = [];
-  for (let index = 0; index + 2 < parts.length; index += 3)
-    values.push({
-      scope: parts[index] ?? "",
-      origin: parts[index + 1] ?? "",
-      value: parts[index + 2] ?? "",
-    });
-  return values;
+function canonicalKey(key: string) {
+  const section = key.indexOf(".");
+  const name = key.lastIndexOf(".");
+  return `${key.slice(0, section).toLowerCase()}${key.slice(section, name)}${key.slice(name).toLowerCase()}`;
+}
+
+function escapeRegex(text: string) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function winner<Key extends string>(
