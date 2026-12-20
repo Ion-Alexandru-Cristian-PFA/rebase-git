@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, readFile, stat } from "node:fs/promises";
+import { lstat, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import type {
@@ -68,34 +68,50 @@ const idleWorktree = {
   worktree: [],
 };
 
+export type OperationGate = Pick<
+  RepositoryOperation,
+  "kind" | "phase" | "lock"
+>;
+
+export async function readOperationGate(
+  git: GitCommandRunner,
+  worktreePath: string,
+  directories: GitDirectories,
+): Promise<OperationGate> {
+  const { kind, phase, lock } = await readOperationState(
+    git,
+    worktreePath,
+    directories,
+  );
+  return { kind, phase, lock };
+}
+
 export async function readRepositoryOperation(
   git: GitCommandRunner,
   worktreePath: string,
   directories: GitDirectories,
 ) {
-  const { values, metadata, stamps } = await readOperationMetadata(
-    directories.gitDirectory,
-  );
-  const lock = await readGitLock(directories);
-  const candidate = identifyOperation(metadata, stamps);
+  const {
+    values,
+    metadata,
+    stamps,
+    lock,
+    status,
+    unresolvedPaths,
+    kind,
+    phase,
+    stopped,
+    edit,
+    empty,
+  } = await readOperationState(git, worktreePath, directories);
   const worktree =
-    candidate === "idle"
+    status === null
       ? idleWorktree
-      : await inspectWorktree(git, worktreePath, directories.gitDirectory);
-  const unresolvedPaths = [...new Set(worktree.unresolved)].sort();
-  const kind =
-    candidate === "squash" && unresolvedPaths.length === 0 ? "idle" : candidate;
-  const stopped = metadata["rebase-merge/amend"]?.trim() ?? null;
-  const edit =
-    kind === "rebase" && stopped !== null && unresolvedPaths.length === 0;
+      : await stampWorktree(worktreePath, directories.gitDirectory, status);
   const leftovers =
-    edit && worktree.head !== stopped
+    edit && stopped !== null && worktree.head !== stopped
       ? await newFilesLeftOut(git, worktreePath, stopped)
       : [];
-  const empty =
-    unresolvedPaths.length === 0 &&
-    (metadata.CHERRY_PICK_HEAD ?? metadata.REVERT_HEAD) !== null &&
-    !hasChanges(worktree.status, "staged");
   const reason = empty
     ? (lockedReason(lock) ?? "Nothing to commit. Skip this commit.")
     : blockedReason(
@@ -113,7 +129,7 @@ export async function readRepositoryOperation(
     (await sequenceProgress(git, worktreePath, metadata, worktree.head));
   return {
     kind,
-    phase: empty ? "empty" : operationPhase(kind, unresolvedPaths.length, edit),
+    phase,
     actions: availableActions(kind, metadata, stamps, edit, lock, reason),
     unresolvedPaths,
     lock,
@@ -142,25 +158,82 @@ export async function readRepositoryOperation(
   } satisfies RepositoryOperation;
 }
 
-async function readOperationMetadata(gitDirectory: string) {
+async function readOperationState(
+  git: GitCommandRunner,
+  worktreePath: string,
+  directories: GitDirectories,
+) {
+  const entries = new Set(
+    (await unlessMissing(
+      readdir(directories.gitDirectory),
+      "Could not read Git metadata.",
+    )) ?? [],
+  );
+  const { values, metadata, stamps } = await readOperationMetadata(
+    directories.gitDirectory,
+    entries,
+  );
+  const lock = await readGitLock(directories, entries);
+  const candidate = identifyOperation(metadata, stamps);
+  const status =
+    candidate === "idle" ? null : await readWorktreeStatus(git, worktreePath);
+  const unresolvedPaths = [...new Set(status?.unresolved)].sort();
+  const kind =
+    candidate === "squash" && unresolvedPaths.length === 0 ? "idle" : candidate;
+  const stopped = metadata["rebase-merge/amend"]?.trim() ?? null;
+  const edit =
+    kind === "rebase" && stopped !== null && unresolvedPaths.length === 0;
+  const empty =
+    unresolvedPaths.length === 0 &&
+    (metadata.CHERRY_PICK_HEAD ?? metadata.REVERT_HEAD) !== null &&
+    !hasChanges(status?.status ?? [], "staged");
+  const phase: RepositoryOperation["phase"] = empty
+    ? "empty"
+    : operationPhase(kind, unresolvedPaths.length, edit);
+  return {
+    values,
+    metadata,
+    stamps,
+    lock,
+    status,
+    unresolvedPaths,
+    kind,
+    phase,
+    stopped,
+    edit,
+    empty,
+  };
+}
+
+async function readOperationMetadata(
+  gitDirectory: string,
+  entries: ReadonlySet<string>,
+) {
+  const present = (name: string) => entries.has(name.split("/")[0] ?? name);
   const values = await Promise.all(
-    metadataNames.map((name) => readOperationFile(gitDirectory, name)),
+    metadataNames.map((name) =>
+      present(name) ? readOperationFile(gitDirectory, name) : null,
+    ),
   );
   const metadata = Object.fromEntries(
     metadataNames.map((name, index) => [name, values[index] ?? null]),
   ) as Metadata;
+  const stamp = (name: string) =>
+    present(name) ? operationFileStamp(gitDirectory, name) : null;
   const [rebaseMerge, rebaseApply, sequencer] = await Promise.all([
-    operationFileStamp(gitDirectory, "rebase-merge"),
-    operationFileStamp(gitDirectory, "rebase-apply"),
-    operationFileStamp(gitDirectory, "sequencer"),
+    stamp("rebase-merge"),
+    stamp("rebase-apply"),
+    stamp("sequencer"),
   ]);
   const stamps: OperationStamps = { rebaseMerge, rebaseApply, sequencer };
   return { values, metadata, stamps };
 }
 
-async function readGitLock({ gitDirectory, commonDirectory }: GitDirectories) {
-  if ((await operationFileStamp(gitDirectory, "index.lock")) !== null)
-    return "index.lock";
+async function readGitLock(
+  { commonDirectory }: GitDirectories,
+  entries: ReadonlySet<string>,
+) {
+  if (entries.has("index.lock")) return "index.lock";
   if ((await operationFileStamp(commonDirectory, "packed-refs.lock")) !== null)
     return "packed-refs.lock";
   return null;
@@ -177,12 +250,8 @@ function operationPhase(
   return edit ? "edit" : "ready";
 }
 
-async function inspectWorktree(
-  git: GitCommandRunner,
-  worktreePath: string,
-  gitDirectory: string,
-) {
-  const { head, unresolved, status } = parseWorktreeStatus(
+async function readWorktreeStatus(git: GitCommandRunner, worktreePath: string) {
+  return parseWorktreeStatus(
     await inspect(git, worktreePath, [
       "status",
       "--porcelain=v2",
@@ -193,6 +262,13 @@ async function inspectWorktree(
       "--untracked-files=no",
     ]),
   );
+}
+
+async function stampWorktree(
+  worktreePath: string,
+  gitDirectory: string,
+  { head, unresolved, status }: ReturnType<typeof parseWorktreeStatus>,
+) {
   const index = await operationFileStamp(gitDirectory, "index");
   const worktree = await stampFiles(
     worktreePath,
