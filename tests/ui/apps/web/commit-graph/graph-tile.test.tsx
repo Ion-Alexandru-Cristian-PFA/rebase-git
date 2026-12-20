@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
+import { graphCanvasLaneColors } from "#web/features/commit-graph/layout/graph-colors.ts";
 import { drawGraphTile } from "#web/features/commit-graph/layout/graph-tile.ts";
 import {
   appendCommitLanes,
   createCommitLaneCheckpoint,
   graphLaneSeeds,
 } from "#web/features/repository-history/commit-lanes.ts";
+
+const laneColors = graphCanvasLaneColors("light");
 
 describe("graph tile endpoints", () => {
   it("joins incoming branches at the shared commit circle across tile boundaries", () => {
@@ -19,10 +22,17 @@ describe("graph tile endpoints", () => {
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
     if (context === null) throw new Error("Missing canvas context");
-    drawGraphTile(canvas, [...first.rows, ...second.rows], 0, 64, 1);
+    drawGraphTile(
+      canvas,
+      [...first.rows, ...second.rows],
+      0,
+      64,
+      1,
+      laneColors,
+    );
     expect(context.getImageData(32, 75, 1, 1).data[3]).toBeGreaterThan(0);
     expect(context.getImageData(16, 98, 1, 1).data[3]).toBe(0);
-    drawGraphTile(canvas, second.rows, 0, 64, 1);
+    drawGraphTile(canvas, second.rows, 0, 64, 1, laneColors);
     expect(context.getImageData(32, 2, 1, 1).data[3]).toBeGreaterThan(0);
     expect(context.getImageData(19, 13, 1, 1).data[3]).toBeGreaterThan(0);
     expect(context.getImageData(16, 20, 1, 1).data[3]).toBe(0);
@@ -56,7 +66,14 @@ describe("graph tile endpoints", () => {
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
     if (context === null) throw new Error("Missing canvas context");
-    drawGraphTile(canvas, [...first.rows, ...second.rows], 0, 64, 1);
+    drawGraphTile(
+      canvas,
+      [...first.rows, ...second.rows],
+      0,
+      64,
+      1,
+      laneColors,
+    );
     for (const y of [22, 44, 60])
       expect([...context.getImageData(16, y, 1, 1).data]).toEqual([
         194, 65, 12, 255,
@@ -65,7 +82,7 @@ describe("graph tile endpoints", () => {
       37, 99, 235, 255,
     ]);
     const expected = context.getImageData(0, 52, 64, 52).data;
-    drawGraphTile(canvas, second.rows, 0, 64, 1);
+    drawGraphTile(canvas, second.rows, 0, 64, 1, laneColors);
     expect(context.getImageData(0, 0, 64, 52).data).toEqual(expected);
   });
 
@@ -87,7 +104,7 @@ describe("graph tile endpoints", () => {
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
     if (context === null) throw new Error("Missing canvas context");
-    drawGraphTile(canvas, plan.rows, 0, 64, 1);
+    drawGraphTile(canvas, plan.rows, 0, 64, 1, laneColors);
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
     const alphas = pixels.filter((_, index) => index % 4 === 3);
     expect(Math.max(...alphas)).toBe(102);
@@ -110,7 +127,7 @@ describe("graph tile endpoints", () => {
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
     if (context === null) throw new Error("Missing canvas context");
-    drawGraphTile(canvas, plan.rows, 0, 64, 1);
+    drawGraphTile(canvas, plan.rows, 0, 64, 1, laneColors);
     const remote = context.getImageData(16, 22, 1, 1).data;
     const local = context.getImageData(16, 48, 1, 1).data;
     expect(remote[3]).toBe(102);
@@ -139,7 +156,7 @@ describe("graph tile endpoints", () => {
     const alpha = (x: number, y: number) =>
       context.getImageData(x, y, 1, 1).data[3];
 
-    drawGraphTile(canvas, plan.rows, 0, 64, 1);
+    drawGraphTile(canvas, plan.rows, 0, 64, 1, laneColors);
 
     expect(alpha(32, 30)).toBeGreaterThan(0);
     expect(alpha(29, 38)).toBeGreaterThan(0);
@@ -163,12 +180,12 @@ describe("graph tile endpoints", () => {
     const alpha = (x: number, y: number) =>
       context.getImageData(x, y, 1, 1).data[3];
 
-    drawGraphTile(canvas, first.rows, 0, 64, 1);
+    drawGraphTile(canvas, first.rows, 0, 64, 1, laneColors);
     expect(alpha(16, 2)).toBe(0);
     expect(alpha(19, 13)).toBeGreaterThan(0);
     expect(alpha(16, 22)).toBeGreaterThan(0);
 
-    drawGraphTile(canvas, second.rows, 0, 64, 1);
+    drawGraphTile(canvas, second.rows, 0, 64, 1, laneColors);
     expect(alpha(16, 2)).toBeGreaterThan(0);
     expect(alpha(16, 24)).toBeGreaterThan(0);
     expect(alpha(32, 2)).toBe(0);

@@ -7,6 +7,7 @@ import {
   laneColorCount,
 } from "#web/features/repository-history/commit-lanes.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
+import type { Theme } from "#web/features/theme/theme.ts";
 
 export const graphRemoteOpacity = 0.4;
 
@@ -22,10 +23,17 @@ export function graphNodeColor(row: CommitLaneRow) {
   return graphLaneColor(graphNodeColorIndex(row));
 }
 
-export function graphCanvasLaneColors() {
+const canvasLaneColors = new Map<Theme, readonly string[]>();
+
+export function graphCanvasLaneColors(theme: Theme) {
+  const cached = canvasLaneColors.get(theme);
+  if (cached !== undefined) return cached;
   const style = getComputedStyle(document.documentElement);
-  return (color: number) =>
-    style.getPropertyValue(`--lane-${color % laneColorCount}`).trim();
+  const colors = Array.from({ length: laneColorCount }, (_, color) =>
+    style.getPropertyValue(`--lane-${color}`).trim(),
+  );
+  canvasLaneColors.set(theme, colors);
+  return colors;
 }
 
 export function graphColors(

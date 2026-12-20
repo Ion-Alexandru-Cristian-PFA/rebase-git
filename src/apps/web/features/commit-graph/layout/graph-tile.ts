@@ -1,5 +1,4 @@
 import {
-  graphCanvasLaneColors,
   graphNodeColorIndex,
   graphRemoteOpacity,
 } from "#web/features/commit-graph/layout/graph-colors.ts";
@@ -156,6 +155,7 @@ export function drawGraphTile(
   left: number,
   width: number,
   ratio: number,
+  laneColors: readonly string[],
 ) {
   const height = rows.length * graphRowHeight;
   if (width <= 0 || height <= 0) {
@@ -176,9 +176,8 @@ export function drawGraphTile(
   context.lineWidth = 2;
   context.clearRect(0, 0, width, height);
   const { strokes, centers, dots } = graphTilePaths(rows, left, width);
-  const laneColor = graphCanvasLaneColors();
   for (const { path, color, opacity } of strokes.values()) {
-    context.strokeStyle = laneColor(color);
+    context.strokeStyle = laneColors[color % laneColors.length] ?? "";
     context.globalAlpha = opacity;
     context.stroke(path);
   }
@@ -187,7 +186,7 @@ export function drawGraphTile(
   context.fill(centers);
   context.globalCompositeOperation = "source-over";
   for (const [color, dot] of dots) {
-    context.fillStyle = laneColor(color);
+    context.fillStyle = laneColors[color % laneColors.length] ?? "";
     context.fill(dot);
   }
 }

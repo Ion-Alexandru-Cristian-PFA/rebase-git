@@ -28,6 +28,12 @@ test("256 active lanes stay within append and canvas budgets", async ({
         drawGraphTile,
       }: typeof import("#web/features/commit-graph/layout/graph-tile.ts") =
         await import(canvasPath);
+      const colorsPath = "/features/commit-graph/layout/graph-colors.ts";
+      const {
+        graphCanvasLaneColors,
+      }: typeof import("#web/features/commit-graph/layout/graph-colors.ts") =
+        await import(colorsPath);
+      const laneColors = graphCanvasLaneColors("light");
       const branches = 256;
       const depth = 8;
       const oid = (index: number) => index.toString(16).padStart(40, "0");
@@ -80,6 +86,7 @@ test("256 active lanes stay within append and canvas budgets", async ({
           frame % 2 === 0 ? 0 : 2048,
           1024,
           Math.min(window.devicePixelRatio || 1, 2),
+          laneColors,
         );
         if (frame >= 10) redrawDurations.push(performance.now() - started);
       }
