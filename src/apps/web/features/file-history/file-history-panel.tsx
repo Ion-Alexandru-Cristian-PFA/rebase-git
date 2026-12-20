@@ -31,7 +31,10 @@ import { HistoryList } from "#web/features/file-history/file-history-list.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
-import { useEnvironmentQueries } from "#web/platform/query/environment-query.ts";
+import {
+  useEnvironmentQueries,
+  useEnvironmentQuery,
+} from "#web/platform/query/environment-query.ts";
 import {
   type RepositoryScope,
   useRepositoryScope,
@@ -80,23 +83,33 @@ function FileHistory({
   const head = useActiveHead();
   const branch = head?.branch ?? head?.commit.slice(0, 8);
   const active = feature?.active !== false;
-  const [pageCount, setPageCount] = useState(1);
   const target = {
     repositoryId: scope.repositoryId,
     worktreePath: scope.worktreePath,
   };
-  const pages = useEnvironmentQueries(
+  const [paging, setPaging] = useState({ head: head?.commit, count: 1 });
+  if (paging.head !== head?.commit) setPaging({ head: head?.commit, count: 1 });
+  const pageInput = (page: number) => ({
+    ...target,
+    path,
+    ...(head === undefined ? {} : { head: head.commit }),
+    skip: page * fileHistoryPage,
+    limit: fileHistoryPage,
+  });
+  const changes = head === undefined ? "refs" : "none";
+  const first = useEnvironmentQuery(FileHistoryApi.read, pageInput(0), {
+    changes,
+    enabled: active,
+    keepPrevious: true,
+  });
+  const rest = useEnvironmentQueries(
     FileHistoryApi.read,
-    Array.from({ length: pageCount }, (_, page) => ({
-      ...target,
-      path,
-      skip: page * fileHistoryPage,
-      limit: fileHistoryPage,
-    })),
-    { changes: "refs", enabled: active },
+    Array.from({ length: paging.count - 1 }, (_, page) => pageInput(page + 1)),
+    { changes, enabled: active && !first.isPlaceholderData },
   );
+  const pages = [first, ...rest];
   const { entries, complete } = joinPages(pages);
-  const history = pages.find((page) => page.isError) ?? pages[0];
+  const history = pages.find((page) => page.isError) ?? first;
   const [selectedOid, setSelectedOid] = useState<string>();
   const entry =
     entries.find((candidate) => candidate.oid === selectedOid) ?? entries[0];
@@ -134,10 +147,18 @@ function FileHistory({
     onSelectCommit?.(next.oid);
   };
   const loadMore = () => {
-    if (!complete && pages.every((page) => page.data !== undefined))
-      setPageCount((current) =>
-        Math.min(maximumFileHistory / fileHistoryPage, current + 1),
-      );
+    if (
+      !complete &&
+      !first.isPlaceholderData &&
+      pages.every((page) => page.data !== undefined)
+    )
+      setPaging((current) => ({
+        ...current,
+        count: Math.min(
+          maximumFileHistory / fileHistoryPage,
+          current.count + 1,
+        ),
+      }));
   };
   const actionsFor = (row: FileHistoryEntry): readonly Action[] => [
     {
@@ -238,19 +259,13 @@ function FileHistory({
 function joinPages(
   pages: readonly { readonly data: FileHistoryPage | undefined }[],
 ) {
-  const seen = new Set<string>();
   const entries: FileHistoryEntry[] = [];
-  let complete = false;
   for (const { data } of pages) {
     if (data === undefined) return { entries, complete: false };
-    for (const entry of data.entries)
-      if (!seen.has(entry.oid)) {
-        seen.add(entry.oid);
-        entries.push(entry);
-      }
-    complete = data.complete;
+    entries.push(...data.entries);
+    if (data.complete) return { entries, complete: true };
   }
-  return { entries, complete };
+  return { entries, complete: false };
 }
 
 function commitFile(entry: FileHistoryEntry): CommitFile {

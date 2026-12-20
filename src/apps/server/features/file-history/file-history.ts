@@ -31,11 +31,11 @@ export function fileHistoryFeature(
 
 export async function readFileHistory(
   git: GitCommandRunner,
-  { worktreePath, path, skip, limit }: ReadFileHistory,
+  { worktreePath, path, head, skip, limit }: ReadFileHistory,
 ) {
   const end = skip + limit;
   const entries = parseFileHistory(
-    await readFileLog(git, worktreePath, path, end),
+    await readFileLog(git, worktreePath, head ?? "HEAD", path, end),
   );
   return {
     entries: entries.slice(skip, end),
@@ -46,6 +46,7 @@ export async function readFileHistory(
 async function readFileLog(
   git: GitCommandRunner,
   worktreePath: string,
+  revision: string,
   path: string,
   limit: number,
 ) {
@@ -66,7 +67,7 @@ async function readFileLog(
         "--no-textconv",
         `--format=${recordSeparator}${headerFormat}`,
         `--max-count=${limit + 1}`,
-        "HEAD",
+        revision,
         "--",
         path,
       ],

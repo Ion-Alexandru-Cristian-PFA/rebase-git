@@ -147,6 +147,8 @@ export function HistoryList({
                       entry={row}
                       chosen={row === active}
                       top={item.start}
+                      position={item.index + 1}
+                      size={complete ? entries.length : -1}
                     />
                   );
                 })}
@@ -167,15 +169,21 @@ function HistoryRow({
   entry,
   chosen,
   top,
+  position,
+  size,
 }: {
   readonly id: string;
   readonly entry: FileHistoryEntry;
   readonly chosen: boolean;
   readonly top: number;
+  readonly position: number;
+  readonly size: number;
 }) {
   return (
     <div
+      aria-posinset={position}
       aria-selected={chosen}
+      aria-setsize={size}
       style={{ transform: `translateY(${top}px)` }}
       className={`absolute inset-x-0 top-0 flex h-11 cursor-default flex-col justify-center rounded-control pr-1 pl-2.5 text-body select-none ${
         chosen

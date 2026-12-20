@@ -27,6 +27,12 @@ describe("file history", () => {
     const all = await history.read("moved/new name.txt", 0, 100);
     const first = await history.read("moved/new name.txt", 0, 2);
     const last = await history.read("moved/new name.txt", 2, 2);
+    const pinned = await history.read(
+      "moved/new name.txt",
+      0,
+      100,
+      await git(path, "rev-parse", "HEAD~1"),
+    );
 
     expect(all.complete).toBe(true);
     expect(
@@ -75,6 +81,7 @@ describe("file history", () => {
       complete: false,
     });
     expect(last).toEqual({ entries: all.entries.slice(2), complete: true });
+    expect(pinned).toEqual({ entries: all.entries.slice(1), complete: true });
   });
 });
 
@@ -88,11 +95,12 @@ async function historyClient(path: string) {
   const repositoryId = (await environment.remember(path)).id;
   const routes = environment.routes(FileHistoryApi);
   return {
-    read: (file: string, skip: number, limit: number) =>
+    read: (file: string, skip: number, limit: number, head?: string) =>
       routes.read({
         repositoryId,
         worktreePath: path,
         path: file,
+        ...(head === undefined ? {} : { head }),
         skip,
         limit,
       }),

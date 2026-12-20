@@ -16,6 +16,7 @@ export const maximumFileHistory = 5_000;
 export const ReadFileHistory = z.object({
   ...WorktreeScope.shape,
   path: RepositoryPath,
+  head: ObjectId.optional(),
   skip: z
     .int()
     .min(0)
