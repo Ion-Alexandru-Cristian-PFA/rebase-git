@@ -46,9 +46,9 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
       base,
     ]),
     indexIdentity(indexPath),
-    head === null
-      ? ""
-      : runRepositoryGit(git, directory, ["log", "-1", "--format=%B", head]),
+    scope.amend && head !== null
+      ? runRepositoryGit(git, directory, ["log", "-1", "--format=%B", head])
+      : "",
   ]);
   const records = status
     .split("\0")
@@ -58,7 +58,18 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
   const untracked = records.flatMap(({ xy, path }) =>
     xy === "??" ? [path] : [],
   );
-  const [unstagedLines, untrackedLines] = await Promise.all([
+  const staged = stagedFiles(stagedDiff.stdout);
+  const paths = [
+    ...new Set([
+      ...records.map(({ path }) => path),
+      ...staged.flatMap((file) =>
+        file.previousPath === null
+          ? [file.path]
+          : [file.path, file.previousPath],
+      ),
+    ]),
+  ];
+  const [unstagedLines, untrackedLines, identities, large] = await Promise.all([
     records.some(({ xy }) => xy !== "??")
       ? runRepositoryGit(git, directory, [
           "diff",
@@ -68,6 +79,8 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
         ])
       : "",
     worktreeLineCounts(directory, untracked.slice(0, countedUntrackedLimit)),
+    worktreeIdentities(directory, paths),
+    largeFilePaths(git, directory, paths),
   ]);
   const counted = new Map([
     ...lineCounts(unstagedLines),
@@ -86,20 +99,6 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
             lines: counted.get(path) ?? null,
           },
   );
-  const staged = stagedFiles(stagedDiff.stdout);
-  const paths = [
-    ...new Set(
-      [...unstaged, ...staged].flatMap((file) =>
-        file.previousPath === null
-          ? [file.path]
-          : [file.path, file.previousPath],
-      ),
-    ),
-  ];
-  const [identities, large] = await Promise.all([
-    worktreeIdentities(directory, paths),
-    largeFilePaths(git, directory, paths),
-  ]);
   return {
     snapshot: {
       head,
