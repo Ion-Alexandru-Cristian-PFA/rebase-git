@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
+import type { Terminal } from "#contracts/terminal/terminal.contract.ts";
 import { fakeRequests } from "#tests-support/fake-requests.ts";
 import { repositoryScope } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
@@ -22,13 +23,15 @@ function Workspace() {
         <button type="button">Graph</button>
       </TerminalSplit>
       <TerminalToggle terminals={terminals} />
+      <output aria-label="Shells">{terminals.terminals.length}</output>
     </div>
   );
 }
 
-async function renderTerminals() {
+async function renderTerminals(restored: readonly Terminal[] = []) {
   localStorage.clear();
   const server = fakeTerminalServer();
+  server.terminals.push(...restored);
   const changes = testChanges();
   const screen = await render(
     <RepositoryScopeProvider scope={scope}>
@@ -77,6 +80,20 @@ describe("terminal panel", () => {
         ),
       )
       .toBe(true);
+  });
+
+  it("leaves a restored shell unloaded until the terminal is shown", async () => {
+    const restored = { id: "00000000-0000-4000-8000-000000000042", number: 1 };
+    const { screen, server } = await renderTerminals([restored]);
+
+    await expect
+      .element(screen.getByLabelText("Shells"))
+      .toHaveTextContent("1");
+    expect(screen.container.querySelector('[role="tab"]')).toBeNull();
+    await screen.getByRole("button", { name: "Show terminal" }).click();
+
+    await expect.poll(() => server.attached(restored.id)).toBe(true);
+    expect(server.terminals).toEqual([restored]);
   });
 
   it("creates, switches, collapses to the rail and closes terminals", async () => {

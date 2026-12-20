@@ -8,11 +8,14 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import {
+  lazy,
   type ReactNode,
+  Suspense,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
   useRef,
+  useState,
 } from "react";
 import { usePanelRef } from "react-resizable-panels";
 import { Button } from "#web/components/ui/button.tsx";
@@ -27,12 +30,23 @@ import {
   TabsList,
   TabsTrigger,
 } from "#web/components/ui/tabs.tsx";
-import {
-  isTerminalShortcut,
-  TerminalView,
-} from "#web/features/terminal/terminal-view.tsx";
 import type { Terminals } from "#web/features/terminal/use-terminals.ts";
 import { cn } from "#web/lib/utils.ts";
+
+const TerminalView = lazy(() =>
+  import("#web/features/terminal/terminal-view.tsx").then((module) => ({
+    default: module.TerminalView,
+  })),
+);
+
+export function isTerminalShortcut(event: KeyboardEvent) {
+  return (
+    event.code === "Backquote" &&
+    event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey
+  );
+}
 
 export function TerminalSplit({
   terminals,
@@ -43,6 +57,8 @@ export function TerminalSplit({
 }) {
   const panelRef = usePanelRef();
   const { open, size } = terminals;
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) setOpened(true);
   useEffect(() => {
     const panel = panelRef.current;
     if (panel === null) return;
@@ -80,8 +96,10 @@ export function TerminalSplit({
         minSize="6rem"
         defaultSize={open ? `${size}%` : 0}
       >
-        {terminals.terminals.length > 0 ? (
-          <TerminalPane key={terminals.worktreePath} terminals={terminals} />
+        {opened && terminals.terminals.length > 0 ? (
+          <Suspense fallback={null}>
+            <TerminalPane key={terminals.worktreePath} terminals={terminals} />
+          </Suspense>
         ) : null}
       </ResizablePanel>
     </ResizablePanelGroup>

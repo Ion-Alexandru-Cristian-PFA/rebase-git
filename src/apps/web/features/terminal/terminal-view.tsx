@@ -8,6 +8,7 @@ import {
   TerminalsApi,
   terminalWriteLimit,
 } from "#contracts/terminal/terminal.contract.ts";
+import { isTerminalShortcut } from "#web/features/terminal/terminal-panel.tsx";
 import { onThemeChange } from "#web/features/theme/theme.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { createStoredStore } from "#web/platform/store/stored-store.ts";
@@ -31,15 +32,6 @@ const fontSizeStore = createStoredStore(
 interface Surface {
   readonly xterm: Terminal;
   readonly fit: FitAddon;
-}
-
-export function isTerminalShortcut(event: KeyboardEvent) {
-  return (
-    event.code === "Backquote" &&
-    event.ctrlKey &&
-    !event.altKey &&
-    !event.metaKey
-  );
 }
 
 function zoomStep(event: KeyboardEvent) {
