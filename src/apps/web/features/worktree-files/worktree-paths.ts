@@ -17,7 +17,7 @@ function sameItems<Item>(left: readonly Item[], right: readonly Item[]) {
   );
 }
 
-export interface WorktreePaths {
+interface WorktreePaths {
   readonly sources: readonly (WorktreeFolder | undefined)[];
   readonly matches: readonly string[];
   readonly paths: readonly string[];
@@ -96,12 +96,7 @@ export function pathUpdates(
   const removedFolders = new Set<string>();
   const updates: FileTreeBatchOperation[] = [];
   for (const path of byDepth(previous.filter((path) => !after.has(path)))) {
-    if (
-      folderAncestors(path.endsWith("/") ? path.slice(0, -1) : path)
-        .slice(1)
-        .some((folder) => removedFolders.has(`${folder}/`))
-    )
-      continue;
+    if (insideRemoved(path, removedFolders)) continue;
     const folder = path.endsWith("/");
     updates.push({
       type: "remove",
@@ -115,7 +110,18 @@ export function pathUpdates(
   return updates;
 }
 
-export function byDepth(paths: readonly string[]) {
+function insideRemoved(path: string, removed: ReadonlySet<string>) {
+  const end = path.endsWith("/") ? path.length - 1 : path.length;
+  for (
+    let slash = path.indexOf("/");
+    slash >= 0 && slash < end;
+    slash = path.indexOf("/", slash + 1)
+  )
+    if (removed.has(path.slice(0, slash + 1))) return true;
+  return false;
+}
+
+function byDepth(paths: readonly string[]) {
   return paths
     .map((path) => ({ path, depth: path.split("/").filter(Boolean).length }))
     .sort((left, right) => left.depth - right.depth)
