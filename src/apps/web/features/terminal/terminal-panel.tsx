@@ -15,6 +15,7 @@ import {
   useEffectEvent,
   useLayoutEffect,
   useRef,
+  useState,
 } from "react";
 import { usePanelRef } from "react-resizable-panels";
 import { Button } from "#web/components/ui/button.tsx";
@@ -56,6 +57,8 @@ export function TerminalSplit({
 }) {
   const panelRef = usePanelRef();
   const { open, size } = terminals;
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) setOpened(true);
   useEffect(() => {
     const panel = panelRef.current;
     if (panel === null) return;
@@ -93,7 +96,7 @@ export function TerminalSplit({
         minSize="6rem"
         defaultSize={open ? `${size}%` : 0}
       >
-        {terminals.terminals.length > 0 ? (
+        {opened && terminals.terminals.length > 0 ? (
           <TerminalPane key={terminals.worktreePath} terminals={terminals} />
         ) : null}
       </ResizablePanel>
