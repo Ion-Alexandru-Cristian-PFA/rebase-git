@@ -48,9 +48,15 @@ export function showsOperationHeader(state: OperationRecoveryState) {
   );
 }
 
-export function useOperationRecovery(scope: WorktreeScope | undefined) {
+export function useOperationRecovery(
+  scope: WorktreeScope | undefined,
+  options: { readonly polling?: boolean } = {},
+) {
   const repository = useRepositoryScope();
-  const status = useWorktreeOperation(scope, "recovery");
+  const status = useWorktreeOperation(
+    scope,
+    options.polling ? "poll" : "recovery",
+  );
   const matched = status === null ? undefined : scope;
   const action = useOperationAction(matched);
   const errorToast = useErrorToast();

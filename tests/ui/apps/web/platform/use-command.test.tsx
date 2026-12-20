@@ -96,6 +96,7 @@ function OpenRepository() {
   useEnvironmentQuery(GitSigningApi.keys, undefined, { changes: "none" });
   const recordOpened = useCommand(RepositoryCatalogApi.recordOpened, {
     answers: catalogWith,
+    rereads: false,
   });
   return (
     <>

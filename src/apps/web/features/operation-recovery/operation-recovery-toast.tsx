@@ -140,7 +140,7 @@ export function OperationRecoveryNotice({
   readonly repositoryName: string;
 }) {
   const scope = useRepositoryScope();
-  const recovery = useOperationRecovery(scope);
+  const recovery = useOperationRecovery(scope, { polling: true });
   const panel = useWorkspacePanel();
   if (scope === undefined) return null;
   const headerVisible =

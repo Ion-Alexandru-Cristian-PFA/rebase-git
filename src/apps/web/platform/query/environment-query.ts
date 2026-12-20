@@ -41,7 +41,9 @@ export interface EnvironmentQueryOptions<Data> {
   readonly staleTime?: number;
   readonly gcTime?: number;
   readonly select?: (data: Data) => Data;
-  readonly refetchInterval?: number;
+  readonly refetchInterval?:
+    | number
+    | ((data: Data | undefined) => number | false);
   readonly refetchOnWindowFocus?: boolean | "always";
   readonly refetchOnMount?: boolean;
   readonly keepPrevious?: boolean;
@@ -85,6 +87,7 @@ export function useEnvironmentQuery<Route extends EnvironmentRoute>(
     persist,
     version,
     keepPrevious = false,
+    refetchInterval,
     ...queryOptions
   }: EnvironmentQueryOptions<RouteSuccess<Route>>,
 ) {
@@ -107,6 +110,14 @@ export function useEnvironmentQuery<Route extends EnvironmentRoute>(
     meta: { changes, repositoryId, persist },
     ...(persist === "query" ? { persister: queryPersister } : {}),
     ...(keepPrevious ? { placeholderData: keepPreviousData } : {}),
+    ...(refetchInterval === undefined
+      ? {}
+      : {
+          refetchInterval:
+            typeof refetchInterval === "number"
+              ? refetchInterval
+              : ({ state }) => refetchInterval(state.data),
+        }),
   });
   useCancelWhileInactive(useQueryClient(), hashKey(queryKey), active);
   return query;

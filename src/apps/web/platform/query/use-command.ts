@@ -64,6 +64,7 @@ type AnswerValue<Read extends EnvironmentRoute> =
 export interface CommandOptions<Route extends EnvironmentRoute> {
   readonly target?: CommandTarget | undefined;
   readonly changes?: RepositoryChangeKind;
+  readonly rereads?: boolean;
   readonly before?: (input: RouteInput<Route>) => Promise<boolean>;
   readonly progress?: (update: CommandProgressUpdate) => void;
   readonly answers?: (
@@ -99,6 +100,7 @@ export function useCommand<Route extends EnvironmentRoute>(
   {
     target: explicitTarget,
     changes,
+    rereads = true,
     before,
     progress,
     answers,
@@ -132,6 +134,7 @@ export function useCommand<Route extends EnvironmentRoute>(
       await settle(queryClient, environment.environmentId, input, result, {
         repositoryId: scoped ? inputRepositoryId(input) : null,
         changes,
+        rereads,
         answers,
       });
       return result;
@@ -247,10 +250,12 @@ async function settle<Route extends EnvironmentRoute>(
   {
     repositoryId,
     changes,
+    rereads,
     answers,
   }: {
     readonly repositoryId: string | null;
     readonly changes: RepositoryChangeKind | undefined;
+    readonly rereads: boolean;
     readonly answers: CommandOptions<Route>["answers"];
   },
 ) {
@@ -263,7 +268,7 @@ async function settle<Route extends EnvironmentRoute>(
           answers(result.value, input),
         )
       : new Set<string>();
-  if (repositoryId === null && answered.size > 0) return;
+  if (!rereads && answered.size > 0) return;
   const waits = result._tag === "Ok" && answered.size === 0;
   const stale = (query: Query) =>
     !answered.has(query.queryHash) && readsFrom(query, repositoryId, changes);
@@ -271,11 +276,11 @@ async function settle<Route extends EnvironmentRoute>(
     { predicate: (query) => stale(query) && query.meta?.changes === "index" },
     { cancelRefetch: false },
   );
-  const rereads = queryClient.invalidateQueries(
+  const refetched = queryClient.invalidateQueries(
     { predicate: (query) => stale(query) && query.meta?.changes !== "index" },
     { cancelRefetch: waits },
   );
-  if (waits) await rereads;
+  if (waits) await refetched;
 }
 
 async function writeAnswers(
