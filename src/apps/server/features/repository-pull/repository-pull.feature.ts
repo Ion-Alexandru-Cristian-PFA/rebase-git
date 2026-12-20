@@ -15,6 +15,7 @@ import { gitConfigSettingRoutes } from "#server/features/git-config-settings/git
 import type { GitLfs } from "#server/features/repository-lfs/git-lfs.ts";
 import { fetchPruneSetting } from "#server/features/repository-pull/fetch-prune.ts";
 import {
+  prefetchUpstreamLargeFiles,
   pullBlocked,
   pullBranch,
 } from "#server/features/repository-pull/pull-branch.ts";
@@ -58,11 +59,7 @@ export function acquireRepositoryPullFeature(
       ...gitConfigSettingRoutes(fetchPruneSetting, dependencies),
       command(
         RepositoryPullApi.pull,
-        {
-          name: "pull",
-          locks: { refs: "wait" },
-          duringOperation: "proceed",
-        },
+        { name: "pull", locks: {}, duringOperation: "proceed" },
         pullInCheckout(dependencies.coordination, dependencies.lfs, strategies),
       ),
       route(PullStrategyApi.read, () => strategies.server()),
@@ -95,11 +92,13 @@ function pullInCheckout(
   return async (command: PullBranch, git: GitCommandRunner) => {
     const checkout = await findCheckout(git, command);
     const directory = checkout ?? command.worktreePath;
+    if (checkout !== undefined)
+      await prefetchUpstreamLargeFiles(git, lfs, checkout, command.branch);
     return coordination.run(
       directory,
       {
         name: "pull",
-        locks: { worktree: "wait" },
+        locks: { refs: "wait", worktree: "wait" },
         duringOperation: "block",
       },
       async () => {
@@ -108,7 +107,6 @@ function pullInCheckout(
         return pullBranch(
           git,
           coordination,
-          lfs,
           {
             directory,
             branch: command.branch,

@@ -1,5 +1,6 @@
 import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import type { RepositoryOperation } from "#contracts/repository-operations/repository-operations.contract.ts";
+import { currentRequest } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   type GitCommandRunner,
   isGitFailed,
@@ -15,6 +16,7 @@ type RepositoryLockAcquisition = "wait";
 export interface RepositoryWritePolicy {
   readonly name: string;
   readonly locks: {
+    readonly remote?: RepositoryLockAcquisition;
     readonly refs?: RepositoryLockAcquisition;
     readonly worktree?: RepositoryLockAcquisition;
   };
@@ -63,7 +65,7 @@ export function createRepositoryCoordination(
   return {
     run: (directory, policy, operation) =>
       forgetOnError(directory, async () => {
-        const { refs, worktree } = policy.locks;
+        const { remote, refs, worktree } = policy.locks;
         const paths = await directories(directory);
         const guarded = async () => {
           await requireCompatibleWrite(git, directory, paths, policy);
@@ -73,9 +75,13 @@ export function createRepositoryCoordination(
           worktree === undefined
             ? guarded
             : () => withLock(`worktree:${paths.gitDirectory}`, guarded);
-        return refs === undefined
-          ? inWorktree()
-          : withLock(`refs:${paths.commonDirectory}`, inWorktree);
+        const inRefs =
+          refs === undefined
+            ? inWorktree
+            : () => withLock(`refs:${paths.commonDirectory}`, inWorktree);
+        return remote === undefined
+          ? inRefs()
+          : withLock(`remote:${paths.commonDirectory}`, inRefs);
       }),
     operation: (directory) =>
       forgetOnError(directory, async () =>
@@ -94,14 +100,29 @@ function createKeyedLock() {
     });
     const queued = previous.then(() => tail);
     tails.set(key, queued);
-    await previous;
+    void queued.then(() => {
+      if (tails.get(key) === queued) tails.delete(key);
+    });
     try {
+      await untilAborted(previous, currentRequest()?.signal);
       return await operation();
     } finally {
       release();
-      if (tails.get(key) === queued) tails.delete(key);
     }
   };
+}
+
+function untilAborted(waiting: Promise<void>, signal: AbortSignal | undefined) {
+  if (signal === undefined) return waiting;
+  signal.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    void waiting.then(() => {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    });
+  });
 }
 
 async function requireCompatibleWrite(

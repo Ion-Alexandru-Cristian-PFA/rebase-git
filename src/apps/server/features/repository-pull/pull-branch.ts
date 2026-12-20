@@ -50,10 +50,22 @@ export interface PullTarget {
   readonly strategy: PullBranch["strategy"];
 }
 
+export async function prefetchUpstreamLargeFiles(
+  git: GitCommandRunner,
+  lfs: GitLfs,
+  directory: string,
+  branch: string,
+) {
+  if (!(await lfs.installed())) return;
+  const tracked = await readTrackedBranch(git, directory, branch);
+  const upstreamTarget = await resolveUpstream(git, directory, tracked);
+  if (upstreamTarget !== tracked.target)
+    await fetchLargeFiles(lfs, git, directory, upstreamTarget);
+}
+
 export async function pullBranch(
   git: GitCommandRunner,
   coordination: RepositoryCoordination,
-  lfs: GitLfs,
   { directory, branch, checkedOut, strategy }: PullTarget,
   stored: () => Promise<PullStrategy>,
 ): Promise<BranchPulled> {
@@ -68,7 +80,6 @@ export async function pullBranch(
     upstreamTarget,
   );
   if (behind === 0) return { outcome: "UpToDate", stashKept: false };
-  if (checkedOut) await fetchLargeFiles(lfs, git, directory, upstreamTarget);
   if (ahead === 0) {
     return {
       outcome: "FastForwarded",

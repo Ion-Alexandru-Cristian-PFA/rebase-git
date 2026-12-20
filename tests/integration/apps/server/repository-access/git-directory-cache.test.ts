@@ -107,3 +107,32 @@ it("finishes a shared read when the request that started it is cancelled", async
   await expect(first).resolves.toMatchObject({ root });
   expect(resolutions).toBe(1);
 });
+
+it("drops a cancelled request from the lock queue and keeps the rest in order", async () => {
+  const git = locationGit();
+  const coordination = createRepositoryCoordination(
+    git,
+    createWorktreeLocations(git),
+  );
+  const holding = Promise.withResolvers<void>();
+  const ran: string[] = [];
+  const run = (name: string, wait?: Promise<void>) =>
+    coordination.run(worktree, recoverPolicy, async () => {
+      await wait;
+      ran.push(name);
+    });
+  const held = run("held", holding.promise);
+  const cancelled = new AbortController();
+  const waiting = inRequest(
+    { procedure: "cancelled", signal: cancelled.signal },
+    () => run("cancelled"),
+  );
+  const next = run("next");
+
+  cancelled.abort();
+  await expect(waiting).rejects.toBe(cancelled.signal.reason);
+  holding.resolve();
+  await Promise.all([held, next]);
+
+  expect(ran).toEqual(["held", "next"]);
+});
