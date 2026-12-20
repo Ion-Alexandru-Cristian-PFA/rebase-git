@@ -31,7 +31,10 @@ export function useCommitDraft(
   settled: boolean,
 ) {
   const store = useStoredStore(draftStorageKey(key, amendHead), decodeDraft);
-  const edited = useStore(store, isEdited);
+  const amendEdited = useStore(
+    store,
+    (draft) => Boolean(amendHead) && isEdited(draft),
+  );
   const recovery = useStoredStore(
     `rebase:amend-recovery:v1:${key}`,
     decodeHeads,
@@ -42,13 +45,13 @@ export function useCommitDraft(
     amendHead && changes ? draftFromMessage(changes.message) : emptyCommitDraft;
   useEffect(() => {
     if (!head || (!amendHead && !settled)) return;
-    if (amendHead && edited) {
+    if (amendEdited) {
       if (heads[0] !== head)
         recovery.set([head, ...heads.filter((item) => item !== head)]);
     } else if (heads.includes(head)) {
       recovery.set(heads.filter((item) => item !== head));
     }
-  }, [amendHead, edited, head, heads, recovery, settled]);
+  }, [amendHead, amendEdited, head, heads, recovery, settled]);
   const interrupted = useMemo(() => {
     if (head === undefined) return;
     for (const previous of heads) {
@@ -72,7 +75,7 @@ export function useCommitDraft(
     if (amendHead) forget(amendHead);
   };
   return {
-    edited,
+    edited: () => isEdited(store.getSnapshot()),
     stopAmend,
     notice: interrupted && {
       ...interrupted,

@@ -86,7 +86,7 @@ export function useWorkingChangesView({
     settled,
   );
   useAmendHead(amend, setAmend, settled ? changes : undefined, () => {
-    if (!draft.edited) statusToast.warning("commit", headMovedMessage);
+    if (!draft.edited()) statusToast.warning("commit", headMovedMessage);
   });
   const loading =
     changes === undefined || (amend.on && amend.head === undefined);
