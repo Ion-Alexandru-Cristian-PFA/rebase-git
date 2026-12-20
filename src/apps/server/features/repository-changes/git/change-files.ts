@@ -30,7 +30,9 @@ export function safeChangePaths(directory: string, paths: readonly string[]) {
       folders.set(folder, known);
       return known;
     };
-    const root = await real(resolve(directory));
+    const worktree = resolve(directory);
+    folders.set(worktree, realpath(worktree));
+    const root = await real(worktree);
     return mapConcurrently(paths, async (path) => {
       if (
         isAbsolute(path) ||
