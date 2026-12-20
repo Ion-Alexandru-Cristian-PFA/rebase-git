@@ -5,11 +5,17 @@ import { ObjectId, RepositoryId } from "#contracts/git/git-values.contract.ts";
 const HistoryTips = z.array(ObjectId).max(40_512).readonly();
 const ObjectFormat = z.enum(["sha1", "sha256"]);
 
+const maximumHistoryStringBytes = 1_048_576;
+const utf8 = new TextEncoder();
+
 const HistoryString = z
   .string()
-  .refine((value) => new TextEncoder().encode(value).byteLength <= 1_048_576, {
-    message: "String is too large",
-  });
+  .refine(
+    (value) =>
+      value.length * 3 <= maximumHistoryStringBytes ||
+      utf8.encode(value).byteLength <= maximumHistoryStringBytes,
+    { message: "String is too large" },
+  );
 
 export const RepositoryHistoryRefTarget = z.object({
   name: z.string().min(1).max(1_024),
