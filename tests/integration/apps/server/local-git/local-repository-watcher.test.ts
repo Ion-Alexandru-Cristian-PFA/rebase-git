@@ -1,4 +1,11 @@
-import { mkdir, mkdtemp, readFile, rename, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
@@ -70,6 +77,35 @@ describe("local repository watcher", () => {
         expect(changes.refs()).toBeGreaterThan(before),
       );
     }
+  });
+
+  it("ignores linked worktree reflogs", async () => {
+    const fixture = await createFixture();
+    await git(
+      fixture.local,
+      "worktree",
+      "add",
+      "--detach",
+      join(fixture.root, "linked"),
+    );
+    const linked = join(fixture.local, ".git", "worktrees", "linked");
+    const index = join(linked, "index");
+    const indexBytes = await readFile(index);
+    const changes = watch(join(fixture.local, ".git"));
+    await waitForObservation(
+      () => expect(changes.index()).toBeGreaterThan(0),
+      () => writeFile(index, indexBytes),
+    );
+    const refs = changes.refs();
+    const beforeIndex = changes.index();
+
+    await appendFile(join(linked, "logs", "HEAD"), "reflog\n");
+    await writeFile(index, indexBytes);
+
+    await waitForObservation(() =>
+      expect(changes.index()).toBeGreaterThan(beforeIndex),
+    );
+    expect(changes.refs()).toBe(refs);
   });
 });
 

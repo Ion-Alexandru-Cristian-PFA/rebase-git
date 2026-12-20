@@ -1,5 +1,5 @@
 import { lstatSync, realpathSync, type WatchEventType, watch } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { join, sep } from "node:path";
 import type { RepositoryChangeKind } from "#contracts/environment-connection/environment-rpc.contract.ts";
 import {
   reportWatchLimit,
@@ -151,10 +151,10 @@ function watchGitEntriesSeparately(
   const watchers = new Map<string, RepositoryWatchHandle>();
   const watchRecursively = (entry: (typeof recursiveEntries)[number]) => {
     if (watchers.has(entry)) return;
-    const watcher = tryWatch(join(gitDirectory, entry), true, failed, (path) =>
-      onChange(
-        entry === "worktrees" ? worktreeChange(path?.split(sep) ?? []) : "Refs",
-      ),
+    const watcher = tryWatchTree(
+      join(gitDirectory, entry),
+      entry === "worktrees" ? worktreeChange : () => "Refs",
+      { changed: onChange, failed },
     );
     if (watcher !== undefined) watchers.set(entry, watcher);
   };
@@ -168,7 +168,6 @@ function watchGitEntriesSeparately(
     if (!watchers.has("logs")) {
       const logs = tryWatch(
         join(gitDirectory, "logs"),
-        false,
         failed,
         (fileName, event) => {
           if (
@@ -185,7 +184,6 @@ function watchGitEntriesSeparately(
     if (!watchers.has("logs/refs")) {
       const refs = tryWatch(
         join(gitDirectory, "logs", "refs"),
-        false,
         failed,
         (fileName) => {
           if (
@@ -199,7 +197,7 @@ function watchGitEntriesSeparately(
       if (refs !== undefined) watchers.set("logs/refs", refs);
     }
   };
-  const root = tryWatch(gitDirectory, false, failed, (fileName, event) => {
+  const root = tryWatch(gitDirectory, failed, (fileName, event) => {
     if (fileName === "index") {
       onChange("Index");
       return;
@@ -231,11 +229,10 @@ function watchGitEntriesSeparately(
   };
 }
 
-function worktreeChange([
-  ,
-  file,
-  ...nested
-]: readonly string[]): RepositoryChangeKind {
+function worktreeChange([, file, ...nested]: readonly string[]):
+  | RepositoryChangeKind
+  | undefined {
+  if (file === "logs") return undefined;
   return nested.length === 0 &&
     file !== undefined &&
     (file === "index" || file.startsWith("index."))
@@ -243,25 +240,28 @@ function worktreeChange([
     : "Refs";
 }
 
+function tryWatchTree(
+  path: string,
+  classify: (path: readonly string[]) => RepositoryChangeKind | undefined,
+  listener: RepositoryWatchListener,
+) {
+  try {
+    return watchGitDirectoryTree(realpathSync.native(path), classify, listener);
+  } catch (error) {
+    reportWatchLimit(error, listener.failed);
+    return undefined;
+  }
+}
+
 function tryWatch(
   path: string,
-  recursive: boolean,
   failed: (detail: string) => void,
   listener: (name: string | undefined, event?: WatchEventType) => void,
 ) {
   try {
-    if (recursive) {
-      const root = realpathSync.native(path);
-      return watchGitDirectoryTree(
-        root,
-        (changed) =>
-          listener(changed === undefined ? undefined : relative(root, changed)),
-        failed,
-      );
-    }
     const watcher = watch(
       realpathSync.native(path),
-      { persistent: false, recursive },
+      { persistent: false },
       (event, fileName) =>
         listener(fileName === null ? undefined : fileName, event),
     );
