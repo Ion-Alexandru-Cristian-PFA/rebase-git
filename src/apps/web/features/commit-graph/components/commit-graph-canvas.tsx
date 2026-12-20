@@ -1,5 +1,6 @@
 import { memo, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import type { GraphVirtualRow } from "#web/features/commit-graph/components/commit-graph-virtual-window.tsx";
+import { graphCanvasLaneColors } from "#web/features/commit-graph/layout/graph-colors.ts";
 import {
   commitGraphGutterWidth,
   graphRowHeight,
@@ -24,6 +25,7 @@ export function CommitGraphCanvas({
   readonly viewportWidth: number;
 }) {
   const theme = useTheme();
+  const laneColors = graphCanvasLaneColors(theme);
   const [left, setLeft] = useState(0);
   useLayoutEffect(() => {
     const element = scrollRef.current;
@@ -48,13 +50,14 @@ export function CommitGraphCanvas({
   );
   return [...tiles].map((tile) => (
     <GraphTile
-      key={`${theme}:${tile}`}
+      key={tile}
       tile={tile}
       offset={offset}
       laneRows={laneRows}
       left={left}
       maximumWidth={maximumWidth}
       maximumRatio={maximumRatio}
+      laneColors={laneColors}
     />
   ));
 }
@@ -66,6 +69,7 @@ const GraphTile = memo(function GraphTile({
   left,
   maximumWidth,
   maximumRatio,
+  laneColors,
 }: {
   readonly tile: number;
   readonly offset: number;
@@ -73,6 +77,7 @@ const GraphTile = memo(function GraphTile({
   readonly left: number;
   readonly maximumWidth: number;
   readonly maximumRatio: number;
+  readonly laneColors: readonly string[];
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [ratio, setRatio] = useState(() => window.devicePixelRatio || 1);
@@ -92,8 +97,15 @@ const GraphTile = memo(function GraphTile({
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (canvas === null) return;
-    drawGraphTile(canvas, rows, left, width, Math.min(ratio, maximumRatio));
-  }, [rows, width, ratio, left, maximumRatio]);
+    drawGraphTile(
+      canvas,
+      rows,
+      left,
+      width,
+      Math.min(ratio, maximumRatio),
+      laneColors,
+    );
+  }, [rows, width, ratio, left, maximumRatio, laneColors]);
 
   return (
     <tr

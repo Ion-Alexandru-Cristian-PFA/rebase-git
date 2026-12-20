@@ -10,6 +10,7 @@ import {
 import type { RepositoryHistoryRefTarget } from "#contracts/repository-history/repository-history.contract.ts";
 import type { CommitGraphViewportHandle } from "#web/features/commit-graph/components/commit-graph-virtual-window.tsx";
 import { historyLabelTarget } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
+import { graphRowHeight } from "#web/features/commit-graph/layout/graph-geometry.ts";
 import type { HistorySelection } from "#web/features/commit-graph/scope/history-scope.ts";
 import {
   type CommitGraphSelectionMode,
@@ -59,7 +60,6 @@ export function useCommitGraphView({
   );
   const snapshot = useStore(history ?? emptyHistory);
   const [pageSize, setPageSize] = useState(12);
-  const [range, setRange] = useState({ first: 0, last: 40 });
   const [pending, setPending] = useState<{
     readonly oid: string;
     readonly mode: CommitGraphSelectionMode;
@@ -79,8 +79,6 @@ export function useCommitGraphView({
     history,
     scope: scopeQuery,
     revision: snapshot.revision,
-    first: range.first,
-    last: range.last,
     scrollRef,
     activeOid,
   });
@@ -245,18 +243,14 @@ export function useCommitGraphView({
       : undefined;
   const menuCommitOid = () => {
     if (activeCommitOid !== undefined) return activeCommitOid;
-    const first = resident.oidAt(range.first);
+    const first = resident.oidAt(
+      Math.floor((scrollRef.current?.scrollTop ?? 0) / graphRowHeight),
+    );
     return first !== undefined &&
       (navigation.selected.has(first) || navigation.isSelectingAll())
       ? first
       : undefined;
   };
-  const onRange = (first: number, last: number) =>
-    setRange((previous) =>
-      previous.first === first && previous.last === last
-        ? previous
-        : { first, last },
-    );
   return {
     snapshot,
     rows,
@@ -276,7 +270,7 @@ export function useCommitGraphView({
     toggleMerge,
     navigateToOid,
     focusSelection,
-    onRange,
+    onRange: rows.onRange,
     setPageSize,
   };
 }

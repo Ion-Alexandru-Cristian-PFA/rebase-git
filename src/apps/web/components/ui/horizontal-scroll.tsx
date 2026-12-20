@@ -2,6 +2,7 @@ import { IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
 import {
   type KeyboardEvent,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -10,10 +11,30 @@ import {
 export const horizontalScrollViewport =
   "h-full overflow-x-auto overflow-y-hidden overscroll-x-contain outline-none [scrollbar-width:none] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30 [&::-webkit-scrollbar]:hidden";
 
+const resized = new WeakMap<Element, () => void>();
+let resizeObserver: ResizeObserver | undefined;
+
+function observeResize(elements: readonly Element[], listener: () => void) {
+  resizeObserver ??= new ResizeObserver((entries) => {
+    for (const entry of entries) resized.get(entry.target)?.();
+  });
+  for (const element of elements) {
+    resized.set(element, listener);
+    resizeObserver.observe(element);
+  }
+  return () => {
+    for (const element of elements) {
+      resized.delete(element);
+      resizeObserver?.unobserve(element);
+    }
+  };
+}
+
 export function useHorizontalScroll() {
   const viewport = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ room: true, left: false, right: false });
+  const scrollable = edges.left || edges.right;
   const measure = useCallback(() => {
     const node = viewport.current;
     if (node === null) return;
@@ -35,9 +56,11 @@ export function useHorizontalScroll() {
     const text = content.current;
     if (node === null || text === null) return;
     measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    observer.observe(text);
+    return observeResize([node, text], measure);
+  }, [measure]);
+  useEffect(() => {
+    const node = viewport.current;
+    if (node === null || !scrollable) return;
     const wheel = (event: WheelEvent) => {
       if (!event.shiftKey || event.deltaX !== 0) return;
       event.preventDefault();
@@ -50,11 +73,8 @@ export function useHorizontalScroll() {
             : 1);
     };
     node.addEventListener("wheel", wheel, { passive: false });
-    return () => {
-      observer.disconnect();
-      node.removeEventListener("wheel", wheel);
-    };
-  }, [measure]);
+    return () => node.removeEventListener("wheel", wheel);
+  }, [scrollable]);
   const scroll = (direction: -1 | 1) => {
     const node = viewport.current;
     if (node !== null)
