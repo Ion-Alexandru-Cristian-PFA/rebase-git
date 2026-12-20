@@ -23,6 +23,7 @@ export interface GraphRowsAnswer {
   readonly key: string;
   readonly scope: HistoryScopeQuery;
   readonly revision: number;
+  readonly served: number;
   readonly total: number;
   readonly start: number;
   readonly end: number;
@@ -60,6 +61,7 @@ export function useGraphRows({
   const shifted = useRef(0);
   const failed = useRef(false);
   const inFlight = useRef(false);
+  const reread = useRef(false);
   const sequence = useRef(0);
 
   const request = useCallback(() => {
@@ -98,7 +100,9 @@ export function useGraphRows({
     const start = Math.max(0, first - margin);
     const end = last + margin + 1;
     const missing = missingRows(
-      current?.history === targetHistory && !moved ? current : undefined,
+      current?.history === targetHistory && !moved && !reread.current
+        ? current
+        : undefined,
       start,
       end,
     );
@@ -114,12 +118,18 @@ export function useGraphRows({
         (answer) => {
           const rows = missing.merge(answer);
           inFlight.current = false;
+          reread.current = rows === undefined;
+          if (rows === undefined) {
+            request();
+            return;
+          }
           sequence.current += 1;
           const next = {
             history: targetHistory,
             key: targetKey,
             scope: targetScope,
             revision: targetRevision,
+            served: rows.revision,
             total: rows.total,
             start: rows.start,
             end: end + rows.shift,
@@ -186,27 +196,37 @@ function missingRows(
   start: number,
   end: number,
 ) {
-  const whole = { start, end, merge: (rows: HistoryRows) => rows };
+  const whole = {
+    start,
+    end,
+    merge: (rows: HistoryRows): HistoryRows | undefined => rows,
+  };
   if (shown === undefined) return whole;
   const shownEnd = shown.start + shown.rows.length;
   if (start >= shown.start && start < shownEnd && end > shownEnd)
     return {
       start: shownEnd,
       end,
-      merge: (rows: HistoryRows) => ({
-        ...rows,
-        start,
-        rows: [...shown.rows.slice(start - shown.start), ...rows.rows],
-      }),
+      merge: (rows: HistoryRows) =>
+        rows.revision === shown.served
+          ? {
+              ...rows,
+              start,
+              rows: [...shown.rows.slice(start - shown.start), ...rows.rows],
+            }
+          : undefined,
     };
   if (end > shown.start && end <= shownEnd && start < shown.start)
     return {
       start,
       end: shown.start,
-      merge: (rows: HistoryRows) => ({
-        ...rows,
-        rows: [...rows.rows, ...shown.rows.slice(0, end - shown.start)],
-      }),
+      merge: (rows: HistoryRows) =>
+        rows.revision === shown.served
+          ? {
+              ...rows,
+              rows: [...rows.rows, ...shown.rows.slice(0, end - shown.start)],
+            }
+          : undefined,
     };
   return whole;
 }

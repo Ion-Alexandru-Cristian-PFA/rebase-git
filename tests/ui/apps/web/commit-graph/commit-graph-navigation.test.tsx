@@ -315,6 +315,33 @@ describe("commit graph navigation", () => {
     expect(lastRows(reader.asked)?.end).toBe(below?.start);
   });
 
+  it("rereads the whole window when history changed before it was announced", async () => {
+    const commits = history(1_000);
+    const reader = historyReader({ commits, status: "ready" });
+    const screen = await renderGraph(reader);
+    const grid = screen.getByRole("grid");
+    await expect
+      .element(grid.getByRole("row", { name: /^Commit 0,/ }))
+      .toBeVisible();
+    reader.replace(
+      commits.flatMap((commit, index) =>
+        index === 1
+          ? []
+          : index === 0
+            ? [{ ...commit, parents: [historyOid(2)] }]
+            : [commit],
+      ),
+      false,
+    );
+
+    grid.element().scrollTop = 150 * 26;
+    grid.element().dispatchEvent(new Event("scroll"));
+
+    await expect
+      .element(grid.getByRole("row", { name: /^Commit 150,/ }))
+      .toHaveAttribute("aria-rowindex", "151");
+  });
+
   it("scrolls to a located commit once the graph shows its row", async () => {
     const reader = historyReader({ commits: history(20), status: "ready" });
     const handle = createRef<CommitGraphHandle>();

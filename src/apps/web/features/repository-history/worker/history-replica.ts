@@ -157,6 +157,7 @@ export class HistoryReplica {
           );
     const byOid = new Map(commits.map((commit) => [commit.oid, commit]));
     return {
+      revision: this.revision,
       total: view.total,
       start,
       shift,
