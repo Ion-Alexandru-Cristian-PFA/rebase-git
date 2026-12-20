@@ -5,9 +5,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { flushSync } from "react-dom";
 import type { RepositoryRejected } from "#contracts/git/git-failures.contract.ts";
-import { HistorySearchApi } from "#contracts/history-search/history-search.contract.ts";
+import {
+  type CodeMatch,
+  HistorySearchApi,
+} from "#contracts/history-search/history-search.contract.ts";
 import type { RepositoryCommit } from "#contracts/repository-history/repository-history.contract.ts";
 import type { CodeMatchTarget } from "#web/features/commit-inspection/commit-input.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
@@ -112,13 +114,31 @@ export function useHistorySearch(
         return;
       }
       let order = Promise.resolve();
+      let queued = false;
+      let pending: CodeMatch[] = [];
+      let progress = latest.current.progress;
       const show = (next: Partial<HistorySearchState>) => {
-        if (!signal.aborted)
-          flushSync(() => publish({ ...latest.current, ...next }));
+        if (!signal.aborted) publish({ ...latest.current, ...next });
       };
-      const enqueue = (step: () => Promise<void> | void) => {
-        order = order.then(() => {
-          if (!signal.aborted) return step();
+      const showPending = async () => {
+        queued = false;
+        const matches = pending;
+        const reached = progress;
+        pending = [];
+        if (matches.length === 0) {
+          show({ progress: reached });
+          return;
+        }
+        const commits = await history.ask(
+          { _tag: "Commits", oids: matches.map((match) => match.oid) },
+          signal,
+        );
+        const files = new Map(latest.current.files);
+        for (const match of matches) files.set(match.oid, match.paths);
+        show({
+          commits: [...latest.current.commits, ...commits],
+          files,
+          progress: reached,
         });
       };
       void subscribe(
@@ -131,22 +151,13 @@ export function useHistorySearch(
           ...(path.trim() === "" ? {} : { path: path.trim() }),
         },
         (update) => {
-          if (update._tag === "CodeSearchProgress")
-            enqueue(() => show({ progress: update.percent }));
-          else
-            enqueue(async () => {
-              const commits = await history.ask(
-                {
-                  _tag: "Commits",
-                  oids: update.matches.map((match) => match.oid),
-                },
-                signal,
-              );
-              const files = new Map(latest.current.files);
-              for (const match of update.matches)
-                files.set(match.oid, match.paths);
-              show({ commits: [...latest.current.commits, ...commits], files });
-            });
+          if (update._tag === "CodeSearchProgress") progress = update.percent;
+          else for (const match of update.matches) pending.push(match);
+          if (queued) return;
+          queued = true;
+          order = order.then(() => {
+            if (!signal.aborted) return showPending();
+          });
         },
         signal,
       )

@@ -530,6 +530,7 @@ describe("history search controls", () => {
 
   it("searches changed lines in the filtered history, stops, and opens a match with its files", async () => {
     const reader = searchable(vi.fn<Search>());
+    const ask = vi.spyOn(reader, "ask");
     const { runs, subscribe } = codeSearches();
     const onNavigate = vi.fn(async () => {});
     const open = vi.fn(async () => {});
@@ -571,10 +572,11 @@ describe("history search controls", () => {
     act(() => {
       latest?.accept({
         _tag: "CodeMatches",
-        matches: [
-          { oid: commit(1).oid, paths: ["src/a.ts", "src/b.ts"] },
-          { oid: commit(2).oid, paths: ["src/c.ts"] },
-        ],
+        matches: [{ oid: commit(1).oid, paths: ["src/a.ts", "src/b.ts"] }],
+      });
+      latest?.accept({
+        _tag: "CodeMatches",
+        matches: [{ oid: commit(2).oid, paths: ["src/c.ts"] }],
       });
       latest?.accept({ _tag: "CodeSearchProgress", percent: 40 });
     });
@@ -584,6 +586,9 @@ describe("history search controls", () => {
     await expect
       .element(page.getByRole("progressbar", { name: "Code search progress" }))
       .toHaveAttribute("value", "40");
+    expect(ask.mock.calls.map(([query]) => query)).toEqual([
+      { _tag: "Commits", oids: [commit(1).oid, commit(2).oid] },
+    ]);
 
     await page.getByRole("button", { name: "Stop" }).click();
     expect(latest?.signal.aborted).toBe(true);
