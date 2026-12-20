@@ -141,6 +141,7 @@ function authorLookups(
         return Promise.resolve(latest.get(email));
       if (failed !== undefined) return Promise.reject(failed.error);
       const signal = currentRequest()?.signal;
+      if (signal?.aborted) return Promise.reject(signal.reason);
       return new Promise<string | undefined>((resolve, reject) => {
         const waiters = waiting.get(email) ?? new Set();
         const waiter = { resolve, reject };

@@ -25,7 +25,14 @@ export function createAzureDevOpsClient(): AzureDevOpsClient {
   let token: { readonly value: string; readonly renewAt: number } | undefined;
   let reading: Promise<string> | undefined;
   let observedAccount: string | undefined;
+  let generation = 0;
+  const forgetToken = () => {
+    token = undefined;
+    reading = undefined;
+    generation += 1;
+  };
   const readToken = async () => {
+    const readFor = generation;
     const [value = "", expiresOn = ""] = (
       await az([
         "account",
@@ -41,7 +48,11 @@ export function createAzureDevOpsClient(): AzureDevOpsClient {
       .trim()
       .split(/\s+/);
     if (value === "") throw unavailable;
-    token = { value, renewAt: Number(expiresOn) * 1_000 - tokenRenewalMargin };
+    if (readFor === generation)
+      token = {
+        value,
+        renewAt: Number(expiresOn) * 1_000 - tokenRenewalMargin,
+      };
     return value;
   };
   return {
@@ -67,23 +78,25 @@ export function createAzureDevOpsClient(): AzureDevOpsClient {
         (output) => output.trim() || undefined,
         () => undefined,
       );
-      if (signedIn !== observedAccount) token = undefined;
+      if (signedIn === undefined || signedIn !== observedAccount) forgetToken();
       observedAccount = signedIn;
       return signedIn;
     },
     accessToken: () => {
       if (token !== undefined && Date.now() < token.renewAt)
         return Promise.resolve(token.value);
-      reading ??= uninterruptible(readToken).finally(() => {
-        reading = undefined;
+      if (reading !== undefined) return reading;
+      const pending = uninterruptible(readToken).finally(() => {
+        if (reading === pending) reading = undefined;
       });
-      return reading;
+      reading = pending;
+      return pending;
     },
     get: async (url, accessToken) => {
       const { status, body } = await hostGet(url, {
         authorization: `Bearer ${accessToken}`,
       });
-      if (status === 401) token = undefined;
+      if (status === 401) forgetToken();
       if (status < 200 || status >= 300) throw unavailable;
       return body;
     },
