@@ -16,27 +16,30 @@ it("replaces history stored by a newer build", async () => {
   await expect(readRepositories()).resolves.toEqual([]);
 });
 
-it("reads commits stored after the topology in history rank order", async () => {
+it("reads each commit stored after the topology once, newest synchronization first", async () => {
   const record = await openRepository(crypto.randomUUID(), crypto.randomUUID());
   await writeTopology(record.id, new HistoryGraph().topology());
-  for (const epoch of [-2, -3])
-    await storeCommits(
+  const store = (epoch: number, oids: readonly string[]) =>
+    storeCommits(
       record,
-      [0, 1].map((order) => ({
-        commit: historyCommit(`${epoch}:${order}`),
-        epoch,
-        order,
-      })),
+      oids.map((oid, order) => ({ commit: historyCommit(oid), epoch, order })),
       true,
     );
+  await store(-2, ["retried", "older"]);
+  await store(-3, ["newer", "retried"]);
 
   const topology = await readTopology(record.id);
 
-  expect(topology?.recent.map(({ epoch, order }) => [epoch, order])).toEqual([
-    [-3, 0],
-    [-3, 1],
-    [-2, 0],
-    [-2, 1],
+  expect(
+    topology?.recent.map(({ commit, epoch, order }) => [
+      commit.oid,
+      epoch,
+      order,
+    ]),
+  ).toEqual([
+    ["newer", -3, 0],
+    ["retried", -3, 1],
+    ["older", -2, 1],
   ]);
 });
 

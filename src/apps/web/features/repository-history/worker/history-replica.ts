@@ -265,7 +265,7 @@ export class HistoryReplica {
       this.record = record;
       this.refTargets = record.tips?.refTargets ?? [];
       this.synchronization = record.tips === undefined ? "idle" : "complete";
-      if (record.tips !== undefined) void this.saveTopology();
+      void this.saveTopology();
     } catch (error) {
       this.failure = historyFailure(error);
     }
@@ -370,7 +370,7 @@ export class HistoryReplica {
   private saveTopology() {
     const record = this.record;
     if (
-      record === undefined ||
+      record?.tips === undefined ||
       this.graph.size === 0 ||
       (this.savedTopology &&
         this.recentTopology * recentTopologyShare < this.graph.size)

@@ -14,7 +14,6 @@ import {
 import {
   openRepository,
   readTopology,
-  storeCommits,
 } from "#web/features/repository-history/history-database.ts";
 import type { HistorySnapshot } from "#web/features/repository-history/history-worker-protocol.ts";
 import { HistoryReplica } from "#web/features/repository-history/worker/history-replica.ts";
@@ -77,17 +76,17 @@ describe("history replica in browser storage", () => {
   });
 
   it("keeps no topology for a partial history so a resumed synchronization stores each commit once", async () => {
-    const environmentId = crypto.randomUUID();
-    const record = await openRepository(environmentId, repositoryId);
-    await storeCommits(
-      { ...record, commitCount: 1, minimumEpoch: -1 },
-      [{ commit: historyCommit("c1"), epoch: -1, order: 0 }],
-      false,
-    );
+    const f = fixture();
+    await f.fail(tips(["c2"]), [
+      historyCommit("c2", ["c1"], 2),
+      historyCommit("c1", [], 1),
+    ]);
+    await f.replica.close();
+    const reopened = fixture(f.environmentId);
+    await expect.poll(() => reopened.snapshot().status).toBe("ready");
+    await reopened.replica.close();
 
-    const f = fixture(environmentId);
-
-    await expect.poll(() => f.snapshot().status).toBe("ready");
+    const record = await openRepository(f.environmentId, repositoryId);
     await expect(readTopology(record.id)).resolves.toBeUndefined();
   });
 
@@ -253,8 +252,11 @@ function fixture(environmentId: string = crypto.randomUUID()) {
     afterUpdate: (next: (index: number) => Promise<void>) => {
       afterUpdate = next;
     },
-    fail: async (next: RepositoryHistoryUpdate) => {
-      updates = [next];
+    fail: async (
+      next: RepositoryHistoryUpdate,
+      commits: readonly RepositoryCommit[] = [],
+    ) => {
+      updates = stream(next, commits);
       rejection = { _tag: "Unanswered" };
       replica.synchronize({ socket, repositoryId });
       await expect.poll(() => snapshot().synchronization).toBe("stale");
@@ -265,16 +267,7 @@ function fixture(environmentId: string = crypto.randomUUID()) {
     ) => {
       const count = requests.length;
       rejection = undefined;
-      updates = [
-        next,
-        ...Array.from(
-          { length: Math.ceil(commits.length / 512) },
-          (_, index) => ({
-            _tag: "RepositoryHistoryCommits" as const,
-            commits: commits.slice(index * 512, (index + 1) * 512),
-          }),
-        ),
-      ];
+      updates = stream(next, commits);
       replica.synchronize({ socket, repositoryId });
       await expect.poll(() => requests.length).toBe(count + 1);
       await expect.poll(() => snapshot().synchronization).toBe("complete");
@@ -284,6 +277,19 @@ function fixture(environmentId: string = crypto.randomUUID()) {
       return rows.rows.map(({ commit }) => commit.oid);
     },
   };
+}
+
+function stream(
+  next: RepositoryHistoryUpdate,
+  commits: readonly RepositoryCommit[],
+): readonly RepositoryHistoryUpdate[] {
+  return [
+    next,
+    ...Array.from({ length: Math.ceil(commits.length / 512) }, (_, index) => ({
+      _tag: "RepositoryHistoryCommits" as const,
+      commits: commits.slice(index * 512, (index + 1) * 512),
+    })),
+  ];
 }
 
 function tips(
