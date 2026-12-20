@@ -153,6 +153,39 @@ describe("worktree files", () => {
     expect(capped.complete).toBe(false);
     expect(none).toEqual({ matches: [], complete: true });
   });
+
+  it("keeps the best-ranked names and the start of very long matching lines", async () => {
+    const path = await temporaryRepository();
+    await mkdir(join(path, "deep"));
+    await writeFile(join(path, "deep", "report"), "");
+    await Promise.all(
+      Array.from({ length: 2 * maximumSearchResults + 10 }, (_, index) =>
+        writeFile(join(path, `report-${index}.txt`), ""),
+      ),
+    );
+    const long = `report ${"x".repeat(1_048_576)}`;
+    await writeFile(join(path, "long.txt"), `${long}\nreport again\n`);
+    const files = await filesClient(path);
+
+    const names = await files.searchNames("report");
+    const text = await files.searchText("report");
+
+    expect(names.paths).toHaveLength(maximumSearchResults);
+    expect(names.paths.slice(0, 3)).toEqual([
+      "deep/report",
+      "report-0.txt",
+      "report-1.txt",
+    ]);
+    expect(names.paths.at(-1)).toBe("report-198.txt");
+    expect(names.complete).toBe(false);
+    expect(text).toEqual({
+      matches: [
+        { path: "long.txt", line: 1, text: long.slice(0, 512) },
+        { path: "long.txt", line: 2, text: "report again" },
+      ],
+      complete: true,
+    });
+  });
 });
 
 async function filesClient(path: string) {
