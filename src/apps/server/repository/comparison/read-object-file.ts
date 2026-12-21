@@ -1,5 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   type GitCommandOptions,
   type GitCommandRunner,
@@ -36,9 +36,24 @@ export async function resolveLargeFile(
       : null;
   const oid = pointer?.[1];
   if (oid === undefined) return file;
-  const common = await readGitCommonDirectory(git, directory);
+  const [common, storage] = await Promise.all([
+    readGitCommonDirectory(git, directory),
+    runRepositoryGit(git, directory, [
+      "config",
+      "--type=path",
+      "--default=lfs",
+      "--get",
+      "lfs.storage",
+    ]),
+  ]);
   const local = await readLocalObject(
-    join(common, "lfs", "objects", oid.slice(0, 2), oid.slice(2, 4), oid),
+    join(
+      resolve(common, storage.trimEnd()),
+      "objects",
+      oid.slice(0, 2),
+      oid.slice(2, 4),
+      oid,
+    ),
   );
   return local === undefined
     ? {

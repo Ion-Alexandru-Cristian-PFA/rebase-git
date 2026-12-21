@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -125,6 +125,26 @@ describe("historical commit inspection", () => {
     expect(
       await f.service.inspectDiff({ ...scope, path: "binary.dat" }),
     ).toMatchObject({ kind: "binary", beforeBytes: 0, afterBytes: 3 });
+  });
+
+  it("finds large files in the storage folder the user configured", async () => {
+    const f = await fixture();
+    const oid = "ab12".padEnd(64, "0");
+    const objects = join(f.directory, "..", "shared lfs", "objects");
+    await mkdir(join(objects, "ab", "12"), { recursive: true });
+    await writeFile(join(objects, "ab", "12", oid), "large content\n");
+    await f.git("config", "lfs.storage", join(objects, ".."));
+    await writeFile(
+      join(f.directory, "large.txt"),
+      `version https://git-lfs.github.com/spec/v1\noid sha256:${oid}\nsize 14\n`,
+    );
+    await f.git("add", ".");
+    await f.git("commit", "-m", "Add large file");
+    const scope = { ...f.scope, oid: await f.git("rev-parse", "HEAD") };
+
+    const diff = await f.service.inspectDiff({ ...scope, path: "large.txt" });
+
+    expect(diff.after).toBe("large content\n");
   });
 
   it("pairs each file with its own patch when the paths are not a rename", async () => {
