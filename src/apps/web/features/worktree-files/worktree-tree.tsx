@@ -63,17 +63,20 @@ export function WorktreeTree({
 }) {
   const [loaded, setLoaded] = useState<readonly string[]>([""]);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const revealing = selected === null ? [] : folderAncestors(selected);
   const folders = useEnvironmentQueries(
     WorktreeFilesApi.list,
     loaded.map((folder) => ({ ...scope, folder })),
     {
-      enabled: active,
+      enabled: ({ folder }) =>
+        active &&
+        (revealing.includes(folder) ||
+          folderAncestors(`${folder}/`).every(
+            (ancestor) => ancestor === "" || expanded.has(ancestor),
+          )),
       changes: "index",
       staleTime: 0,
-      refetchOnWindowFocus: ({ folder }) =>
-        folderAncestors(`${folder}/`).every(
-          (ancestor) => ancestor === "" || expanded.has(ancestor),
-        ),
+      refetchOnWindowFocus: true,
     },
   );
   const sources = folders.map((folder) => folder.data);
@@ -169,7 +172,11 @@ export function WorktreeTree({
   }, [model, selected, query, paths]);
   const [menuPath, setMenuPath] = useState<string | null>(null);
   const actions = useRowActions(changes, ignored);
-  const failed = folders.find((folder) => folder.error !== null)?.error;
+  const failed = folders.find(
+    ({ error }, index) =>
+      error !== null &&
+      (loaded[index] === "" || paths.includes(`${loaded[index]}/`)),
+  )?.error;
   return (
     <ContextMenu>
       <ContextMenuTrigger

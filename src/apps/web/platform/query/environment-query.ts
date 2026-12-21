@@ -173,10 +173,10 @@ export function useEnvironmentQueries<Route extends EnvironmentRoute>(
     refetchOnWindowFocus,
   }: Pick<
     EnvironmentQueryOptions<RouteSuccess<Route>>,
-    "enabled" | "changes"
+    "changes" | "refetchOnWindowFocus"
   > & {
+    readonly enabled?: boolean | ((input: RouteInput<Route>) => boolean);
     readonly staleTime?: number;
-    readonly refetchOnWindowFocus?: (input: RouteInput<Route>) => boolean;
   },
 ) {
   const { environmentId, requests, connected } = useEnvironment();
@@ -188,7 +188,7 @@ export function useEnvironmentQueries<Route extends EnvironmentRoute>(
           ...(staleTime === undefined ? {} : { staleTime }),
           ...(refetchOnWindowFocus === undefined
             ? {}
-            : { refetchOnWindowFocus: refetchOnWindowFocus(input) }),
+            : { refetchOnWindowFocus }),
           queryKey: environmentQueryKey(
             environmentId,
             repositoryId,
@@ -196,7 +196,10 @@ export function useEnvironmentQueries<Route extends EnvironmentRoute>(
             input,
           ),
           queryFn: routeRequest(requests, route, input),
-          enabled: enabled && connected && environmentId !== undefined,
+          enabled:
+            connected &&
+            environmentId !== undefined &&
+            (typeof enabled === "boolean" ? enabled : enabled(input)),
           meta: { changes, repositoryId },
         };
       },
