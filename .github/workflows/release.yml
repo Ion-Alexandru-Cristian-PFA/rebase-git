@@ -234,7 +234,6 @@ jobs:
             runner: macos-latest
             platform: mac
             arch: x64
-            skip-tests: true
           - name: Linux x64
             runner: ubuntu-latest
             platform: linux
@@ -290,7 +289,9 @@ jobs:
           CSC_LINK: ${{ matrix.platform == 'mac' && secrets.MACOS_CERTIFICATE || matrix.platform == 'win' && env.HAS_WINDOWS_CERT == 'true' && secrets.WINDOWS_CERTIFICATE || '' }}
 
       - name: Smoke-test packaged application
-        if: ${{ runner.os != 'Linux' && !matrix.skip-tests }}
+        if: runner.os != 'Linux'
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
         run: pnpm test:release-smoke:built
 
       - name: Smoke-test packaged application under Xvfb
