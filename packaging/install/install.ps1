@@ -117,8 +117,10 @@ if ($previous -and $previous -ne $version) {
 }
 Write-Host "Installed Rebase $version. Run rebase to open it."
 
-$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-if (-not (($userPath -split ";") -contains $binDir)) {
-  [Environment]::SetEnvironmentVariable("Path", ((@($userPath, $binDir) | Where-Object { $_ }) -join ";"), "User")
+$userEnvironment = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Environment")
+$userPath = $userEnvironment.GetValue("Path", "", "DoNotExpandEnvironmentNames")
+if (([Environment]::ExpandEnvironmentVariables($userPath) -split ";") -notcontains $binDir) {
+  $userEnvironment.SetValue("Path", ((@($userPath, $binDir) | Where-Object { $_ }) -join ";"), "ExpandString")
+  [Environment]::SetEnvironmentVariable("REBASE_PATH_CHANGED", $null, "User")
   Write-Host "Added $binDir to your PATH. Open a new terminal to run rebase."
 }

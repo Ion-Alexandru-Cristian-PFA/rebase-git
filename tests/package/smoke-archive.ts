@@ -46,9 +46,17 @@ const environment = {
   ZDOTDIR: home,
 };
 const userPath = windows ? await readUserPath() : undefined;
+const variableEntry = "%SystemRoot%\\rebase-smoke";
 
 try {
+  if (userPath !== undefined)
+    await writeUserPath([variableEntry, userPath].filter(Boolean).join(";"));
   expectOutput(await install(version), 0, `Installed Rebase ${version}.`);
+  if (windows) {
+    const entries = (await readUserPath()).split(";");
+    expect(entries[0], variableEntry, "variable kept in PATH");
+    expect(entries.at(-1), dirname(launcher), "command directory in PATH");
+  }
   await verifyTerminal(join(versions, version));
   expect(
     (await readdir(join(versions, version, "process-monitor"))).join(),
@@ -261,7 +269,7 @@ async function readUserPath() {
     [
       "-NoProfile",
       "-Command",
-      "[Environment]::GetEnvironmentVariable('Path', 'User')",
+      "[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames')",
     ],
     inherited,
   );
@@ -274,7 +282,7 @@ async function writeUserPath(value: string) {
     [
       "-NoProfile",
       "-Command",
-      "[Environment]::SetEnvironmentVariable('Path', $env:REBASE_USER_PATH, 'User')",
+      "[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true).SetValue('Path', $env:REBASE_USER_PATH, 'ExpandString')",
     ],
     { ...inherited, REBASE_USER_PATH: value },
   );
