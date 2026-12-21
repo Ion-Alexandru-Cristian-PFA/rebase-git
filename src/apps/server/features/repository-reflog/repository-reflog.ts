@@ -13,11 +13,13 @@ import {
   type EnvironmentFeature,
   type RepositoryDependencies,
   repositoryRoutes,
+  uninterruptible,
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   type GitCommandRunner,
   isGitFailed,
   runRepositoryGit,
+  worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
@@ -137,11 +139,13 @@ async function resetToCommit(git: GitCommandRunner, command: ResetToCommit) {
     throw { _tag: "RefMissing", name: target } satisfies RefMissing;
   if (mode === "hard")
     await requireDiscardConfirmed(git, worktreePath, commit, discard);
-  await runRepositoryGit(
-    git,
-    worktreePath,
-    ["reset", `--${mode}`, "--quiet", commit],
-    { timeoutMilliseconds: 120_000 },
+  await uninterruptible(() =>
+    runRepositoryGit(
+      git,
+      worktreePath,
+      ["reset", `--${mode}`, "--quiet", commit],
+      { timeoutMilliseconds: worktreeTimeoutMilliseconds },
+    ),
   );
   return { head: commit };
 }

@@ -5,6 +5,7 @@ import {
   changesFailed,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { SaveStash } from "#contracts/repository-stashes/repository-stashes.contract.ts";
+import { uninterruptible } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   type GitCommandRunner,
   isGitFailed,
@@ -38,8 +39,10 @@ export async function saveStash(
   command: SaveStash,
 ) {
   const directory = command.worktreePath;
-  const scope = { ...command, amend: false };
-  const { snapshot, files: worktree } = await readChanges(git, scope);
+  const { snapshot, files: worktree } = await readChanges(git, {
+    ...command,
+    amend: false,
+  });
   if (snapshot.revision !== command.revision)
     throw changesFailed(
       "Stale",
@@ -89,6 +92,19 @@ export async function saveStash(
     label: `${label.branch}: ${label.commit}`,
     message,
   });
+  return uninterruptible(() =>
+    moveToStash(git, lfs, command, worktree, { oid, message }),
+  );
+}
+
+async function moveToStash(
+  git: GitCommandRunner,
+  lfs: GitLfs,
+  command: SaveStash,
+  worktree: Parameters<typeof verifyChangedFiles>[1],
+  { oid, message }: { readonly oid: string; readonly message: string },
+) {
+  const directory = command.worktreePath;
   await runRepositoryGit(git, directory, [
     "stash",
     "store",
@@ -99,7 +115,8 @@ export async function saveStash(
   try {
     await applyChanges(
       {
-        ...scope,
+        ...command,
+        amend: false,
         action: "discard",
         selection: { _tag: "Files", paths: command.paths },
       },

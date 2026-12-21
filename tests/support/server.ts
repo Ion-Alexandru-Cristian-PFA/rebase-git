@@ -61,7 +61,13 @@ export type RoutesClient<Api extends Routes> = {
 };
 
 type Procedures = Readonly<
-  Record<string, (input: unknown) => Promise<unknown>>
+  Record<
+    string,
+    (
+      input: unknown,
+      options?: { readonly signal?: AbortSignal | undefined },
+    ) => Promise<unknown>
+  >
 >;
 
 const testContext = {
@@ -115,11 +121,11 @@ export async function openTestEnvironment(
     ...dependencies,
     close: scope.close,
     remember: (path: string) => dependencies.catalog.remember(path),
-    routes: <Api extends Routes>(api: Api) => {
+    routes: <Api extends Routes>(api: Api, signal?: AbortSignal) => {
       const client: Partial<Record<keyof Api, unknown>> = {};
       for (const name of Object.keys(api) as (keyof Api)[])
         client[name] = (input: unknown) =>
-          callRoute(procedures, api[name] as EnvironmentRoute, input);
+          callRoute(procedures, api[name] as EnvironmentRoute, input, signal);
       return client as RoutesClient<Api>;
     },
   };
@@ -282,11 +288,12 @@ async function callRoute(
   procedures: Procedures,
   route: EnvironmentRoute,
   input: unknown,
+  signal: AbortSignal | undefined,
 ) {
   const call = procedures[route._tag];
   if (call === undefined) throw new Error(`No handler serves ${route._tag}.`);
   try {
-    return overTheWire(await call(input));
+    return overTheWire(await call(input, { signal }));
   } catch (error) {
     if (error instanceof ORPCError && error.code === "Rejected")
       throw overTheWire(error.data);

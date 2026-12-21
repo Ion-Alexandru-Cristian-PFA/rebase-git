@@ -12,6 +12,7 @@ import type {
   UnmergedBranch,
 } from "#contracts/repository-refs/repository-branches.contract.ts";
 import type { RepositoryWorktree } from "#contracts/repository-refs/repository-refs.contract.ts";
+import { uninterruptible } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   type GitCommandRunner,
   isGitFailed,
@@ -384,6 +385,14 @@ export async function deleteLocals(
   locals: readonly LocalTarget[],
 ) {
   if (locals.length === 0) return;
+  await uninterruptible(() => deleteRefsAndConfig(git, directory, locals));
+}
+
+async function deleteRefsAndConfig(
+  git: GitCommandRunner,
+  directory: string,
+  locals: readonly LocalTarget[],
+) {
   try {
     await runRepositoryGit(git, directory, ["update-ref", "--stdin"], {
       ...refCommand,
