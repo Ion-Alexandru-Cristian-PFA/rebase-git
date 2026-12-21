@@ -1,5 +1,3 @@
-import { readdir } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
 import {
   type HeadMoved,
   type ReadRepositoryReflog,
@@ -21,6 +19,7 @@ import {
   runRepositoryGit,
   worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
+import { blockingPaths } from "#server/features/repository-changes/git/blocking-files.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
 import {
@@ -31,7 +30,6 @@ import { readRefTarget } from "#server/features/repository-refs/git/ref-git.ts";
 import {
   contentIdentity,
   fingerprint,
-  worktreeEntry,
 } from "#server/repository/comparison/fingerprint.ts";
 import {
   atRebaseEditStop,
@@ -219,23 +217,4 @@ async function requireDiscardConfirmed(
     count: paths.length,
     fingerprint: confirmed,
   } satisfies ResetDiscardsChanges;
-}
-
-async function blockingPaths(directory: string, path: string, mode: string) {
-  const entry = await worktreeEntry(directory, path);
-  if (!entry) return [];
-  if (!entry.info.isDirectory()) return [entry.path];
-  if (mode === "160000") return [];
-  const entries = await readdir(join(directory, path), {
-    recursive: true,
-    withFileTypes: true,
-  });
-  return entries
-    .filter((child) => !child.isDirectory())
-    .map((child) =>
-      relative(directory, join(child.parentPath, child.name)).replaceAll(
-        sep,
-        "/",
-      ),
-    );
 }

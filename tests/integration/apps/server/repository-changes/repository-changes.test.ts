@@ -535,24 +535,74 @@ describe("working changes through Git", () => {
     expect(undone.changes.unstaged).toEqual([]);
     expect(await readFile(file)).toEqual(edited);
   });
-  it("discards a deleted file whose folder was replaced by a file", async () => {
+  it("discards a folder that was replaced by a file only together with that file", async () => {
     const f = await fixture();
-    await mkdir(join(f.directory, "folder"));
-    await writeFile(join(f.directory, "folder", "file.txt"), "tracked\n");
+    const folder = join(f.directory, "folder");
+    await mkdir(folder);
+    await writeFile(join(folder, "file.txt"), "tracked\n");
     await f.git("add", ".");
     await f.git("commit", "-m", "Folder");
-    await rm(join(f.directory, "folder"), { recursive: true });
-    await writeFile(join(f.directory, "folder"), "file now\n");
+    await rm(folder, { recursive: true });
+    await writeFile(folder, "file now\n");
 
-    await f.mutate("discard", "unstaged", {
-      _tag: "Files",
-      paths: ["folder/file.txt"],
-    });
+    await expect(
+      f.mutate("discard", "unstaged", {
+        _tag: "Files",
+        paths: ["folder/file.txt"],
+      }),
+    ).rejects.toMatchObject({ reason: "Conflict" });
+    expect(await readFile(folder, "utf8")).toBe("file now\n");
 
-    expect(
-      await readFile(join(f.directory, "folder", "file.txt"), "utf8"),
-    ).toBe("tracked\n");
+    const discarded = await f.mutate("discard", "unstaged");
+    expect(await readFile(join(folder, "file.txt"), "utf8")).toBe("tracked\n");
+    await f.undo(discarded);
+    expect(await readFile(folder, "utf8")).toBe("file now\n");
   });
+  it.each([
+    { name: "deleted file", section: "unstaged", rename: false, mixed: false },
+    {
+      name: "mixed selection",
+      section: "unstaged",
+      rename: false,
+      mixed: true,
+    },
+    { name: "staged deletion", section: "staged", rename: false, mixed: false },
+    { name: "renamed file", section: "staged", rename: true, mixed: false },
+  ] as const)(
+    "refuses to discard a $name over the folder that replaced it",
+    async ({ section, rename, mixed }) => {
+      const f = await fixture();
+      const file = join(f.directory, "file.txt");
+      await writeFile(join(f.directory, "other.txt"), "other\n");
+      await f.git("add", ".");
+      await f.git("commit", "-m", "Other");
+      if (rename) await f.git("mv", "file.txt", "moved.txt");
+      else await rm(file);
+      await mkdir(file);
+      await writeFile(join(file, "inside.txt"), "only copy\n");
+      if (section === "staged") await f.git("add", "--all");
+      else await writeFile(join(f.directory, "other.txt"), "edited\n");
+      const status = (await f.git("status", "--porcelain")).stdout;
+
+      await expect(
+        f.mutate("discard", section, {
+          _tag: "Files",
+          paths: [
+            rename ? "moved.txt" : "file.txt",
+            ...(mixed ? ["other.txt"] : []),
+          ],
+        }),
+      ).rejects.toMatchObject({
+        reason: "Conflict",
+        detail: expect.stringContaining("file.txt/inside.txt"),
+      });
+
+      expect(await readFile(join(file, "inside.txt"), "utf8")).toBe(
+        "only copy\n",
+      );
+      expect((await f.git("status", "--porcelain")).stdout).toBe(status);
+    },
+  );
   it("puts every edit back when Git fails halfway through a discard", async () => {
     const f = await fixture();
     await writeFile(

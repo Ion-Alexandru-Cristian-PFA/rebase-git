@@ -11,6 +11,7 @@ import {
   isGitFailed,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
+import { requireNothingInTheWay } from "#server/features/repository-changes/git/blocking-files.ts";
 import {
   removeCreatedFiles,
   safeChangePaths,
@@ -82,6 +83,16 @@ export async function planChanges(
       `The name of ${unreadable} is not UTF-8. Use Git in a terminal for this file.`,
     );
   await safeChangePaths(command.worktreePath, paths);
+  const unstagedDiscard =
+    command.action === "discard" && command.section === "unstaged";
+  if (command.action === "discard")
+    await requireNothingInTheWay(git, command.worktreePath, index, {
+      source: unstagedDiscard ? null : base,
+      restored: touched.filter(
+        (path) => !["?", "A", "R"].includes(byPath.get(path)?.status ?? "D"),
+      ),
+      selected: touched,
+    });
   return {
     touched,
     apply: async () => {

@@ -20,6 +20,7 @@ import {
   runRepositoryGit,
   worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
+import { requireNothingInTheWay } from "#server/features/repository-changes/git/blocking-files.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
   removeEmptyFolders,
@@ -168,6 +169,16 @@ async function planRestore(
   const current = await readWorktree(git, directory, paths);
   if (!changed.every(({ path, from }) => same(current.get(path), from)))
     throw changedSinceDiscard();
+  await requireNothingInTheWay(
+    git,
+    directory,
+    {},
+    {
+      source: to,
+      restored: changed.flatMap(({ path, to }) => (to === null ? [] : [path])),
+      selected: paths,
+    },
+  );
   const blobs = await readRestoredBlobs(
     git,
     directory,
@@ -342,7 +353,7 @@ async function writeEntry(target: string, entry: TreeEntry, bytes: Buffer) {
 }
 
 function same(current: WorktreeEntry | undefined, expected: TreeEntry | null) {
-  if (expected === null) return current === "missing";
+  if (expected === null) return current === "missing" || current === "other";
   return (
     typeof current === "object" &&
     current.mode === expected.mode &&

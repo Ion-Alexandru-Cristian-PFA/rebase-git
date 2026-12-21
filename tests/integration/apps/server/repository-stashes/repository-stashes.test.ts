@@ -1,4 +1,11 @@
-import { mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -280,6 +287,22 @@ describe("repository stashes", () => {
     await expect(
       git(worktreePath, "stash", "show", "--name-only"),
     ).resolves.toBe([...paths].sort().join("\n"));
+  });
+
+  it("refuses to stash a deleted file over the folder that replaced it", async () => {
+    const worktreePath = await fixture();
+    await rm(join(worktreePath, "a.txt"));
+    await mkdir(join(worktreePath, "a.txt"));
+    await edit(worktreePath, "a.txt/inside.txt", "only copy\n");
+
+    await expect(
+      save(worktreePath, "unstaged", ["a.txt"]),
+    ).rejects.toMatchObject({ reason: "Conflict" });
+
+    await expect(names(worktreePath)).resolves.toEqual([]);
+    await expect(
+      readFile(join(worktreePath, "a.txt", "inside.txt"), "utf8"),
+    ).resolves.toBe("only copy\n");
   });
 
   it("keeps the stash when the discard fails after removing files", async () => {
