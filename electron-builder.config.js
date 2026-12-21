@@ -37,6 +37,12 @@ export default {
     main: "main.js",
   },
   npmRebuild: false,
+  electronFuses: {
+    enableNodeCliInspectArguments: false,
+    enableNodeOptionsEnvironmentVariable: false,
+    resetAdHocDarwinSignature: true,
+    runAsNode: false,
+  },
   toolsets: {
     appimage: "1.0.3",
   },
