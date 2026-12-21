@@ -13,12 +13,12 @@ import {
 } from "#server/features/branch-settling/branch-settling.ts";
 import {
   deleteSettledBranches,
-  operationBranches,
   type SettledCandidate,
   settledLongEnough,
 } from "#server/features/branch-settling/settled-branch-deletion.ts";
 import { listPullRequests } from "#server/features/pull-requests/pull-requests.ts";
 import type { AfterFetch } from "#server/features/repository-pull/repository-fetch.ts";
+import { operationBranches } from "#server/features/repository-refs/git/branches/branch-git.ts";
 import { branchSettlements } from "#server/features/repository-refs/git/read-repository-refs.ts";
 import {
   type HostedPullRequest,
@@ -49,11 +49,13 @@ export function settleBranchesAfterFetch({
 }): AfterFetch {
   return async (directory, repositoryIds) => {
     try {
-      const [config, worktrees, kept] = await Promise.all([
+      const [config, worktrees] = await Promise.all([
         readSettlingConfig(git, directory),
         readWorktrees(git, directory),
-        operationBranches(git, directory),
       ]);
+      const kept = new Set(
+        (await operationBranches(git, directory, worktrees)).keys(),
+      );
       const { autoSettle, deleteSettledAfter } = branchSettings(config);
       const marked = branchSettlements(config);
       const main = worktrees.find((worktree) => worktree.main);

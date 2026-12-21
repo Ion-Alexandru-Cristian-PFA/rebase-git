@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import {
   type RepositoryRejected,
   repositoryRejected,
@@ -33,6 +34,8 @@ import {
   mergeSource,
   rebaseOnto,
 } from "#server/features/repository-operations/start-operation.ts";
+import { operationBranches } from "#server/features/repository-refs/git/branches/branch-git.ts";
+import { readWorktrees } from "#server/repository/repository-access.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
 
 const pullCommand = { timeoutMilliseconds: 60_000 };
@@ -351,6 +354,14 @@ async function moveBranch(
   tracked: TrackedBranch,
   upstreamTarget: string,
 ) {
+  const worktrees = await readWorktrees(git, directory);
+  const busy = (await operationBranches(git, directory, worktrees)).get(
+    tracked.name,
+  );
+  if (busy !== undefined)
+    throw pullBlocked(
+      `Finish the operation in the ${basename(busy)} worktree first.`,
+    );
   try {
     await runRepositoryGit(
       git,

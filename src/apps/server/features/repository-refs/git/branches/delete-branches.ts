@@ -21,6 +21,7 @@ import {
 import { branchWriteFailed } from "#server/features/repository-refs/git/branches/branch-failures.ts";
 import {
   branchRef,
+  operationBranches,
   worktreeHolding,
 } from "#server/features/repository-refs/git/branches/branch-git.ts";
 import {
@@ -63,8 +64,9 @@ export async function deleteBranches(
 ): Promise<RepositoryBranchesDeleted> {
   const refs = await readRefTargets(git, worktreePath);
   const worktrees = await access.worktrees(worktreePath);
+  const operations = await operationBranches(git, worktreePath, worktrees);
   const problem = branches
-    .map((branch) => deletionProblem(branch, refs, worktrees))
+    .map((branch) => deletionProblem(branch, refs, worktrees, operations))
     .find(isDefined);
   if (problem !== undefined) throw problem;
   const unmerged = force
@@ -128,14 +130,18 @@ function deletionProblem(
   { local, remote }: BranchDeletion,
   refs: RefTargets,
   worktrees: readonly RepositoryWorktree[],
+  operations: ReadonlyMap<string, string>,
 ): RepositoryBranchesOperationFailure | undefined {
   const holder =
-    local === undefined ? undefined : worktreeHolding(worktrees, local.name);
+    local === undefined
+      ? undefined
+      : (worktreeHolding(worktrees, local.name)?.path ??
+        operations.get(local.name));
   if (local !== undefined && holder !== undefined)
     return {
       _tag: "BranchCheckedOutElsewhere",
       name: local.name,
-      worktreePath: holder.path,
+      worktreePath: holder,
     };
   return (
     (local === undefined

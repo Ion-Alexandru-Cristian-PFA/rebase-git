@@ -232,6 +232,27 @@ describe("fast-forward pull", () => {
     expect(await git(f.repositoryPath, "status", "--porcelain")).toBe("");
   });
 
+  it("does not move a branch another worktree is rebasing", async () => {
+    const f = await fixture();
+    const linked = join(f.repositoryPath, "..", "linked");
+    await git(f.repositoryPath, "worktree", "add", linked, "-b", "feature");
+    await git(linked, "push", "-u", "origin", "feature");
+    await git(linked, "commit", "--allow-empty", "-m", "local");
+    await git(linked, "push");
+    await git(linked, "reset", "--hard", "HEAD~1");
+    await expect(
+      git(linked, "rebase", "--force-rebase", "--root", "--exec", "false"),
+    ).rejects.toThrow();
+    const local = await git(f.repositoryPath, "rev-parse", "feature");
+
+    await expect(f.pull("feature")).rejects.toEqual({
+      _tag: "PullBlocked",
+      detail: "Finish the operation in the linked worktree first.",
+    });
+
+    expect(await git(f.repositoryPath, "rev-parse", "feature")).toBe(local);
+  });
+
   it("fast-forwards the worktree that holds the branch", async () => {
     const f = await fixture();
     const linked = join(f.repositoryPath, "..", "linked");
