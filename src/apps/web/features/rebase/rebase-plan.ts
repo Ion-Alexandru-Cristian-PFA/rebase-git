@@ -17,6 +17,12 @@ export const maximumPlanCommits = 1_000;
 const PlanRow = RebaseStep.omit({ done: true }).extend({ merge: z.boolean() });
 export type PlanRow = Readonly<z.infer<typeof PlanRow>>;
 
+const PlanEdit = z.object({
+  text: z.string(),
+  covers: z.array(ObjectId).readonly(),
+});
+export type PlanEdits = Readonly<Record<string, z.infer<typeof PlanEdit>>>;
+
 const RebasePlanTarget = z.object({
   ref: RefName.nullable(),
   commit: ObjectId,
@@ -26,7 +32,7 @@ const RebasePlanTarget = z.object({
       head: RepositoryHead,
       onto: ObjectId,
       rows: z.array(PlanRow).min(1).max(maximumPlanCommits).readonly(),
-      edits: z.record(ObjectId, z.string()),
+      edits: z.record(ObjectId, PlanEdit),
     })
     .exactOptional(),
 });
@@ -189,6 +195,24 @@ function planFolds(rows: readonly PlanRow[]) {
 
 export function messageSources(rows: readonly PlanRow[]) {
   return planFolds(rows).sources;
+}
+
+export function planMessage(
+  commit: string,
+  sources: readonly string[],
+  edits: PlanEdits,
+  originals: ReadonlyMap<string, string>,
+) {
+  const edit = edits[commit];
+  const uncovered = sources.filter((oid) => !edit?.covers.includes(oid));
+  if (edit !== undefined && uncovered.length === 0) return edit.text;
+  const parts = uncovered.map((oid) =>
+    (edits[oid]?.text ?? originals.get(oid))?.trim(),
+  );
+  if (parts.includes(undefined)) return undefined;
+  return [...(edit === undefined ? [] : [edit.text.trim()]), ...parts].join(
+    "\n\n",
+  );
 }
 
 export function messageOwner(rows: readonly PlanRow[], index: number) {

@@ -5,6 +5,7 @@ import {
   messageSources,
   moveRow,
   type PlanRow,
+  planMessage,
   planProblem,
   planRows,
   planSteps,
@@ -66,6 +67,28 @@ describe("rebase plan", () => {
         { commit: oid("b"), action: "fixup", message: null },
         { commit: oid("c"), action: "squash", message: null },
       ],
+    );
+  });
+
+  it("adds the message of a commit squashed in after its target was edited", () => {
+    const [first, second, third] = [oid("a"), oid("b"), oid("c")];
+    const originals = new Map([
+      [first, "First\n"],
+      [second, "Second\n"],
+      [third, "Third\n"],
+    ]);
+    const edits = {
+      [first]: { text: "Reworded", covers: [first, second] },
+      [third]: { text: "Third, reworded", covers: [third] },
+    };
+    expect(planMessage(first, [first, second, third], edits, originals)).toBe(
+      "Reworded\n\nThird, reworded",
+    );
+    expect(planMessage(first, [first, second], edits, originals)).toBe(
+      "Reworded",
+    );
+    expect(planMessage(second, [second, third], {}, originals)).toBe(
+      "Second\n\nThird",
     );
   });
 
