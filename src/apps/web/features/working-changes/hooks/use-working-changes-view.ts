@@ -3,6 +3,7 @@ import type {
   ChangeSection,
   ChangeSelection,
   ChangesScope,
+  ChangesWritten,
   MutateChanges,
   RepositoryChanges,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
@@ -51,7 +52,7 @@ export type ChangeAction = (
   action: MutateChanges["action"],
   section: ChangeSection,
   selection: ChangeSelection,
-) => void;
+) => Promise<ChangesWritten | undefined>;
 
 export function useWorkingChangesView({
   repositoryId,
@@ -122,7 +123,7 @@ export function useWorkingChangesView({
 
   const act: ChangeAction = async (action, section, selected) => {
     const current = begin();
-    if (current === undefined) return;
+    if (current === undefined) return undefined;
     const result = await actions.mutate.run({
       amend: scope.amend,
       ...viewing(selection),
@@ -134,14 +135,18 @@ export function useWorkingChangesView({
           ? listedOnly(current, section, selected)
           : selected,
     });
-    if (result._tag !== "Ok") return errorToast.failure(action, result);
+    if (result._tag !== "Ok") {
+      errorToast.failure(action, result);
+      return undefined;
+    }
     const { discarded } = result.value;
-    if (discarded === null) return;
-    discardUndo.add({
-      discarded,
-      paths: selectedPaths(current, section, selected),
-      lines: selected._tag === "Lines",
-    });
+    if (discarded !== null)
+      discardUndo.add({
+        discarded,
+        paths: selectedPaths(current, section, selected),
+        lines: selected._tag === "Lines",
+      });
+    return result.value;
   };
 
   const commit = async () => {

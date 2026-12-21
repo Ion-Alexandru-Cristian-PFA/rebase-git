@@ -40,6 +40,27 @@ const after = 'export const status = "new";\n';
 const patch =
   'Index: "src/read-status.ts"\n===================================================================\n--- "src/read-status.ts"\t\n+++ "src/read-status.ts"\t\n@@ -1,1 +1,1 @@\n-export const status = "old";\n+export const status = "new";\n';
 
+const lines = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
+const firstHunk = "@@ -1,5 +1,5 @@\n a\n-b\n+B\n c\n d\n e\n";
+const lastHunk = "@@ -8,5 +8,5 @@\n h\n i\n j\n-k\n+K\n l\n";
+
+function hunksDiff(
+  revision: string,
+  before: string,
+  after: string,
+  ...hunks: readonly string[]
+) {
+  return changeDiff(path, {
+    revision,
+    kind: "text",
+    before,
+    after,
+    beforeBytes: before.length,
+    afterBytes: after.length,
+    patch: `--- a/${path}\n+++ b/${path}\n${hunks.join("")}`,
+  });
+}
+
 async function diffReady() {
   await expect
     .element(page.getByRole("button", { name: `Stage ${path}`, exact: true }))
@@ -750,30 +771,18 @@ describe("working changes", () => {
     });
   });
   it("steps through hunks, discards the selected hunk and selects the next one in the same view after the write", async () => {
-    const lines = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
-    const twoHunks = lines.replace("b\n", "B\n").replace("k\n", "K\n");
     const oneHunk = lines.replace("b\n", "B\n");
-    const firstHunk = "@@ -1,5 +1,5 @@\n a\n-b\n+B\n c\n d\n e\n";
-    const header = `--- a/${path}\n+++ b/${path}\n`;
-    const textDiff = (revision: string, after: string, patch: string) =>
-      changeDiff(path, {
-        revision,
-        kind: "text",
-        before: lines,
-        after,
-        beforeBytes: lines.length,
-        afterBytes: after.length,
-        patch: header + patch,
-      });
     const f = await fixture([], {
       diffs: {
-        [path]: textDiff(
+        [path]: hunksDiff(
           "two-hunks",
-          twoHunks,
-          `${firstHunk}@@ -8,5 +8,5 @@\n h\n i\n j\n-k\n+K\n l\n`,
+          lines,
+          oneHunk.replace("k\n", "K\n"),
+          firstHunk,
+          lastHunk,
         ),
       },
-      afterWrite: textDiff("one-hunk", oneHunk, firstHunk),
+      afterWrite: hunksDiff("one-hunk", lines, oneHunk, firstHunk),
     });
     const next = page.getByRole("button", { name: "Next hunk" });
     await expect.element(page.getByText("–/2", { exact: true })).toBeVisible();
@@ -807,38 +816,89 @@ describe("working changes", () => {
     expect(shown?.isConnected).toBe(true);
   });
   it("follows the selected hunk when an outside edit adds one above it", async () => {
-    const lines = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
-    const edited = lines.replace("k\n", "K\n");
-    const textDiff = (revision: string, after: string, hunks: string) =>
-      changeDiff(path, {
-        revision,
-        kind: "text",
-        before: lines,
-        after,
-        beforeBytes: lines.length,
-        afterBytes: after.length,
-        patch: `--- a/${path}\n+++ b/${path}\n${hunks}`,
-      });
-    const added = "@@ -1,5 +1,5 @@\n a\n-b\n+B\n c\n d\n e\n";
-    const chosen = "@@ -8,5 +8,5 @@\n h\n i\n j\n-k\n+K\n l\n";
+    const added = lines.replace("b\n", "B\n");
     const f = await fixture([], {
-      diffs: { [path]: textDiff("chosen", edited, chosen) },
+      diffs: {
+        [path]: hunksDiff(
+          "chosen",
+          lines,
+          lines.replace("k\n", "K\n"),
+          lastHunk,
+        ),
+      },
     });
     await page.getByRole("button", { name: "Next hunk" }).click();
     await expect.element(page.getByText("1/1", { exact: true })).toBeVisible();
 
     f.editOutside(
-      textDiff("both", edited.replace("b\n", "B\n"), `${added}${chosen}`),
+      hunksDiff(
+        "both",
+        lines,
+        added.replace("k\n", "K\n"),
+        firstHunk,
+        lastHunk,
+      ),
     );
     f.emitChange();
     await expect.element(page.getByText("2/2", { exact: true })).toBeVisible();
-    f.editOutside(textDiff("added", lines.replace("b\n", "B\n"), added));
+    f.editOutside(hunksDiff("added", lines, added, firstHunk));
     f.emitChange();
 
     await expect.element(page.getByText("–/1", { exact: true })).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Discard hunk" }))
       .not.toBeInTheDocument();
+  });
+  it("deselects a hunk that an outside edit leaves with another of the same text", async () => {
+    const block = "a\nb\nc\nd\n";
+    const gap = "1\n2\n3\n4\n5\n";
+    const before = `${block}${gap}${block}`;
+    const edited = block.replace("b\n", "B\n");
+    const hunkAt = (line: number) =>
+      `@@ -${line},4 +${line},4 @@\n a\n-b\n+B\n c\n d\n`;
+    const second = hunksDiff(
+      "second",
+      before,
+      `${block}${gap}${edited}`,
+      hunkAt(10),
+    );
+    const f = await fixture([], {
+      diffs: {
+        [path]: hunksDiff(
+          "both",
+          before,
+          `${edited}${gap}${edited}`,
+          hunkAt(1),
+          hunkAt(10),
+        ),
+      },
+    });
+    await page.getByRole("button", { name: "Next hunk" }).click();
+    await expect.element(page.getByText("1/2", { exact: true })).toBeVisible();
+
+    f.editOutside(second);
+    f.emitChange();
+
+    await expect.element(page.getByText("–/1", { exact: true })).toBeVisible();
+  });
+  it("deselects a hunk that is gone after its write was rejected", async () => {
+    const both = lines.replace("b\n", "B\n").replace("k\n", "K\n");
+    const f = await fixture([], {
+      diffs: { [path]: hunksDiff("both", lines, both, firstHunk, lastHunk) },
+    });
+    await page.getByRole("button", { name: "Next hunk" }).click();
+    f.rejectMutationsAsStale();
+    const stage = page.getByRole("button", { name: "Stage hunk", exact: true });
+    await stage.click();
+    await expect.element(page.getByText("The changes moved on.")).toBeVisible();
+    await expect.element(stage).toBeEnabled();
+
+    f.editOutside(
+      hunksDiff("last", lines, lines.replace("k\n", "K\n"), lastHunk),
+    );
+    f.emitChange();
+
+    await expect.element(page.getByText("–/1", { exact: true })).toBeVisible();
   });
   it("clears a selected file once it leaves the list", async () => {
     const other = "src/write-status.ts";
