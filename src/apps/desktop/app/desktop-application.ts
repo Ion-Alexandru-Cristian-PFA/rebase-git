@@ -65,6 +65,7 @@ async function serverLaunch(launch: ServerLaunch): Promise<ServerLaunch> {
         launch.command,
         ...launch.arguments,
       ],
+      env: withoutAppImage(process.env),
     };
   }
   if (process.platform !== "darwin") return launch;
@@ -73,6 +74,29 @@ async function serverLaunch(launch: ServerLaunch): Promise<ServerLaunch> {
     process.env.PATH,
   );
   return { ...launch, env: { PATH } };
+}
+
+export function withoutAppImage(
+  environment: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  const { APPDIR: mount, APPIMAGE: image } = environment;
+  if (!mount || !image) return {};
+  const outside = (value: string) =>
+    value
+      .split(":")
+      .filter((path) => path !== "" && !`${path}/`.startsWith(`${mount}/`))
+      .join(":") || undefined;
+  return {
+    ...Object.fromEntries(
+      Object.entries(environment)
+        .filter(([, value]) => value?.includes(mount))
+        .map(([name, value = ""]) => [name, outside(value)]),
+    ),
+    APPDIR: undefined,
+    APPIMAGE: undefined,
+    ARGV0: undefined,
+    OWD: undefined,
+  };
 }
 
 const loginShellPathMarker = "__REBASE_LOGIN_SHELL_PATH__";
