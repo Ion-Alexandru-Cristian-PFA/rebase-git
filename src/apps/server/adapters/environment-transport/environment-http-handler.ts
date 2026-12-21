@@ -6,6 +6,7 @@ import {
   EnvironmentPairingExchanged,
   ExchangeEnvironmentPairing,
   environmentBrowserSessionPath,
+  environmentIdleShutdownPath,
   environmentLocalPairingPath,
   environmentPairingExchangePath,
   environmentShutdownPath,
@@ -34,6 +35,7 @@ const maximumRequestBytes = 65_536;
 const strictExchange = ExchangeEnvironmentPairing.strict();
 
 export interface EnvironmentControl {
+  readonly busy: () => boolean;
   readonly pairingOrigin?: string;
   readonly token: string;
   readonly shutdown?: () => void;
@@ -76,7 +78,8 @@ async function respondToEnvironmentRequest(
   if (
     control &&
     (request.url === environmentLocalPairingPath ||
-      request.url === environmentShutdownPath)
+      request.url === environmentShutdownPath ||
+      request.url === environmentIdleShutdownPath)
   ) {
     await respondToControlRequest(request, response, authorization, control);
     return;
@@ -122,9 +125,13 @@ async function respondToControlRequest(
     return;
   }
   validateControlRequest(request, control.token);
-  if (request.url === environmentShutdownPath) {
+  if (request.url !== environmentLocalPairingPath) {
     if (control.shutdown === undefined) {
       response.writeHead(404).end();
+      return;
+    }
+    if (request.url === environmentIdleShutdownPath && control.busy()) {
+      response.writeHead(409).end();
       return;
     }
     response.once("finish", control.shutdown);

@@ -156,6 +156,8 @@ export function serveEnvironment(
           ? {}
           : { browserAssetsRoot: options.browserAssetsRoot }),
         control: {
+          busy: () =>
+            dependencies.terminals.busy() || dependencies.activity.busy(),
           token: controlToken,
           ...(options.requestShutdown === undefined
             ? {}

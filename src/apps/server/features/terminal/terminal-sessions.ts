@@ -90,6 +90,7 @@ export function createTerminalSessions(
     return { id: session.id, number };
   };
   return {
+    busy: () => sessions.size > 0,
     list: (worktree: WorktreeScope): Terminals => ({
       terminals: inWorktree(worktree).map(({ id, number }) => ({ id, number })),
     }),

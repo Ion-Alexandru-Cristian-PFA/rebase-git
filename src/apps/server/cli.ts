@@ -145,6 +145,10 @@ async function open(
     { client: "browser", repositoryPath },
     address,
   );
+  if (ready.outdatedVersion !== undefined)
+    process.stderr.write(
+      `Warning: Rebase ${ready.outdatedVersion} is still running and may have open terminals or Git work. Finish them, then run rebase stop and reopen Rebase to use ${productVersion()}.\n`,
+    );
   writeReady(ready);
   if (!noBrowser)
     await openDefaultBrowser(ready.pairingUrl, new AbortController().signal);

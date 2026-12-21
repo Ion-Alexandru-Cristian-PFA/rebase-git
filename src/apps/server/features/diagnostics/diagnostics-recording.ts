@@ -104,18 +104,17 @@ export function observeFeatures(
         route: handler.route,
         handle: async (input, context) => {
           const request = requestOf(handler.route._tag, input);
-          const startedAt = performance.now();
+          const finished = activity.requestStarted(
+            handler.route._tag,
+            request.repositoryId,
+          );
           try {
             return await handle(input, context);
           } catch (error) {
             if (!context.signal.aborted) reportDefect(activity, request, error);
             throw error;
           } finally {
-            activity.requestFinished(
-              handler.route._tag,
-              request.repositoryId,
-              performance.now() - startedAt,
-            );
+            finished();
           }
         },
       };

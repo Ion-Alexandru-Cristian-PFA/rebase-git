@@ -41,11 +41,11 @@ export type ReportedError = Omit<DiagnosticsError, "count" | "lastSeen">;
 
 export interface DiagnosticsActivity {
   readonly gitStarted: (run: GitRunStart) => GitRunHandle;
-  readonly requestFinished: (
+  readonly requestStarted: (
     procedure: string,
     repositoryId: string | undefined,
-    duration: number,
-  ) => void;
+  ) => () => void;
+  readonly busy: () => boolean;
   readonly reportError: (error: ReportedError) => void;
   readonly running: () => ReadonlyMap<number, RunningGit>;
   readonly stop: (pid: number) => void;
@@ -101,6 +101,7 @@ export function createDiagnosticsActivity(): DiagnosticsActivity {
   const requests: FinishedRun[] = [];
   const errors = new Map<string, DiagnosticsError>();
   const errorListeners = new Set<() => void>();
+  let activeRequests = 0;
 
   const reportError = (error: ReportedError) => {
     const key = `${error.kind}\u0000${error.title}\u0000${error.where}`;
@@ -159,15 +160,23 @@ export function createDiagnosticsActivity(): DiagnosticsActivity {
         },
       };
     },
-    requestFinished: (procedure, repositoryId, duration) =>
-      remember(requests, {
-        key: groupKey(procedure, repositoryId),
-        name: procedure,
-        repositoryId,
-        startedAt: now() - duration,
-        duration,
-        failed: false,
-      }),
+    requestStarted: (procedure, repositoryId) => {
+      const startedAt = now();
+      const started = performance.now();
+      activeRequests += 1;
+      return () => {
+        activeRequests -= 1;
+        remember(requests, {
+          key: groupKey(procedure, repositoryId),
+          name: procedure,
+          repositoryId,
+          startedAt,
+          duration: performance.now() - started,
+          failed: false,
+        });
+      };
+    },
+    busy: () => activeRequests > 0 || running.size > 0,
     reportError,
     running: () => running,
     stop: (pid) => running.get(pid)?.stop(),
