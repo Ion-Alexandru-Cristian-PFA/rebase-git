@@ -111,10 +111,10 @@ export function fakeTerminalServer() {
     sizes,
     terminals,
     attached: (id: string) => stream(id).accept.size > 0,
-    emit: (id: string, data: string) => {
+    emit: (id: string, data: string, replayed = false) => {
       const current = stream(id);
       current.end += data.length;
-      send(id, { _tag: "Output", data, end: current.end });
+      send(id, { _tag: "Output", data, end: current.end, replayed });
     },
     exit: remove,
     holdWrites: () => {

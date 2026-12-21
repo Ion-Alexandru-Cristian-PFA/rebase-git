@@ -33,6 +33,7 @@ interface TerminalSession extends Terminal, WorktreeScope {
   readonly process: TerminalProcess;
   readonly history: TerminalHistory;
   readonly listeners: Set<() => void>;
+  delivered: number;
   exited: boolean;
 }
 
@@ -75,6 +76,7 @@ export function createTerminalSessions(
       process,
       history: terminalHistory(historyLimit, frameLimit),
       listeners: new Set(),
+      delivered: 0,
       exited: false,
     };
     sessions.set(session.id, session);
@@ -135,12 +137,14 @@ export function createTerminalSessions(
       const listener = () => wake?.();
       session.listeners.add(listener);
       signal.addEventListener("abort", listener);
+      const replayEnd = session.delivered;
       let cursor = since;
       try {
         while (!signal.aborted) {
           if (cursor !== session.history.end) {
-            const output = session.history.read(cursor);
+            const output = session.history.read(cursor, replayEnd);
             cursor = output.end;
+            session.delivered = Math.max(session.delivered, cursor);
             yield output;
             continue;
           }
@@ -207,11 +211,14 @@ export function terminalHistory(limit: number, frameLimit: number) {
     },
     read: (
       since: number,
+      replayEnd = 0,
     ): Extract<TerminalOutput, { readonly _tag: "Output" | "Reset" }> => {
       const end = start + length;
       const reset = since < start || since > end;
       const from = reset ? start : since;
-      const maximum = reset ? length : frameLimit;
+      const replayed = from < replayEnd;
+      const available = (replayed ? replayEnd : end) - from;
+      const maximum = reset ? available : Math.min(available, frameLimit);
       let index = chunks.length;
       let offset = end;
       while (offset > from) {
@@ -231,6 +238,7 @@ export function terminalHistory(limit: number, frameLimit: number) {
         _tag: reset ? "Reset" : "Output",
         data: parts.join(""),
         end: from + size,
+        replayed,
       };
     },
   };

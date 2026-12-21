@@ -82,6 +82,7 @@ export function TerminalView({
   const { requests, subscribe, connected } = useEnvironment();
   const host = useRef<HTMLDivElement>(null);
   const offset = useRef(0);
+  const replaying = useRef(0);
   const [surface, setSurface] = useState<Surface>();
   const fontSize = useStore(fontSizeStore);
 
@@ -117,7 +118,9 @@ export function TerminalView({
     const write = sendInOrder((data) =>
       requests(TerminalsApi.write, { id, data }),
     );
-    const input = surface.xterm.onData(write);
+    const input = surface.xterm.onData((data) => {
+      if (replaying.current === 0) write(data);
+    });
     return () => input.dispose();
   }, [surface, requests, id]);
 
@@ -130,7 +133,12 @@ export function TerminalView({
       (output) => {
         if (output._tag === "Exited") return;
         if (output._tag === "Reset") surface.xterm.reset();
-        surface.xterm.write(output.data);
+        if (output.replayed) {
+          replaying.current += 1;
+          surface.xterm.write(output.data, () => {
+            replaying.current -= 1;
+          });
+        } else surface.xterm.write(output.data);
         offset.current = output.end;
       },
       controller.signal,

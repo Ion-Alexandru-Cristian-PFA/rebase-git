@@ -82,8 +82,28 @@ describe("terminal sessions", () => {
       1,
     );
 
-    expect(first).toEqual({ _tag: "Output", data: "one\r\n", end: 5 });
-    expect(resumed).toEqual({ _tag: "Output", data: "two\r\n", end: 10 });
+    expect(first).toMatchObject({ _tag: "Output", data: "one\r\n", end: 5 });
+    expect(resumed).toMatchObject({
+      _tag: "Output",
+      data: "two\r\n",
+      end: 10,
+    });
+  });
+
+  it("marks only the output an earlier client already received as replayed", async () => {
+    const { open, processes, read } = sessions();
+    const { id } = await open(main);
+
+    processes[0]?.emit("one\r\n");
+    const first = await read(id, 0, 1);
+    processes[0]?.emit("two\r\n");
+    const reattached = await read(id, 0, 2);
+
+    expect(first).toMatchObject([{ data: "one\r\n", replayed: false }]);
+    expect(reattached).toMatchObject([
+      { data: "one\r\n", end: 5, replayed: true },
+      { data: "two\r\n", end: 10, replayed: false },
+    ]);
   });
 
   it("splits a large backlog into bounded frames", async () => {
@@ -113,7 +133,7 @@ describe("terminal sessions", () => {
       if (output._tag === "Output") processes[0]?.exit();
     }
 
-    expect(seen).toEqual([
+    expect(seen).toMatchObject([
       { _tag: "Output", data: "bye\r\n", end: 5 },
       { _tag: "Exited" },
     ]);
@@ -143,12 +163,12 @@ describe("terminal history", () => {
 
     history.append("first\nsecond\nthird");
 
-    expect(history.read(0)).toEqual({
+    expect(history.read(0)).toMatchObject({
       _tag: "Reset",
       data: "third",
       end: 18,
     });
-    expect(history.read(13)).toEqual({
+    expect(history.read(13)).toMatchObject({
       _tag: "Output",
       data: "third",
       end: 18,
@@ -162,12 +182,20 @@ describe("terminal history", () => {
     history.append("cd\nef");
     history.append("ghijk");
 
-    expect(history.read(0)).toEqual({
+    expect(history.read(0)).toMatchObject({
       _tag: "Reset",
       data: "efghijk",
       end: 13,
     });
-    expect(history.read(6)).toEqual({ _tag: "Output", data: "efgh", end: 10 });
-    expect(history.read(10)).toEqual({ _tag: "Output", data: "ijk", end: 13 });
+    expect(history.read(6)).toMatchObject({
+      _tag: "Output",
+      data: "efgh",
+      end: 10,
+    });
+    expect(history.read(10)).toMatchObject({
+      _tag: "Output",
+      data: "ijk",
+      end: 13,
+    });
   });
 });

@@ -82,6 +82,20 @@ describe("terminal panel", () => {
       .toBe(true);
   });
 
+  it("answers the shell's queries but not the ones replayed to a new view", async () => {
+    const restored = { id: "00000000-0000-4000-8000-000000000042", number: 1 };
+    const { screen, server } = await renderTerminals([restored]);
+    await screen.getByRole("button", { name: "Show terminal" }).click();
+    await expect.poll(() => server.attached(restored.id)).toBe(true);
+
+    server.emit(restored.id, "\u001b[6n", true);
+    server.emit(restored.id, "ready\u001b[6n");
+
+    await expect
+      .poll(() => server.writes)
+      .toEqual([{ id: restored.id, data: "\u001b[1;6R" }]);
+  });
+
   it("leaves a restored shell unloaded until the terminal is shown", async () => {
     const restored = { id: "00000000-0000-4000-8000-000000000042", number: 1 };
     const { screen, server } = await renderTerminals([restored]);
