@@ -47,6 +47,7 @@ export function fakeTerminalServer() {
   const writes: WriteTerminal[] = [];
   const sizes: ResizeTerminal[] = [];
   let gate = Promise.resolve();
+  let openGate = Promise.resolve();
   let opened = 0;
   const stream = (id: string) => {
     const current = outputs.get(id) ?? { end: 0, accept: new Set() };
@@ -80,7 +81,8 @@ export function fakeTerminalServer() {
   return {
     routes: [
       respond(TerminalsApi.list, () => ({ terminals: [...terminals] })),
-      respond(TerminalsApi.open, () => {
+      respond(TerminalsApi.open, async () => {
+        await openGate;
         const used = new Set(terminals.map(({ number }) => number));
         let number = 1;
         while (used.has(number)) number += 1;
@@ -117,6 +119,11 @@ export function fakeTerminalServer() {
       send(id, { _tag: "Output", data, end: current.end, replayed });
     },
     exit: remove,
+    holdOpens: () => {
+      const held = Promise.withResolvers<void>();
+      openGate = held.promise;
+      return held.resolve;
+    },
     holdWrites: () => {
       let release = () => {};
       gate = new Promise((resolve) => {

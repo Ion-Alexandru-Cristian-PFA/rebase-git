@@ -107,7 +107,7 @@ export function TerminalSplit({
 }
 
 function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
-  const { active, collapsed, focus, open } = terminals;
+  const { active, collapsed, focusing, open, opening } = terminals;
   return (
     <Tabs
       orientation="vertical"
@@ -128,7 +128,8 @@ function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
             <TerminalView
               id={id}
               visible={open && id === active}
-              focus={focus}
+              focusing={id === focusing}
+              onFocused={terminals.focused}
             />
           </TabsContent>
         ))}
@@ -167,7 +168,7 @@ function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
               number={number}
               collapsed={collapsed}
               onSelect={() => terminals.select(id)}
-              onClose={() => terminals.close(id)}
+              onClose={() => void terminals.close(id)}
             />
           ))}
         </TabsList>
@@ -177,7 +178,8 @@ function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
             variant="ghost"
             size="icon-sm"
             className="text-muted-foreground"
-            onClick={() => void terminals.create()}
+            disabled={opening}
+            onClick={terminals.create}
           >
             <IconPlus aria-hidden="true" />
           </Button>
@@ -186,7 +188,8 @@ function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
             variant="ghost"
             size="sm"
             className="justify-start gap-2 px-2 font-normal text-muted-foreground"
-            onClick={() => void terminals.create()}
+            disabled={opening}
+            onClick={terminals.create}
           >
             <IconPlus aria-hidden="true" className="size-3.5" />
             New terminal
@@ -251,7 +254,7 @@ export function TerminalToggle({
   readonly terminals: Terminals;
 }) {
   const button = useRef<HTMLButtonElement>(null);
-  const { toggle, open } = terminals;
+  const { toggle, open, opening } = terminals;
   const wasOpen = useRef(open);
   useLayoutEffect(() => {
     if (wasOpen.current && !open) {
@@ -265,7 +268,7 @@ export function TerminalToggle({
     if (!isTerminalShortcut(event)) return;
     event.preventDefault();
     if (event.shiftKey) {
-      void terminals.create();
+      terminals.create();
       return;
     }
     toggle();
@@ -282,7 +285,9 @@ export function TerminalToggle({
       aria-expanded={open}
       variant="ghost"
       size="icon-sm"
-      className="border-0 bg-transparent shadow-none aria-expanded:bg-transparent"
+      className="border-0 bg-transparent shadow-none aria-expanded:bg-transparent data-disabled:opacity-40"
+      disabled={opening}
+      focusableWhenDisabled
       onClick={toggle}
     >
       {open ? (
