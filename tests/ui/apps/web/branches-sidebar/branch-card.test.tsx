@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import {
   type LinkPullRequest,
   PullRequestsApi,
@@ -96,42 +96,52 @@ describe("branch card", () => {
     ]);
   });
 
-  it("links a pull request by number from the branch menu in a pinned card", async () => {
-    const links: LinkPullRequest[] = [];
-    const screen = await renderCard(links);
+  it.each([
+    { by: "a click", confirm: () => page.getByText("Pull request 21").click() },
+    { by: "Enter", confirm: () => userEvent.keyboard("{Enter}") },
+  ])(
+    "links a pull request by number with $by from the branch menu in a pinned card",
+    async ({ confirm }) => {
+      const links: LinkPullRequest[] = [];
+      const screen = await renderCard(links);
 
-    await screen
-      .getByRole("treeitem", { name: "draft" })
-      .click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Link pull request…" }).click();
-    const field = screen.getByRole("textbox", {
-      name: "Pull request number or link",
-    });
-    await expect.element(field).toHaveFocus();
-    await userEvent.keyboard("99");
-    await expect.element(screen.getByText("No pull request #99")).toBeVisible();
-    await userEvent.hover(screen.getByRole("treeitem", { name: "shared" }));
-    await expect
-      .element(screen.getByRole("group", { name: "draft" }))
-      .toBeVisible();
-    await field.fill("#21");
-    await expect
-      .element(screen.getByText("Pull request 21", { exact: true }))
-      .toBeVisible();
-    await userEvent.keyboard("{Enter}");
+      await screen
+        .getByRole("treeitem", { name: "draft" })
+        .click({ button: "right" });
+      await screen
+        .getByRole("menuitem", { name: "Link pull request…" })
+        .click();
+      const field = screen.getByRole("textbox", {
+        name: "Pull request number or link",
+      });
+      await expect.element(field).toHaveFocus();
+      await userEvent.keyboard("99");
+      await expect
+        .element(screen.getByText("No pull request #99"))
+        .toBeVisible();
+      await userEvent.hover(screen.getByRole("treeitem", { name: "shared" }));
+      await expect
+        .element(screen.getByRole("group", { name: "draft" }))
+        .toBeVisible();
+      await field.fill("#21");
+      await expect
+        .element(screen.getByText("Pull request 21", { exact: true }))
+        .toBeVisible();
+      await confirm();
 
-    await expect
-      .element(screen.getByRole("group", { name: "draft" }))
-      .not.toBeInTheDocument();
-    await expect
-      .element(
-        screen.getByRole("treeitem", { name: /^draft, pull request #21/ }),
-      )
-      .toBeVisible();
-    expect(links).toEqual([
-      expect.objectContaining({ branch: "draft", number: 21, linked: true }),
-    ]);
-  });
+      await expect
+        .element(screen.getByRole("group", { name: "draft" }))
+        .not.toBeInTheDocument();
+      await expect
+        .element(
+          screen.getByRole("treeitem", { name: /^draft, pull request #21/ }),
+        )
+        .toBeVisible();
+      expect(links).toEqual([
+        expect.objectContaining({ branch: "draft", number: 21, linked: true }),
+      ]);
+    },
+  );
 
   it("shows the last commit of a branch and when it settled", async () => {
     const screen = await renderCard();
