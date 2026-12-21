@@ -122,6 +122,8 @@ async function fixture(cancelledAt: string) {
   const edit = (content: string) =>
     writeFile(join(directory, "file.txt"), content);
   await createRepository(directory);
+  await git(directory, "config", "user.name", "Test");
+  await git(directory, "config", "user.email", "test@example.com");
   await edit("committed\n");
   await git(directory, "add", "file.txt");
   await git(directory, "commit", "-m", "file");
