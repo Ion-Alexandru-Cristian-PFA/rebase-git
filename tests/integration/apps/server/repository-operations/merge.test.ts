@@ -152,12 +152,14 @@ describe("Starting a merge", () => {
   ] as const)(
     "reports a %s Git applied before it stopped as done and one it never ran as a Git failure",
     async (mode, outcome) => {
-      const applied = await fixture(interruptGit("merge", true));
+      const applied = await fixture(interruptGit("merge --no-autostash", true));
       await expect(applied.merge("clean", mode)).resolves.toMatchObject({
         outcome,
       });
 
-      const untouched = await fixture(interruptGit("merge", false));
+      const untouched = await fixture(
+        interruptGit("merge --no-autostash", false),
+      );
       const main = await untouched.revParse("HEAD");
       await expect(untouched.merge("clean", mode)).rejects.toMatchObject({
         _tag: "RepositoryRejected",

@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -127,7 +127,7 @@ describe("fast-forward pull", () => {
   });
 
   it("reports a fast-forward Git applied before it stopped as pulled and one it never ran as a Git failure", async () => {
-    const applied = await fixture(interruptGit("merge", true));
+    const applied = await fixture(interruptGit("merge --ff-only", true));
     const incoming = await applied.publish("main", "other.txt", "remote");
     await git(applied.repositoryPath, "fetch");
     await expect(applied.pull("main")).resolves.toEqual({
@@ -138,7 +138,7 @@ describe("fast-forward pull", () => {
       incoming,
     );
 
-    const untouched = await fixture(interruptGit("merge", false));
+    const untouched = await fixture(interruptGit("merge --ff-only", false));
     await untouched.publish("main", "other.txt", "remote");
     await git(untouched.repositoryPath, "fetch");
     const local = await git(untouched.repositoryPath, "rev-parse", "HEAD");
@@ -148,6 +148,57 @@ describe("fast-forward pull", () => {
     });
     expect(await git(untouched.repositoryPath, "rev-parse", "HEAD")).toBe(
       local,
+    );
+  });
+
+  it("moves the local edits to Stashes when Git is stopped in a hook after the pull landed", async () => {
+    const f = await fixture(stopMergeInHook);
+    const incoming = await f.publish("main", "other.txt", "remote\n");
+    await git(f.repositoryPath, "fetch");
+    await writeFile(join(f.repositoryPath, "file.txt"), "local edit\n");
+    await blockHook(f.repositoryPath, "post-merge");
+
+    const pulled = await f.pull("main");
+
+    expect(pulled).toEqual({
+      outcome: "FastForwarded",
+      stashKept: false,
+      movedToStash: {
+        oid: await git(f.repositoryPath, "rev-parse", "refs/stash"),
+        worktreePath: f.repositoryPath,
+      },
+    });
+    expect(await git(f.repositoryPath, "rev-parse", "HEAD")).toBe(incoming);
+    expect(await git(f.repositoryPath, "show", "refs/stash:file.txt")).toBe(
+      "local edit",
+    );
+  });
+
+  it("points at the stashed local edits when Git is stopped before the branch moved", async () => {
+    const f = await fixture(stopMergeInHook);
+    await f.publish("main", "other.txt", "remote\n");
+    await git(f.repositoryPath, "fetch");
+    const local = await git(f.repositoryPath, "rev-parse", "HEAD");
+    await writeFile(join(f.repositoryPath, "file.txt"), "local edit\n");
+    await blockHook(
+      f.repositoryPath,
+      "reference-transaction",
+      '[ "$1" = prepared ] && grep -q refs/heads/main || exit 0',
+    );
+
+    const failure = await f.pull("main").catch((error: unknown) => error);
+
+    expect(failure).toEqual({
+      _tag: "PullStashKept",
+      stash: {
+        oid: await git(f.repositoryPath, "rev-parse", "refs/stash"),
+        worktreePath: f.repositoryPath,
+      },
+      busy: false,
+    });
+    expect(await git(f.repositoryPath, "rev-parse", "HEAD")).toBe(local);
+    expect(await git(f.repositoryPath, "show", "refs/stash:file.txt")).toBe(
+      "local edit",
     );
   });
 
@@ -365,6 +416,30 @@ describe("diverged pull", () => {
     expect(await git(f.repositoryPath, "stash", "list")).not.toBe("");
   });
 
+  it("finishes the merge and moves the local edits to Stashes when Git is stopped in a hook after it landed", async () => {
+    const f = await divergedFixture({ wrap: stopMergeInHook });
+    await writeFile(join(f.repositoryPath, "file.txt"), "local edit\n");
+    await blockHook(f.repositoryPath, "post-merge");
+
+    const pulled = await f.pull("main", {
+      kind: "merge",
+      upstream: f.incoming,
+    });
+
+    expect(pulled).toEqual({
+      outcome: "Merged",
+      stashKept: false,
+      movedToStash: {
+        oid: await git(f.repositoryPath, "rev-parse", "refs/stash"),
+        worktreePath: f.repositoryPath,
+      },
+    });
+    expect(await git(f.repositoryPath, "rev-parse", "HEAD^2")).toBe(f.incoming);
+    await expect(
+      git(f.repositoryPath, "rev-parse", "--verify", "MERGE_HEAD"),
+    ).rejects.toThrow();
+  });
+
   it("refuses to merge an upstream with unrelated history without naming the remote", async () => {
     const f = await fixture();
     await git(f.repositoryPath, "switch", "--orphan", "unrelated");
@@ -397,6 +472,37 @@ describe("diverged pull", () => {
   });
 });
 
+async function blockHook(repositoryPath: string, name: string, guard = "") {
+  const hook = join(repositoryPath, ".git", "hooks", name);
+  await writeFile(
+    hook,
+    `#!/bin/sh\n${guard}\nexec node -e 'require("fs").writeFileSync(process.argv[1], ""); setInterval(() => {}, 1000)' "$0.started"\n`,
+    { mode: 0o755 },
+  );
+}
+
+function stopMergeInHook(runner: GitCommandRunner): GitCommandRunner {
+  return {
+    ...runner,
+    run: (command) =>
+      command.arguments.includes("--autostash")
+        ? runner.run({
+            ...command,
+            onSpawn: (_pid, stop) => {
+              void expect
+                .poll(async () =>
+                  (
+                    await readdir(join(command.directory, ".git", "hooks"))
+                  ).some((name) => name.endsWith(".started")),
+                )
+                .toBe(true)
+                .then(stop);
+            },
+          })
+        : runner.run(command),
+  };
+}
+
 function keepAutostash(message: string, landed: boolean) {
   return (runner: GitCommandRunner): GitCommandRunner => ({
     ...runner,
@@ -427,8 +533,11 @@ function keepAutostash(message: string, landed: boolean) {
 async function divergedFixture({
   incoming: incomingFile = "other.txt",
   local: localFile = "local.txt",
+  wrap = undefined as
+    | ((runner: GitCommandRunner) => GitCommandRunner)
+    | undefined,
 } = {}) {
-  const f = await fixture();
+  const f = await fixture(wrap);
   const incoming = await f.publish("main", incomingFile, "remote\n");
   await git(f.repositoryPath, "fetch");
   await writeFile(join(f.repositoryPath, localFile), "local\n");

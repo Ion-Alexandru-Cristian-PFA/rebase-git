@@ -107,7 +107,6 @@ async function recoverRepositoryOperation(
       state.kind === "squash"
         ? ["reset", "--merge"]
         : [state.kind, `--${command.action}`],
-    timeoutMilliseconds: 120_000,
   });
   const operation = await coordination.operation(command.worktreePath);
   if (command.action !== "abort" && advancedToStop(state, operation))

@@ -59,6 +59,7 @@ interface RepositoryGitOptions extends GitCommandOptions {
 }
 
 const defaultTimeoutMilliseconds = 30_000;
+export const worktreeTimeoutMilliseconds = 600_000;
 const detached = process.platform !== "win32";
 const defaultMaximumOutputBytes = 16 * 1_048_576;
 const stopGraceMilliseconds = 5_000;

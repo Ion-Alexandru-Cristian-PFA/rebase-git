@@ -68,7 +68,6 @@ export async function startCherryPick(
       "--end-of-options",
       ...commits,
     ],
-    timeoutMilliseconds: 120_000,
   });
   const state = await coordination.operation(directory);
   if (
@@ -104,7 +103,6 @@ export async function continueStagedCherryPick(
       "--end-of-options",
       ...sequencer.remaining,
     ],
-    timeoutMilliseconds: 120_000,
   });
   if (exitCodeOf(exit) !== 0 && (await hasUnmergedPaths(git, directory)))
     return true;

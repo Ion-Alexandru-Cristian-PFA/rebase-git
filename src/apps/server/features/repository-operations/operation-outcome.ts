@@ -13,6 +13,7 @@ import {
   isGitFailed,
   runRepositoryGit,
   runRepositoryGitOutput,
+  worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
 import { rejectionFromGit } from "#server/repository/git-rejection.ts";
 
@@ -85,17 +86,54 @@ export type GitExit =
 
 export async function runChange(
   git: GitCommandRunner,
-  command: GitCommand,
+  command: Pick<
+    GitCommand,
+    "arguments" | "directory" | "globalArguments" | "input"
+  >,
 ): Promise<GitExit> {
   try {
     return {
       _tag: "Success",
-      output: await uninterruptible(() => git.run(command)),
+      output: await uninterruptible(() =>
+        git.run({
+          ...command,
+          timeoutMilliseconds: worktreeTimeoutMilliseconds,
+        }),
+      ),
     };
   } catch (error) {
     if (!isGitFailed(error)) throw error;
     return { _tag: "Failure", failure: error };
   }
+}
+
+export function runMerge(
+  git: GitCommandRunner,
+  directory: string,
+  head: string,
+  args: readonly string[],
+): Promise<GitExit> {
+  return uninterruptible(async () => {
+    const exit = await runChange(git, {
+      directory,
+      arguments: ["merge", ...args],
+    });
+    if (exit._tag === "Success") return exit;
+    const [current, merging, autostash] = await Promise.all(
+      ["HEAD", "MERGE_HEAD", "MERGE_AUTOSTASH"].map((rev) =>
+        readCommit(git, directory, rev),
+      ),
+    );
+    const landed = current !== head;
+    const stranded = autostash !== "" && merging === "";
+    if (!landed && !stranded) return exit;
+    const { stderr } = await runRepositoryGitOutput(git, directory, [
+      "merge",
+      "--quit",
+    ]);
+    const detail = `${exit.failure.detail}\n${stderr}`.trim();
+    return { _tag: "Failure", failure: { ...exit.failure, detail } };
+  });
 }
 
 export function exitCodeOf(exit: GitExit) {

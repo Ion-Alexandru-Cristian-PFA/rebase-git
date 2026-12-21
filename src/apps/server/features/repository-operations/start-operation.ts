@@ -22,6 +22,7 @@ import {
   requireGitSuccess,
   requireLanded,
   runChange,
+  runMerge,
   started,
 } from "#server/features/repository-operations/operation-outcome.ts";
 import { rebasePlanTodo } from "#server/features/repository-operations/rebase-plan.ts";
@@ -75,8 +76,12 @@ function integrated(
   operation: RepositoryOperation,
   exit?: GitExit,
 ): Integrated {
-  const output = exit?._tag === "Success" ? exit.output : undefined;
-  const text = output === undefined ? "" : `${output.stderr}${output.stdout}`;
+  const text =
+    exit === undefined
+      ? ""
+      : exit._tag === "Success"
+        ? `${exit.output.stderr}${exit.output.stdout}`
+        : exit.failure.detail;
   return {
     started: started(outcome, operation),
     autostashConflict: /resulted in conflicts|safe in the stash/.test(text)
@@ -121,18 +126,13 @@ export async function mergeSource(
       "NotFastForward",
       `Can't fast-forward to ${revision}.`,
     );
-  const exit = await runChange(git, {
-    directory,
-    arguments: [
-      "merge",
-      autostash ? "--autostash" : "--no-autostash",
-      "--no-stat",
-      ...mergeArguments[mode],
-      "--end-of-options",
-      revision,
-    ],
-    timeoutMilliseconds: 120_000,
-  });
+  const exit = await runMerge(git, directory, head, [
+    autostash ? "--autostash" : "--no-autostash",
+    "--no-stat",
+    ...mergeArguments[mode],
+    "--end-of-options",
+    revision,
+  ]);
   const state = await coordination.operation(directory);
   if (state.phase === "conflicts") return integrated("Stopped", state);
   if (mode === "squash") {
@@ -213,7 +213,6 @@ export async function rebaseOnto(
       "--end-of-options",
       onto.commit,
     ],
-    timeoutMilliseconds: 600_000,
   });
   const state = await coordination.operation(directory);
   if (state.kind === "rebase") return integrated("Stopped", state);
@@ -260,7 +259,6 @@ async function revertCommits(
       ...(commit ? [] : ["--no-commit"]),
       ...commits,
     ],
-    timeoutMilliseconds: 120_000,
   });
   const state = await coordination.operation(directory);
   const outcome = commit ? "Committed" : "Staged";
