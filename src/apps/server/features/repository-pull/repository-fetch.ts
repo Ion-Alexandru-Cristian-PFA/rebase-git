@@ -21,7 +21,7 @@ import type { RepositoryCoordination } from "#server/repository/repository-coord
 
 const defaultIntervalSeconds = 300;
 const silentFetchMilliseconds = 120_000;
-const defaultRemote = "";
+const unknownRemote = "";
 const maximumFetchedRepositories = 32;
 const settingKey = "rebase.autoFetchIntervalSeconds";
 
@@ -117,18 +117,19 @@ export function acquireRepositoryFetch({
   };
 
   const fetchCheckedOut = (repository: FetchedRepository) => {
-    const { failures, path, stopped, waiting } = repository;
+    const { failures, waiting } = repository;
     const run = async () => {
-      const { checkedOut } = await readTrackedRemotes(git, path, {
-        signal: stopped.signal,
-      });
+      const { checkedOut } = await readTrackedRemotes(git, repository);
+      if (repository.setting._tag === "Disabled") return;
       for (const remote of failures.keys())
         if (!checkedOut.has(remote)) failures.delete(remote);
       for (const remote of checkedOut) waiting.add(remote);
       for (const remote of checkedOut)
         if (waiting.has(remote)) await begin(repository, remote);
     };
-    run().catch(() => undefined);
+    run()
+      .catch(() => undefined)
+      .finally(() => schedule(repository));
   };
 
   const begin = (repository: FetchedRepository, remote: string) => {
@@ -223,7 +224,11 @@ export function acquireRepositoryFetch({
       status(await register(repositoryId)),
     fetch: async (repositoryId: string, branch: string) => {
       const repository = await register(repositoryId);
-      const { remoteOf } = await readTrackedRemotes(git, repository.path);
+      const { remoteOf } = await readTrackedRemotes(git, repository).catch(
+        (error: unknown) => {
+          throw fetchFailed(error);
+        },
+      );
       const { fetching } = await withLock(async () => ({
         fetching: begin(repository, remoteOf(branch)),
       }));
@@ -239,6 +244,7 @@ export function acquireRepositoryFetch({
       return withLock(async () => {
         await writeFetchSetting(git, repository.path, setting);
         repository.setting = setting;
+        if (setting._tag === "Disabled") repository.waiting.clear();
         schedule(repository);
         publish(repository);
         return status(repository);
@@ -268,8 +274,7 @@ function createLock() {
 
 async function readTrackedRemotes(
   git: GitCommandRunner,
-  path: string,
-  options: { readonly signal?: AbortSignal } = {},
+  { path, stopped }: FetchedRepository,
 ) {
   const output = await runRepositoryGit(
     git,
@@ -279,36 +284,29 @@ async function readTrackedRemotes(
       "--format=%(refname)%00%(HEAD)%00%(worktreepath)%00%(upstream:remotename)",
       "refs/heads",
     ],
-    options,
-  ).catch((error: unknown) => {
-    if (isGitFailed(error)) return "";
-    throw error;
-  });
-  const branches = parseForEachRef(output).flatMap(
-    ([ref = "", head, worktreePath, remote = ""]) =>
-      remote === "" || remote === "."
-        ? []
-        : [
-            {
-              ref,
-              head: head === "*",
-              checkedOut: worktreePath !== "",
-              remote,
-            },
-          ],
+    { signal: stopped.signal },
   );
-  const current = branches.find(({ head }) => head)?.remote ?? "origin";
-  const keyOf = (remote: string | undefined) =>
-    remote === undefined || remote === current ? defaultRemote : remote;
+  const branches = parseForEachRef(output).map(
+    ([ref = "", head, worktreePath, remote = ""]) => ({
+      ref,
+      head: head === "*",
+      checkedOut: worktreePath !== "",
+      remote: remote === "." ? unknownRemote : remote,
+    }),
+  );
+  const checkedOut = new Set(
+    branches.flatMap(({ checkedOut, remote }) =>
+      checkedOut && remote !== unknownRemote ? [remote] : [],
+    ),
+  );
+  const current = branches.find(({ head }) => head)?.remote ?? unknownRemote;
+  if (current === unknownRemote && !checkedOut.has("origin"))
+    checkedOut.add(unknownRemote);
   return {
-    checkedOut: new Set([
-      defaultRemote,
-      ...branches.flatMap(({ checkedOut, remote }) =>
-        checkedOut ? [keyOf(remote)] : [],
-      ),
-    ]),
+    checkedOut,
     remoteOf: (branch: string) =>
-      keyOf(branches.find(({ ref }) => ref === `refs/heads/${branch}`)?.remote),
+      branches.find(({ ref }) => ref === `refs/heads/${branch}`)?.remote ??
+      unknownRemote,
   };
 }
 
@@ -335,7 +333,7 @@ async function runFetch(
           [
             "fetch",
             "--progress",
-            ...(remote === defaultRemote ? [] : [remote]),
+            ...(remote === unknownRemote ? [] : [remote]),
           ],
           {
             globalArguments: await defaultPruneArguments(git, path),
@@ -349,11 +347,15 @@ async function runFetch(
     return undefined;
   } catch (error) {
     if (signal.aborted) throw error;
-    return {
-      _tag: "FetchFailed",
-      reason: isGitFailed(error) ? error.reason : "Failed",
-    };
+    return fetchFailed(error);
   }
+}
+
+function fetchFailed(error: unknown): FetchFailed {
+  return {
+    _tag: "FetchFailed",
+    reason: isGitFailed(error) ? error.reason : "Failed",
+  };
 }
 
 async function readFetchSetting(

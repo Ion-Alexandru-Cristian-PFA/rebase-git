@@ -87,7 +87,7 @@ describe("repository fetch", () => {
 
     await fetch.status(repositoryId);
     await vi.advanceTimersByTimeAsync(0);
-    expect(fetched()).toEqual([undefined, "upstream"]);
+    expect(fetched()).toEqual(["origin", "upstream"]);
 
     git.fetch.mockClear();
     await fetch.fetch(repositoryId, "main");
@@ -95,11 +95,84 @@ describe("repository fetch", () => {
     await expect(fetch.fetch(repositoryId, "fix")).rejects.toMatchObject({
       reason: "Timeout",
     });
-    expect(fetched()).toEqual([undefined, "fork", "upstream"]);
+    expect(fetched()).toEqual(["origin", "fork", "upstream"]);
     expect(await fetch.status(repositoryId)).toMatchObject({
       fetching: false,
       failure: { reason: "Timeout" },
     });
+  });
+
+  it("fetches a branch's own remote while the previous checkout's remote is still fetching", async () => {
+    const branches = [["refs/heads/main", "*", "/repo", "origin"]];
+    const { fetch, git } = withFetch({ setting: "0", branches });
+    const origin = Promise.withResolvers<void>();
+    git.fetch.mockImplementationOnce(async () => {
+      await origin.promise;
+      return output();
+    });
+
+    const first = fetch.fetch(repositoryId, "main");
+    await vi.advanceTimersByTimeAsync(0);
+    branches.splice(0, 1, ["refs/heads/topic", "*", "/repo", "fork"]);
+    await fetch.fetch(repositoryId, "topic");
+
+    expect(git.fetch).toHaveBeenLastCalledWith(
+      expect.objectContaining({ arguments: ["fetch", "--progress", "fork"] }),
+    );
+    origin.resolve();
+    await first;
+  });
+
+  it("fails a pull's fetch and retries the scheduled one when Git cannot list the remotes", async () => {
+    const { fetch, git, events } = withFetch({});
+    onTestFinished(events.subscribe(() => {}));
+    git.branches.mockRejectedValueOnce(gitFailed("Timeout"));
+    git.branches.mockRejectedValueOnce(gitFailed("Timeout"));
+
+    await fetch.status(repositoryId);
+    await expect(fetch.fetch(repositoryId, "main")).rejects.toEqual({
+      _tag: "FetchFailed",
+      reason: "Timeout",
+    });
+    expect(git.fetch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(git.fetch).toHaveBeenCalledOnce();
+  });
+
+  it("starts no scheduled fetch when it is disabled while Git lists the remotes", async () => {
+    const { fetch, git } = withFetch({});
+    const listed = Promise.withResolvers<ReturnType<typeof output>>();
+    git.branches.mockImplementationOnce(() => listed.promise);
+
+    await fetch.status(repositoryId);
+    await fetch.configure(repositoryId, { _tag: "Disabled" });
+    listed.resolve(output());
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(git.fetch).not.toHaveBeenCalled();
+  });
+
+  it("starts no scheduled fetch once it is disabled", async () => {
+    const { fetch, git } = withFetch({
+      branches: [
+        ["refs/heads/main", "*", "/repo", "origin"],
+        ["refs/heads/fix", " ", "/linked", "upstream"],
+      ],
+    });
+    const origin = Promise.withResolvers<void>();
+    git.fetch.mockImplementationOnce(async () => {
+      await origin.promise;
+      return output();
+    });
+
+    await fetch.status(repositoryId);
+    await vi.advanceTimersByTimeAsync(0);
+    await fetch.configure(repositoryId, { _tag: "Disabled" });
+    origin.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(git.fetch).toHaveBeenCalledOnce();
+    expect(await fetch.status(repositoryId)).toMatchObject({ fetching: false });
   });
 
   it("reports failed fetches, including runner defects, and recovers", async () => {
@@ -175,16 +248,16 @@ function withFetch(options: {
 }) {
   const git = {
     fetch: vi.fn<GitCommandRunner["run"]>(async () => output()),
+    branches: vi.fn(async () =>
+      output(options.branches?.map((fields) => fields.join("\0")).join("\n")),
+    ),
     configured: [] as string[],
   };
   const runner: GitCommandRunner = {
     stream: async function* () {},
     run: async (command) => {
       if (command.arguments[0] === "fetch") return git.fetch(command);
-      if (command.arguments[0] === "for-each-ref")
-        return output(
-          options.branches?.map((fields) => fields.join("\0")).join("\n"),
-        );
+      if (command.arguments[0] === "for-each-ref") return git.branches();
       const [, , key, value] = command.arguments;
       if (key === "rebase.autoFetchIntervalSeconds" && value !== undefined)
         git.configured.push(value);
