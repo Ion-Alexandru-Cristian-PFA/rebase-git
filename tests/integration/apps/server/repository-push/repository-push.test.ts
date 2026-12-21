@@ -162,18 +162,17 @@ describe("pushing branches", () => {
     expect(JSON.stringify(rejected)).toContain("name must match JIRA-123");
   });
 
-  it("lets a commit finish while a push is still running", async () => {
+  it("pushes the commit it started with while a later one is made", async () => {
     const pushStarted = Promise.withResolvers<void>();
     const committed = Promise.withResolvers<void>();
     const f = await fixture((runner) => ({
       ...runner,
       run: async (command) => {
-        const output = await runner.run(command);
         if (command.arguments[0] === "push") {
           pushStarted.resolve();
           await committed.promise;
         }
-        return output;
+        return runner.run(command);
       },
     }));
     const pushed = await commit(f.local, "pushed");
@@ -189,6 +188,7 @@ describe("pushing branches", () => {
     committed.resolve();
 
     await expect(pushing).resolves.toMatchObject({ target: pushed });
+    expect(await f.tip(f.remote, "refs/heads/main")).toBe(pushed);
   });
 
   it("refuses to push while a merge is in progress", async () => {
