@@ -12,6 +12,7 @@ import {
 } from "#server/adapters/local-git/git-commands.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
+  argumentGroups,
   safeChangePath,
   safeChangePaths,
   worktreeIdentities,
@@ -23,7 +24,6 @@ import { fingerprint } from "#server/repository/comparison/fingerprint.ts";
 import { objectFile } from "#server/repository/comparison/read-object-file.ts";
 
 const listedOverwrites = 20;
-const argumentCharacters = 24_000;
 
 export async function previewRestore(
   git: GitCommandRunner,
@@ -114,7 +114,7 @@ async function requireOverwriteConfirmed(
   ];
   const read = async (args: readonly string[]) => {
     const outputs: string[] = [];
-    for (const chunk of chunks(checked))
+    for (const chunk of argumentGroups(checked))
       outputs.push(
         await runRepositoryGit(
           git,
@@ -226,7 +226,7 @@ async function sourcePaths(
   paths: readonly string[],
 ) {
   const listed = new Set<string>();
-  for (const chunk of chunks(paths)) {
+  for (const chunk of argumentGroups(paths)) {
     const output = await runRepositoryGit(git, directory, [
       "ls-tree",
       "-z",
@@ -238,18 +238,4 @@ async function sourcePaths(
     for (const path of output.split("\0")) listed.add(path);
   }
   return listed;
-}
-
-function chunks(paths: readonly string[]) {
-  const groups: string[][] = [];
-  let length = argumentCharacters;
-  for (const path of paths) {
-    if (length + path.length > argumentCharacters) {
-      groups.push([]);
-      length = 0;
-    }
-    groups.at(-1)?.push(path);
-    length += path.length + 1;
-  }
-  return groups;
 }

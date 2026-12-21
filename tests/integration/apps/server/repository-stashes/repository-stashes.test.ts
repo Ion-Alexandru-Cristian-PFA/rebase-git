@@ -234,6 +234,54 @@ describe("repository stashes", () => {
     );
   });
 
+  it.each(["staged", "unstaged"] as const)(
+    "brings back %s text in another encoding byte for byte",
+    async (section) => {
+      const worktreePath = await fixture();
+      const path = join(worktreePath, "a.txt");
+      const edited = Buffer.from("one\ncaf\u00e9\nthree\n", "latin1");
+      await writeFile(path, edited);
+      if (section === "staged") await git(worktreePath, "add", "a.txt");
+
+      await save(worktreePath, section, ["a.txt"]);
+
+      await expect(git(worktreePath, "status", "--porcelain")).resolves.toBe(
+        "",
+      );
+      await git(worktreePath, "stash", "pop", "--quiet");
+      await expect(readFile(path)).resolves.toEqual(edited);
+    },
+  );
+
+  it("stashes more changed paths than one Windows command line holds", async () => {
+    const worktreePath = await fixture();
+    const paths = Array.from(
+      { length: 300 },
+      (_, index) => `${"long-name-".repeat(12)}${index}.txt`,
+    );
+    for (const path of paths) await edit(worktreePath, path, "one\n");
+    await git(worktreePath, "add", ".");
+    await git(worktreePath, "commit", "-qm", "many files");
+    for (const path of paths) await edit(worktreePath, path, "two\n");
+    let longest = 0;
+
+    await save(worktreePath, "unstaged", paths, {
+      git: {
+        ...runner,
+        run: (command) => {
+          longest = Math.max(longest, command.arguments.join(" ").length);
+          return runner.run(command);
+        },
+      },
+    });
+
+    expect(longest).toBeLessThan(32_000);
+    await expect(git(worktreePath, "status", "--porcelain")).resolves.toBe("");
+    await expect(
+      git(worktreePath, "stash", "show", "--name-only"),
+    ).resolves.toBe([...paths].sort().join("\n"));
+  });
+
   it("keeps the stash when the discard fails after removing files", async () => {
     const worktreePath = await fixture();
     await edit(worktreePath, "a.txt", lines("one", "two stashed", "three"));

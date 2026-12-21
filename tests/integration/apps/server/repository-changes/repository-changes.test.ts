@@ -432,6 +432,20 @@ describe("working changes through Git", () => {
     expect(await readFile(join(f.directory, "file.txt"), "utf8")).toBe(edited);
     expect(await readFile(join(f.directory, "mixed.txt"), "utf8")).toBe(mixed);
   });
+  it("undoes a staged discard of text in another encoding byte for byte", async () => {
+    const f = await fixture();
+    const file = join(f.directory, "file.txt");
+    const edited = Buffer.from("one\ncaf\u00e9\nthree\n", "latin1");
+    await writeFile(file, edited);
+    await f.git("add", "file.txt");
+    const before = await f.read();
+
+    const undone = await f.undo(await f.mutate("discard", "staged"));
+
+    expect(undone.changes.staged).toEqual(before.staged);
+    expect(undone.changes.unstaged).toEqual([]);
+    expect(await readFile(file)).toEqual(edited);
+  });
   it("discards a deleted file whose folder was replaced by a file", async () => {
     const f = await fixture();
     await mkdir(join(f.directory, "folder"));

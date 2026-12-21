@@ -17,11 +17,10 @@ import {
 } from "#server/adapters/local-git/git-commands.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
+  argumentGroups,
   safeChangePath,
   safeChangePaths,
 } from "#server/features/repository-changes/git/change-files.ts";
-
-const argumentCharacters = 24_000;
 
 export async function ignorePaths(
   git: GitCommandRunner,
@@ -177,18 +176,4 @@ async function appendRules(file: string, rules: readonly string[]) {
     file,
     `${separator}${added.map((rule) => `${rule}${newline}`).join("")}`,
   );
-}
-
-function argumentGroups(paths: readonly string[]) {
-  const groups: string[][] = [];
-  let length = argumentCharacters;
-  for (const path of paths) {
-    if (length + path.length > argumentCharacters) {
-      groups.push([]);
-      length = 0;
-    }
-    groups.at(-1)?.push(path);
-    length += path.length + 1;
-  }
-  return groups;
 }

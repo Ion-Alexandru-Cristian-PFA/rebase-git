@@ -7,6 +7,8 @@ import {
 } from "#server/repository/comparison/read-blobs.ts";
 import type { RepositoryFileContent } from "#server/repository/comparison/read-object-file.ts";
 
+const argumentCharacters = 24_000;
+
 export async function safeChangePath(directory: string, path: string) {
   const [target] = await safeChangePaths(directory, [path]);
   return target as string;
@@ -119,6 +121,20 @@ export function worktreeLineCounts(
       return { added, removed: 0 };
     }),
   );
+}
+
+export function argumentGroups(paths: readonly string[]) {
+  const groups: string[][] = [];
+  let length = argumentCharacters;
+  for (const path of paths) {
+    if (length + path.length > argumentCharacters) {
+      groups.push([]);
+      length = 0;
+    }
+    groups.at(-1)?.push(path);
+    length += path.length + 1;
+  }
+  return groups;
 }
 
 export async function mapConcurrently<Item, Value>(
