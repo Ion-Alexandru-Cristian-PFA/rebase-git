@@ -1,6 +1,6 @@
 import {
   clearRepository,
-  HistoryStorageUnavailable,
+  isStorageFailure,
   readRepositories,
   type StoredRepository,
 } from "#web/features/repository-history/history-database.ts";
@@ -54,7 +54,7 @@ export async function writeWithEviction<T>(
       return await write();
     } catch (error) {
       if (
-        !(error instanceof HistoryStorageUnavailable) ||
+        !isStorageFailure(error) ||
         !error.quotaExceeded ||
         !(await evictOldestCache(isOpen, attempted))
       )

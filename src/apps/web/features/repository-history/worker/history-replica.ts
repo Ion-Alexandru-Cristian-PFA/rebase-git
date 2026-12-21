@@ -4,8 +4,8 @@ import type {
 } from "#contracts/repository-history/repository-history.contract.ts";
 import {
   clearRepository,
-  HistoryStorageUnavailable,
   historyRank,
+  isStorageFailure,
   openRepository,
   readCommitChunk,
   readCommits,
@@ -466,8 +466,7 @@ function sameRefTargets(
 }
 
 export function historyFailure(error: unknown): HistoryFailure {
-  if (error instanceof HistoryStorageUnavailable)
-    return { _tag: "StorageUnavailable" };
+  if (isStorageFailure(error)) return { _tag: "StorageUnavailable" };
   if (typeof error === "object" && error !== null && "_tag" in error) {
     if (error._tag === "Unanswered") return { _tag: "Offline" };
     if (error._tag === "Rejected" && "failure" in error)
