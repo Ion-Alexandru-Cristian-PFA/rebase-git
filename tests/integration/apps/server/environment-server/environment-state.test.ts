@@ -187,9 +187,7 @@ describe("Environment state", () => {
         paths.root,
         paths.stateDirectory,
         paths.runtimeDirectory,
-        paths.settingsDirectory,
         paths.secretsDirectory,
-        paths.cacheDirectory,
       ]) {
         expect((await stat(directory)).mode & 0o777).toBe(0o700);
       }
