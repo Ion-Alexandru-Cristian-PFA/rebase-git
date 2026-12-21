@@ -38,7 +38,7 @@ createRoot(rootElement).render(
   <StrictMode>
     <PersistQueryClientProvider
       client={queryClient}
-      onSuccess={removeExpiredQueries}
+      onSuccess={() => void removeExpiredQueries().catch(() => undefined)}
       persistOptions={queryPersistence}
     >
       <ApplicationShell
