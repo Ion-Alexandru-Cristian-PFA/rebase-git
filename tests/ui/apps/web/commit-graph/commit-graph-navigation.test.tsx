@@ -564,9 +564,17 @@ describe("commit graph navigation", () => {
       across: "{Control>}{Home}{/Control}",
       hidden: 1,
     },
+    {
+      name: "Shift+End below older commits",
+      keys: "{Shift>}{End}{/Shift}",
+      changed: history(401),
+      shown: 400,
+      across: "{Control>}{Home}{/Control}",
+      hidden: 1,
+    },
   ])(
     "finishes $name when the history changes meanwhile",
-    async ({ reach, keys, shown, across, hidden }) => {
+    async ({ reach, keys, changed, shown, across, hidden }) => {
       const commits = history(400);
       const reader = historyReader({ commits, status: "ready" });
       const held = Promise.withResolvers<void>();
@@ -602,11 +610,13 @@ describe("commit graph navigation", () => {
 
       const [tip, ...older] = commits;
       act(() =>
-        reader.replace([
-          { ...(tip as RepositoryCommit), parents: [historyOid(1_000)] },
-          historyCommit(historyOid(1_000), [historyOid(1)], 0, "Inserted"),
-          ...older,
-        ]),
+        reader.replace(
+          changed ?? [
+            { ...(tip as RepositoryCommit), parents: [historyOid(1_000)] },
+            historyCommit(historyOid(1_000), [historyOid(1)], 0, "Inserted"),
+            ...older,
+          ],
+        ),
       );
       await expect.element(grid).toHaveAttribute("aria-rowcount", "402");
       held.resolve();
@@ -618,6 +628,28 @@ describe("commit graph navigation", () => {
         .toHaveAttribute("aria-selected", "true");
     },
   );
+
+  it("finishes Ctrl+A without reopening a menu that was closed meanwhile", async () => {
+    const reader = historyReader({ commits: history(400), status: "ready" });
+    const screen = await renderGraph(reader);
+    const grid = screen.getByRole("grid");
+    const row = (index: number) =>
+      grid.getByRole("row", { name: new RegExp(`^Commit ${index},`) });
+    await row(1).click();
+    const held = Promise.withResolvers<void>();
+    reader.hold = held.promise;
+    await userEvent.keyboard("{Control>}a{/Control}");
+    await row(3).click({ button: "right" });
+    await expect.element(screen.getByRole("menu")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(screen.getByRole("menu")).not.toBeInTheDocument();
+    held.resolve();
+
+    await expect.element(row(2)).toHaveAttribute("aria-selected", "true");
+    await expect
+      .element(grid)
+      .toHaveAttribute("aria-activedescendant", `commit-${historyOid(1)}`);
+  });
 
   it("selects a range past every operation limit without reading its commit ids", async () => {
     const reader = historyReader({ commits: history(2_500), status: "ready" });

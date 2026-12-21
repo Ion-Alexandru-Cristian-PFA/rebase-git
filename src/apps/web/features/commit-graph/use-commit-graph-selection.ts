@@ -33,12 +33,14 @@ interface SelectionMenu {
   readonly open: (selected: SelectedCommits, index: number) => void;
 }
 
+type Destination = number | "first" | "last";
+
 type PendingSelection =
   | { readonly type: "all"; readonly menu?: SelectionMenu | undefined }
   | { readonly type: "range"; readonly oid: string }
   | {
       readonly type: "move";
-      readonly index: number;
+      readonly target: Destination;
       readonly mode: CommitGraphSelectionMode;
     };
 
@@ -161,9 +163,17 @@ export function useCommitGraphSelection({
     );
   };
 
-  const move = (target: number, mode: CommitGraphSelectionMode = "replace") => {
+  const move = (
+    target: Destination,
+    mode: CommitGraphSelectionMode = "replace",
+  ) => {
     if (total === 0) return;
-    const index = Math.max(0, Math.min(total - 1, target));
+    const index =
+      target === "first"
+        ? 0
+        : target === "last"
+          ? total - 1
+          : Math.max(0, Math.min(total - 1, target));
     const oid = resident.oidAt(index);
     onSelectionIntent?.();
     scrollToIndex(index);
@@ -171,7 +181,11 @@ export function useCommitGraphSelection({
       select(oid, index, mode);
       return;
     }
-    const request = begin({ type: "move", index, mode });
+    const request = begin({
+      type: "move",
+      target: typeof target === "number" ? index : target,
+      mode,
+    });
     void oidsBetween(index, index).then(
       (oids) => {
         const found = oids?.[0];
@@ -212,7 +226,9 @@ export function useCommitGraphSelection({
         if (interrupted.type === "all") selectEverything(interrupted.menu);
         else if (interrupted.type === "move")
           move(
-            interrupted.index + next.activeIndex - previous.activeIndex,
+            typeof interrupted.target === "number"
+              ? interrupted.target + next.activeIndex - previous.activeIndex
+              : interrupted.target,
             interrupted.mode,
           );
         else if (next.activeOid === interrupted.oid)
@@ -258,9 +274,9 @@ export function useCommitGraphSelection({
             : event.key === "PageUp"
               ? activeIndex - pageSize
               : event.key === "Home"
-                ? 0
+                ? "first"
                 : event.key === "End"
-                  ? total - 1
+                  ? "last"
                   : undefined;
     if (destination !== undefined) {
       event.preventDefault();
@@ -317,6 +333,9 @@ export function useCommitGraphSelection({
       if (pending.current?.type === "all")
         pending.current = { type: "all", menu };
       else openMenu(menu);
+    },
+    forgetMenu: () => {
+      if (pending.current?.type === "all") pending.current = { type: "all" };
     },
     cancel: () => {
       begin();
