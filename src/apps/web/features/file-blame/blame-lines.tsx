@@ -3,6 +3,8 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
+  useEffect,
+  useEffectEvent,
   useId,
   useMemo,
   useState,
@@ -77,6 +79,13 @@ function BlameList({
   const errorToast = useErrorToast();
   const listId = useId();
   const [selectedLine, setSelectedLine] = useState(line);
+  const follow = useEffectEvent((target: number) => {
+    setSelectedLine(target);
+    viewport.revealLine(target);
+  });
+  useEffect(() => {
+    if (line !== undefined) follow(line);
+  }, [line]);
   const found =
     selectedLine === undefined ? -1 : rangeContaining(ranges, selectedLine);
   const selected = found < 0 ? undefined : found;
