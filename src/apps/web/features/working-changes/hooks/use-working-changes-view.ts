@@ -109,7 +109,7 @@ export function useWorkingChangesView({
       errorToast.failure("undoDiscard", result);
       if (result._tag === "Ok") return "Restored";
       const failure = rejection(result);
-      return failure?._tag === "ChangesFailed" && failure.reason === "Conflict"
+      return failure?._tag === "ChangesFailed" && failure.reason !== "Stale"
         ? "Changed"
         : "Failed";
     },

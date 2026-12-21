@@ -1,8 +1,9 @@
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { z } from "zod";
 import { DiscardedChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { fileName } from "#web/features/file-diff/file-row-name.tsx";
-import { useStoredStore } from "#web/platform/store/stored-store.ts";
+import { createStore, type Store } from "#web/platform/store/store.ts";
+import { createStoredStore } from "#web/platform/store/stored-store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
 
 const Discard = z.object({
@@ -20,51 +21,71 @@ export interface DiscardNotice {
   readonly undo: () => void;
 }
 
-const forThisSession = { session: true };
+interface DiscardHistory {
+  readonly discards: Store<readonly Discard[]>;
+  readonly restoring: Store<readonly Discard[]>;
+}
+
+const histories = new Map<string, DiscardHistory>();
 
 export function useDiscardUndo(
   worktreeKey: string,
   restore: (discarded: DiscardedChanges) => Promise<RestoreOutcome>,
   active: boolean,
 ) {
-  const store = useStoredStore(
-    `rebase:discards:v1:${worktreeKey}`,
-    decodeDiscards,
-    forThisSession,
-  );
-  const discards = useStore(store);
-  const restoring = useRef<Discard[]>([]);
+  const { discards, restoring } = discardHistory(worktreeKey);
+  const offered = notRestoring(useStore(discards), useStore(restoring));
   const drain = async () => {
     for (
-      let next = restoring.current[0];
+      let next = restoring.getSnapshot()[0];
       next !== undefined;
-      next = restoring.current[0]
+      next = restoring.getSnapshot()[0]
     ) {
       const outcome = await restore(next.discarded);
-      if (outcome === "Failed") {
-        store.set([...store.getSnapshot(), ...restoring.current.toReversed()]);
-        restoring.current = [];
-        return;
-      }
-      restoring.current.shift();
-      if (outcome === "Changed") store.set([next, ...store.getSnapshot()]);
+      if (outcome === "Failed") return restoring.set([]);
+      const others = notRestoring(discards.getSnapshot(), [next]);
+      discards.set(outcome === "Changed" ? [next, ...others] : others);
+      restoring.set(restoring.getSnapshot().slice(1));
     }
   };
   const undo = () => {
-    const newest = store.getSnapshot().at(-1);
+    const queue = restoring.getSnapshot();
+    const newest = notRestoring(discards.getSnapshot(), queue).at(-1);
     if (newest === undefined) return;
-    store.set(store.getSnapshot().slice(0, -1));
-    restoring.current.push(newest);
-    if (restoring.current.length === 1) void drain();
+    restoring.set([...queue, newest]);
+    if (queue.length === 0) void drain();
   };
-  useUndoKey(active && discards.length > 0, undo);
+  useUndoKey(active && offered.length > 0, undo);
   return {
     notice:
-      discards.length === 0
+      offered.length === 0
         ? null
-        : ({ title: discardTitle(discards), undo } satisfies DiscardNotice),
-    add: (discard: Discard) => store.set([...store.getSnapshot(), discard]),
+        : ({ title: discardTitle(offered), undo } satisfies DiscardNotice),
+    add: (discard: Discard) =>
+      discards.set([...discards.getSnapshot(), discard]),
   };
+}
+
+function discardHistory(worktreeKey: string) {
+  const existing = histories.get(worktreeKey);
+  if (existing !== undefined) return existing;
+  const history: DiscardHistory = {
+    discards: createStoredStore(
+      `rebase:discards:v1:${worktreeKey}`,
+      decodeDiscards,
+      { session: true },
+    ),
+    restoring: createStore<readonly Discard[]>([]),
+  };
+  histories.set(worktreeKey, history);
+  return history;
+}
+
+function notRestoring(
+  discards: readonly Discard[],
+  restoring: readonly Discard[],
+) {
+  return discards.filter((discard) => !restoring.includes(discard));
 }
 
 function decodeDiscards(saved: unknown): readonly Discard[] {

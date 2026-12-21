@@ -51,12 +51,8 @@ export function createStoredStore<T>(
 export function useStoredStore<T>(
   key: string,
   decode: (saved: unknown) => T,
-  options?: StoredStoreOptions,
 ): Store<T> {
-  return useMemo(
-    () => createStoredStore(key, decode, options),
-    [key, decode, options],
-  );
+  return useMemo(() => createStoredStore(key, decode), [key, decode]);
 }
 
 function storage({ session }: StoredStoreOptions) {

@@ -166,27 +166,29 @@ async function fixture(
     }),
   );
   const { queryClient, publish } = testChanges();
-  const view = await render(
+  const tree = (worktreePath: string) => (
     <div className="dark text-foreground" style={{ width: 1100, height: 700 }}>
       <WorkingChanges
         target={{
           repositoryId,
-          worktreePath: "/repo",
-          draftKey,
+          worktreePath,
+          draftKey:
+            worktreePath === "/repo" ? draftKey : draftKey + worktreePath,
           active: true,
         }}
         writable
       />
-    </div>,
-    {
-      environment: { requests },
-      queryClient,
-      notifications: { openGitSettings },
-    },
+    </div>
   );
+  const view = await render(tree("/repo"), {
+    environment: { requests },
+    queryClient,
+    notifications: { openGitSettings },
+  });
   if (!rejectDiffs) await diffReady();
   return {
     view,
+    switchWorktree: (worktreePath: string) => view.rerender(tree(worktreePath)),
     queryClient,
     mutations,
     commits,
@@ -239,6 +241,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   localStorage.removeItem("rebase:diff-preferences:v1");
 });
+
+const discardsKey = (draftKey: string) => `rebase:discards:v1:${draftKey}`;
 
 async function stageAll() {
   page.getByRole("button", { name: "Collapse unstaged" }).element().focus();
@@ -914,34 +918,39 @@ describe("working changes", () => {
       ]);
     await expect.element(undo).not.toBeInTheDocument();
   });
-  it("reaches an older discard when the newest one can no longer be undone", async () => {
-    const f = await fixture();
-    const discard = page.getByRole("button", {
-      name: `Discard unstaged ${path}`,
-      exact: true,
-    });
-    await discard.click();
-    await expect.poll(() => f.mutations.length).toBe(1);
-    await discard.click();
-    const undo = page.getByRole("button", { name: /to undo$/ });
-    await expect.poll(() => f.mutations.length).toBe(2);
-    const release = f.holdWrites();
-    await undo.click();
-    await expect.poll(() => f.undos.length).toBe(1);
-    release(changesFailed("Conflict", "These files changed."));
-    await expect.element(page.getByText("These files changed.")).toBeVisible();
+  it.each(["Conflict", "Unsupported"] as const)(
+    "reaches an older discard when the newest one can no longer be undone: %s",
+    async (reason) => {
+      const f = await fixture();
+      const discard = page.getByRole("button", {
+        name: `Discard unstaged ${path}`,
+        exact: true,
+      });
+      await discard.click();
+      await expect.poll(() => f.mutations.length).toBe(1);
+      await discard.click();
+      const undo = page.getByRole("button", { name: /to undo$/ });
+      await expect.poll(() => f.mutations.length).toBe(2);
+      const release = f.holdWrites();
+      await undo.click();
+      await expect.poll(() => f.undos.length).toBe(1);
+      release(changesFailed(reason, "These files changed."));
+      await expect
+        .element(page.getByText("These files changed."))
+        .toBeVisible();
 
-    await undo.click();
-    await undo.click();
-    await expect
-      .poll(() => f.undos.map(({ discarded }) => discarded))
-      .toEqual([
-        discardedChanges("2"),
-        discardedChanges("1"),
-        discardedChanges("2"),
-      ]);
-  });
-  it("still undoes a discard after the page was loaded again", async () => {
+      await undo.click();
+      await undo.click();
+      await expect
+        .poll(() => f.undos.map(({ discarded }) => discarded))
+        .toEqual([
+          discardedChanges("2"),
+          discardedChanges("1"),
+          discardedChanges("2"),
+        ]);
+    },
+  );
+  it("undoes a discard once, and again only if the page was loaded before it finished", async () => {
     const f = await fixture();
     await page
       .getByRole("button", { name: `Discard unstaged ${path}`, exact: true })
@@ -949,16 +958,58 @@ describe("working changes", () => {
     await expect
       .element(page.getByRole("status"))
       .toHaveTextContent("Discarded read-status.ts, Ctrl+Z to undo");
+    const undo = page.getByRole("button", { name: /to undo$/ });
+    const release = f.holdWrites();
+    await undo.click();
+    await expect.poll(() => f.undos.length).toBe(1);
+    await expect.element(undo).not.toBeInTheDocument();
+    const loadAgain = () => {
+      const draftKey = crypto.randomUUID();
+      sessionStorage.setItem(
+        discardsKey(draftKey),
+        sessionStorage.getItem(discardsKey(f.draftKey)) ?? "",
+      );
+      return fixture([], { draftKey });
+    };
     await f.view.unmount();
 
-    const reopened = await fixture([], {
-      repositoryId: f.repositoryId,
-      draftKey: f.draftKey,
-    });
-    await page.getByRole("button", { name: /to undo$/ }).click();
+    const loaded = await loadAgain();
+    await undo.click();
     await expect
-      .poll(() => reopened.undos.map(({ discarded }) => discarded))
+      .poll(() => loaded.undos.map(({ discarded }) => discarded))
       .toEqual([discardedChanges("1")]);
+    await loaded.view.unmount();
+    release();
+    await expect
+      .poll(() => sessionStorage.getItem(discardsKey(f.draftKey)))
+      .toBe("[]");
+    await loadAgain();
+    await expect.element(undo).not.toBeInTheDocument();
+  });
+  it("undoes a discard in its own worktree while another one is being restored", async () => {
+    const f = await fixture();
+    const discard = page.getByRole("button", {
+      name: `Discard unstaged ${path}`,
+      exact: true,
+    });
+    const undo = page.getByRole("button", { name: /to undo$/ });
+    await discard.click();
+    await expect.element(undo).toBeVisible();
+    await f.switchWorktree("/repo/topic");
+    await expect.element(undo).not.toBeInTheDocument();
+    await discard.click();
+    await expect.element(undo).toBeVisible();
+
+    const release = f.holdWrites();
+    await undo.click();
+    await f.switchWorktree("/repo");
+    await undo.click();
+    await expect
+      .poll(() => f.undos.map(({ worktreePath }) => worktreePath))
+      .toEqual(["/repo/topic", "/repo"]);
+    await f.switchWorktree("/repo/topic");
+    await expect.element(undo).not.toBeInTheDocument();
+    release();
   });
   it("keeps discard undo through staging, unstaging and committing another file", async () => {
     const f = await fixture(["report.ts"]);
