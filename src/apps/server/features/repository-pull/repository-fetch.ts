@@ -22,6 +22,7 @@ import type { RepositoryCoordination } from "#server/repository/repository-coord
 const defaultIntervalSeconds = 300;
 const silentFetchMilliseconds = 120_000;
 const unknownRemote = "";
+const localRemote = ".";
 const maximumFetchedRepositories = 32;
 const settingKey = "rebase.autoFetchIntervalSeconds";
 
@@ -117,9 +118,11 @@ export function acquireRepositoryFetch({
   };
 
   const fetchCheckedOut = (repository: FetchedRepository) => {
-    const { failures, waiting } = repository;
+    const { failures, path, stopped, waiting } = repository;
     const run = async () => {
-      const { checkedOut } = await readTrackedRemotes(git, repository);
+      const { checkedOut } = await readTrackedRemotes(git, path, {
+        signal: stopped.signal,
+      });
       if (repository.setting._tag === "Disabled") return;
       for (const remote of failures.keys())
         if (!checkedOut.has(remote)) failures.delete(remote);
@@ -224,13 +227,15 @@ export function acquireRepositoryFetch({
       status(await register(repositoryId)),
     fetch: async (repositoryId: string, branch: string) => {
       const repository = await register(repositoryId);
-      const { remoteOf } = await readTrackedRemotes(git, repository).catch(
+      const { remoteOf } = await readTrackedRemotes(git, repository.path).catch(
         (error: unknown) => {
-          throw fetchFailed(error);
+          throw isGitFailed(error) ? fetchFailed(error) : error;
         },
       );
+      const remote = remoteOf(branch);
+      if (remote === localRemote) return status(repository);
       const { fetching } = await withLock(async () => ({
-        fetching: begin(repository, remoteOf(branch)),
+        fetching: begin(repository, remote),
       }));
       const failure = await fetching;
       if (failure !== undefined) throw failure;
@@ -274,7 +279,8 @@ function createLock() {
 
 async function readTrackedRemotes(
   git: GitCommandRunner,
-  { path, stopped }: FetchedRepository,
+  path: string,
+  options: { readonly signal?: AbortSignal } = {},
 ) {
   const output = await runRepositoryGit(
     git,
@@ -284,23 +290,25 @@ async function readTrackedRemotes(
       "--format=%(refname)%00%(HEAD)%00%(worktreepath)%00%(upstream:remotename)",
       "refs/heads",
     ],
-    { signal: stopped.signal },
+    options,
   );
   const branches = parseForEachRef(output).map(
     ([ref = "", head, worktreePath, remote = ""]) => ({
       ref,
       head: head === "*",
       checkedOut: worktreePath !== "",
-      remote: remote === "." ? unknownRemote : remote,
+      remote,
     }),
   );
+  const known = (remote = unknownRemote) =>
+    remote !== unknownRemote && remote !== localRemote;
   const checkedOut = new Set(
     branches.flatMap(({ checkedOut, remote }) =>
-      checkedOut && remote !== unknownRemote ? [remote] : [],
+      checkedOut && known(remote) ? [remote] : [],
     ),
   );
-  const current = branches.find(({ head }) => head)?.remote ?? unknownRemote;
-  if (current === unknownRemote && !checkedOut.has("origin"))
+  const current = branches.find(({ head }) => head)?.remote;
+  if (!known(current) && !checkedOut.has("origin"))
     checkedOut.add(unknownRemote);
   return {
     checkedOut,

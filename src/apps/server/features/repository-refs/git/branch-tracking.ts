@@ -119,7 +119,12 @@ export function acquireBranchTracking({
       for (const pair of counts.keys())
         if (!pairs.has(pair)) counts.delete(pair);
       const uncounted = diverged
-        .filter((branch) => !counts.has(pairOf(branch)))
+        .filter((branch) => {
+          const count = counts.get(pairOf(branch));
+          return (
+            count === undefined || (branch.checkedOut && count === "pending")
+          );
+        })
         .sort(
           (left, right) => Number(right.checkedOut) - Number(left.checkedOut),
         );
@@ -315,11 +320,14 @@ async function countOneByOne(
   try {
     const output = await runRepositoryGit(git, directory, [
       "for-each-ref",
-      "--format=%(refname)%00%(upstream:track,nobracket)",
+      "--format=%(refname)%00%(upstream)%00%(upstream:track,nobracket)",
       ...branches.map(({ ref }) => ref),
     ]);
     const tracks = new Map(
-      parseForEachRef(output).map(([ref = "", track = ""]) => [ref, track]),
+      parseForEachRef(output).map(([ref = "", upstreamRef, track = ""]) => [
+        ref,
+        { upstreamRef, ...parseTracking(track) },
+      ]),
     );
     const targets = await readTargets(
       git,
@@ -327,16 +335,16 @@ async function countOneByOne(
       branches.flatMap(({ ref, upstreamRef }) => [ref, upstreamRef]),
     );
     for (const branch of branches) {
-      const { ahead, behind, gone } = parseTracking(
-        tracks.get(branch.ref) ?? "gone",
-      );
+      const track = tracks.get(branch.ref);
       if (
-        gone ||
+        track === undefined ||
+        track.gone ||
+        track.upstreamRef !== branch.upstreamRef ||
         targets.get(branch.ref) !== branch.target ||
         targets.get(branch.upstreamRef) !== branch.upstream
       )
         continue;
-      counts.set(pairOf(branch), { ahead, behind });
+      counts.set(pairOf(branch), { ahead: track.ahead, behind: track.behind });
     }
   } catch (error) {
     if (!isGitFailed(error)) throw error;

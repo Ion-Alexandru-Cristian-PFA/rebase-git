@@ -123,6 +123,20 @@ describe("repository fetch", () => {
     await first;
   });
 
+  it("fetches nothing for a pull of a branch that tracks a local branch", async () => {
+    const { fetch, git } = withFetch({
+      setting: "0",
+      branches: [
+        ["refs/heads/main", "*", "/repo", "origin"],
+        ["refs/heads/topic", " ", "", "."],
+      ],
+    });
+
+    await fetch.fetch(repositoryId, "topic");
+
+    expect(git.fetch).not.toHaveBeenCalled();
+  });
+
   it("fails a pull's fetch and retries the scheduled one when Git cannot list the remotes", async () => {
     const { fetch, git, events } = withFetch({});
     onTestFinished(events.subscribe(() => {}));

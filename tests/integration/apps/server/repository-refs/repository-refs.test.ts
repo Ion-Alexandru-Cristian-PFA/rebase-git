@@ -173,6 +173,16 @@ describe("repository refs", () => {
           ({ upstream }) => upstream !== undefined && !("behind" in upstream),
         );
         expect(waiting).toHaveLength(71);
+        const checkedOut = waiting[0]?.name ?? "";
+        await git(
+          repositoryPath,
+          "symbolic-ref",
+          "HEAD",
+          `refs/heads/${checkedOut}`,
+        );
+        expect(upstreamOf(await refs.read(), checkedOut)).toMatchObject({
+          behind: 2,
+        });
         events.subscribe(changed);
         release.resolve();
         await waitForObservation(() =>
