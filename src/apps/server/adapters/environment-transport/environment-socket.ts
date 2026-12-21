@@ -84,7 +84,9 @@ export function attachEnvironmentSocket(
             webSocket.terminate();
           });
           if (authorized._tag === "Unauthorized") {
+            webSocket.pause();
             webSocket.close(unauthorizedCloseCode, authorized.reason);
+            socket.end(() => socket.destroy());
             return;
           }
           serveConnection(webSocket, handler, authorization, {
