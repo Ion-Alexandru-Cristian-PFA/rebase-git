@@ -247,15 +247,17 @@ async function readReftableRefs(
     inspect(git, worktreePath, ["symbolic-ref", "--quiet", "HEAD"], {
       exitCodes: [0, 1],
     }),
-    inspect(git, worktreePath, ["cat-file", "--batch-check=%(objectname)"], {
-      input: refNames.map((name) => `${name}\n`).join(""),
-    }),
+    inspect(git, worktreePath, [
+      "for-each-ref",
+      "--include-root-refs",
+      "--format=%(refname) %(objectname)",
+      ...refNames,
+    ]),
   ]);
-  const lines = objects.split("\n");
-  const refs = refNames.map((name, index) => {
-    const oid = lines[index] ?? "";
-    return [name, /^[0-9a-f]+$/.test(oid) ? oid : null];
-  });
+  const listed = new Map(
+    objects.split("\n").map((line) => line.split(" ") as [string, string]),
+  );
+  const refs = refNames.map((name) => [name, listed.get(name) ?? null]);
   return {
     ...Object.fromEntries(refs),
     ...(branch === "" ? {} : { HEAD: `ref: ${branch}` }),

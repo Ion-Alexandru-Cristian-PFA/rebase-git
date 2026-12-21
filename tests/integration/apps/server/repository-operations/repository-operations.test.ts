@@ -71,6 +71,8 @@ describe("Git operation recovery", () => {
       const f = await fixture();
       const linked = join(f.scope.worktreePath, "..", "linked worktree");
       await f.git("worktree", "add", "-b", "linked", linked);
+      await f.git("branch", "CHERRY_PICK_HEAD");
+      await f.git("tag", "REVERT_HEAD");
       expect(await f.read()).toMatchObject({ kind: "idle", branch: "main" });
 
       await startConflict(f.git, kind);
