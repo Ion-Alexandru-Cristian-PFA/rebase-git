@@ -1,46 +1,59 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { DiscardedChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
+import { useEffect, useEffectEvent, useRef } from "react";
+import { z } from "zod";
+import { DiscardedChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { fileName } from "#web/features/file-diff/file-row-name.tsx";
+import { useStoredStore } from "#web/platform/store/stored-store.ts";
+import { useStore } from "#web/platform/store/use-store.ts";
 
-export interface Discard {
-  readonly discarded: DiscardedChanges;
-  readonly paths: readonly string[];
-  readonly lines: boolean;
-}
+const Discard = z.object({
+  discarded: DiscardedChanges,
+  paths: z.array(z.string()).readonly(),
+  lines: z.boolean(),
+});
+export type Discard = z.infer<typeof Discard>;
+const Discards = z.array(Discard).readonly();
+
+export type RestoreOutcome = "Restored" | "Changed" | "Failed";
 
 export interface DiscardNotice {
   readonly title: string;
   readonly undo: () => void;
 }
 
+const forThisSession = { session: true };
+
 export function useDiscardUndo(
-  restore: (discarded: DiscardedChanges) => Promise<boolean>,
+  worktreeKey: string,
+  restore: (discarded: DiscardedChanges) => Promise<RestoreOutcome>,
   active: boolean,
 ) {
-  const [discards, setDiscards] = useState<readonly Discard[]>([]);
-  const latest = useRef(discards);
+  const store = useStoredStore(
+    `rebase:discards:v1:${worktreeKey}`,
+    decodeDiscards,
+    forThisSession,
+  );
+  const discards = useStore(store);
   const restoring = useRef<Discard[]>([]);
-  const keep = (next: readonly Discard[]) => {
-    latest.current = next;
-    setDiscards(next);
-  };
   const drain = async () => {
     for (
       let next = restoring.current[0];
       next !== undefined;
       next = restoring.current[0]
     ) {
-      if (await restore(next.discarded)) restoring.current.shift();
-      else {
-        keep([...latest.current, ...restoring.current.toReversed()]);
+      const outcome = await restore(next.discarded);
+      if (outcome === "Failed") {
+        store.set([...store.getSnapshot(), ...restoring.current.toReversed()]);
         restoring.current = [];
+        return;
       }
+      restoring.current.shift();
+      if (outcome === "Changed") store.set([next, ...store.getSnapshot()]);
     }
   };
   const undo = () => {
-    const newest = latest.current.at(-1);
+    const newest = store.getSnapshot().at(-1);
     if (newest === undefined) return;
-    keep(latest.current.slice(0, -1));
+    store.set(store.getSnapshot().slice(0, -1));
     restoring.current.push(newest);
     if (restoring.current.length === 1) void drain();
   };
@@ -50,8 +63,13 @@ export function useDiscardUndo(
       discards.length === 0
         ? null
         : ({ title: discardTitle(discards), undo } satisfies DiscardNotice),
-    add: (discard: Discard) => keep([...latest.current, discard]),
+    add: (discard: Discard) => store.set([...store.getSnapshot(), discard]),
   };
+}
+
+function decodeDiscards(saved: unknown): readonly Discard[] {
+  const discards = Discards.safeParse(saved);
+  return discards.success ? discards.data : [];
 }
 
 function useUndoKey(enabled: boolean, undo: () => void) {

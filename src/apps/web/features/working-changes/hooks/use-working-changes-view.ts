@@ -32,7 +32,10 @@ import {
 } from "#web/features/working-changes/hooks/use-working-changes.ts";
 import { useIgnorePaths } from "#web/features/working-changes/ignore-paths.tsx";
 import type { ShowChangeInput } from "#web/features/working-changes/show-change.ts";
-import { describeFailure } from "#web/platform/query/request-failure.ts";
+import {
+  describeFailure,
+  rejection,
+} from "#web/platform/query/request-failure.ts";
 
 const headMovedMessage = "Amend stopped because HEAD changed";
 
@@ -95,15 +98,23 @@ export function useWorkingChangesView({
     amend: scope.amend,
     ...viewing(selection),
   });
-  const discardUndo = useDiscardUndo(async (discarded) => {
-    const result = await actions.undoDiscard.run({
-      amend: scope.amend,
-      ...viewing(selection),
-      discarded,
-    });
-    errorToast.failure("undoDiscard", result);
-    return result._tag === "Ok";
-  }, active);
+  const discardUndo = useDiscardUndo(
+    draftKey,
+    async (discarded) => {
+      const result = await actions.undoDiscard.run({
+        amend: scope.amend,
+        ...viewing(selection),
+        discarded,
+      });
+      errorToast.failure("undoDiscard", result);
+      if (result._tag === "Ok") return "Restored";
+      const failure = rejection(result);
+      return failure?._tag === "ChangesFailed" && failure.reason === "Conflict"
+        ? "Changed"
+        : "Failed";
+    },
+    active,
+  );
   const begin = (): RepositoryChanges | undefined => {
     if (changes === undefined || busy || loading) return undefined;
     return changes;

@@ -224,7 +224,7 @@ async function fixture(
     holdWrites: () => {
       const held = Promise.withResolvers<void>();
       writesHeld = held.promise;
-      return (failure?: RepositoryRejected) => {
+      return (failure?: RepositoryRejected | ChangesFailure) => {
         writesHeld = undefined;
         if (failure) held.reject(rejected(failure));
         else held.resolve();
@@ -860,6 +860,52 @@ describe("working changes", () => {
         discardedChanges("1"),
       ]);
     await expect.element(undo).not.toBeInTheDocument();
+  });
+  it("reaches an older discard when the newest one can no longer be undone", async () => {
+    const f = await fixture();
+    const discard = page.getByRole("button", {
+      name: `Discard unstaged ${path}`,
+      exact: true,
+    });
+    await discard.click();
+    await expect.poll(() => f.mutations.length).toBe(1);
+    await discard.click();
+    const undo = page.getByRole("button", { name: /to undo$/ });
+    await expect.poll(() => f.mutations.length).toBe(2);
+    const release = f.holdWrites();
+    await undo.click();
+    await expect.poll(() => f.undos.length).toBe(1);
+    release(changesFailed("Conflict", "These files changed."));
+    await expect.element(page.getByText("These files changed.")).toBeVisible();
+
+    await undo.click();
+    await undo.click();
+    await expect
+      .poll(() => f.undos.map(({ discarded }) => discarded))
+      .toEqual([
+        discardedChanges("2"),
+        discardedChanges("1"),
+        discardedChanges("2"),
+      ]);
+  });
+  it("still undoes a discard after the page was loaded again", async () => {
+    const f = await fixture();
+    await page
+      .getByRole("button", { name: `Discard unstaged ${path}`, exact: true })
+      .click();
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent("Discarded read-status.ts, Ctrl+Z to undo");
+    await f.view.unmount();
+
+    const reopened = await fixture([], {
+      repositoryId: f.repositoryId,
+      draftKey: f.draftKey,
+    });
+    await page.getByRole("button", { name: /to undo$/ }).click();
+    await expect
+      .poll(() => reopened.undos.map(({ discarded }) => discarded))
+      .toEqual([discardedChanges("1")]);
   });
   it("keeps discard undo through staging, unstaging and committing another file", async () => {
     const f = await fixture(["report.ts"]);

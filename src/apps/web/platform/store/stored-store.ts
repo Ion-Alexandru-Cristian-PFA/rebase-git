@@ -1,21 +1,33 @@
 import { useMemo } from "react";
 import { createStore, type Store } from "#web/platform/store/store.ts";
 
+interface StoredStoreOptions {
+  readonly followOtherWindows?: boolean;
+  readonly session?: boolean;
+}
+
 export function createStoredStore<T>(
   key: string,
   decode: (saved: unknown) => T,
-  options: { readonly followOtherWindows?: boolean } = {},
+  options: StoredStoreOptions = {},
 ): Store<T> {
-  const store = createStore(read(key, decode));
+  const read = () => {
+    try {
+      return decode(JSON.parse(storage(options).getItem(key) ?? "null"));
+    } catch {
+      return decode(null);
+    }
+  };
+  const store = createStore(read());
   const reload = (event: StorageEvent) => {
-    if (event.key === key || event.key === null) store.set(read(key, decode));
+    if (event.key === key || event.key === null) store.set(read());
   };
   let subscribers = 0;
   return {
     getSnapshot: store.getSnapshot,
     subscribe: (listener) => {
       if (subscribers++ === 0 && options.followOtherWindows) {
-        store.set(read(key, decode));
+        store.set(read());
         window.addEventListener("storage", reload);
       }
       const unsubscribe = store.subscribe(listener);
@@ -29,8 +41,8 @@ export function createStoredStore<T>(
       if (Object.is(next, store.getSnapshot())) return;
       store.set(next);
       try {
-        if (next === null) localStorage.removeItem(key);
-        else localStorage.setItem(key, JSON.stringify(next));
+        if (next === null) storage(options).removeItem(key);
+        else storage(options).setItem(key, JSON.stringify(next));
       } catch {}
     },
   };
@@ -39,14 +51,14 @@ export function createStoredStore<T>(
 export function useStoredStore<T>(
   key: string,
   decode: (saved: unknown) => T,
+  options?: StoredStoreOptions,
 ): Store<T> {
-  return useMemo(() => createStoredStore(key, decode), [key, decode]);
+  return useMemo(
+    () => createStoredStore(key, decode, options),
+    [key, decode, options],
+  );
 }
 
-function read<T>(key: string, decode: (saved: unknown) => T) {
-  try {
-    return decode(JSON.parse(localStorage.getItem(key) ?? "null"));
-  } catch {
-    return decode(null);
-  }
+function storage({ session }: StoredStoreOptions) {
+  return session === true ? sessionStorage : localStorage;
 }
