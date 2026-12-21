@@ -382,14 +382,20 @@ function closeAfterExit(
   output: Socket,
   stopped: () => boolean,
 ) {
+  let checking = false;
   let drained = false;
   const close = async () => {
+    if (checking) return;
+    checking = true;
     let received: number;
     do {
       received = output.bytesRead;
       await setImmediate();
       await setImmediate();
-      if (output.destroyed || stopped() || output.readableLength > 0) return;
+      if (output.destroyed || stopped() || output.readableLength > 0) {
+        checking = false;
+        return;
+      }
     } while (received !== output.bytesRead);
     drained = true;
     output.destroy();
