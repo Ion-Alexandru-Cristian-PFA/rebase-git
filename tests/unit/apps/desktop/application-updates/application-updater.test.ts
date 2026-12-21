@@ -172,6 +172,30 @@ describe("desktop application updater", () => {
     expect(updater.quitAndInstall).toHaveBeenCalledOnce();
   });
 
+  it("reports an install that fails without throwing", async () => {
+    const updater = createTestUpdater();
+    updater.quitAndInstall.mockImplementation(() =>
+      updater.emit("error", new Error("Permission denied")),
+    );
+    const applicationUpdater = createApplicationUpdater(updater, {
+      saveSettings: () => Promise.resolve(),
+      settings: {
+        checkAutomatically: false,
+        releaseChannel: "stable",
+      },
+    });
+    await applicationUpdater.checkForUpdates();
+    updater.emit("update-available", { version: "0.0.3" });
+    updater.emit("update-downloaded", { version: "0.0.3" });
+
+    applicationUpdater.installUpdate();
+
+    expect(applicationUpdater.getSnapshot().status).toEqual({
+      _tag: "Error",
+      message: "Permission denied",
+    });
+  });
+
   it("marks updates unavailable when its platform updater is inactive", async () => {
     const updater = createTestUpdater();
     updater.checkForUpdates.mockResolvedValueOnce(null);

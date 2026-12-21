@@ -233,9 +233,16 @@ function registerApplicationUpdaterIpc(
     applicationUpdaterIpc.install,
     trusted(async () => {
       const ready = await updater();
-      if (ready.getSnapshot().status._tag === "Ready")
-        app.releaseSingleInstanceLock();
-      ready.installUpdate();
+      const startsBeforeQuit =
+        process.platform === "linux" &&
+        ready.getSnapshot().status._tag === "Ready";
+      if (startsBeforeQuit) app.releaseSingleInstanceLock();
+      try {
+        ready.installUpdate();
+      } finally {
+        if (startsBeforeQuit && ready.getSnapshot().status._tag === "Error")
+          app.requestSingleInstanceLock();
+      }
     }),
   );
   ipcMain.handle(
