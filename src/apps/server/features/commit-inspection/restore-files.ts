@@ -72,6 +72,7 @@ export async function restoreFiles(
       "restore",
       `--source=${source}`,
       "--worktree",
+      "--no-recurse-submodules",
       "--pathspec-from-file=-",
       "--pathspec-file-nul",
     ],
