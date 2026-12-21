@@ -319,6 +319,33 @@ describe("repository stashes", () => {
     ).resolves.toBe("only copy\n");
   });
 
+  it.each([
+    { kind: "deletion", paths: ["a.txt"], change: ["rm", "--quiet", "a.txt"] },
+    {
+      kind: "rename",
+      paths: ["moved.txt"],
+      change: ["mv", "a.txt", "moved.txt"],
+    },
+  ])(
+    "refuses to stash a staged $kind over an ignored file at the original path",
+    async ({ paths, change }) => {
+      const worktreePath = await fixture();
+      await git(worktreePath, ...change);
+      await edit(worktreePath, ".git/info/exclude", "a.txt\n");
+      await edit(worktreePath, "a.txt", "only copy\n");
+
+      await expect(save(worktreePath, "staged", paths)).rejects.toMatchObject({
+        reason: "Conflict",
+        detail: expect.stringContaining("a.txt"),
+      });
+
+      await expect(names(worktreePath)).resolves.toEqual([]);
+      await expect(readFile(join(worktreePath, "a.txt"), "utf8")).resolves.toBe(
+        "only copy\n",
+      );
+    },
+  );
+
   it("keeps the stash when the discard fails after removing files", async () => {
     const worktreePath = await fixture();
     await edit(worktreePath, "a.txt", lines("one", "two stashed", "three"));

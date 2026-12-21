@@ -11,6 +11,7 @@ import {
   isGitFailed,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
+import { argumentGroups } from "#server/features/repository-changes/git/change-files.ts";
 import {
   applyPatchFile,
   withPatch,
@@ -54,6 +55,8 @@ export async function saveStash(
   const head = snapshot.head;
   if (head === null) throw stashRejected("Unborn");
   const files = selectedFiles(snapshot[command.section], command.paths);
+  if (command.section === "staged")
+    await requireOriginalPathsFree(git, directory, files);
   const target =
     command.into === null
       ? {
@@ -145,6 +148,34 @@ function selectedFiles(
       "Resolve this file's merge conflict before stashing it.",
     );
   return chosen;
+}
+
+async function requireOriginalPathsFree(
+  git: GitCommandRunner,
+  directory: string,
+  files: readonly ChangedFile[],
+) {
+  const originals = files.flatMap(({ path, previousPath, status }) =>
+    status === "D" ? [path] : previousPath === null ? [] : [previousPath],
+  );
+  const folders = new Set(originals.map((path) => `${path}/`));
+  for (const paths of argumentGroups(originals)) {
+    const untracked = await runRepositoryGit(git, directory, [
+      "ls-files",
+      "--others",
+      "-z",
+      "--",
+      ...paths,
+    ]);
+    const occupied = untracked
+      .split("\0")
+      .find((path) => path !== "" && !folders.has(path));
+    if (occupied !== undefined)
+      throw changesFailed(
+        "Conflict",
+        `${occupied} would be overwritten and the stash has no copy of it. Move it first.`,
+      );
+  }
 }
 
 async function readTarget(
