@@ -1,3 +1,5 @@
+import { lstat } from "node:fs/promises";
+import { join } from "node:path";
 import {
   type ChangesMutated,
   type ChangesScope,
@@ -24,7 +26,7 @@ import {
   worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
 import {
-  safeChangePath,
+  mapConcurrently,
   worktreeIdentities,
 } from "#server/features/repository-changes/git/change-files.ts";
 import { withChangeIndex } from "#server/features/repository-changes/git/change-index.ts";
@@ -97,6 +99,8 @@ export function applyChanges(
       if (command.action !== "discard") await unchanged();
       return null;
     }
+    if (command.section === "unstaged")
+      await requireDiscardable(directory, touched);
     const capture = () =>
       snapshotChanges(git, directory, indexFile, {
         paths: touched,
@@ -106,6 +110,20 @@ export function applyChanges(
     await apply();
     return { before, after: await capture() };
   });
+}
+
+async function requireDiscardable(directory: string, paths: readonly string[]) {
+  const nested = await mapConcurrently(paths, (path) =>
+    lstat(join(directory, path)).then(
+      (info) => info.isDirectory(),
+      () => false,
+    ),
+  );
+  if (paths.length > 0 && nested.every(Boolean))
+    throw changesFailed(
+      "Unsupported",
+      `${paths[0]} is another repository. Discard its changes there.`,
+    );
 }
 
 export async function undoRepositoryDiscard(

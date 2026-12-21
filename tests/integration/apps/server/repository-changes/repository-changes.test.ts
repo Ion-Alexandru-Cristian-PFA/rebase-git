@@ -393,6 +393,24 @@ describe("working changes through Git", () => {
       expect(unstaged).toMatchObject({ staged: [], unstaged: { length: 2 } });
     },
   );
+  it("refuses to discard changes that live in a nested repository", async () => {
+    const f = await fixture();
+    await createRepository(join(f.directory, "nested"), {
+      commits: ["nested"],
+    });
+    await writeFile(join(f.directory, "file.txt"), "edited\n");
+    const paths = (await f.read()).unstaged.map((file) => file.path);
+
+    await expect(
+      f.mutate("discard", "unstaged", { _tag: "Files", paths: ["nested/"] }),
+    ).rejects.toMatchObject({ reason: "Unsupported" });
+    await f.mutate("discard", "unstaged");
+
+    expect(paths).toEqual(["file.txt", "nested/"]);
+    expect((await f.read()).unstaged.map((file) => file.path)).toEqual([
+      "nested/",
+    ]);
+  });
   it("handles an initial commit and partially staged untracked files", async () => {
     const f = await fixture(false);
     const diff = await f.diff();
