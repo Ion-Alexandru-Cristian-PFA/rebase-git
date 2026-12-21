@@ -51,7 +51,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => app.exit(0));
 }
 
-void start().catch(reportStartupFailure);
+if (app.requestSingleInstanceLock()) void start().catch(reportStartupFailure);
+else app.quit();
 
 async function start() {
   await app.whenReady();
@@ -84,6 +85,14 @@ async function start() {
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0)
       void activate().catch(reportStartupFailure);
+  });
+  app.on("second-instance", () => {
+    const [window] = BrowserWindow.getAllWindows();
+    if (window === undefined) void activate().catch(reportStartupFailure);
+    else {
+      if (window.isMinimized()) window.restore();
+      window.focus();
+    }
   });
   await activate();
   if (appUpdates) void (await updater()).start();
@@ -222,7 +231,12 @@ function registerApplicationUpdaterIpc(
   );
   ipcMain.handle(
     applicationUpdaterIpc.install,
-    trusted(async () => (await updater()).installUpdate()),
+    trusted(async () => {
+      const ready = await updater();
+      if (ready.getSnapshot().status._tag === "Ready")
+        app.releaseSingleInstanceLock();
+      ready.installUpdate();
+    }),
   );
   ipcMain.handle(
     applicationUpdaterIpc.selectReleaseChannel,
