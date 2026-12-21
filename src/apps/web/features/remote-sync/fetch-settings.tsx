@@ -6,6 +6,7 @@ import {
 import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
 import { SettingsRow } from "#web/components/ui/settings-layout.tsx";
+import { SettingsSelect } from "#web/components/ui/settings-select.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { describeFailure } from "#web/platform/query/request-failure.ts";
@@ -98,26 +99,24 @@ export function RepositoryFetchSettings({
             </>
           }
         >
-          <select
-            aria-label="Automatic fetch"
-            aria-describedby={`${id}-scope`}
-            className="h-8 rounded-control border border-input bg-field px-3 text-control"
+          <SettingsSelect
+            label="Automatic fetch"
+            describedBy={`${id}-scope`}
+            disabled={disabled || configure.running}
+            options={[
+              {
+                label: `Server default · ${formatFetchInterval(defaultIntervalSeconds)}`,
+                value: "Inherit",
+              },
+              { label: "Off", value: "Disabled" },
+              { label: "Custom interval", value: "Interval" },
+            ]}
             value={mode}
-            onChange={(event) => {
-              const mode = event.currentTarget.value;
-              if (mode === "Interval") setDraft({ mode, seconds });
-              else if (mode === "Inherit" || mode === "Disabled") {
-                setDraft({ mode, seconds });
-                apply({ _tag: mode });
-              }
+            onValueChange={(mode) => {
+              setDraft({ mode, seconds });
+              if (mode !== "Interval") apply({ _tag: mode });
             }}
-          >
-            <option value="Inherit">
-              Server default · {formatFetchInterval(defaultIntervalSeconds)}
-            </option>
-            <option value="Disabled">Off</option>
-            <option value="Interval">Custom interval</option>
-          </select>
+          />
           {mode === "Interval" ? (
             <>
               <Input

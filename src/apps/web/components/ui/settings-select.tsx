@@ -8,12 +8,14 @@ export interface SettingsSelectOption<Value extends string> {
 
 export function SettingsSelect<Value extends string>({
   label,
+  describedBy,
   options,
   value,
   disabled = false,
   onValueChange,
 }: {
   readonly label: string;
+  readonly describedBy?: string;
   readonly options: readonly SettingsSelectOption<Value>[];
   readonly value: Value;
   readonly disabled?: boolean;
@@ -29,6 +31,7 @@ export function SettingsSelect<Value extends string>({
       value={value}
     >
       <Select.Trigger
+        aria-describedby={describedBy}
         aria-label={label}
         className="flex h-8 max-w-80 min-w-40 shrink-0 items-center justify-between gap-3 rounded-control border border-input bg-field px-3 text-control text-foreground outline-none hover:bg-accent data-disabled:cursor-not-allowed data-disabled:opacity-40 data-pressed:bg-accent focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
       >
