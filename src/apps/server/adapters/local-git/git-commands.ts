@@ -385,7 +385,7 @@ function closeAfterExit(
   let checking = false;
   let drained = false;
   const close = async () => {
-    if (checking) return;
+    if (checking || output.readableLength > 0) return;
     checking = true;
     let received: number;
     do {
