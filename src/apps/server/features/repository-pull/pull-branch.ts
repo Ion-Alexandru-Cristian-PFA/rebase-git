@@ -331,7 +331,14 @@ async function keptAutostash(
   const output = await runRepositoryGit(
     git,
     directory,
-    ["log", "--walk-reflogs", "-1", "--format=%H%x00%gs", "refs/stash"],
+    [
+      "log",
+      "--walk-reflogs",
+      "-1",
+      "--no-show-signature",
+      "--format=%H%x00%gs",
+      "refs/stash",
+    ],
     { ...pullCommand, exitCodes: [0, 128] },
   );
   const [oid, subject] = output.trim().split("\0");

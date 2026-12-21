@@ -114,6 +114,7 @@ async function readSubjects(
   const output = await runRepositoryGit(git, directory, [
     "log",
     "--no-walk=unsorted",
+    "--no-show-signature",
     "--format=%H%x00%s",
     ...unique,
   ]);

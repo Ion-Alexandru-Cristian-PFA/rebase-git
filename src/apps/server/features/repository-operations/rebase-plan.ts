@@ -25,6 +25,7 @@ export async function rebasePlanTodo(
       await runRepositoryGit(git, directory, [
         "log",
         "--no-merges",
+        "--no-show-signature",
         "--format=%H%x00%P%x00%an%x00%ae%x00%ad%x00%s",
         "--date=raw",
         range,

@@ -358,6 +358,7 @@ async function baseLabel(
     runRepositoryGit(git, directory, [
       "log",
       "-1",
+      "--no-show-signature",
       "--format=%h %s",
       target.base,
       "--",
