@@ -120,7 +120,13 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
     snapshot: {
       head,
       message: message.trimEnd(),
-      revision: fingerprint(head ?? "", index, status, base, ...identities),
+      revision: fingerprint(
+        head ?? "",
+        index,
+        status,
+        base,
+        identities.join("\0"),
+      ),
       unstaged: unstaged.map((file) => markLargeFile(file, large)),
       staged: staged.map((file) => markLargeFile(file, large)),
       renamesLimited: stagedDiff.stderr.includes(
