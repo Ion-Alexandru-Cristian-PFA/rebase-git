@@ -352,6 +352,47 @@ describe("working changes through Git", () => {
     });
     expect((await f.read()).staged).toEqual([]);
   });
+  it.skipIf(process.platform === "win32")(
+    "keeps a new script executable when only some of its lines are staged",
+    async () => {
+      const f = await fixture();
+      const script = join(f.directory, "run.sh");
+      await writeFile(script, "one\ntwo\n");
+      await chmod(script, 0o755);
+      const diff = await f.diff("unstaged", false, "run.sh");
+
+      await f.mutate("stage", "unstaged", {
+        _tag: "Lines",
+        path: "run.sh",
+        revision: diff.revision,
+        lines: ["+1"],
+      });
+
+      expect((await f.git("ls-files", "--stage", "run.sh")).stdout).toMatch(
+        /^100755 /,
+      );
+      expect((await f.git("show", ":run.sh")).stdout).toBe("one\n");
+    },
+  );
+  it.skipIf(process.platform !== "linux")(
+    "stages and unstages everything when a file name is not UTF-8",
+    async () => {
+      const f = await fixture();
+      await writeFile(
+        Buffer.concat([Buffer.from(`${f.directory}/caf`), Buffer.from([0xe9])]),
+        "coffee\n",
+      );
+      await writeFile(join(f.directory, "file.txt"), "edited\n");
+
+      await f.mutate("stage", "unstaged");
+      const staged = await f.read();
+      await f.mutate("unstage", "staged");
+      const unstaged = await f.read();
+
+      expect(staged).toMatchObject({ staged: { length: 2 }, unstaged: [] });
+      expect(unstaged).toMatchObject({ staged: [], unstaged: { length: 2 } });
+    },
+  );
   it("handles an initial commit and partially staged untracked files", async () => {
     const f = await fixture(false);
     const diff = await f.diff();

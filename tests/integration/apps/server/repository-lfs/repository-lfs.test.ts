@@ -87,6 +87,36 @@ describe("Git LFS repositories", () => {
     ).toMatchObject({ kind: "binary", beforeBytes: 0, afterBytes: 4_096 });
   });
 
+  it("refuses to stage single lines of a large file instead of its pointer", async () => {
+    const f = await fixture();
+    await f.lfs.setTracked({ ...f.scope, pattern: "*.csv", tracked: true });
+    await writeFile(join(f.local, "data.csv"), "one\ntwo\n");
+    const scope = { ...f.scope, amend: false };
+    const { revision } = await f.changes.read(scope);
+    const diff = await f.changes.diff({
+      ...scope,
+      section: "unstaged",
+      path: "data.csv",
+      previousPath: null,
+    });
+
+    await expect(
+      f.changes.mutate({
+        ...scope,
+        revision,
+        section: "unstaged",
+        action: "stage",
+        selection: {
+          _tag: "Lines",
+          path: "data.csv",
+          revision: diff.revision,
+          lines: ["+1"],
+        },
+      }),
+    ).rejects.toMatchObject({ reason: "Unsupported" });
+    expect(await git(f.local, "ls-files", "data.csv")).toBe("");
+  });
+
   it("marks content of a commit that is not checked out as not downloaded and downloads it with large-file progress", async () => {
     const f = await fixture();
     await writeFile(join(f.author, "music.bin"), Buffer.alloc(8_192));

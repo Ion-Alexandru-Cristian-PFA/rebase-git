@@ -63,6 +63,12 @@ export async function planChanges(
         "Unsupported",
         "Git LFS isn't installed on this server.",
       );
+    if (
+      file.lfs &&
+      selection._tag === "Lines" &&
+      (command.action !== "discard" || command.section === "staged")
+    )
+      throw wholeFileOnly();
     if (file.status === "U" && command.action !== "stage")
       throw changesFailed(
         "Conflict",
@@ -111,11 +117,7 @@ async function applyMutation(
         "Stale",
         "The file changed since these lines were selected. Review the updated diff.",
       );
-    if (diff.kind !== "text")
-      throw changesFailed(
-        "Unsupported",
-        "This file supports whole-file actions only.",
-      );
+    if (diff.kind !== "text") throw wholeFileOnly();
     const reverse = command.action !== "stage";
     const target = selectedLinesText(diff, selection.lines, reverse);
     const current = reverse ? diff.after : diff.before;
@@ -123,8 +125,17 @@ async function applyMutation(
       target === "" && (reverse ? diff.before : diff.after) === null
         ? null
         : target;
-    const patch = contentPatch(diff, current, destination);
+    const added = command.action === "stage" && current === null;
+    const patch = contentPatch(diff, added ? "" : current, destination);
     await verify();
+    if (added)
+      await pathspecGit(
+        git,
+        index,
+        command.worktreePath,
+        ["add", "--intent-to-add"],
+        paths,
+      );
     await applyChangePatch(git, index, command, patch);
     return;
   }
@@ -136,7 +147,9 @@ async function applyMutation(
       command.action === "stage"
         ? ["add"]
         : ["restore", `--source=${base}`, "--staged"],
-      [...paths, ...sources],
+      selection._tag === "All" && undecodable(paths) && !unresolved(snapshot)
+        ? ["."]
+        : [...paths, ...sources],
     );
     return;
   }
@@ -147,6 +160,21 @@ async function applyMutation(
     { snapshot, base },
     { paths, sources },
     verify,
+  );
+}
+
+function undecodable(paths: readonly string[]) {
+  return paths.some((path) => path.includes("\ufffd"));
+}
+
+function unresolved({ unstaged }: RepositoryChanges) {
+  return unstaged.some((file) => file.status === "U");
+}
+
+function wholeFileOnly() {
+  return changesFailed(
+    "Unsupported",
+    "This file supports whole-file actions only.",
   );
 }
 
