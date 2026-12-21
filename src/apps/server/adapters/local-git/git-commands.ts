@@ -423,15 +423,17 @@ function gitEnvironment(command: GitCommand) {
   const {
     GIT_SEQUENCE_EDITOR: _editor,
     GPG_TTY: _terminal,
+    LC_ALL: locale,
     ...inherited
   } = environmentWithoutRepository();
   return {
     ...inherited,
+    ...(locale ? { LC_CTYPE: locale } : {}),
     ...command.environment,
     GIT_EDITOR: "true",
     GIT_OPTIONAL_LOCKS: "0",
     GIT_TERMINAL_PROMPT: "0",
-    LC_ALL: "C",
+    LC_MESSAGES: "C",
     ...(command.indexFile === undefined
       ? {}
       : { GIT_INDEX_FILE: command.indexFile }),

@@ -83,3 +83,19 @@ it("runs in the requested directory when Rebase was started inside another repos
 
   expect(output.stdout).toBe("initial\n");
 });
+
+it("keeps the locale of hooks and filters while Git answers in English", async () => {
+  vi.stubEnv("LC_ALL", "en_US.UTF-8");
+  vi.stubEnv("LANGUAGE", "de");
+
+  const output = await git.run({
+    arguments: [
+      "-c",
+      "alias.locale=!echo $LC_ALL,$LC_CTYPE,$LC_MESSAGES",
+      "locale",
+    ],
+    directory,
+  });
+
+  expect(output.stdout).toBe(",en_US.UTF-8,C\n");
+});
