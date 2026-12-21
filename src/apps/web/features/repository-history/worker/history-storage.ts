@@ -69,7 +69,7 @@ async function evictOldestCache(isOpen: IsOpen, attempted: Set<string>) {
       (record) =>
         !attempted.has(`${record.environmentId}\0${record.repositoryId}`) &&
         !isOpen(record.environmentId, record.repositoryId) &&
-        cacheState(record) === "complete",
+        cacheState(record) !== "empty",
     )
     .sort(
       (left, right) =>
