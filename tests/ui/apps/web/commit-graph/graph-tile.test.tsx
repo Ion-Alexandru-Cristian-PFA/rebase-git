@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
+import { render } from "#tests-support/render.tsx";
+import { CommitGraphCanvas } from "#web/features/commit-graph/components/commit-graph-canvas.tsx";
 import { graphCanvasLaneColors } from "#web/features/commit-graph/layout/graph-colors.ts";
 import { drawGraphTile } from "#web/features/commit-graph/layout/graph-tile.ts";
 import {
@@ -194,5 +196,36 @@ describe("graph tile endpoints", () => {
     expect(alpha(16, 28)).toBeGreaterThan(0);
     expect(alpha(19, 39)).toBeGreaterThan(0);
     expect(alpha(16, 48)).toBe(0);
+  });
+
+  it("draws no tile for rows above the loaded window", async () => {
+    const { rows } = appendCommitLanes(
+      createCommitLaneCheckpoint(),
+      Array.from({ length: 200 }, (_, index) => ({
+        oid: `${index}`,
+        parents: [`${index + 1}`],
+      })),
+    );
+    const screen = await render(
+      <table>
+        <tbody>
+          <CommitGraphCanvas
+            laneRows={rows}
+            offset={1_024}
+            scrollRef={{ current: null }}
+            viewportWidth={400}
+            virtualRows={Array.from({ length: 80 }, (_, index) => ({
+              index: index - 70,
+              key: `${index}`,
+              start: undefined,
+            }))}
+          />
+        </tbody>
+      </table>,
+    );
+
+    const tiles = Array.from(screen.container.querySelectorAll("tr"));
+
+    expect(tiles.map(({ style }) => style.top)).toEqual(["26624px"]);
   });
 });
