@@ -460,12 +460,12 @@ describe("history search controls", () => {
   });
 
   it.each([
-    { selectedPage: 4, emptyPages: false },
-    { selectedPage: 5, emptyPages: false },
-    { selectedPage: 5, emptyPages: true },
+    { selectedPage: 4, emptyPages: false, requests: 5, restored: true },
+    { selectedPage: 5, emptyPages: false, requests: 5, restored: false },
+    { selectedPage: 7, emptyPages: true, requests: 8, restored: true },
   ])(
-    "bounds selection restoration at five requests: %j",
-    async ({ selectedPage, emptyPages }) => {
+    "bounds selection restoration at five requests unless nothing matched yet: %j",
+    async ({ selectedPage, emptyPages, requests, restored }) => {
       const reader = searchable(
         vi.fn<Search>().mockResolvedValue(result([commit(99)])),
       );
@@ -504,8 +504,8 @@ describe("history search controls", () => {
           code={noCode}
         />,
       );
-      await expect.poll(() => reader.search).toHaveBeenCalledTimes(5);
-      if (selectedPage === 4) {
+      await expect.poll(() => reader.search).toHaveBeenCalledTimes(requests);
+      if (restored) {
         await expect
           .element(
             page.getByRole("button", { name: /Repair shallow history 99/ }),
@@ -518,13 +518,8 @@ describe("history search controls", () => {
           )
           .not.toBeInTheDocument();
       }
-      expect(reader.search).toHaveBeenCalledTimes(5);
+      expect(reader.search).toHaveBeenCalledTimes(requests);
       expect(onNavigate).toHaveBeenCalledTimes(1);
-      if (emptyPages) {
-        await expect
-          .element(page.getByText("No matches."))
-          .not.toBeInTheDocument();
-      }
     },
   );
 
@@ -622,6 +617,44 @@ describe("history search controls", () => {
       );
     expect(onNavigate).not.toHaveBeenCalled();
     await expect.element(page.getByText("1/3")).toBeVisible();
+  });
+
+  it("keeps matches usable after stopping while one is opening", async () => {
+    const { runs, subscribe } = codeSearches();
+    const open = vi.fn(() => new Promise<void>(() => {}));
+    await render(
+      <RepositoryScopeProvider scope={repositoryScope()}>
+        <RepositoryHistorySearchControls
+          history={searchable(vi.fn<Search>())}
+          snapshot={snapshot}
+          onNavigate={async () => {}}
+          code={{ roots: [commit(0).oid], open }}
+        />
+      </RepositoryScopeProvider>,
+      { environment: { subscribe } },
+    );
+    await page.getByRole("button", { name: "Search mode, Commits" }).click();
+    await page.getByRole("menuitemradio", { name: "Code" }).click();
+    await page.getByRole("searchbox", { name: "Search code" }).fill("needle");
+    await expect
+      .poll(() => runs.at(-1)?.input)
+      .toMatchObject({ text: "needle" });
+    act(() => {
+      runs.at(-1)?.accept({
+        _tag: "CodeMatches",
+        matches: [{ oid: commit(1).oid, paths: ["src/a.ts"] }],
+      });
+    });
+    const match = page.getByRole("button", {
+      name: /Repair shallow history 1/,
+    });
+    await match.click();
+    await expect.element(match).toBeDisabled();
+
+    await page.getByRole("button", { name: "Stop" }).click();
+
+    await match.click();
+    expect(open).toHaveBeenCalledTimes(2);
   });
 
   it("reports a failed match lookup instead of searching forever", async () => {
