@@ -37,6 +37,9 @@ export default {
     main: "main.js",
   },
   npmRebuild: false,
+  toolsets: {
+    appimage: "1.0.3",
+  },
   artifactName: `\${productName}-\${version}-\${os}-\${arch}.\${ext}`,
   mac: {
     category: "public.app-category.developer-tools",
