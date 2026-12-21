@@ -2,6 +2,7 @@ import { chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
+import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   type PushBranch,
   type PushDestination,
@@ -31,6 +32,7 @@ async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
   await cloneRepository(remote, other);
   const repositoryId = (await environment.remember(local)).id;
   const service = environment.routes(RepositoryPushApi);
+  const changes = environment.routes(RepositoryChangesApi);
   const scope = { repositoryId, worktreePath: local };
   const push = (
     branch: string,
@@ -48,7 +50,18 @@ async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
   const failure = (pushed: Promise<unknown>) =>
     pushed.catch((rejected: unknown) => rejected);
   const tip = (path: string, ref: string) => git(path, "rev-parse", ref);
-  return { root, remote, local, other, service, scope, push, failure, tip };
+  return {
+    root,
+    remote,
+    local,
+    other,
+    service,
+    changes,
+    scope,
+    push,
+    failure,
+    tip,
+  };
 }
 
 async function commit(path: string, message: string) {
@@ -147,6 +160,35 @@ describe("pushing branches", () => {
 
     expect(rejected).toMatchObject({ reason: "HookDeclined" });
     expect(JSON.stringify(rejected)).toContain("name must match JIRA-123");
+  });
+
+  it("lets a commit finish while a push is still running", async () => {
+    const pushStarted = Promise.withResolvers<void>();
+    const committed = Promise.withResolvers<void>();
+    const f = await fixture((runner) => ({
+      ...runner,
+      run: async (command) => {
+        const output = await runner.run(command);
+        if (command.arguments[0] === "push") {
+          pushStarted.resolve();
+          await committed.promise;
+        }
+        return output;
+      },
+    }));
+    const pushed = await commit(f.local, "pushed");
+    await writeFile(join(f.local, "later.txt"), "later\n");
+    const scope = { ...f.scope, amend: false };
+
+    const pushing = f.push("main");
+    await pushStarted.promise;
+    await git(f.local, "config", "user.name", "Test");
+    await git(f.local, "config", "user.email", "test@example.com");
+    const { revision } = await f.changes.read(scope);
+    await f.changes.commit({ ...scope, revision, message: "later" });
+    committed.resolve();
+
+    await expect(pushing).resolves.toMatchObject({ target: pushed });
   });
 
   it("refuses to push while a merge is in progress", async () => {
