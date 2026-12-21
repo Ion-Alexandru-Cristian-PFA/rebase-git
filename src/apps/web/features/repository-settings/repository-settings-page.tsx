@@ -53,6 +53,7 @@ export function RepositorySettingsPage({
   const removal = useCommand(RepositoryCatalogApi.remove, {
     answers: catalogWithout,
   });
+  const queryClient = useQueryClient();
   const errorToast = useErrorToast();
   const logicalRepositoryId = repository?.logicalRepositoryId ?? repositoryId;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -122,8 +123,13 @@ export function RepositorySettingsPage({
             reveal={reveal === undefined ? undefined : () => reveal(path)}
             remove={async () => {
               const result = await removal.run({ repositoryId });
-              if (result._tag === "Ok") onRemoved();
-              else errorToast.failure("removeRepository", result);
+              if (result._tag !== "Ok") {
+                errorToast.failure("removeRepository", result);
+                return;
+              }
+              onRemoved();
+              if (environmentId !== undefined)
+                forgetRepositoryRefs(queryClient, environmentId, repositoryId);
             }}
           />
         </SettingsSection>
