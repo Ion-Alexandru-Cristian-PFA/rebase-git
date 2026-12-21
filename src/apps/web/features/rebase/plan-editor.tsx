@@ -271,10 +271,7 @@ function usePlanMessages(
   const values: PlanMessages = Object.fromEntries(
     owners.map((owner) => {
       const commit = rows[owner]?.commit ?? "";
-      return [
-        commit,
-        planMessage(commit, sources.get(owner) ?? [], edits, originals),
-      ];
+      return [commit, planMessage(sources.get(owner) ?? [], edits, originals)];
     }),
   );
   return {

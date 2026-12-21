@@ -198,21 +198,22 @@ export function messageSources(rows: readonly PlanRow[]) {
 }
 
 export function planMessage(
-  commit: string,
   sources: readonly string[],
   edits: PlanEdits,
   originals: ReadonlyMap<string, string>,
 ) {
-  const edit = edits[commit];
-  const uncovered = sources.filter((oid) => !edit?.covers.includes(oid));
-  if (edit !== undefined && uncovered.length === 0) return edit.text;
-  const parts = uncovered.map((oid) =>
-    (edits[oid]?.text ?? originals.get(oid))?.trim(),
-  );
+  const covered = new Set<string>();
+  for (const oid of sources)
+    if (!covered.has(oid))
+      for (const other of edits[oid]?.covers ?? [])
+        if (other !== oid) covered.add(other);
+  const parts = sources
+    .filter((oid) => !covered.has(oid))
+    .map((oid) => edits[oid]?.text ?? originals.get(oid)?.trim());
   if (parts.includes(undefined)) return undefined;
-  return [...(edit === undefined ? [] : [edit.text.trim()]), ...parts].join(
-    "\n\n",
-  );
+  return parts.length === 1
+    ? parts[0]
+    : parts.map((part) => part?.trim()).join("\n\n");
 }
 
 export function messageOwner(rows: readonly PlanRow[], index: number) {
