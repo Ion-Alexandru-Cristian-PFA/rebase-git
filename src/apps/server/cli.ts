@@ -67,10 +67,12 @@ const listenOptions = {
 
 async function runCommand(command: string, args: string[]) {
   const home = homedir();
+  const directory = process.cwd();
+  process.chdir(home);
   switch (command) {
     case ".":
       parseArgs({ args });
-      await open(home, {}, false, process.cwd());
+      await open(home, {}, false, directory);
       return 0;
     case "open": {
       const { values } = parseArgs({
