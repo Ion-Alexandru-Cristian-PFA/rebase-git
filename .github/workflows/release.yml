@@ -150,7 +150,7 @@ jobs:
           if [[ "$CHANNEL" == "nightly" ]]; then
             created_at=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
             run_date="${created_at%%T*}"
-            base_version=$(version_after_latest_stable)
+            base_version=$(version_after_latest_stable --merged "$RELEASE_SHA")
             version="$base_version-nightly.${run_date//-/}.$RUN_NUMBER"
             name="Rebase Nightly $version (${RELEASE_SHA:0:12})"
             prerelease="true"
