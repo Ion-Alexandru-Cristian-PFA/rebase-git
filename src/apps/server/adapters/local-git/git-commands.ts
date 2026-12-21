@@ -61,7 +61,6 @@ const defaultTimeoutMilliseconds = 30_000;
 const detached = process.platform !== "win32";
 const defaultMaximumOutputBytes = 16 * 1_048_576;
 const stopGraceMilliseconds = 5_000;
-const maximumPipeBytes = 1_048_576;
 const maximumDetailLength = 2_048;
 const progressLines = [
   /^[A-Z][a-z]+(?: (?:[a-z]+|LFS))*: +\d+% \(\d+\/\d+\)(?:, [\d.]+ (?:[KMG]i?B|B|bytes?)(?: \| [\d.]+ (?:[KMG]i?B|B|bytes?)\/s)?)?(?:, done\.)?$/,
@@ -303,8 +302,9 @@ function startGit(command: GitStreamCommand, outputLimit?: number) {
       if (outputLimit !== undefined) stop("OutputTooLarge");
     },
   );
-  const output = closeAfterExit(child, child.stdout as Socket);
-  closeAfterExit(child, child.stderr as Socket);
+  const stopped = () => ended !== undefined;
+  const output = closeAfterExit(child, child.stdout as Socket, stopped);
+  closeAfterExit(child, child.stderr as Socket, stopped);
   const exit = new Promise<number>((resolve, reject) => {
     child.once("error", (cause: NodeJS.ErrnoException) =>
       reject(gitFailed(cause.code === "ENOENT" ? "GitUnavailable" : "Failed")),
@@ -370,11 +370,18 @@ function pipeInput(
 }
 
 function running(child: ChildProcess) {
-  return child.stdout?.closed !== true || child.stderr?.closed !== true;
+  return (
+    !exited(child) ||
+    child.stdout?.closed !== true ||
+    child.stderr?.closed !== true
+  );
 }
 
-function closeAfterExit(child: ChildProcess, output: Socket) {
-  let writtenByGit = Number.POSITIVE_INFINITY;
+function closeAfterExit(
+  child: ChildProcess,
+  output: Socket,
+  stopped: () => boolean,
+) {
   let drained = false;
   const close = async () => {
     let received: number;
@@ -382,17 +389,12 @@ function closeAfterExit(child: ChildProcess, output: Socket) {
       received = output.bytesRead;
       await setImmediate();
       await setImmediate();
-      if (output.destroyed) return;
-      if (output.bytesRead - output.readableLength >= writtenByGit) break;
-      if (output.readableLength > 0) return;
+      if (output.destroyed || stopped() || output.readableLength > 0) return;
     } while (received !== output.bytesRead);
     drained = true;
     output.destroy();
   };
-  child.once("exit", () => {
-    writtenByGit = output.bytesRead + maximumPipeBytes;
-    void close();
-  });
+  child.once("exit", () => void close());
   return {
     closeDrained: () => {
       if (exited(child)) void close();
@@ -406,16 +408,15 @@ function exited(child: ChildProcess) {
 }
 
 function killGit(child: ChildProcess) {
-  const force = setTimeout(
-    () => signalGit(child, "SIGKILL"),
-    stopGraceMilliseconds,
-  );
-  const settle = () => {
+  const force = setTimeout(() => {
+    signalGit(child, "SIGKILL");
+    child.stderr?.destroy();
+  }, stopGraceMilliseconds);
+  child.once("close", () => {
     clearTimeout(force);
-    closeOutput(child);
-  };
-  if (exited(child)) settle();
-  else child.once("exit", settle);
+    signalGit(child, "SIGKILL");
+  });
+  child.stdout?.destroy();
   if (process.platform === "win32" && child.pid !== undefined)
     execFile(
       "taskkill",
@@ -424,11 +425,6 @@ function killGit(child: ChildProcess) {
       () => undefined,
     );
   else signalGit(child, "SIGTERM");
-}
-
-function closeOutput(child: ChildProcess) {
-  child.stdout?.destroy();
-  child.stderr?.destroy();
 }
 
 function signalGit(child: ChildProcess, signal: NodeJS.Signals) {

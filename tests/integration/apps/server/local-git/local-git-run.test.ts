@@ -1,4 +1,4 @@
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
@@ -90,6 +90,42 @@ it("stops Git when a process it waits for ignores the request to stop", async ()
   ).rejects.toMatchObject({ detail: "Stopped from Diagnostics." });
 });
 
+it("stops a hook that ignores the request and outlives Git", async () => {
+  const hook = `process.on("SIGTERM", () => {}); console.error("hook " + process.pid); setInterval(() => {}, 1_000);`;
+  await writeFile(
+    join(directory, ".git", "hooks", "pre-commit"),
+    `#!/bin/sh\nexec node -e '${hook}'\n`,
+    { mode: 0o755 },
+  );
+  let stop = () => {};
+  let hookProcess = 0;
+  await expect(
+    git.run({
+      arguments: [
+        "-c",
+        "user.name=Rebase",
+        "-c",
+        "user.email=rebase@example.com",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "stopped",
+      ],
+      directory,
+      onSpawn: (_pid, stopRun) => {
+        stop = stopRun;
+      },
+      progress: (text) => {
+        hookProcess = Number(/hook (\d+)/.exec(text)?.[1]);
+        stop();
+      },
+    }),
+  ).rejects.toMatchObject({ detail: "Stopped from Diagnostics." });
+
+  expect(hookProcess).toBeGreaterThan(0);
+  await expect.poll(() => isRunning(hookProcess)).toBe(false);
+});
+
 it("runs in the requested directory when Rebase was started inside another repository", async () => {
   const other = join(directory, "other");
   await createRepository(other, { commits: ["other"] });
@@ -136,15 +172,11 @@ it("keeps the locale of hooks and filters while Git answers in English", async (
   expect(output.stdout).toBe(",en_US.UTF-8,C\n");
 });
 
-const printed = "node -e \"process.stdout.write('x'.repeat(1_000_000))\"";
+const outlived = `alias.outlived=!node -e "setInterval(() => console.log('late'), 100)" & node -e "process.stdout.write('x'.repeat(1_000_000))"`;
 
 it("returns everything Git printed when a process it started outlives it", async () => {
   const output = await git.run({
-    arguments: [
-      "-c",
-      `alias.outlived=!node -e "setInterval(() => console.log('late'), 100)" & ${printed}`,
-      "outlived",
-    ],
+    arguments: ["-c", outlived, "outlived"],
     directory,
   });
 
@@ -152,15 +184,23 @@ it("returns everything Git printed when a process it started outlives it", async
   expect(output.stdout.replaceAll("late\n", "")).toHaveLength(1_000_000);
 });
 
-it("streams everything Git printed to a slow reader when a process it started keeps printing", async () => {
-  let length = 0;
+it("streams everything Git printed to a slow reader when a process it started outlives it", async () => {
+  let output = "";
   for await (const text of git.stream({
-    arguments: ["-c", `alias.outlived=!${printed}; yes &`, "outlived"],
+    arguments: ["-c", outlived, "outlived"],
     directory,
   })) {
     await setImmediate();
-    length += text.replaceAll(/[^x]/g, "").length;
+    output += text;
   }
 
-  expect(length).toBe(1_000_000);
+  expect(output.replaceAll("late\n", "")).toHaveLength(1_000_000);
 });
+
+function isRunning(pid: number) {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
