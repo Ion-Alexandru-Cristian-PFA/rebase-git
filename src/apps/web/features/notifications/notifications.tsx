@@ -146,7 +146,11 @@ function useActionToasts() {
       add({
         id,
         type: notice.type,
-        timeout: notice.choices === undefined ? undefined : 0,
+        timeout:
+          notice.choices !== undefined ||
+          (notice.type === "error" && button !== undefined)
+            ? 0
+            : undefined,
         title: notice.title,
         description: notice.description ?? "",
         actionProps:

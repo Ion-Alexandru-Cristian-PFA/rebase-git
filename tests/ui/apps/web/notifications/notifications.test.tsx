@@ -42,6 +42,30 @@ describe("notifications", () => {
     await expect.element(body).not.toBeInTheDocument();
   });
 
+  it("keeps an error that offers a way back until it is dismissed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await render(
+      <>
+        <Failure body="origin/main rejected the push." />
+        <KeptStash />
+      </>,
+    );
+    await page.getByRole("button", { name: "Keep stash" }).click();
+    await page.getByRole("button", { name: "Fail" }).click();
+    const plain = page.getByText("origin/main rejected the push.");
+    await expect.element(plain).toBeVisible();
+
+    vi.advanceTimersByTime(8_000);
+    await expect.element(plain).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Apply", exact: true }))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Dismiss notification" }).click();
+    await expect
+      .element(page.getByText("Your changes are in Stashes."))
+      .not.toBeInTheDocument();
+  });
+
   it("keeps toasts past three waiting behind the stack and keeps persistent notifications", async () => {
     await render(
       <>
@@ -283,6 +307,23 @@ function Failure({ body }: { readonly body?: string }) {
   return (
     <button type="button" onClick={() => errorToast.show("push", body)}>
       Fail
+    </button>
+  );
+}
+
+function KeptStash() {
+  const errorToast = useErrorToast();
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        errorToast.show("pull", "Your changes are in Stashes.", {
+          label: "Apply",
+          run: () => undefined,
+        })
+      }
+    >
+      Keep stash
     </button>
   );
 }
