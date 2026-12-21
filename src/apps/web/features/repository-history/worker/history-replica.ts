@@ -265,9 +265,8 @@ export class HistoryReplica {
 
   private async load() {
     try {
-      const record = await openRepository(
-        this.environmentId,
-        this.repositoryId,
+      const record = await this.makingRoom(() =>
+        openRepository(this.environmentId, this.repositoryId),
       );
       const topology = await readTopology(record.id);
       this.graph =
@@ -326,10 +325,7 @@ export class HistoryReplica {
       };
       const written = record;
       const recent = this.savedTopology;
-      await writeWithEviction(
-        () => storeCommits(written, stored, recent),
-        this.isOpen,
-      );
+      await this.makingRoom(() => storeCommits(written, stored, recent));
       if (signal.aborted) throw signal.reason;
       this.record = record;
       for (const commit of stored)
@@ -341,7 +337,8 @@ export class HistoryReplica {
       this.announce();
     };
     try {
-      await updateRepository(record);
+      const started = record;
+      await this.makingRoom(() => updateRepository(started));
       await sync.socket.synchronizeHistory(
         {
           repositoryId: sync.repositoryId,
@@ -369,10 +366,10 @@ export class HistoryReplica {
       if (pending.length > 0) await flush();
       if (tips === undefined)
         throw new Error("The server sent no history tips");
-      record = { ...record, tips, commitCount: this.graph.size };
-      await updateRepository(record);
+      const completed = { ...record, tips, commitCount: this.graph.size };
+      await this.makingRoom(() => updateRepository(completed));
       if (signal.aborted) return;
-      this.record = record;
+      this.record = completed;
       this.synchronization = "complete";
       this.failure = undefined;
       this.applyRefTargets(tips.refTargets);
@@ -381,6 +378,16 @@ export class HistoryReplica {
       this.failure = historyFailure(error);
       this.interrupted();
     }
+  }
+
+  private makingRoom<T>(write: () => Promise<T>) {
+    return writeWithEviction(
+      write,
+      (environmentId, repositoryId) =>
+        (environmentId === this.environmentId &&
+          repositoryId === this.repositoryId) ||
+        this.isOpen(environmentId, repositoryId),
+    );
   }
 
   private interrupted() {
