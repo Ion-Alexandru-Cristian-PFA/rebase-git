@@ -31,6 +31,7 @@ import {
   runMerge,
 } from "#server/features/repository-operations/operation-outcome.ts";
 import {
+  completeMerge,
   mergeSource,
   rebaseOnto,
 } from "#server/features/repository-operations/start-operation.ts";
@@ -272,6 +273,7 @@ async function mergeFastForward(
 ): Promise<PulledStash> {
   const exit = await runMerge(git, directory, head, [
     "--ff-only",
+    ...completeMerge,
     "--autostash",
     "--no-stat",
     "--progress",

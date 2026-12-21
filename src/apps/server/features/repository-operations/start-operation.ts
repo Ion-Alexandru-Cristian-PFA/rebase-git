@@ -57,10 +57,12 @@ export async function startOperation(
   }
 }
 
+export const completeMerge = ["--no-squash", "--commit"];
+
 const mergeArguments: Readonly<Record<MergeMode, readonly string[]>> = {
-  merge: ["--ff", "--no-edit"],
-  "ff-only": ["--ff-only"],
-  "no-ff": ["--no-ff", "--no-edit"],
+  merge: ["--ff", "--no-edit", ...completeMerge],
+  "ff-only": ["--ff-only", ...completeMerge],
+  "no-ff": ["--no-ff", "--no-edit", ...completeMerge],
   squash: ["--squash", "--ff"],
 };
 

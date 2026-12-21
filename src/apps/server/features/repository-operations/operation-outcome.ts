@@ -118,7 +118,7 @@ export function runMerge(
       directory,
       arguments: ["merge", ...args],
     });
-    if (exit._tag === "Success") return exit;
+    if (exitCodeOf(exit) === 0) return exit;
     const [current, merging, autostash] = await Promise.all(
       ["HEAD", "MERGE_HEAD", "MERGE_AUTOSTASH"].map((rev) =>
         readCommit(git, directory, rev),
@@ -127,13 +127,37 @@ export function runMerge(
     const landed = current !== head;
     const stranded = autostash !== "" && merging === "";
     if (!landed && !stranded) return exit;
-    const { stderr } = await runRepositoryGitOutput(git, directory, [
-      "merge",
-      "--quit",
-    ]);
-    const detail = `${exit.failure.detail}\n${stderr}`.trim();
+    const quit = await runChange(git, {
+      directory,
+      arguments: ["merge", "--quit"],
+    });
+    if (autostash) await requireStashed(git, directory, autostash);
+    const kept = quit._tag === "Success" ? quit.output.stderr : "";
+    if (exit._tag === "Success") {
+      const stderr = `${exit.output.stderr}\n${kept}`.trim();
+      return { _tag: "Success", output: { ...exit.output, stderr } };
+    }
+    const detail = `${exit.failure.detail}\n${kept}`.trim();
     return { _tag: "Failure", failure: { ...exit.failure, detail } };
   });
+}
+
+async function requireStashed(
+  git: GitCommandRunner,
+  directory: string,
+  autostash: string,
+) {
+  const stashes = await runRepositoryGit(git, directory, [
+    "stash",
+    "list",
+    "--no-show-signature",
+    "--format=%H",
+  ]).catch(() => "");
+  if (!stashes.split("\n").includes(autostash))
+    throw repositoryRejected(
+      "GitFailed",
+      `Git could not stash your local edits. Run "git stash apply ${autostash}" to get them back.`,
+    );
 }
 
 export function exitCodeOf(exit: GitExit) {
