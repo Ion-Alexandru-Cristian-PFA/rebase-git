@@ -261,7 +261,7 @@ function CollapsedProjectsSidebar({
         <IconFolderPlus aria-hidden="true" className="size-5" />
       </button>
 
-      <div className="flex min-h-0 flex-1 flex-col items-center gap-1.5 pt-3">
+      <div className="flex min-h-0 flex-1 flex-col items-center gap-1.5 overflow-x-hidden overflow-y-auto py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <span className="sr-only" role="status">
           {environmentStatus.status}
         </span>
