@@ -70,15 +70,13 @@ export async function openServer(
   request: LocalPairingRequest,
   address: ServerAddress = {},
 ): Promise<ServerReady> {
-  const running = await findRunningServer(home);
-  const outdated =
-    running !== undefined && isOutdated(running.version, request.client);
-  const reused =
-    outdated && (await stopIdleServer(home, running)) ? undefined : running;
+  const found = await findRunningServer(home);
+  const running =
+    found && isOutdated(found) ? await stopIdleServer(home, found) : found;
   const marker =
-    reused ??
+    running ??
     (await startServer(home, await launch(), {
-      ...(running && { host: running.host, port: running.port }),
+      ...(found && { host: found.host, port: found.port }),
       ...address,
     }));
   if (
@@ -100,14 +98,12 @@ export async function openServer(
   return {
     origin,
     pairingUrl: pairingUrl.replace(marker.origin, origin),
-    ...(outdated && reused && { outdatedVersion: reused.version }),
+    ...(isOutdated(marker) && { outdatedVersion: marker.version }),
   };
 }
 
-function isOutdated(version: string, client: LocalPairingRequest["client"]) {
-  return client === "desktop"
-    ? version !== productVersion()
-    : lt(version, productVersion());
+function isOutdated(marker: RuntimeMarker) {
+  return lt(marker.version, productVersion());
 }
 
 function requireCompatible(marker: RuntimeMarker) {
@@ -179,10 +175,15 @@ export async function stopServer(
 }
 
 async function stopIdleServer(home: string, marker: RuntimeMarker) {
-  const response = await controlRequest(marker, environmentIdleShutdownPath);
-  if (!response.ok) return false;
+  try {
+    const response = await controlRequest(marker, environmentIdleShutdownPath);
+    if (!response.ok) return marker;
+  } catch {
+    const running = await findRunningServer(home);
+    if (running !== undefined) return running;
+  }
   await untilStopped(home, marker);
-  return true;
+  return undefined;
 }
 
 async function untilStopped(home: string, marker: RuntimeMarker) {
