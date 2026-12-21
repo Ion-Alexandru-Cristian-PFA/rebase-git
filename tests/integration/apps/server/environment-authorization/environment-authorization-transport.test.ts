@@ -14,6 +14,7 @@ import {
   exchangePairing,
   helloOverSocket,
   openTestServer,
+  unissuedPairingMaterial,
 } from "#tests-support/server.ts";
 
 describe("Environment authorization transport", () => {
@@ -137,7 +138,10 @@ describe("Environment authorization transport", () => {
           "content-type": "application/json",
           ...(requestOrigin === undefined ? {} : { origin: requestOrigin }),
         },
-        body: JSON.stringify({ label: "Browser", pairingMaterial: "123-456" }),
+        body: JSON.stringify({
+          label: "Browser",
+          pairingMaterial: unissuedPairingMaterial,
+        }),
       });
       expect(await responseResult(denied)).toEqual({
         status: 403,
@@ -199,7 +203,7 @@ describe("Environment authorization transport", () => {
     });
     const response = await postJson(origin, environmentPairingExchangePath, {
       label: "Broken",
-      pairingMaterial: "123-456",
+      pairingMaterial: unissuedPairingMaterial,
     });
     expect(response.status).toBe(500);
   });

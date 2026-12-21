@@ -200,6 +200,8 @@ export async function openTestServer(overrides: EnvironmentOverrides = {}) {
   };
 }
 
+export const unissuedPairingMaterial = "A".repeat(43);
+
 export function pairDevice(
   authorization: EnvironmentAuthorization,
   label: string,

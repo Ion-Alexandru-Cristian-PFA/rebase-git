@@ -16,7 +16,7 @@ import {
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   createDeviceCredential,
-  createPairingCode,
+  createSecretMaterial,
   digestSecretMaterial,
   verifyDeviceCredential,
 } from "#server/features/environment-authorization/environment-authorization-secret.ts";
@@ -131,7 +131,7 @@ function createPairing(
 ) {
   const now = Date.now();
   removeOldMaterial(pairings, now);
-  const material = createAvailablePairingCode(pairings);
+  const material = createSecretMaterial();
   const expiresAt = now + pairingLifetimeMilliseconds;
   pairings.set(digestSecretMaterial(material), {
     expiresAt,
@@ -139,14 +139,6 @@ function createPairing(
     used: false,
   });
   return { expiresAt: new Date(expiresAt).toISOString(), material };
-}
-
-function createAvailablePairingCode(pairings: Map<string, PairingEntry>) {
-  let code = createPairingCode();
-  while (pairings.has(digestSecretMaterial(code))) {
-    code = createPairingCode();
-  }
-  return code;
 }
 
 async function exchangePairing(

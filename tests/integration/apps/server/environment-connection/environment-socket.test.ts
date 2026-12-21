@@ -1,8 +1,10 @@
 import { once } from "node:events";
+import { connect } from "node:net";
 import { describe, expect, it } from "vite-plus/test";
 import WebSocket from "ws";
 import {
   environmentLivePath,
+  environmentMaxMessageBytes,
   environmentProtocol,
   environmentSubprotocol,
   unauthorizedCloseCode,
@@ -20,6 +22,39 @@ describe("Environment socket", () => {
       code: unauthorizedCloseCode,
       reason: "InvalidGrant",
     });
+  });
+
+  it("keeps serving when a rejected socket sends an oversized frame", async () => {
+    const { origin, owner } = await openTestServer();
+    const { host, hostname, port } = new URL(origin);
+    const oversizedFrame = Buffer.alloc(14);
+    oversizedFrame.set([0x82, 0xff]);
+    oversizedFrame.writeBigUInt64BE(BigInt(environmentMaxMessageBytes + 1), 2);
+    const socket = connect(Number(port), hostname);
+    const closed = once(socket, "close");
+    socket.resume();
+    socket.write(
+      Buffer.concat([
+        Buffer.from(
+          [
+            `GET ${environmentLivePath} HTTP/1.1`,
+            `Host: ${host}`,
+            "Connection: Upgrade",
+            "Upgrade: websocket",
+            "Sec-WebSocket-Version: 13",
+            `Sec-WebSocket-Key: ${Buffer.alloc(16).toString("base64")}`,
+            `Sec-WebSocket-Protocol: ${environmentSubprotocol}`,
+            "\r\n",
+          ].join("\r\n"),
+        ),
+        oversizedFrame,
+      ]),
+    );
+    await closed;
+
+    await expect(
+      helloOverSocket(origin, { credential: owner.value }),
+    ).resolves.toMatchObject({ _tag: "Answered" });
   });
 
   it("answers a client that speaks another protocol with the server protocol", async () => {

@@ -115,7 +115,7 @@
     "vitest": "catalog:",
     "vitest-browser-react": "2.3.0",
     "wait-on": "9.5.1",
-    "ws": "8.22.0",
+    "ws": "8.23.0",
     "zod": "4.6.7"
   },
   "dependencies": {
