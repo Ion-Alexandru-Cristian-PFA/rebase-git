@@ -136,12 +136,15 @@ it("keeps the locale of hooks and filters while Git answers in English", async (
   expect(output.stdout).toBe(",en_US.UTF-8,C\n");
 });
 
-const outliving =
-  "node -e \"setInterval(() => console.log('late'), 100)\" & node -e \"process.stdout.write('x'.repeat(1_000_000))\"";
+const printed = "node -e \"process.stdout.write('x'.repeat(1_000_000))\"";
 
 it("returns everything Git printed when a process it started outlives it", async () => {
   const output = await git.run({
-    arguments: ["-c", `alias.outlived=!${outliving}`, "outlived"],
+    arguments: [
+      "-c",
+      `alias.outlived=!node -e "setInterval(() => console.log('late'), 100)" & ${printed}`,
+      "outlived",
+    ],
     directory,
   });
 
@@ -149,14 +152,14 @@ it("returns everything Git printed when a process it started outlives it", async
   expect(output.stdout.replaceAll("late\n", "")).toHaveLength(1_000_000);
 });
 
-it("streams everything Git printed to a slow reader when a process it started outlives it", async () => {
+it("streams everything Git printed to a slow reader when a process it started keeps printing", async () => {
   let length = 0;
   for await (const text of git.stream({
-    arguments: ["-c", `alias.outlived=!${outliving}`, "outlived"],
+    arguments: ["-c", `alias.outlived=!${printed}; yes &`, "outlived"],
     directory,
   })) {
     await setImmediate();
-    length += text.replaceAll("late\n", "").length;
+    length += text.replaceAll(/[^x]/g, "").length;
   }
 
   expect(length).toBe(1_000_000);
