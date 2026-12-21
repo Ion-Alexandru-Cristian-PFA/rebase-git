@@ -1,4 +1,4 @@
-import { useStoredStore } from "#web/platform/store/stored-store.ts";
+import { createStoredStore } from "#web/platform/store/stored-store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
 
 export interface DiffPreferences {
@@ -13,12 +13,14 @@ export const defaultDiffPreferences: DiffPreferences = {
   tree: true,
 };
 
+const preferencesStore = createStoredStore(
+  "rebase:diff-preferences:v1",
+  decodeDiffPreferences,
+  { followOtherWindows: true },
+);
+
 export function useDiffPreferences() {
-  const store = useStoredStore(
-    "rebase:diff-preferences:v1",
-    decodeDiffPreferences,
-  );
-  return [useStore(store), store.set] as const;
+  return [useStore(preferencesStore), preferencesStore.set] as const;
 }
 
 function decodeDiffPreferences(saved: unknown): DiffPreferences {
