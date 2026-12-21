@@ -60,6 +60,7 @@ interface RepositoryGitOptions extends GitCommandOptions {
 const defaultTimeoutMilliseconds = 30_000;
 const detached = process.platform !== "win32";
 const defaultMaximumOutputBytes = 16 * 1_048_576;
+const stopGraceMilliseconds = 5_000;
 const maximumDetailLength = 2_048;
 const progressLines = [
   /^[A-Z][a-z]+(?: (?:[a-z]+|LFS))*: +\d+% \(\d+\/\d+\)(?:, [\d.]+ (?:[KMG]i?B|B|bytes?)(?: \| [\d.]+ (?:[KMG]i?B|B|bytes?)\/s)?)?(?:, done\.)?$/,
@@ -395,8 +396,16 @@ function exited(child: ChildProcess) {
 }
 
 function killGit(child: ChildProcess) {
-  if (exited(child)) closeOutput(child);
-  else child.once("exit", () => closeOutput(child));
+  const force = setTimeout(
+    () => signalGit(child, "SIGKILL"),
+    stopGraceMilliseconds,
+  );
+  const settle = () => {
+    clearTimeout(force);
+    closeOutput(child);
+  };
+  if (exited(child)) settle();
+  else child.once("exit", settle);
   if (process.platform === "win32" && child.pid !== undefined)
     execFile(
       "taskkill",
@@ -404,7 +413,7 @@ function killGit(child: ChildProcess) {
       { windowsHide: true },
       () => undefined,
     );
-  else signalGit(child);
+  else signalGit(child, "SIGTERM");
 }
 
 function closeOutput(child: ChildProcess) {
@@ -412,13 +421,13 @@ function closeOutput(child: ChildProcess) {
   child.stderr?.destroy();
 }
 
-function signalGit(child: ChildProcess) {
+function signalGit(child: ChildProcess, signal: NodeJS.Signals) {
   if (detached && child.pid !== undefined)
     try {
-      process.kill(-child.pid);
+      process.kill(-child.pid, signal);
       return;
     } catch {}
-  child.kill();
+  child.kill(signal);
 }
 
 function withoutProgress(stderr: string) {

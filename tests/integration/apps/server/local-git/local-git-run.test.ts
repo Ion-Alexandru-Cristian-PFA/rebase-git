@@ -71,6 +71,25 @@ it("reports a run stopped from Diagnostics", async () => {
   });
 });
 
+it("stops Git when a process it waits for ignores the request to stop", async () => {
+  let stop = () => {};
+  await expect(
+    git.run({
+      arguments: [
+        "-c",
+        "alias.stubborn=!trap '' TERM; echo ready; while :; do sleep 1; done",
+        "stubborn",
+      ],
+      directory,
+      onSpawn: (_pid, stopRun) => {
+        stop = stopRun;
+      },
+      progressStream: "stdout",
+      progress: () => stop(),
+    }),
+  ).rejects.toMatchObject({ detail: "Stopped from Diagnostics." });
+});
+
 it("runs in the requested directory when Rebase was started inside another repository", async () => {
   const other = join(directory, "other");
   await createRepository(other, { commits: ["other"] });
