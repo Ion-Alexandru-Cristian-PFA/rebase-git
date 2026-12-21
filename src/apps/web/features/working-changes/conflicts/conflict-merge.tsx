@@ -46,6 +46,11 @@ const diffsStyle = {
 
 const blockLead = 48;
 
+interface UndoHistory {
+  readonly revision: string;
+  readonly steps: readonly ConflictEdit[];
+}
+
 export function ConflictMerge({
   view,
   input,
@@ -58,9 +63,9 @@ export function ConflictMerge({
   readonly writable: boolean;
 }) {
   const revision = document.file.revision;
-  const [history, setHistory] = useState<readonly ConflictEdit[]>([]);
+  const [history, setHistory] = useState<UndoHistory>();
   const [failures, setFailures] = useState(0);
-  const edits = useConflictEdits(input, () => setHistory([]));
+  const edits = useConflictEdits(input);
   const actions = useConflictActions(input, {
     revision: () => revision,
     onResolved: (list: ConflictList) => {
@@ -88,11 +93,13 @@ export function ConflictMerge({
     overscan: 2,
   });
   const disabled = !writable || actions.busy || edits.running;
+  const undoable = stepsAt(history, revision);
   const undo = async () => {
-    const previous = history.at(-1);
+    const previous = undoable.at(-1);
     if (previous === undefined || disabled) return;
-    if (await edits.apply(revision, previous))
-      setHistory((past) => past.slice(0, -1));
+    const restored = await edits.apply(revision, previous);
+    if (restored)
+      setHistory({ revision: restored, steps: undoable.slice(0, -1) });
   };
   const resolveBlock = (
     from: string,
@@ -102,8 +109,12 @@ export function ConflictMerge({
     if (!writable || actions.busy) return null;
     actions.cancel();
     return edits.apply(from, edit)?.then((applied) => {
-      if (applied) setHistory((past) => [...past, reverse]);
-      else setFailures((count) => count + 1);
+      if (applied === undefined) setFailures((count) => count + 1);
+      else
+        setHistory((past) => ({
+          revision: applied,
+          steps: [...stepsAt(past, from), reverse],
+        }));
     });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -146,7 +157,7 @@ export function ConflictMerge({
           variant="ghost"
           size="xs"
           aria-keyshortcuts="Control+Z Meta+Z"
-          disabled={disabled || history.length === 0}
+          disabled={disabled || undoable.length === 0}
           onClick={() => void undo()}
         >
           Undo
@@ -276,6 +287,10 @@ function ExcerptBlocks({
       <div ref={container} />
     </>
   );
+}
+
+function stepsAt(history: UndoHistory | undefined, revision: string) {
+  return history?.revision === revision ? history.steps : [];
 }
 
 function excerptKeys(excerpts: readonly ConflictExcerpt[]) {
