@@ -147,9 +147,7 @@ async function applyMutation(
       command.action === "stage"
         ? ["add"]
         : ["restore", `--source=${base}`, "--staged"],
-      selection._tag === "All" && undecodable(paths) && !unresolved(snapshot)
-        ? ["."]
-        : [...paths, ...sources],
+      [...paths, ...sources],
     );
     return;
   }
@@ -161,14 +159,6 @@ async function applyMutation(
     { paths, sources },
     verify,
   );
-}
-
-function undecodable(paths: readonly string[]) {
-  return paths.some((path) => path.includes("\ufffd"));
-}
-
-function unresolved({ unstaged }: RepositoryChanges) {
-  return unstaged.some((file) => file.status === "U");
 }
 
 function wholeFileOnly() {
@@ -304,7 +294,15 @@ async function pathspecGit(
     directory,
     [...args, "--pathspec-from-file=-", "--pathspec-file-nul"],
     { ...index, input: `${paths.join("\0")}\0` },
-  );
+  ).catch((error) => {
+    const unreadable = paths.find((path) => path.includes("\ufffd"));
+    throw unreadable !== undefined && isGitFailed(error)
+      ? changesFailed(
+          "Unsupported",
+          `The name of ${unreadable} is not UTF-8. Use Git in a terminal for this file.`,
+        )
+      : error;
+  });
 }
 
 function contentPatch(
