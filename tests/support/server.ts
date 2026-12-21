@@ -87,6 +87,7 @@ interface EnvironmentOverrides {
   readonly git?: ((git: GitCommandRunner) => GitCommandRunner) | undefined;
   readonly gitHosts?: Partial<GitHostClients>;
   readonly avatarImages?: AvatarImages;
+  readonly requestShutdown?: () => void;
   readonly coordination?: (
     coordination: RepositoryCoordination,
   ) => RepositoryCoordination;
@@ -160,7 +161,11 @@ export async function openIsolatedTestEnvironment(
 export async function openTestServer(overrides: EnvironmentOverrides = {}) {
   const scope = openTestScope();
   const dependencies = await acquireTestDependencies(scope, overrides);
-  const { close, ...server } = await serveEnvironment(dependencies, {});
+  const { close, ...server } = await serveEnvironment(dependencies, {
+    ...(overrides.requestShutdown && {
+      requestShutdown: overrides.requestShutdown,
+    }),
+  });
   scope.defer(close);
   const owner = await exchangePairing(
     server.origin,

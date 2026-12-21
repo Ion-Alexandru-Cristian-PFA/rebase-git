@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { finished } from "node:stream";
 import {
   type EnvironmentAccessFailure,
   EnvironmentBrowserSession,
@@ -35,10 +36,10 @@ const maximumRequestBytes = 65_536;
 const strictExchange = ExchangeEnvironmentPairing.strict();
 
 export interface EnvironmentControl {
-  readonly busy: () => boolean;
   readonly pairingOrigin?: string;
   readonly token: string;
   readonly shutdown?: () => void;
+  readonly stopAdmittingWhenIdle: () => boolean;
 }
 
 interface EnvironmentHttpOptions {
@@ -130,11 +131,14 @@ async function respondToControlRequest(
       response.writeHead(404).end();
       return;
     }
-    if (request.url === environmentIdleShutdownPath && control.busy()) {
+    if (
+      request.url === environmentIdleShutdownPath &&
+      !control.stopAdmittingWhenIdle()
+    ) {
       response.writeHead(409).end();
       return;
     }
-    response.once("finish", control.shutdown);
+    finished(response, control.shutdown);
     response.writeHead(202).end();
     return;
   }
