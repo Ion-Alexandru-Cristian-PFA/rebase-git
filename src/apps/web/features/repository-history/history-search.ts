@@ -28,22 +28,26 @@ class SearchIndex {
   }
 
   add(id: number, commit: RepositoryCommit) {
-    const entry = {
-      subject: commit.subject.toLowerCase(),
-      author: this.author(commit.author),
-    };
-    if (this.entries.size < maximumIndexedCommits) this.entries.set(id, entry);
+    const subject = commit.subject.toLowerCase();
+    if (this.entries.size >= maximumIndexedCommits)
+      return { subject, author: lowerCased(commit.author) };
+    const entry = { subject, author: this.author(commit.author) };
+    this.entries.set(id, entry);
     return entry;
   }
 
-  private author({ name, email }: SearchAuthor) {
-    const key = `${name}\0${email}`;
+  private author(identity: SearchAuthor) {
+    const key = `${identity.name}\0${identity.email}`;
     const known = this.authors.get(key);
     if (known !== undefined) return known;
-    const author = { name: name.toLowerCase(), email: email.toLowerCase() };
+    const author = lowerCased(identity);
     this.authors.set(key, author);
     return author;
   }
+}
+
+function lowerCased({ name, email }: SearchAuthor): SearchAuthor {
+  return { name: name.toLowerCase(), email: email.toLowerCase() };
 }
 
 const searchIndexes = new WeakMap<HistoryGraph, SearchIndex>();
