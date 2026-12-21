@@ -126,9 +126,11 @@ async function addToPath(home: string, bin: string) {
         `
       $ErrorActionPreference = 'Stop'
       $environment = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
-      $path = $environment.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
-      if (([Environment]::ExpandEnvironmentVariables($path) -split ';') -notcontains $env:REBASE_BIN) {
-        $environment.SetValue('Path', ((@($path, $env:REBASE_BIN) | Where-Object { $_ }) -join ';'), 'ExpandString')
+      $path = $environment.GetValue('Path', $null, 'DoNotExpandEnvironmentNames')
+      $kind = if ($null -eq $path) { 'ExpandString' } else { $environment.GetValueKind('Path') }
+      $expanded = if ($kind -eq 'ExpandString') { [Environment]::ExpandEnvironmentVariables($path) } else { $path }
+      if (($expanded -split ';') -notcontains $env:REBASE_BIN) {
+        $environment.SetValue('Path', ((@($path, $env:REBASE_BIN) | Where-Object { $_ }) -join ';'), $kind)
         [Environment]::SetEnvironmentVariable('REBASE_PATH_CHANGED', $null, 'User')
       }
     `,

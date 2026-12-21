@@ -10,6 +10,11 @@ import { inc } from "semver";
 import { releaseArchiveName, tarCommand } from "#server/cli/self-update.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 
+interface UserPath {
+  readonly kind: string;
+  readonly value: string;
+}
+
 interface CommandOutput {
   readonly code: number | null;
   readonly stderr: string;
@@ -49,14 +54,7 @@ const userPath = windows ? await readUserPath() : undefined;
 const variableEntry = "%SystemRoot%\\rebase-smoke";
 
 try {
-  if (userPath !== undefined)
-    await writeUserPath([variableEntry, userPath].filter(Boolean).join(";"));
-  expectOutput(await install(version), 0, `Installed Rebase ${version}.`);
-  if (windows) {
-    const entries = (await readUserPath()).split(";");
-    expect(entries[0], variableEntry, "variable kept in PATH");
-    expect(entries.at(-1), dirname(launcher), "command directory in PATH");
-  }
+  await installIntoUserPath("ExpandString");
   await verifyTerminal(join(versions, version));
   expect(
     (await readdir(join(versions, version, "process-monitor"))).join(),
@@ -99,7 +97,7 @@ try {
   const started = await rebase(["status"]);
   expectOutput(started, 0, `Rebase ${version} is running.`);
   expectOutput(started, 0, `URL: ${origin}`);
-  expectOutput(await install(version), 0, `Installed Rebase ${version}.`);
+  await installIntoUserPath("String");
   expect(
     processId(await rebase(["status"])),
     processId(started),
@@ -150,8 +148,23 @@ try {
 } finally {
   await rebase(["stop"]).catch(() => undefined);
   release.server.close();
-  if (userPath !== undefined) await writeUserPath(userPath);
+  if (windows) await writeUserPath(userPath);
   await removeTemporaryDirectory(root);
+}
+
+async function installIntoUserPath(kind: string) {
+  if (windows)
+    await writeUserPath({
+      kind,
+      value: [variableEntry, userPath?.value].filter(Boolean).join(";"),
+    });
+  expectOutput(await install(version), 0, `Installed Rebase ${version}.`);
+  if (!windows) return;
+  const installed = await readUserPath();
+  const entries = installed?.value.split(";");
+  expect(installed?.kind, kind, "PATH registry kind");
+  expect(entries?.[0], variableEntry, "variable kept in PATH");
+  expect(entries?.at(-1), dirname(launcher), "command directory in PATH");
 }
 
 async function install(requested?: string, channel?: string) {
@@ -266,28 +279,46 @@ async function serveRelease() {
 }
 
 async function readUserPath() {
-  const output = await run(
-    "powershell.exe",
-    [
-      "-NoProfile",
-      "-Command",
-      "[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames')",
-    ],
-    inherited,
-  );
-  return output.stdout.trim();
+  const encoded = await powershell(`
+    $environment = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+    if ($environment.GetValueNames() -contains 'Path') {
+      $path = @{
+        kind = $environment.GetValueKind('Path').ToString()
+        value = $environment.GetValue('Path', $null, 'DoNotExpandEnvironmentNames')
+      }
+      [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json $path)))
+    }
+  `);
+  return encoded === ""
+    ? undefined
+    : (JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as UserPath);
 }
 
-async function writeUserPath(value: string) {
-  await run(
-    "powershell.exe",
-    [
-      "-NoProfile",
-      "-Command",
-      "[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true).SetValue('Path', $env:REBASE_USER_PATH, 'ExpandString')",
-    ],
-    { ...inherited, REBASE_USER_PATH: value },
+async function writeUserPath(path: UserPath | undefined) {
+  await powershell(
+    `
+    $environment = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+    if ($env:REBASE_USER_PATH_KIND) {
+      $environment.SetValue('Path', [string]$env:REBASE_USER_PATH, $env:REBASE_USER_PATH_KIND)
+    } else {
+      $environment.DeleteValue('Path', $false)
+    }
+  `,
+    {
+      REBASE_USER_PATH: path?.value,
+      REBASE_USER_PATH_KIND: path?.kind,
+    },
   );
+}
+
+async function powershell(script: string, variables: NodeJS.ProcessEnv = {}) {
+  const output = await run(
+    "powershell.exe",
+    ["-NoProfile", "-Command", `$ErrorActionPreference = 'Stop'\n${script}`],
+    { ...inherited, ...variables },
+  );
+  expectOutput(output, 0, "");
+  return output.stdout.trim();
 }
 
 function processId(output: CommandOutput) {
