@@ -411,6 +411,19 @@ describe("branches sidebar", () => {
     expect(checkouts).not.toHaveBeenCalled();
   });
 
+  it("opens the first match of the filter with Enter", async () => {
+    const { checkouts, screen } = await renderSidebar();
+    await screen.getByRole("treeitem", { name: "topic" }).click();
+    const filter = screen.getByRole("textbox", { name: "Filter branches" });
+
+    await filter.fill("e");
+    await userEvent.keyboard("{Enter}");
+
+    await expect
+      .poll(() => checkouts.mock.calls)
+      .toEqual([[{ _tag: "LocalBranch", name: "feature" }]]);
+  });
+
   it("renders idle, loading, fetch error, and retry states", async () => {
     const reads: PromiseWithResolvers<RepositoryRefs>[] = [];
     const requests = fakeRequests(

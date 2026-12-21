@@ -1,6 +1,7 @@
 import {
   type JSX,
   type KeyboardEvent,
+  useCallback,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -175,15 +176,15 @@ export function BranchesSidebar({
   const treeRef = useRef<HTMLDivElement>(null);
   const refs = repositoryRefs.refs;
   const onSelectRef = activation.select;
-  const rows = useMemo(
-    () =>
+  const rowsMatching = useCallback(
+    (text: string) =>
       refs === undefined
         ? []
         : buildBranchesSidebarRows(
             refs,
             activeWorktreePath,
             expandedSections,
-            filterQuery,
+            text,
             scope,
             { view, folders: expandedFolders },
             { list: stashes, drafting: stashDraft.selection !== undefined },
@@ -192,7 +193,6 @@ export function BranchesSidebar({
       activeWorktreePath,
       expandedSections,
       expandedFolders,
-      filterQuery,
       refs,
       scope,
       stashDraft.selection,
@@ -364,12 +364,14 @@ export function BranchesSidebar({
   };
 
   const activateRow = (row: BranchesSidebarRow) => {
-    if (row.kind === "ref") onSelectRef(row.target);
+    if (row.kind === "ref")
+      runAction(actionsFor(row).find(({ id }) => id === "checkout"));
     else if (row.kind === "stash") onOpenStash(row.stash.oid);
     else setRowExpanded(row, !row.expanded);
   };
 
   const handleTreeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!isTreeKey(event)) return;
     const activeRow = rows.find((row) => row.id === activeRowId);
     if (
       (activeRow?.kind === "ref" || activeRow?.kind === "stash") &&
@@ -420,10 +422,15 @@ export function BranchesSidebar({
       return;
     }
     if (event.key === "Enter") {
-      const activeRow = rows.find((row) => row.id === activeRowId);
-      if (activeRow?.kind === "ref") {
+      const shown = query === filterQuery ? rows : rowsMatching(query);
+      const row = shown.find((candidate) =>
+        activeRowId === undefined
+          ? query.trim() !== "" && candidate.kind === "ref"
+          : candidate.id === activeRowId,
+      );
+      if (row?.kind === "ref") {
         event.preventDefault();
-        onSelectRef(activeRow.target);
+        activateRow(row);
       }
       return;
     }
@@ -511,6 +518,7 @@ export function BranchesSidebar({
           merge.inspect(row.target);
           rebase.inspect(row.target);
         }}
+        onOpen={() => activateRow(row)}
         onToggleHistory={() => onToggleHistoryRef(row.target)}
         pullRequests={
           row.target._tag === "LocalBranch"
@@ -535,7 +543,10 @@ export function BranchesSidebar({
         <h2 className="sr-only">Branches</h2>
         <BranchesSidebarFilter
           onKeyDown={handleFilterKeyDown}
-          onQueryChange={setQuery}
+          onQueryChange={(text) => {
+            setQuery(text);
+            moveActive(undefined);
+          }}
           onScopeChange={setScope}
           query={query}
           scope={scope}
