@@ -1,5 +1,9 @@
 import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
-import { useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
+import {
+  type Range,
+  useVirtualizer,
+  type Virtualizer,
+} from "@tanstack/react-virtual";
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -30,6 +34,7 @@ import {
 } from "#web/features/reflog/reflog-rows.ts";
 import { useNow } from "#web/lib/age-label.ts";
 import { listKeyIndex } from "#web/lib/list-key-index.ts";
+import { pinnedRange } from "#web/lib/pinned-range.ts";
 
 const rowHeight = 28;
 const headingHeight = 30;
@@ -59,15 +64,21 @@ export function ReflogList({
     (index: number) => rows[index]?.id ?? index,
     [rows],
   );
+  const active = rows.find((row) => row.id === activeId) ?? rows[0];
+  const activeIndex = active === undefined ? -1 : rows.indexOf(active);
+  const withActive = useCallback(
+    (range: Range) => pinnedRange(range, [activeIndex]),
+    [activeIndex],
+  );
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => viewport.current,
     getItemKey: rowKey,
     estimateSize: (index) =>
       headings[index] === undefined ? rowHeight : rowHeight + headingHeight,
+    rangeExtractor: withActive,
     overscan: 8,
   });
-  const active = rows.find((row) => row.id === activeId) ?? rows[0];
 
   const toggleGroup = (row: ReflogRow, open: boolean) => {
     if (row.group === undefined || row.group.expanded === open) return;
@@ -88,7 +99,7 @@ export function ReflogList({
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (active === undefined) return;
-    const target = listKeyIndex(event.key, rows.indexOf(active), rows.length);
+    const target = listKeyIndex(event.key, activeIndex, rows.length);
     if (isContextMenuKey(event))
       openContextMenuAt(document.getElementById(rowElementId(active.id)));
     else if (target !== undefined) moveTo(target);

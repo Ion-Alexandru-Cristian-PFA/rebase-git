@@ -424,6 +424,41 @@ describe("branches sidebar", () => {
       .toEqual([[{ _tag: "LocalBranch", name: "feature" }]]);
   });
 
+  it("keeps the scroll position and the active row when refs refresh while scrolled away", async () => {
+    const current = refs();
+    const remoteBranches = Array.from({ length: 60 }, (_, index) => ({
+      name: `remote-${String(index).padStart(2, "0")}`,
+      remote: "origin",
+    }));
+    const { publish, screen } = await renderSidebar({
+      refs: { ...current, remoteBranches },
+    });
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    await tree.getByRole("treeitem", { name: "origin (60)" }).click();
+    const first = tree.getByRole("treeitem", { name: "remote-00" });
+    await first.click();
+    const last = tree.getByRole("treeitem", { name: "remote-59" });
+    await userEvent.wheel(tree, { delta: { y: 4_000 } });
+    await expect.element(last).toBeInViewport();
+
+    publish({
+      ...current,
+      remoteBranches: [
+        { name: "incoming", remote: "origin" },
+        ...remoteBranches,
+      ],
+    });
+
+    await expect
+      .element(tree.getByRole("treeitem", { name: "origin (61)" }))
+      .toBeVisible();
+    await expect.element(last).toBeInViewport();
+    await expect.element(first).not.toBeInViewport();
+    expect(document.getElementById(activeDescendant(tree.element()))).toBe(
+      first.element(),
+    );
+  });
+
   it("renders idle, loading, fetch error, and retry states", async () => {
     const reads: PromiseWithResolvers<RepositoryRefs>[] = [];
     const requests = fakeRequests(
@@ -527,6 +562,10 @@ describe("branches sidebar", () => {
     expect(checkouts).toHaveBeenCalledTimes(2);
   });
 });
+
+function activeDescendant(tree: Element) {
+  return tree.getAttribute("aria-activedescendant") ?? "";
+}
 
 function signedTag() {
   return [
