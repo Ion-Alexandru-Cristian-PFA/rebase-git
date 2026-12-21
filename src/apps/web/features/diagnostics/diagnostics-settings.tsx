@@ -14,6 +14,7 @@ import {
 } from "#contracts/diagnostics/diagnostics.contract.ts";
 import type { RepositoryCatalogEntry } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
+import { QueryStatus } from "#web/components/ui/query-status.tsx";
 import {
   SettingsPage,
   SettingsRow,
@@ -31,6 +32,10 @@ import { Slowest } from "#web/features/diagnostics/slowest-runs.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { useRepositoryCatalog } from "#web/features/repository-catalog/use-repository-catalog.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
+import {
+  type RequestFailure,
+  requestFailure,
+} from "#web/platform/query/request-failure.ts";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
 export function DiagnosticsSettings({
@@ -39,9 +44,14 @@ export function DiagnosticsSettings({
   readonly productVersion: string;
 }) {
   const { subscribe, connected } = useEnvironment();
-  const [period, setPeriod] = useState<DiagnosticsPeriod>("15m");
+  const [watching, setWatching] = useState<{
+    readonly period: DiagnosticsPeriod;
+  }>({ period: "15m" });
+  const { period } = watching;
   const [sample, setSample] = useState<DiagnosticsSample>();
   const [errors, setErrors] = useState<readonly DiagnosticsError[]>();
+  const [failure, setFailure] = useState<RequestFailure<never>>();
+  const errorToast = useErrorToast();
   const stop = useCommand(DiagnosticsApi.stop);
   const watchAgain = useCommand(DiagnosticsApi.watchAgain);
 
@@ -50,28 +60,49 @@ export function DiagnosticsSettings({
     const controller = new AbortController();
     subscribe(
       DiagnosticsApi.watch,
-      { period },
+      watching,
       (event) => {
+        setFailure(undefined);
         if (event._tag === "Errors") setErrors(event.errors);
         else setSample(event);
       },
       controller.signal,
-    ).catch(() => {});
+    ).catch((error: unknown) => {
+      if (!controller.signal.aborted) setFailure(requestFailure(error));
+    });
     return () => controller.abort();
-  }, [subscribe, connected, period]);
+  }, [subscribe, connected, watching]);
 
   return (
     <SettingsPage title="Diagnostics">
+      <QueryStatus
+        error={connected ? (failure ?? null) : null}
+        onRetry={() => setWatching({ period })}
+      />
       <Footprint period={period} sample={sample} />
-      <Timeline onPeriodChange={setPeriod} period={period} sample={sample} />
-      <Processes onStop={({ pid }) => void stop.run({ pid })} sample={sample} />
+      <Timeline
+        onPeriodChange={(period) => setWatching({ period })}
+        period={period}
+        sample={sample}
+      />
+      <Processes
+        onStop={async ({ pid }) =>
+          errorToast.failure("stopProcess", await stop.run({ pid }))
+        }
+        sample={sample}
+      />
       <Errors
         errors={errors}
         now={Math.floor((sample?.sampledAt ?? 0) / 60_000) * 60_000}
       />
       <Slowest sample={sample} />
       <Watchers
-        onWatchAgain={(repositoryId) => void watchAgain.run({ repositoryId })}
+        onWatchAgain={async (repositoryId) =>
+          errorToast.failure(
+            "watchRepository",
+            await watchAgain.run({ repositoryId }),
+          )
+        }
         sample={sample}
       />
       <Server errors={errors} productVersion={productVersion} sample={sample} />

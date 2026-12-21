@@ -95,6 +95,8 @@ const errorTitles = {
   trackLargeFiles: "Couldn't change Git LFS tracking",
   downloadLargeFiles: "Couldn't pull the large files",
   lockFile: "Couldn't change the file lock",
+  stopProcess: "Couldn't stop the process",
+  watchRepository: "Couldn't watch the repository again",
 } as const;
 
 export type ErrorAction = keyof typeof errorTitles;
