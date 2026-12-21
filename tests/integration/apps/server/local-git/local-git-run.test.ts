@@ -85,6 +85,19 @@ it("runs in the requested directory when Rebase was started inside another repos
   expect(output.stdout).toBe("initial\n");
 });
 
+it("keeps the configuration the user passes through the environment", async () => {
+  vi.stubEnv("GIT_CONFIG_COUNT", "1");
+  vi.stubEnv("GIT_CONFIG_KEY_0", "user.name");
+  vi.stubEnv("GIT_CONFIG_VALUE_0", "From environment");
+
+  const output = await git.run({
+    arguments: ["config", "--get", "user.name"],
+    directory,
+  });
+
+  expect(output.stdout).toBe("From environment\n");
+});
+
 it("keeps the locale of hooks and filters while Git answers in English", async () => {
   vi.stubEnv("LC_ALL", "en_US.UTF-8");
   vi.stubEnv("LANGUAGE", "de");
