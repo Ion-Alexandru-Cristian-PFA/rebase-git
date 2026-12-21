@@ -161,12 +161,12 @@ describe("worktree files", () => {
     expect(listed).toHaveBeenCalledTimes(folderReads);
   });
 
-  it("reads a collapsed folder again only once it reopens", async () => {
+  it("reads a collapsed folder again only once it reopens, even around the open file", async () => {
     const { listed, changed, row } = await fixture();
     const reads = (folder: string) =>
       listed.mock.calls.filter(([read]) => read === folder).length;
     await row("src/").click();
-    await expect.element(row("src/app.ts")).toBeInTheDocument();
+    await row("src/app.ts").click();
     await row("src/").click();
     await expect.element(row("src/app.ts")).not.toBeInTheDocument();
     const rootReads = reads("");
