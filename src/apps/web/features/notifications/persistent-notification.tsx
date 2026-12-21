@@ -5,6 +5,7 @@ import { Button } from "#web/components/ui/button.tsx";
 import { useConfirmation } from "#web/components/ui/confirmation.tsx";
 import { NoticeCard } from "#web/features/notifications/notice-card.tsx";
 import type { ErrorAction } from "#web/features/notifications/notifications.tsx";
+import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 export const PersistentNotificationOutlet = createContext<HTMLElement | null>(
@@ -54,6 +55,7 @@ type ConfirmNoticeProps = {
 };
 
 export function ConfirmNotice(props: ConfirmNoticeProps) {
+  if (usePanelFeature()?.active === false) return null;
   return (
     <PersistentNotification>
       <ConfirmCard {...props} />
