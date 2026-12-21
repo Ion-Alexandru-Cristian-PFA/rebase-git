@@ -7,6 +7,7 @@ import {
   type RepositoryChanges,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
+  fullListing,
   type GitCommandRunner,
   runRepositoryGit,
   runRepositoryGitOutput,
@@ -28,23 +29,33 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
   const { head, indexPath } = await readHeadAndIndexPath(git, directory);
   const base = await comparisonBase(git, directory, head, scope.amend);
   const [status, stagedDiff, index, message] = await Promise.all([
-    runRepositoryGit(git, directory, [
-      "status",
-      "--porcelain=v1",
-      "--no-renames",
-      "-z",
-      "--untracked-files=all",
-    ]),
-    runRepositoryGitOutput(git, directory, [
-      "diff",
-      "--cached",
-      "--find-renames",
-      `-l${renameLimit}`,
-      "--raw",
-      "--numstat",
-      "-z",
-      base,
-    ]),
+    runRepositoryGit(
+      git,
+      directory,
+      [
+        "status",
+        "--porcelain=v1",
+        "--no-renames",
+        "-z",
+        "--untracked-files=all",
+      ],
+      fullListing,
+    ),
+    runRepositoryGitOutput(
+      git,
+      directory,
+      [
+        "diff",
+        "--cached",
+        "--find-renames",
+        `-l${renameLimit}`,
+        "--raw",
+        "--numstat",
+        "-z",
+        base,
+      ],
+      fullListing,
+    ),
     indexIdentity(indexPath),
     scope.amend && head !== null
       ? runRepositoryGit(git, directory, [
@@ -77,12 +88,12 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
   ];
   const [unstagedLines, untrackedLines, identities, large] = await Promise.all([
     records.some(({ xy }) => xy !== "??")
-      ? runRepositoryGit(git, directory, [
-          "diff",
-          "--numstat",
-          "--no-renames",
-          "-z",
-        ])
+      ? runRepositoryGit(
+          git,
+          directory,
+          ["diff", "--numstat", "--no-renames", "-z"],
+          fullListing,
+        )
       : "",
     worktreeLineCounts(directory, untracked.slice(0, countedUntrackedLimit)),
     worktreeIdentities(directory, paths),

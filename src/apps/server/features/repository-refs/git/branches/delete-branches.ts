@@ -14,6 +14,7 @@ import type {
 import type { RepositoryWorktree } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { uninterruptible } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
+  fullListing,
   type GitCommandRunner,
   isGitFailed,
   runRepositoryGit,
@@ -116,7 +117,7 @@ export async function readRefTargets(
       "refs/remotes",
       "refs/tags",
     ],
-    refCommand,
+    { ...refCommand, ...fullListing },
   );
   return new Map(
     output

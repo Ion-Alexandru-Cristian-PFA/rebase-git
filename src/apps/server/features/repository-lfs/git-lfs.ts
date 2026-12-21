@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import type { ChangedLines } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { GitStatus } from "#contracts/source-control/source-control.contract.ts";
 import {
+  fullListing,
   type GitCommand,
   type GitCommandOptions,
   type GitCommandRunner,
@@ -99,7 +100,7 @@ export async function largeFilePaths(
     git,
     directory,
     ["check-attr", "-z", "--stdin", "filter"],
-    { input: paths.map((path) => `${path}\0`).join("") },
+    { ...fullListing, input: paths.map((path) => `${path}\0`).join("") },
   );
   const fields = output.split("\0");
   for (let index = 0; index + 2 < fields.length; index += 3)

@@ -11,6 +11,7 @@ import {
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { uninterruptible } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
+  fullListing,
   type GitCommandOptions,
   type GitCommandRunner,
   runRepositoryGit,
@@ -134,7 +135,7 @@ async function trackedFiles(
         ["ls-files", "-z", "--", ...group],
         {
           ...index,
-          maxOutputBytes: 64 * 1_048_576,
+          ...fullListing,
         },
       ),
     );
