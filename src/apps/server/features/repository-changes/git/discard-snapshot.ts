@@ -109,7 +109,7 @@ export async function restoreDiscarded(
   git: GitCommandRunner,
   directory: string,
   indexFile: string,
-  { before, after }: DiscardedChanges,
+  { before, after, intentToAdd }: DiscardedChanges,
 ) {
   const restore = await planRestore(
     git,
@@ -132,6 +132,19 @@ export async function restoreDiscarded(
     },
   );
   await restore();
+  if (intentToAdd.length > 0)
+    await runRepositoryGit(
+      git,
+      directory,
+      [
+        "add",
+        "--force",
+        "--intent-to-add",
+        "--pathspec-from-file=-",
+        "--pathspec-file-nul",
+      ],
+      { indexFile, input: `${intentToAdd.join("\0")}\0` },
+    );
 }
 
 export async function putBack(

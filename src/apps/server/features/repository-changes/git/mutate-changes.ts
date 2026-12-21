@@ -48,7 +48,8 @@ export async function planChanges(
       : selection._tag === "Files"
         ? [...new Set(selection.paths)]
         : [selection.path];
-  if (paths.length === 0) return { touched: [], apply: async () => {} };
+  if (paths.length === 0)
+    return { touched: [], intentToAdd: [], apply: async () => {} };
   const byPath = new Map(files.map((file) => [file.path, file]));
   for (const path of paths) {
     const file = byPath.get(path);
@@ -85,6 +86,10 @@ export async function planChanges(
   await safeChangePaths(command.worktreePath, paths);
   const unstagedDiscard =
     command.action === "discard" && command.section === "unstaged";
+  const intentToAdd =
+    unstagedDiscard && selection._tag !== "Lines"
+      ? paths.filter((path) => byPath.get(path)?.status === "A")
+      : [];
   if (command.action === "discard")
     await requireNothingInTheWay(git, command.worktreePath, index, {
       source: unstagedDiscard ? null : base,
@@ -95,6 +100,7 @@ export async function planChanges(
     });
   return {
     touched,
+    intentToAdd,
     apply: async () => {
       await applyMutation(
         git,
@@ -104,6 +110,13 @@ export async function planChanges(
         { paths, sources },
         verify,
       );
+      if (intentToAdd.length > 0)
+        await runRepositoryGit(
+          git,
+          command.worktreePath,
+          ["update-index", "-z", "--force-remove", "--stdin"],
+          { ...index, input: `${intentToAdd.join("\0")}\0` },
+        );
     },
   };
 }

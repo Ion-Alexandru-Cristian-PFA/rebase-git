@@ -289,6 +289,20 @@ describe("repository stashes", () => {
     ).resolves.toBe([...paths].sort().join("\n"));
   });
 
+  it("stashes a file marked with git add --intent-to-add so that it pops back", async () => {
+    const worktreePath = await fixture();
+    await edit(worktreePath, "new.txt", "new\n");
+    await git(worktreePath, "add", "--intent-to-add", "new.txt");
+
+    await save(worktreePath, "unstaged", ["new.txt"]);
+
+    await expect(git(worktreePath, "status", "--porcelain")).resolves.toBe("");
+    await git(worktreePath, "stash", "pop", "--quiet");
+    await expect(readFile(join(worktreePath, "new.txt"), "utf8")).resolves.toBe(
+      "new\n",
+    );
+  });
+
   it("refuses to stash a deleted file over the folder that replaced it", async () => {
     const worktreePath = await fixture();
     await rm(join(worktreePath, "a.txt"));

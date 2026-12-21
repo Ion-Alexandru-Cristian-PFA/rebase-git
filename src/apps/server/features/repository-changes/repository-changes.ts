@@ -87,7 +87,7 @@ export function applyChanges(
   return withChangeIndex(git, directory, async (indexFile) => {
     const current = await verifyChanges(git, command);
     const unchanged = () => verifyChangedFiles(directory, current.files);
-    const { touched, apply } = await planChanges(
+    const { touched, intentToAdd, apply } = await planChanges(
       git,
       { indexFile },
       command,
@@ -110,7 +110,7 @@ export function applyChanges(
     const before = await capture();
     try {
       await apply();
-      return { before, after: await capture() };
+      return { before, after: await capture(), intentToAdd };
     } catch (error) {
       await putBack(git, directory, before, capture);
       throw error;

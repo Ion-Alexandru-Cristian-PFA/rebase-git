@@ -651,6 +651,18 @@ describe("working changes through Git", () => {
       "large.bin",
     ]);
   });
+  it("discards and restores a file marked with git add --intent-to-add", async () => {
+    const f = await fixture();
+    await writeFile(join(f.directory, "new.txt"), "new\n");
+    await f.git("add", "--intent-to-add", "new.txt");
+    const before = await f.read();
+
+    const discarded = await f.mutate("discard", "unstaged");
+    const undone = await f.undo(discarded);
+
+    expect(discarded.changes.unstaged).toEqual([]);
+    expect(undone.changes.unstaged).toEqual(before.unstaged);
+  });
   it("refuses to undo a discard over later edits", async () => {
     const f = await fixture();
     const file = join(f.directory, "file.txt");
