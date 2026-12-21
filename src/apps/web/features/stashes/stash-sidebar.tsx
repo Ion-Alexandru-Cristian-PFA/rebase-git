@@ -1,4 +1,6 @@
+import { skipToken } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
+import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { RepositoryStash } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import {
   type Action,
@@ -16,6 +18,8 @@ import type {
   StashSelection,
 } from "#web/features/stashes/stashes.ts";
 import { ageLabel, useNow } from "#web/lib/age-label.ts";
+import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
+import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 export function StashRow({
   stash,
@@ -97,6 +101,18 @@ export function StashNameField({
   readonly onDone: () => void;
 }) {
   const [name, setName] = useState(initialName);
+  const scope = useRepositoryScope();
+  const revision = useEnvironmentQuery(
+    RepositoryChangesApi.read,
+    scope === undefined
+      ? skipToken
+      : {
+          repositoryId: scope.repositoryId,
+          worktreePath: scope.worktreePath,
+          amend: false,
+        },
+    { changes: "index" },
+  ).data?.revision;
   const inputRef = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     inputRef.current?.focus();
@@ -105,7 +121,7 @@ export function StashNameField({
   const submit = async () => {
     const chosen = name.trim();
     const stored = await commands.store(
-      selection,
+      { ...selection, ...(revision === undefined ? {} : { revision }) },
       undefined,
       chosen === "" || chosen === initialName ? undefined : chosen,
     );
