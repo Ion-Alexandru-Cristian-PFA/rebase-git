@@ -449,14 +449,9 @@ function gitArguments(command: GitCommand) {
 }
 
 function gitEnvironment(command: GitCommand) {
-  const {
-    GIT_SEQUENCE_EDITOR: _editor,
-    GPG_TTY: _terminal,
-    LC_ALL: locale,
-    ...inherited
-  } = environmentWithoutRepository();
+  const locale = process.env.LC_ALL;
   return {
-    ...inherited,
+    ...environmentWithoutRepository("GIT_SEQUENCE_EDITOR", "GPG_TTY", "LC_ALL"),
     ...(locale ? { LC_CTYPE: locale } : {}),
     ...command.environment,
     GIT_EDITOR: "true",

@@ -16,10 +16,13 @@ const repositoryVariables = new Set([
   "GIT_WORK_TREE",
 ]);
 
-export function environmentWithoutRepository(): NodeJS.ProcessEnv {
+export function environmentWithoutRepository(
+  ...dropped: readonly string[]
+): NodeJS.ProcessEnv {
   return Object.fromEntries(
-    Object.entries(process.env).filter(
-      ([name]) => !repositoryVariables.has(name),
-    ),
+    Object.entries(process.env).filter(([entry]) => {
+      const name = process.platform === "win32" ? entry.toUpperCase() : entry;
+      return !repositoryVariables.has(name) && !dropped.includes(name);
+    }),
   );
 }

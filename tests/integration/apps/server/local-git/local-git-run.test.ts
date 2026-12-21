@@ -74,7 +74,10 @@ it("reports a run stopped from Diagnostics", async () => {
 it("runs in the requested directory when Rebase was started inside another repository", async () => {
   const other = join(directory, "other");
   await createRepository(other, { commits: ["other"] });
-  vi.stubEnv("GIT_DIR", join(other, ".git"));
+  vi.stubEnv(
+    process.platform === "win32" ? "git_dir" : "GIT_DIR",
+    join(other, ".git"),
+  );
   vi.stubEnv("GIT_WORK_TREE", other);
 
   const output = await git.run({
