@@ -47,7 +47,13 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
     ]),
     indexIdentity(indexPath),
     scope.amend && head !== null
-      ? runRepositoryGit(git, directory, ["log", "-1", "--format=%B", head])
+      ? runRepositoryGit(git, directory, [
+          "log",
+          "-1",
+          "--no-show-signature",
+          "--format=%B",
+          head,
+        ])
       : "",
   ]);
   const records = status
