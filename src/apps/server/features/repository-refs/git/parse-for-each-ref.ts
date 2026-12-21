@@ -1,18 +1,24 @@
 import type {
+  BranchUpstream,
   LocalBranch,
   RemoteBranch,
   RemoteDefaultBranch,
   RepositoryTag,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 
-export const localBranchFormat = [
-  "%(refname)",
-  "%(objectname)",
-  "%(upstream:short)",
-  "%(upstream:track,nobracket)",
-  "%(worktreepath)",
-  "%(symref)",
-].join("%00");
+export const localBranchFormat = branchFormat("%(upstream:track,nobracket)");
+export const listedBranchFormat = branchFormat("%(upstream)");
+
+function branchFormat(tracking: string) {
+  return [
+    "%(refname)",
+    "%(objectname)",
+    "%(upstream:short)",
+    tracking,
+    "%(worktreepath)",
+    "%(symref)",
+  ].join("%00");
+}
 
 export const remoteRefFormat = [
   "%(refname)",
@@ -43,14 +49,23 @@ export function parseForEachRef(stdout: string): readonly RefFields[] {
     .map((line) => line.split("\0"));
 }
 
-export function localBranchFromFields([
-  name = "",
-  target = "",
-  upstream = "",
-  track = "",
-  worktreePath = "",
-  symref = "",
-]: RefFields): LocalBranch | undefined {
+export type BranchTracking = Omit<BranchUpstream, "name">;
+
+export function localBranchFromFields(fields: RefFields) {
+  return trackedBranchFromFields(fields, parseTracking(fields[3] ?? ""));
+}
+
+export function trackedBranchFromFields(
+  [
+    name = "",
+    target = "",
+    upstream = "",
+    ,
+    worktreePath = "",
+    symref = "",
+  ]: RefFields,
+  tracking: BranchTracking,
+): LocalBranch | undefined {
   if (!name.startsWith(localBranchPrefix) || symref.length > 0) {
     return undefined;
   }
@@ -59,7 +74,7 @@ export function localBranchFromFields([
     target,
     ...(upstream.length === 0
       ? {}
-      : { upstream: { ...parseTracking(track), name: upstream } }),
+      : { upstream: { ...tracking, name: upstream } }),
     ...(worktreePath.length === 0 ? {} : { worktreePath }),
   };
 }
@@ -129,7 +144,7 @@ export function tagFromFields([
   };
 }
 
-function parseTracking(track: string) {
+export function parseTracking(track: string) {
   return {
     ahead: trackingCount(track, aheadPattern),
     behind: trackingCount(track, behindPattern),

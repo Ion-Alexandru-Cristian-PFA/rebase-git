@@ -8,6 +8,7 @@ import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createEnvironmentEventPublisher } from "#server/adapters/environment-transport/environment-event-publisher.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
 import { createLocalRepositoryWatcher } from "#server/adapters/local-git/local-repository-watcher.ts";
+import { acquireBranchTracking } from "#server/features/repository-refs/git/branch-tracking.ts";
 import { readRepositoryRefs } from "#server/features/repository-refs/git/read-repository-refs.ts";
 import { acquireRepositoryChangePublisher } from "#server/features/repository-refs/repository-change-publisher.ts";
 import { createRepository } from "#tests-support/git.ts";
@@ -48,12 +49,14 @@ it("observes linked worktrees through one watch until the change publisher close
     events,
   );
   onTestFinished(changes.close);
+  const tracking = acquireBranchTracking({ events, git: runner });
+  onTestFinished(tracking.close);
   vi.mocked(watch).mockClear();
   run.mockClear();
   for (const entry of [mainEntry, linkedEntry]) {
     const repository = await access.repository(entry.id);
     await changes.watch(repository);
-    await readRepositoryRefs(runner, repository);
+    await readRepositoryRefs(runner, repository, tracking);
   }
   const roots = vi.mocked(watch).mock.calls.flatMap((args, index) => {
     if (args[0] !== join(main, ".git")) return [];

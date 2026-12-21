@@ -423,7 +423,7 @@ function branchDeleteMenu(
 function pullAction(
   branch: string,
   checkedOut: boolean,
-  { ahead, behind }: BranchUpstream,
+  { ahead = 0, behind = 0 }: BranchUpstream,
   pull: NonNullable<RefActionHandlers["pull"]>,
 ): RefAction {
   const blocked = !checkedOut && ahead > 0 && behind > 0;

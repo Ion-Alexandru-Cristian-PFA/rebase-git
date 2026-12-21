@@ -57,8 +57,8 @@ export function resolvePushTarget(
     remotes,
     upstream: {
       destination,
-      ahead: upstream.ahead,
-      behind: upstream.behind,
+      ahead: upstream.ahead ?? 0,
+      behind: upstream.behind ?? 0,
       gone: upstream.gone,
       ...(remoteOid === undefined ? {} : { remoteOid }),
     },

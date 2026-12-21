@@ -7,15 +7,16 @@ import {
   type GitCommandRunner,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
+import type { BranchTrackingReader } from "#server/features/repository-refs/git/branch-tracking.ts";
 import {
-  localBranchFormat,
-  localBranchFromFields,
+  listedBranchFormat,
   parseForEachRef,
   remoteBranchFromFields,
   remoteDefaultBranchFromFields,
   remoteRefFormat,
   tagFormat,
   tagFromFields,
+  trackedBranchFromFields,
 } from "#server/features/repository-refs/git/parse-for-each-ref.ts";
 import {
   canonicalizePath,
@@ -51,19 +52,25 @@ export async function readRepositoryRefs(
     readonly logicalRepositoryId?: string;
     readonly path: string;
   },
+  tracking: BranchTrackingReader,
 ): Promise<RepositoryRefs> {
   const [branches, remoteRefs, tags, worktrees, config] = await Promise.all([
-    listRefs(git, repository.path, localBranchFormat, shownRefs.branches),
+    listRefs(git, repository.path, listedBranchFormat, shownRefs.branches),
     listRefs(git, repository.path, remoteRefFormat, shownRefs.remoteBranches),
     listRefs(git, repository.path, tagFormat, shownRefs.tags),
     readWorktrees(git, repository.path),
     readRefsConfig(git, repository.path),
   ]);
+  const trackingOf = await tracking.read(repository, branches, remoteRefs);
   return {
     remoteProviders: remoteProvidersFromConfig(config),
     branches: withSettlements(
       await canonicalizeBranchWorktrees(
-        branches.fields.flatMap(withDefined(localBranchFromFields)),
+        branches.fields.flatMap(
+          withDefined((fields) =>
+            trackedBranchFromFields(fields, trackingOf(fields)),
+          ),
+        ),
       ),
       branchSettlements(config),
     ),

@@ -289,27 +289,30 @@ function refRowLabel(
   ].join(", ");
 }
 
-function SyncCounts({ upstream }: { readonly upstream: BranchUpstream }) {
-  if (upstream.gone || (upstream.ahead === 0 && upstream.behind === 0))
-    return null;
+function SyncCounts({
+  upstream: { ahead = 0, behind = 0, gone },
+}: {
+  readonly upstream: BranchUpstream;
+}) {
+  if (gone || (ahead === 0 && behind === 0)) return null;
   return (
     <span className="ml-auto flex shrink-0 items-center gap-1 text-meta font-normal tabular-nums">
-      {upstream.ahead > 0 ? (
+      {ahead > 0 ? (
         <span
-          aria-label={`${upstream.ahead} commits to push`}
+          aria-label={`${ahead} commits to push`}
           className="text-success"
           role="img"
         >
-          {compactCount(upstream.ahead)}↑
+          {compactCount(ahead)}↑
         </span>
       ) : null}
-      {upstream.behind > 0 ? (
+      {behind > 0 ? (
         <span
-          aria-label={`${upstream.behind} commits to pull`}
+          aria-label={`${behind} commits to pull`}
           className="text-destructive"
           role="img"
         >
-          {compactCount(upstream.behind)}↓
+          {compactCount(behind)}↓
         </span>
       ) : null}
     </span>

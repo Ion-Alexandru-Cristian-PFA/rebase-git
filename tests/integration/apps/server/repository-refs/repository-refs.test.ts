@@ -1,4 +1,5 @@
 import {
+  appendFile,
   mkdir,
   mkdtemp,
   readFile,
@@ -11,16 +12,15 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
   type CheckoutRepositoryRef,
   type RepositoryCheckedOut,
+  type RepositoryRefs,
   RepositoryRefsApi,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type { EnvironmentEventPublisher } from "#server/adapters/environment-transport/environment-event-publisher.ts";
 import {
-  createLocalGitCommandRunner,
   type GitCommandRunner,
+  gitFailed,
 } from "#server/adapters/local-git/git-commands.ts";
-import { readRepositoryRefs } from "#server/features/repository-refs/git/read-repository-refs.ts";
-import { acquireRepositoryChangePublisher } from "#server/features/repository-refs/repository-change-publisher.ts";
-import { createRepository, git } from "#tests-support/git.ts";
+import { createRepository, fastImport, git } from "#tests-support/git.ts";
 import { waitForObservation } from "#tests-support/observation.ts";
 import { interruptGit, openTestEnvironment } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
@@ -141,10 +141,9 @@ describe("repository refs", () => {
       "refs/remotes/upstream/main",
     );
 
-    const refs = await readRepositoryRefs(createLocalGitCommandRunner(), {
-      id: "00000000-0000-4000-8000-000000000001",
-      path: repositoryPath,
-    });
+    const refs = await withRefsService({ repositoryPath }, ({ refs }) =>
+      refs.read(),
+    );
 
     expect(refs.remoteDefaultBranches).toEqual([
       { name: "main", remote: "upstream" },
@@ -155,6 +154,106 @@ describe("repository refs", () => {
       remoteBranches: true,
       tags: false,
     });
+  });
+
+  it("answers before counting many branches behind one upstream and publishes the counts later", async () => {
+    const repositoryPath = await staleRepository(120);
+    const release = Promise.withResolvers<void>();
+
+    await withRefsService(
+      { repositoryPath },
+      async ({ events, refs, repositoryId }) => {
+        const changed = vi.fn();
+        const first = await refs.read();
+        const upstreamOf = (read: RepositoryRefs, name: string) =>
+          read.branches.find((branch) => branch.name === name)?.upstream;
+        expect(upstreamOf(first, "main")).toMatchObject({ behind: 2 });
+        const waiting = first.branches.filter(
+          ({ upstream }) => upstream !== undefined && !("behind" in upstream),
+        );
+        expect(waiting).toHaveLength(71);
+        events.subscribe(changed);
+        release.resolve();
+        await waitForObservation(() =>
+          expect(changed).toHaveBeenCalledWith(
+            expect.any(Number),
+            [repositoryId],
+            "Refs",
+          ),
+        );
+
+        const counted = await refs.read();
+        expect(
+          counted.branches
+            .filter(({ name }) => name.startsWith("stale-"))
+            .map(({ upstream }) => upstream),
+        ).toEqual(
+          Array(120).fill({
+            ahead: 1,
+            behind: 2,
+            gone: false,
+            name: "origin/main",
+          }),
+        );
+        expect(upstreamOf(counted, "deleted")?.gone).toBe(true);
+        expect(upstreamOf(counted, "synced")).toMatchObject({
+          ahead: 0,
+          behind: 0,
+        });
+      },
+      (local) => ({
+        ...local,
+        run: async (command) => {
+          if (command.arguments.includes("--stdin")) await release.promise;
+          return local.run(command);
+        },
+      }),
+    );
+  });
+
+  it("counts every branch with a Git too old to count them in one walk", async () => {
+    const repositoryPath = await staleRepository(120);
+
+    await withRefsService(
+      { repositoryPath },
+      async ({ refs }) => {
+        await expect
+          .poll(async () =>
+            (await refs.read()).branches.filter(
+              ({ upstream }) => upstream?.behind === 2,
+            ),
+          )
+          .toHaveLength(121);
+      },
+      (local) => ({
+        ...local,
+        run: async (command) =>
+          command.arguments.includes("--stdin")
+            ? { exitCode: 129, stdout: "", stderr: "unknown option `stdin'" }
+            : local.run(command),
+      }),
+    );
+  });
+
+  it("reads refs without counts when Git cannot finish counting", async () => {
+    const repositoryPath = await staleRepository(1);
+
+    const refs = await withRefsService(
+      { repositoryPath },
+      ({ refs }) => refs.read(),
+      (local) => ({
+        ...local,
+        run: async (command) => {
+          if (command.arguments.some((value) => value.includes(":track")))
+            throw gitFailed("Timeout");
+          return local.run(command);
+        },
+      }),
+    );
+
+    expect(refs.branches.find(({ name }) => name === "main")?.upstream).toEqual(
+      { gone: false, name: "origin/main" },
+    );
   });
 
   it("restores staged, unstaged and untracked changes when checkout needs a stash", async () => {
@@ -528,14 +627,14 @@ describe("repository refs", () => {
 });
 
 async function withRefsService<Value>(
-  fixture: Fixture,
+  fixture: Pick<Fixture, "repositoryPath">,
   use: (dependencies: {
     readonly events: EnvironmentEventPublisher;
     readonly refs: {
       readonly checkout: (
         command: CheckoutRepositoryRef,
       ) => Promise<RepositoryCheckedOut>;
-      readonly read: () => ReturnType<typeof readRepositoryRefs>;
+      readonly read: () => Promise<RepositoryRefs>;
     };
     readonly repositoryId: string;
   }) => Promise<Value>,
@@ -543,31 +642,51 @@ async function withRefsService<Value>(
 ) {
   const environment = await openTestEnvironment({ git });
   const repository = await environment.remember(fixture.repositoryPath);
-  const { checkout } = environment.routes(RepositoryRefsApi);
-  const changes = await acquireRepositoryChangePublisher(
-    environment.git,
-    environment.watcher,
-    environment.events,
-  );
-  try {
-    return await use({
-      events: environment.events,
-      refs: {
-        checkout,
-        read: async () => {
-          await changes.watch(repository);
-          return readRepositoryRefs(environment.git, repository);
-        },
-      },
-      repositoryId: repository.id,
-    });
-  } finally {
-    changes.close();
-  }
+  const { checkout, read } = environment.routes(RepositoryRefsApi);
+  return use({
+    events: environment.events,
+    refs: {
+      checkout,
+      read: () => read({ repositoryId: repository.id }),
+    },
+    repositoryId: repository.id,
+  });
 }
 
 function contents(first: string, last = "main") {
   return `${first}\n1\n2\n3\n4\n${last}`;
+}
+
+async function staleRepository(count: number) {
+  const repositoryPath = join(await createTemporaryDirectory(), "repository");
+  await createRepository(repositoryPath, { commits: [] });
+  const committed = (ref: string, from?: string) =>
+    `commit ${ref}\ncommitter Rebase test <rebase@example.test> 1700000000 +0000\ndata ${ref.length}\n${ref}\n${from === undefined ? "" : `from ${from}\n`}\n`;
+  const stale = Array.from({ length: count }, (_, index) => `stale-${index}`);
+  await fastImport(
+    repositoryPath,
+    [
+      committed("refs/heads/main"),
+      committed("refs/remotes/origin/main", "refs/heads/main"),
+      committed("refs/remotes/origin/main"),
+      ...stale.map((name) =>
+        committed(`refs/heads/${name}`, "refs/heads/main"),
+      ),
+      "reset refs/heads/synced\nfrom refs/remotes/origin/main\n\n",
+      "reset refs/heads/deleted\nfrom refs/heads/main\n\n",
+    ].join(""),
+  );
+  const tracking = (name: string, upstream: string) =>
+    `[branch "${name}"]\n\tremote = origin\n\tmerge = refs/heads/${upstream}\n`;
+  await appendFile(
+    join(repositoryPath, ".git", "config"),
+    [
+      '[remote "origin"]\n\turl = missing\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n',
+      ...["main", "synced", ...stale].map((name) => tracking(name, "main")),
+      tracking("deleted", "deleted"),
+    ].join(""),
+  );
+  return repositoryPath;
 }
 
 async function createFixture(): Promise<Fixture> {

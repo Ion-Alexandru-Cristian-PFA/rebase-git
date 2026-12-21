@@ -71,7 +71,9 @@ export function useRewriteCommits(
         head.commit,
         rewrite,
         oids,
-        upstream === undefined || upstream.gone ? Infinity : upstream.ahead,
+        upstream === undefined || upstream.gone
+          ? Infinity
+          : (upstream.ahead ?? 0),
       );
     void Promise.all([plan("drop"), plan("squash")]).then(
       ([drop, squash]) => {
