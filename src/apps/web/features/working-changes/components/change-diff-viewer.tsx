@@ -1,4 +1,4 @@
-import type { FileDiffMetadata, Hunk, SelectedLineRange } from "@pierre/diffs";
+import type { Hunk, SelectedLineRange } from "@pierre/diffs";
 import { IconCheck, IconChevronDown, IconChevronUp } from "@tabler/icons-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { IgnoreRule } from "#contracts/repository-changes/repository-changes.contract.ts";
@@ -34,8 +34,7 @@ type DiffView = Pick<
 export interface HunkChoice {
   readonly revision: string;
   readonly index: number;
-  readonly text?: string | null;
-  readonly writing?: boolean;
+  readonly written?: boolean;
 }
 
 export default function ChangeDiffViewer({
@@ -51,7 +50,7 @@ export default function ChangeDiffViewer({
   readonly writable: boolean;
   readonly act: ChangeAction;
   readonly hunk: HunkChoice | null;
-  readonly onHunk: (hunk: HunkChoice | null, afterWrite?: boolean) => void;
+  readonly onHunk: (hunk: HunkChoice | null, instead?: HunkChoice) => void;
 }) {
   const { changes, selection, loading } = view;
   const diff = view.diff.value ?? null;
@@ -68,25 +67,17 @@ export default function ChangeDiffViewer({
   const lineActions = diff?.kind === "text";
   const hunks = useMemo(
     () =>
-      (lineActions ? metadata : undefined)?.hunks.flatMap((content) => {
+      (lineActions ? metadata?.hunks : undefined)?.flatMap((content) => {
         const range = hunkRange(content);
-        return range && metadata
-          ? [
-              {
-                range,
-                lines: hunkLines(content),
-                text: hunkText(metadata, content),
-              },
-            ]
-          : [];
+        return range ? [{ range, lines: hunkLines(content) }] : [];
       }) ?? [],
     [lineActions, metadata],
   );
   const revision = diff?.revision;
   const current =
-    hunk === null || revision === undefined
-      ? null
-      : locateHunk(hunks, revision, hunk);
+    hunk !== null && hunk.revision === revision && hunks.length > 0
+      ? Math.min(hunk.index, hunks.length - 1)
+      : null;
   const [chosen, setChosen] = useState<{
     readonly revision: string | undefined;
     readonly range: SelectedLineRange | null;
@@ -107,21 +98,15 @@ export default function ChangeDiffViewer({
   const selectHunk = (index: number) => {
     const next = hunks[index];
     if (next === undefined || revision === undefined) return;
-    onHunk(chooseHunk(hunks, revision, index));
+    setChosen(undefined);
+    onHunk({ revision, index });
     reveal(next.range);
   };
-  const revealFollowed = useEffectEvent(reveal);
+  const revealNext = useEffectEvent(reveal);
+  const next = hunk?.written ? selected : null;
   useEffect(() => {
-    if (
-      hunk === null ||
-      hunk.writing ||
-      revision === undefined ||
-      (hunk.revision === revision && hunk.text !== undefined)
-    )
-      return;
-    onHunk(current === null ? null : chooseHunk(hunks, revision, current));
-    if (selected !== null) revealFollowed(selected);
-  }, [hunk, revision, current, hunks, selected, onHunk]);
+    if (next !== null) revealNext(next);
+  }, [next]);
   const selectLines = (range: SelectedLineRange | null) => {
     setChosen({ revision, range });
     onHunk(null);
@@ -144,24 +129,17 @@ export default function ChangeDiffViewer({
     ids: readonly string[],
   ) => {
     if (diff === null) return;
-    const acting = current === null ? null : hunk;
-    if (acting !== null) onHunk({ ...acting, writing: true });
     const written = await act(lineAction, section, {
       _tag: "Lines",
       path: diff.path,
       revision: diff.revision,
       lines: ids,
     });
-    if (acting === null) return;
-    onHunk(
-      written === undefined
-        ? acting
-        : written.diff && {
-            revision: written.diff.revision,
-            index: acting.index,
-          },
-      true,
-    );
+    if (hunk !== null && current !== null && written?.diff)
+      onHunk(
+        { revision: written.diff.revision, index: current, written: true },
+        hunk,
+      );
   };
   const empty = changes !== undefined && file === undefined;
   return (
@@ -314,51 +292,6 @@ function hunkRows(hunk: Pick<Hunk, "hunkContent">) {
           id: "",
         })),
   );
-}
-
-function hunkText(
-  metadata: Pick<FileDiffMetadata, "additionLines" | "deletionLines">,
-  hunk: Pick<Hunk, "hunkContent">,
-) {
-  return hunkRows(hunk)
-    .map(({ old, next, id }) =>
-      next === 0
-        ? `-${metadata.deletionLines[old - 1]}`
-        : `${id === "" ? " " : "+"}${metadata.additionLines[next - 1]}`,
-    )
-    .join("");
-}
-
-type HunkTexts = readonly { readonly text: string }[];
-
-function chooseHunk(
-  hunks: HunkTexts,
-  revision: string,
-  index: number,
-): HunkChoice {
-  const text = hunks[index]?.text;
-  return {
-    revision,
-    index,
-    text: onlyHunk(hunks, text) === null ? null : (text ?? null),
-  };
-}
-
-function locateHunk(
-  hunks: HunkTexts,
-  revision: string,
-  { revision: chosenIn, index, text }: HunkChoice,
-) {
-  if (chosenIn !== revision) return onlyHunk(hunks, text);
-  return hunks.length === 0 ? null : Math.min(index, hunks.length - 1);
-}
-
-function onlyHunk(hunks: HunkTexts, text: string | null | undefined) {
-  const index = hunks.findIndex((hunk) => hunk.text === text);
-  return index >= 0 &&
-    hunks.findLastIndex((hunk) => hunk.text === text) === index
-    ? index
-    : null;
 }
 
 export function hunkLines(hunk: Pick<Hunk, "hunkContent">) {

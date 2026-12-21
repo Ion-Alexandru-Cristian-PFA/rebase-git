@@ -143,9 +143,9 @@ export function WorkingChanges({
                   act={view.act}
                   ignoreRule={ignoreRule}
                   hunk={hunk?.file === file ? hunk : null}
-                  onHunk={(next, afterWrite) =>
+                  onHunk={(next, instead) =>
                     setHunk((chosen) =>
-                      afterWrite && !chosen?.writing
+                      instead !== undefined && chosen !== instead
                         ? chosen
                         : next && { ...next, file },
                     )

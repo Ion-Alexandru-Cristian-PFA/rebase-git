@@ -815,17 +815,10 @@ describe("working changes", () => {
       .toBeEnabled();
     expect(shown?.isConnected).toBe(true);
   });
-  it("follows the selected hunk when an outside edit adds one above it", async () => {
-    const added = lines.replace("b\n", "B\n");
+  it("deselects a hunk when an outside edit changes the file", async () => {
+    const chosen = lines.replace("k\n", "K\n");
     const f = await fixture([], {
-      diffs: {
-        [path]: hunksDiff(
-          "chosen",
-          lines,
-          lines.replace("k\n", "K\n"),
-          lastHunk,
-        ),
-      },
+      diffs: { [path]: hunksDiff("chosen", lines, chosen, lastHunk) },
     });
     await page.getByRole("button", { name: "Next hunk" }).click();
     await expect.element(page.getByText("1/1", { exact: true })).toBeVisible();
@@ -834,52 +827,17 @@ describe("working changes", () => {
       hunksDiff(
         "both",
         lines,
-        added.replace("k\n", "K\n"),
+        chosen.replace("b\n", "B\n"),
         firstHunk,
         lastHunk,
       ),
     );
     f.emitChange();
-    await expect.element(page.getByText("2/2", { exact: true })).toBeVisible();
-    f.editOutside(hunksDiff("added", lines, added, firstHunk));
-    f.emitChange();
 
-    await expect.element(page.getByText("–/1", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("–/2", { exact: true })).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Discard hunk" }))
       .not.toBeInTheDocument();
-  });
-  it("deselects a hunk that an outside edit leaves with another of the same text", async () => {
-    const block = "a\nb\nc\nd\n";
-    const gap = "1\n2\n3\n4\n5\n";
-    const before = `${block}${gap}${block}`;
-    const edited = block.replace("b\n", "B\n");
-    const hunkAt = (line: number) =>
-      `@@ -${line},4 +${line},4 @@\n a\n-b\n+B\n c\n d\n`;
-    const second = hunksDiff(
-      "second",
-      before,
-      `${block}${gap}${edited}`,
-      hunkAt(10),
-    );
-    const f = await fixture([], {
-      diffs: {
-        [path]: hunksDiff(
-          "both",
-          before,
-          `${edited}${gap}${edited}`,
-          hunkAt(1),
-          hunkAt(10),
-        ),
-      },
-    });
-    await page.getByRole("button", { name: "Next hunk" }).click();
-    await expect.element(page.getByText("1/2", { exact: true })).toBeVisible();
-
-    f.editOutside(second);
-    f.emitChange();
-
-    await expect.element(page.getByText("–/1", { exact: true })).toBeVisible();
   });
   it("deselects a hunk that is gone after its write was rejected", async () => {
     const both = lines.replace("b\n", "B\n").replace("k\n", "K\n");
