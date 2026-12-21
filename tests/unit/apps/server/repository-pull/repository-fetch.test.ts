@@ -54,14 +54,52 @@ describe("repository fetch", () => {
       return output();
     });
 
-    const first = fetch.fetch(repositoryId);
-    const second = fetch.fetch(linkedId);
+    const first = fetch.fetch(repositoryId, "main");
+    const second = fetch.fetch(linkedId, "main");
     await vi.advanceTimersByTimeAsync(0);
     expect(git.fetch).toHaveBeenCalledOnce();
     finish.resolve();
 
     expect(await first).toMatchObject({ fetching: false });
     expect(await second).toMatchObject({ fetching: false });
+  });
+
+  it("fetches every remote a checked-out branch tracks and keeps their failures apart", async () => {
+    const { fetch, git } = withFetch({
+      branches: [
+        ["refs/heads/main", "*", "/repo", "origin"],
+        ["refs/heads/fix", " ", "/linked", "upstream"],
+        ["refs/heads/old", " ", "", "fork"],
+      ],
+    });
+    git.fetch.mockImplementation(async ({ arguments: [, , remote] }) => {
+      if (remote === "upstream") throw gitFailed("Timeout");
+      return output();
+    });
+    const fetched = () =>
+      git.fetch.mock.calls.map(
+        ([
+          {
+            arguments: [, , remote],
+          },
+        ]) => remote,
+      );
+
+    await fetch.status(repositoryId);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetched()).toEqual([undefined, "upstream"]);
+
+    git.fetch.mockClear();
+    await fetch.fetch(repositoryId, "main");
+    await fetch.fetch(repositoryId, "old");
+    await expect(fetch.fetch(repositoryId, "fix")).rejects.toMatchObject({
+      reason: "Timeout",
+    });
+    expect(fetched()).toEqual([undefined, "fork", "upstream"]);
+    expect(await fetch.status(repositoryId)).toMatchObject({
+      fetching: false,
+      failure: { reason: "Timeout" },
+    });
   });
 
   it("reports failed fetches, including runner defects, and recovers", async () => {
@@ -72,18 +110,20 @@ describe("repository fetch", () => {
       .mockRejectedValueOnce(new Error("defect"))
       .mockRejectedValueOnce(gitFailed("Timeout"));
 
-    await expect(fetch.fetch(repositoryId)).rejects.toEqual({
+    await expect(fetch.fetch(repositoryId, "main")).rejects.toEqual({
       _tag: "FetchFailed",
       reason: "Failed",
     });
-    await expect(fetch.fetch(repositoryId)).rejects.toEqual({
+    await expect(fetch.fetch(repositoryId, "main")).rejects.toEqual({
       _tag: "FetchFailed",
       reason: "Timeout",
     });
     expect(await fetch.status(repositoryId)).toMatchObject({
       failure: { _tag: "FetchFailed", reason: "Timeout" },
     });
-    expect(await fetch.fetch(repositoryId)).not.toHaveProperty("failure");
+    expect(await fetch.fetch(repositoryId, "main")).not.toHaveProperty(
+      "failure",
+    );
     expect(changed).toHaveBeenCalledWith(
       expect.any(Number),
       [repositoryId],
@@ -98,12 +138,12 @@ describe("repository fetch", () => {
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce([]);
 
-    await fetch.fetch(repositoryId);
-    await fetch.fetch(repositoryId);
+    await fetch.fetch(repositoryId, "main");
+    await fetch.fetch(repositoryId, "main");
     expect((await fetch.status(repositoryId)).skippedWorktrees).toEqual([
       "/linked",
     ]);
-    await fetch.fetch(repositoryId);
+    await fetch.fetch(repositoryId, "main");
     expect((await fetch.status(repositoryId)).skippedWorktrees).toBeUndefined();
   });
 
@@ -129,7 +169,10 @@ function output(stdout = "") {
   return { exitCode: 0, stdout, stderr: "" };
 }
 
-function withFetch(options: { readonly setting?: string }) {
+function withFetch(options: {
+  readonly setting?: string;
+  readonly branches?: readonly (readonly string[])[];
+}) {
   const git = {
     fetch: vi.fn<GitCommandRunner["run"]>(async () => output()),
     configured: [] as string[],
@@ -138,6 +181,10 @@ function withFetch(options: { readonly setting?: string }) {
     stream: async function* () {},
     run: async (command) => {
       if (command.arguments[0] === "fetch") return git.fetch(command);
+      if (command.arguments[0] === "for-each-ref")
+        return output(
+          options.branches?.map((fields) => fields.join("\0")).join("\n"),
+        );
       const [, , key, value] = command.arguments;
       if (key === "rebase.autoFetchIntervalSeconds" && value !== undefined)
         git.configured.push(value);

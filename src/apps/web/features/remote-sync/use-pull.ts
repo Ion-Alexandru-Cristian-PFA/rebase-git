@@ -45,10 +45,10 @@ function useFetch() {
     progress: ({ percent }) => statusToast.advance("pull", percent),
   });
   const { run } = command;
-  const execute = () =>
+  const execute = (branch: string) =>
     repositoryId === undefined
       ? Promise.resolve(false)
-      : run({ repositoryId }).then((result) => {
+      : run({ repositoryId, branch }).then((result) => {
           errorToast.failure("fetch", result, {
             FetchFailed: ({ reason }) => fetchProblems[reason],
           });
@@ -73,8 +73,8 @@ export function usePull() {
   const stashes = useStashCommands();
   const title = useRef("Pulling");
   const command = useCommand(RepositoryPullApi.pull, {
-    before: async ({ strategy }) => {
-      const fetched = await fetch.execute();
+    before: async ({ branch, strategy }) => {
+      const fetched = await fetch.execute(branch);
       title.current =
         strategy === undefined ? "Pulling" : integrationSteps[strategy.kind];
       if (fetched) statusToast.progress("pull", title.current, { percent: 0 });

@@ -53,6 +53,21 @@ it("stops Git and everything it started when the deadline passes", async () => {
   ).rejects.toMatchObject({ reason: "Timeout" });
 });
 
+it("keeps a run alive past its deadline while it reports progress", async () => {
+  const output = await git.run({
+    arguments: [
+      "-c",
+      'alias.report=!node -e "let n = 0; const t = setInterval(() => { console.error(n); if (++n === 15) clearInterval(t) }, 200)"',
+      "report",
+    ],
+    directory,
+    timeoutMilliseconds: 2_000,
+    timeoutRestartsOnProgress: true,
+  });
+
+  expect(output.exitCode).toBe(0);
+});
+
 it("reports a run stopped from Diagnostics", async () => {
   let stop = () => {};
   await expect(

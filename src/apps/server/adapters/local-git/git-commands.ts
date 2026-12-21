@@ -19,6 +19,7 @@ export interface GitCommand {
   readonly outputEncoding?: "utf8" | "latin1";
   readonly maxOutputBytes?: number;
   readonly timeoutMilliseconds?: number;
+  readonly timeoutRestartsOnProgress?: boolean;
   readonly progress?: (output: string) => void;
   readonly progressStream?: "stdout" | "stderr";
   readonly onSpawn?: (pid: number, stop: () => void) => void;
@@ -295,6 +296,8 @@ function startGit(command: GitStreamCommand, outputLimit?: number) {
     () => stop("Timeout"),
     command.timeoutMilliseconds ?? defaultTimeoutMilliseconds,
   );
+  if (command.timeoutRestartsOnProgress)
+    child.stderr.on("data", () => deadline.refresh());
   const errorOutput = collectOutput(
     child.stderr,
     outputLimit ?? defaultMaximumOutputBytes,

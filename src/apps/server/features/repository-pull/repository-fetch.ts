@@ -15,10 +15,13 @@ import {
 } from "#server/adapters/local-git/git-commands.ts";
 import type { CommandProgress } from "#server/features/command-progress/command-progress.ts";
 import { defaultPruneArguments } from "#server/features/repository-pull/fetch-prune.ts";
+import { parseForEachRef } from "#server/features/repository-refs/git/parse-for-each-ref.ts";
 import type { RepositoryAccess } from "#server/repository/repository-access.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
 
 const defaultIntervalSeconds = 300;
+const silentFetchMilliseconds = 120_000;
+const defaultRemote = "";
 const maximumFetchedRepositories = 32;
 const settingKey = "rebase.autoFetchIntervalSeconds";
 
@@ -27,9 +30,11 @@ interface FetchedRepository {
   readonly repositoryIds: Set<string>;
   readonly stopped: AbortController;
   setting: RepositoryFetchSetting;
-  failure?: FetchFailed;
+  readonly failures: Map<string, FetchFailed>;
+  readonly waiting: Set<string>;
+  readonly fetching: Map<string, Promise<FetchFailed | undefined>>;
+  settles?: boolean;
   skippedWorktrees?: readonly string[];
-  fetching?: Promise<FetchFailed | undefined> | undefined;
   timer?: NodeJS.Timeout | undefined;
 }
 
@@ -59,19 +64,23 @@ export function acquireRepositoryFetch({
   const repositories = new Map<string, FetchedRepository>();
   let closed = false;
 
-  const status = (repository: FetchedRepository): RepositoryFetchStatus => ({
-    fetching: repository.fetching !== undefined,
-    defaultIntervalSeconds,
-    setting: repository.setting,
-    ...(repository.skippedWorktrees === undefined
-      ? {}
-      : { skippedWorktrees: repository.skippedWorktrees }),
-    ...(repository.failure === undefined
-      ? {}
-      : { failure: repository.failure }),
-  });
+  const status = (repository: FetchedRepository): RepositoryFetchStatus => {
+    const [failure] = repository.failures.values();
+    return {
+      fetching: !idle(repository),
+      defaultIntervalSeconds,
+      setting: repository.setting,
+      ...(repository.skippedWorktrees === undefined
+        ? {}
+        : { skippedWorktrees: repository.skippedWorktrees }),
+      ...(failure === undefined ? {} : { failure }),
+    };
+  };
   const publish = (repository: FetchedRepository) =>
     events.publishChanged([...repository.repositoryIds], "Fetch");
+
+  const idle = ({ waiting, fetching }: FetchedRepository) =>
+    waiting.size === 0 && fetching.size === 0;
 
   const schedule = (repository: FetchedRepository) => {
     clearTimeout(repository.timer);
@@ -79,7 +88,7 @@ export function acquireRepositoryFetch({
     if (
       closed ||
       repository.stopped.signal.aborted ||
-      repository.fetching !== undefined ||
+      !idle(repository) ||
       repository.setting._tag === "Disabled"
     )
       return;
@@ -87,16 +96,13 @@ export function acquireRepositoryFetch({
       repository.setting._tag === "Interval"
         ? repository.setting.seconds
         : defaultIntervalSeconds;
-    repository.timer = setTimeout(() => void tick(repository), seconds * 1_000);
+    repository.timer = setTimeout(() => tick(repository), seconds * 1_000);
   };
 
-  const tick = (repository: FetchedRepository) =>
-    withLock(async () => {
-      repository.timer = undefined;
-      if (repository.stopped.signal.aborted) return;
-      if (events.listening()) begin(repository);
-      else schedule(repository);
-    });
+  const tick = (repository: FetchedRepository) => {
+    if (events.listening()) fetchCheckedOut(repository);
+    else schedule(repository);
+  };
 
   const settle = async (repository: FetchedRepository) => {
     const skipped = await afterFetch(repository.path, [
@@ -110,8 +116,25 @@ export function acquireRepositoryFetch({
     publish(repository);
   };
 
-  const begin = (repository: FetchedRepository) => {
-    if (repository.fetching !== undefined) return repository.fetching;
+  const fetchCheckedOut = (repository: FetchedRepository) => {
+    const { failures, path, stopped, waiting } = repository;
+    const run = async () => {
+      const { checkedOut } = await readTrackedRemotes(git, path, {
+        signal: stopped.signal,
+      });
+      for (const remote of failures.keys())
+        if (!checkedOut.has(remote)) failures.delete(remote);
+      for (const remote of checkedOut) waiting.add(remote);
+      for (const remote of checkedOut)
+        if (waiting.has(remote)) await begin(repository, remote);
+    };
+    run().catch(() => undefined);
+  };
+
+  const begin = (repository: FetchedRepository, remote: string) => {
+    const running = repository.fetching.get(remote);
+    repository.waiting.delete(remote);
+    if (running !== undefined) return running;
     clearTimeout(repository.timer);
     repository.timer = undefined;
     const signal = repository.stopped.signal;
@@ -126,6 +149,7 @@ export function acquireRepositoryFetch({
           git,
           coordination,
           repository.path,
+          remote,
           progress.reporter(
             repository.repositoryIds,
             RepositoryPullApi.fetch._tag,
@@ -133,19 +157,23 @@ export function acquireRepositoryFetch({
           signal,
         ).then((failure) =>
           withLock(async () => {
-            repository.fetching = undefined;
-            if (failure === undefined) delete repository.failure;
-            else repository.failure = failure;
+            repository.fetching.delete(remote);
+            if (failure === undefined) {
+              repository.failures.delete(remote);
+              repository.settles = true;
+            } else repository.failures.set(remote, failure);
             publish(repository);
             schedule(repository);
-            if (failure === undefined && !signal.aborted)
+            if (repository.settles && idle(repository) && !signal.aborted) {
+              repository.settles = false;
               void settle(repository).catch(() => undefined);
+            }
             return failure;
           }),
         ),
     );
     fetching.catch(() => undefined);
-    repository.fetching = fetching;
+    repository.fetching.set(remote, fetching);
     publish(repository);
     return fetching;
   };
@@ -163,13 +191,16 @@ export function acquireRepositoryFetch({
       }
       const repository: FetchedRepository = {
         path: entry.path,
+        failures: new Map(),
+        waiting: new Set(),
+        fetching: new Map(),
         repositoryIds: new Set([repositoryId]),
         stopped: new AbortController(),
         setting: await readFetchSetting(git, entry.path),
       };
       repositories.set(key, repository);
       evictOldest();
-      if (repository.setting._tag !== "Disabled") begin(repository);
+      if (repository.setting._tag !== "Disabled") fetchCheckedOut(repository);
       return repository;
     });
 
@@ -190,10 +221,11 @@ export function acquireRepositoryFetch({
   return {
     status: async (repositoryId: string) =>
       status(await register(repositoryId)),
-    fetch: async (repositoryId: string) => {
+    fetch: async (repositoryId: string, branch: string) => {
       const repository = await register(repositoryId);
+      const { remoteOf } = await readTrackedRemotes(git, repository.path);
       const { fetching } = await withLock(async () => ({
-        fetching: begin(repository),
+        fetching: begin(repository, remoteOf(branch)),
       }));
       const failure = await fetching;
       if (failure !== undefined) throw failure;
@@ -234,10 +266,57 @@ function createLock() {
   };
 }
 
+async function readTrackedRemotes(
+  git: GitCommandRunner,
+  path: string,
+  options: { readonly signal?: AbortSignal } = {},
+) {
+  const output = await runRepositoryGit(
+    git,
+    path,
+    [
+      "for-each-ref",
+      "--format=%(refname)%00%(HEAD)%00%(worktreepath)%00%(upstream:remotename)",
+      "refs/heads",
+    ],
+    options,
+  ).catch((error: unknown) => {
+    if (isGitFailed(error)) return "";
+    throw error;
+  });
+  const branches = parseForEachRef(output).flatMap(
+    ([ref = "", head, worktreePath, remote = ""]) =>
+      remote === "" || remote === "."
+        ? []
+        : [
+            {
+              ref,
+              head: head === "*",
+              checkedOut: worktreePath !== "",
+              remote,
+            },
+          ],
+  );
+  const current = branches.find(({ head }) => head)?.remote ?? "origin";
+  const keyOf = (remote: string | undefined) =>
+    remote === undefined || remote === current ? defaultRemote : remote;
+  return {
+    checkedOut: new Set([
+      defaultRemote,
+      ...branches.flatMap(({ checkedOut, remote }) =>
+        checkedOut ? [keyOf(remote)] : [],
+      ),
+    ]),
+    remoteOf: (branch: string) =>
+      keyOf(branches.find(({ ref }) => ref === `refs/heads/${branch}`)?.remote),
+  };
+}
+
 async function runFetch(
   git: GitCommandRunner,
   coordination: RepositoryCoordination,
   path: string,
+  remote: string,
   report: (output: string) => void,
   signal: AbortSignal,
 ): Promise<FetchFailed | undefined> {
@@ -250,12 +329,22 @@ async function runFetch(
         duringOperation: "proceed",
       },
       async () =>
-        runRepositoryGit(git, path, ["fetch", "--progress"], {
-          globalArguments: await defaultPruneArguments(git, path),
-          timeoutMilliseconds: 120_000,
-          progress: report,
-          signal,
-        }),
+        runRepositoryGit(
+          git,
+          path,
+          [
+            "fetch",
+            "--progress",
+            ...(remote === defaultRemote ? [] : [remote]),
+          ],
+          {
+            globalArguments: await defaultPruneArguments(git, path),
+            timeoutMilliseconds: silentFetchMilliseconds,
+            timeoutRestartsOnProgress: true,
+            progress: report,
+            signal,
+          },
+        ),
     );
     return undefined;
   } catch (error) {
