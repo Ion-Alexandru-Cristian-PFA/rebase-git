@@ -1,8 +1,22 @@
+import type { KeyboardEvent } from "react";
 import {
   type BranchesSidebarRow,
   type BranchesSidebarExpandableRow as ExpandableRow,
   stepRow,
 } from "#web/features/branches-sidebar/branches-sidebar-state.ts";
+
+export function isTreeKey(event: KeyboardEvent<HTMLElement>) {
+  const { currentTarget: tree, target } = event;
+  if (target === tree) return true;
+  if (
+    !(target instanceof HTMLElement) ||
+    !tree.contains(target) ||
+    target.tabIndex >= 0
+  )
+    return false;
+  const presses = event.key === "Enter" || event.key === " ";
+  return !presses || !target.matches("button:not([role=treeitem])");
+}
 
 export function treeKeyAction(
   key: string,

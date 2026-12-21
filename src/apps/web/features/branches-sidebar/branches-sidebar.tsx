@@ -29,7 +29,10 @@ import {
   branchCardTriggerId,
   createBranchCardHandle,
 } from "#web/features/branches-sidebar/branch-card.tsx";
-import { treeKeyAction } from "#web/features/branches-sidebar/branches-sidebar-keyboard.ts";
+import {
+  isTreeKey,
+  treeKeyAction,
+} from "#web/features/branches-sidebar/branches-sidebar-keyboard.ts";
 import {
   RefRow,
   rowElementId,
@@ -196,6 +199,10 @@ export function BranchesSidebar({
       stashes,
       view,
     ],
+  );
+  const rows = useMemo(
+    () => rowsMatching(filterQuery),
+    [filterQuery, rowsMatching],
   );
   const focusTree = () => treeRef.current?.focus();
   const reveal = (kind: RefKind, name: string, settled?: boolean) => {

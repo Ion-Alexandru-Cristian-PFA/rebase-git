@@ -8,6 +8,8 @@ import {
   RepositoryRefsApi,
   type RepositoryRefTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
+import { RepositoryTagsApi } from "#contracts/repository-refs/repository-tags.contract.ts";
+import { SignatureVerificationApi } from "#contracts/signature-verification/signature-verification.contract.ts";
 import { BranchesSidebarFixture } from "#tests-support/branches-sidebar-fixture.tsx";
 import {
   type FakeRoute,
@@ -27,6 +29,7 @@ import {
   repositoryScope,
   topicPath,
   upstream,
+  verifiedSignature,
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import { historyRefKey } from "#web/features/commit-graph/scope/history-scope.ts";
@@ -380,6 +383,34 @@ describe("branches sidebar", () => {
       .toBeVisible();
   });
 
+  it("leaves the keys of a control inside the tree to that control", async () => {
+    const current = refs();
+    const { checkouts, onToggleHistoryRef, screen } = await renderSidebar({
+      refs: { ...current, tags: [{ name: "v1.0.0", object: commitId }] },
+      routes: signedTag(),
+    });
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    await tree.getByRole("treeitem", { name: "Tags (1)" }).click();
+    await tree.getByRole("treeitem", { name: "v1.0.0" }).click();
+    const signature = screen.getByRole("button", {
+      name: "Signature: Verified",
+    });
+    await expect.element(signature).toBeVisible();
+    signature.element().focus();
+
+    await userEvent.keyboard(" ");
+    await expect.element(screen.getByText("Signed by Ana Pop.")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect
+      .element(screen.getByText("Signed by Ana Pop."))
+      .not.toBeInTheDocument();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByText("Signed by Ana Pop.")).toBeVisible();
+
+    expect(onToggleHistoryRef).not.toHaveBeenCalled();
+    expect(checkouts).not.toHaveBeenCalled();
+  });
+
   it("renders idle, loading, fetch error, and retry states", async () => {
     const reads: PromiseWithResolvers<RepositoryRefs>[] = [];
     const requests = fakeRequests(
@@ -483,6 +514,20 @@ describe("branches sidebar", () => {
     expect(checkouts).toHaveBeenCalledTimes(2);
   });
 });
+
+function signedTag() {
+  return [
+    respond(RepositoryTagsApi.annotation, async ({ name }) => ({
+      name,
+      object: commitId,
+      target: commitId,
+      tagger: { name: "Ana Pop", date: "2026-09-25T17:40:00+03:00" },
+      message: "Release 1.0",
+      signed: true,
+    })),
+    respond(SignatureVerificationApi.verify, async () => verifiedSignature()),
+  ];
+}
 
 function pullRequests() {
   const pulled = vi.fn<(branch: string) => void>();
