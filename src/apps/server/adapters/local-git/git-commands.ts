@@ -1,8 +1,10 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { lstat } from "node:fs/promises";
+import type { Socket } from "node:net";
 import { join } from "node:path";
 import { pipeline, type Readable, type Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
+import { setImmediate } from "node:timers/promises";
 import { environmentWithoutRepository } from "#server/adapters/local-git/git-environment.ts";
 
 export interface GitCommand {
@@ -241,19 +243,22 @@ async function* streamLocalGitCommand(command: GitStreamCommand) {
   command.signal?.throwIfAborted();
   const git = startGit(command);
   try {
+    const decoder = new StringDecoder("utf8");
     try {
-      const decoder = new StringDecoder("utf8");
       for await (const chunk of git.child.stdout as AsyncIterable<Buffer>) {
         const text = decoder.write(chunk);
         if (text !== "") yield text;
+        void git.closeDrainedOutput();
       }
-      const rest = decoder.end();
-      if (rest !== "") yield rest;
     } catch {
-      git.stop("Failed");
-      await git.exit;
-      throw gitFailed("Failed");
+      if (!git.drained()) {
+        git.stop("Failed");
+        await git.exit;
+        throw gitFailed("Failed");
+      }
     }
+    const rest = decoder.end();
+    if (rest !== "") yield rest;
     const exitCode = await git.exit;
     if (exitCode !== 0) throw rejectedByGit(exitCode, git.stderr());
   } finally {
@@ -296,6 +301,20 @@ function startGit(command: GitStreamCommand, outputLimit?: number) {
       if (outputLimit !== undefined) stop("OutputTooLarge");
     },
   );
+  let drained = false;
+  const closeDrainedOutput = async () => {
+    if (!exited(child)) return;
+    let received: number;
+    do {
+      received = receivedBytes(child);
+      await setImmediate();
+      await setImmediate();
+      if (!running(child) || child.stdout.readableLength > 0) return;
+    } while (received !== receivedBytes(child));
+    drained = true;
+    closeOutput(child);
+  };
+  child.once("exit", () => void closeDrainedOutput());
   const exit = new Promise<number>((resolve, reject) => {
     child.once("error", (cause: NodeJS.ErrnoException) =>
       reject(gitFailed(cause.code === "ENOENT" ? "GitUnavailable" : "Failed")),
@@ -318,6 +337,8 @@ function startGit(command: GitStreamCommand, outputLimit?: number) {
     command.onSpawn?.(child.pid, () => stop("Stopped"));
   return {
     child,
+    closeDrainedOutput,
+    drained: () => drained,
     exit,
     stop,
     stderr: () => Buffer.concat(errorOutput).toString("utf8"),
@@ -362,25 +383,33 @@ function running(child: ChildProcess) {
   return child.stdout?.closed !== true || child.stderr?.closed !== true;
 }
 
+function receivedBytes(child: ChildProcess) {
+  return [child.stdout, child.stderr].reduce(
+    (total, output) => total + (output as Socket).bytesRead,
+    0,
+  );
+}
+
+function exited(child: ChildProcess) {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
 function killGit(child: ChildProcess) {
-  if (process.platform === "win32" && child.pid !== undefined) {
-    closeOutputOnExit(child);
+  if (exited(child)) closeOutput(child);
+  else child.once("exit", () => closeOutput(child));
+  if (process.platform === "win32" && child.pid !== undefined)
     execFile(
       "taskkill",
       ["/pid", String(child.pid), "/T", "/F"],
       { windowsHide: true },
       () => undefined,
     );
-  } else signalGit(child);
+  else signalGit(child);
 }
 
-function closeOutputOnExit(child: ChildProcess) {
-  const close = () => {
-    child.stdout?.destroy();
-    child.stderr?.destroy();
-  };
-  if (child.exitCode !== null || child.signalCode !== null) close();
-  else child.once("exit", close);
+function closeOutput(child: ChildProcess) {
+  child.stdout?.destroy();
+  child.stderr?.destroy();
 }
 
 function signalGit(child: ChildProcess) {
