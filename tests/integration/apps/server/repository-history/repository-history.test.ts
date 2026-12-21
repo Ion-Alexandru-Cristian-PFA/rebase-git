@@ -86,6 +86,55 @@ describe("repository history synchronization", () => {
     });
   });
 
+  it("loads history when the repository has more refs than one response can hold", async () => {
+    const history = await openHistory();
+    const path = join(history.home, "many refs");
+    await importLinearHistory(path, "sha1", 2);
+    const head = await git(path, "rev-parse", "HEAD");
+    const older = await git(path, "rev-parse", "HEAD~1");
+    const names = Array.from(
+      { length: 41_000 },
+      (_, index) => `origin/topic-${String(index).padStart(5, "0")}`,
+    );
+    await writeFile(
+      join(path, ".git", "packed-refs"),
+      [
+        "# pack-refs with: peeled fully-peeled sorted ",
+        ...names.map((name) => `${older} refs/remotes/${name}`),
+        `${older} refs/tags/v1`,
+        "",
+      ].join("\n"),
+    );
+
+    const { tips, commits } = await history.synchronize(path);
+
+    const named = (type: string) =>
+      tips.refTargets.filter((ref) => ref.type === type).map((ref) => ref.name);
+    expect(named("branch")).toEqual(["main"]);
+    expect(named("tag")).toEqual(["v1"]);
+    expect(named("remote-branch")).toEqual(names.slice(0, 20_000));
+    expect(commits.map(({ oid }) => oid)).toEqual([head, older]);
+  });
+
+  it("loads history when the repository has hundreds of stashes", async () => {
+    const history = await openHistory();
+    const path = join(history.home, "many stashes");
+    await importLinearHistory(path, "sha1", 2);
+    const stash = await git(path, "rev-parse", "HEAD~1");
+    await mkdir(join(path, ".git", "logs", "refs"), { recursive: true });
+    await writeFile(join(path, ".git", "refs", "stash"), `${stash}\n`);
+    await writeFile(
+      join(path, ".git", "logs", "refs", "stash"),
+      `${stash} ${stash} Rebase test <rebase@example.test> 1700000000 +0000\tsaved\n`.repeat(
+        500,
+      ),
+    );
+
+    await expect(history.synchronize(path)).resolves.toMatchObject({
+      tips: { rootOids: expect.arrayContaining([stash]) },
+    });
+  });
+
   it("answers a repository without commits with no tips instead of an error", async () => {
     const history = await openHistory();
     const path = join(history.home, "empty");

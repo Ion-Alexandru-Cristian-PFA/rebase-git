@@ -22,8 +22,27 @@ import {
   readWorktrees,
 } from "#server/repository/repository-access.ts";
 
-const readTimeoutMilliseconds = 15_000;
 const maximumRefsOutputBytes = 16 * 1_048_576;
+
+interface RefNamespace {
+  readonly limit: number;
+  readonly patterns: readonly string[];
+  readonly sort: readonly string[];
+}
+
+export const shownRefs = {
+  branches: {
+    limit: 10_000,
+    patterns: ["refs/heads"],
+    sort: ["-committerdate"],
+  },
+  remoteBranches: {
+    limit: 20_000,
+    patterns: ["refs/remotes"],
+    sort: ["refname", "-symref"],
+  },
+  tags: { limit: 10_000, patterns: ["refs/tags"], sort: ["-creatordate"] },
+} satisfies Record<string, RefNamespace>;
 
 export async function readRepositoryRefs(
   git: GitCommandRunner,
@@ -34,24 +53,9 @@ export async function readRepositoryRefs(
   },
 ): Promise<RepositoryRefs> {
   const [branches, remoteRefs, tags, worktrees, config] = await Promise.all([
-    listRefs(git, repository.path, {
-      format: localBranchFormat,
-      limit: 10_000,
-      pattern: "refs/heads",
-      sort: ["-committerdate"],
-    }),
-    listRefs(git, repository.path, {
-      format: remoteRefFormat,
-      limit: 20_000,
-      pattern: "refs/remotes",
-      sort: ["refname", "-symref"],
-    }),
-    listRefs(git, repository.path, {
-      format: tagFormat,
-      limit: 10_000,
-      pattern: "refs/tags",
-      sort: ["-creatordate"],
-    }),
+    listRefs(git, repository.path, localBranchFormat, shownRefs.branches),
+    listRefs(git, repository.path, remoteRefFormat, shownRefs.remoteBranches),
+    listRefs(git, repository.path, tagFormat, shownRefs.tags),
     readWorktrees(git, repository.path),
     readRefsConfig(git, repository.path),
   ]);
@@ -81,15 +85,11 @@ export async function readRepositoryRefs(
   };
 }
 
-async function listRefs(
+export async function listRefs(
   git: GitCommandRunner,
   directory: string,
-  namespace: {
-    readonly format: string;
-    readonly limit: number;
-    readonly pattern: string;
-    readonly sort: readonly string[];
-  },
+  format: string,
+  { limit, patterns, sort }: RefNamespace,
 ) {
   const fields = parseForEachRef(
     await runRepositoryGit(
@@ -97,21 +97,15 @@ async function listRefs(
       directory,
       [
         "for-each-ref",
-        `--format=${namespace.format}`,
-        ...namespace.sort.map((key) => `--sort=${key}`),
-        `--count=${namespace.limit + 1}`,
-        namespace.pattern,
+        `--format=${format}`,
+        ...sort.map((key) => `--sort=${key}`),
+        `--count=${limit + 1}`,
+        ...patterns,
       ],
-      {
-        maxOutputBytes: maximumRefsOutputBytes,
-        timeoutMilliseconds: readTimeoutMilliseconds,
-      },
+      { maxOutputBytes: maximumRefsOutputBytes },
     ),
   );
-  return {
-    fields: fields.slice(0, namespace.limit),
-    truncated: fields.length > namespace.limit,
-  };
+  return { fields: fields.slice(0, limit), truncated: fields.length > limit };
 }
 
 function canonicalizeBranchWorktrees(branches: readonly LocalBranch[]) {
