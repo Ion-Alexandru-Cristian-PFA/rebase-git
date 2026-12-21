@@ -19,7 +19,10 @@ import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
 import type { HistoryScopeQuery } from "#web/features/repository-history/history-view.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
-import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
+import {
+  useRepositoryScope,
+  useWorktreeState,
+} from "#web/platform/query/repository-scope.tsx";
 
 interface PendingDrop {
   readonly branch: string;
@@ -38,7 +41,7 @@ export function useRewriteCommits(
   const [plans, setPlans] = useState<
     Partial<Record<Rewrite, RewritePlan | undefined>>
   >({});
-  const [pending, setPending] = useState<PendingDrop>();
+  const [pending, setPending] = useWorktreeState<PendingDrop>();
   const request = useRef(0);
   const changed = useChangedFileCount(plans.drop !== undefined);
   const message = useSquashMessage(plans.squash);

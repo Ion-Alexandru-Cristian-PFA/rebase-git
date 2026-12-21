@@ -22,6 +22,7 @@ import {
   repositoryOperation,
   repositoryRefs,
   repositoryScope,
+  topicPath,
   upstream,
 } from "#tests-support/fixtures.ts";
 import {
@@ -83,6 +84,24 @@ describe("drop and squash commits from the graph", () => {
         stash: false,
       },
     });
+  });
+
+  it("keeps a pending drop with the worktree it was asked for", async () => {
+    const f = await renderDrop();
+    await f.row("Fix typo").click({ button: "right" });
+    await f.screen.getByRole("menuitem", { name: "Drop commit" }).click();
+    const confirmation = f.screen.getByRole("alertdialog", {
+      name: "Drop this commit?",
+    });
+    await expect.element(confirmation).toBeVisible();
+
+    await f.switchWorktree(topicPath);
+    await expect.element(confirmation).not.toBeInTheDocument();
+    await f.switchWorktree(mainPath);
+    await f.screen.getByRole("button", { name: "Drop commit" }).click();
+
+    await expect.poll(() => f.started).toHaveLength(1);
+    expect(f.started[0]?.worktreePath).toBe(mainPath);
   });
 
   it("asks before dropping one commit from the keyboard", async () => {
@@ -193,44 +212,51 @@ async function renderDrop({
 } = {}) {
   const started: StartOperation[] = [];
   const history = fakeRepositoryHistory({ commits });
-  const screen = await render(
-    <RepositoryScopeProvider scope={repositoryScope({ writable })}>
+  const tree = (worktreePath: string) => (
+    <RepositoryScopeProvider
+      scope={repositoryScope({ writable, worktreePath })}
+    >
       <div style={{ height: 420, width: 900 }}>
         <DropGraph history={history} />
       </div>
-    </RepositoryScopeProvider>,
-    {
-      environment: {
-        requests: fakeRequests(
-          respond(RepositoryOperationsApi.read, async () => operation),
-          respond(RepositoryRefsApi.read, async () =>
-            repositoryRefs({
-              branches: [
-                {
-                  name: "topic",
-                  target: typo,
-                  upstream: upstream("origin/topic", { ahead: 2 }),
-                  worktreePath: mainPath,
-                },
-              ],
-              worktrees: [{ head, main: true, path: mainPath }],
-            }),
-          ),
-          respond(RepositoryChangesApi.read, async () => repositoryChanges()),
-          respond(CommitInspectionApi.messages, async ({ oids }) =>
-            commitMessages(oids, messages),
-          ),
-          respond(RepositoryOperationsApi.start, async (input) => {
-            started.push(input);
-            return operationStarted("Rebased");
+    </RepositoryScopeProvider>
+  );
+  const screen = await render(tree(mainPath), {
+    environment: {
+      requests: fakeRequests(
+        respond(RepositoryOperationsApi.read, async () => operation),
+        respond(RepositoryRefsApi.read, async () =>
+          repositoryRefs({
+            branches: [
+              {
+                name: "topic",
+                target: typo,
+                upstream: upstream("origin/topic", { ahead: 2 }),
+                worktreePath: mainPath,
+              },
+            ],
+            worktrees: [
+              { head, main: true, path: mainPath },
+              { head: { commit: typo }, main: false, path: topicPath },
+            ],
           }),
         ),
-      },
+        respond(RepositoryChangesApi.read, async () => repositoryChanges()),
+        respond(CommitInspectionApi.messages, async ({ oids }) =>
+          commitMessages(oids, messages),
+        ),
+        respond(RepositoryOperationsApi.start, async (input) => {
+          started.push(input);
+          return operationStarted("Rebased");
+        }),
+      ),
     },
-  );
+  });
   return {
     screen,
     started,
+    switchWorktree: (worktreePath: string) =>
+      screen.rerender(tree(worktreePath)),
     row: (subject: string) =>
       screen.getByRole("row", {
         name: new RegExp(`^${subject},`),
