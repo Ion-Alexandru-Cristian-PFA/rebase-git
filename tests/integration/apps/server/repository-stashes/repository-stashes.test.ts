@@ -299,6 +299,33 @@ describe("repository stashes", () => {
     );
   });
 
+  it("keeps a stash that receives the edits it already holds", async () => {
+    const worktreePath = await fixture();
+    const date = "2026-01-01T00:00:00Z";
+    const sameSecond: GitCommandRunner = {
+      ...runner,
+      run: (command) =>
+        runner.run({
+          ...command,
+          environment: { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+        }),
+    };
+    await edit(worktreePath, "a.txt", "stashed\n");
+    const { oid } = await save(worktreePath, "unstaged", ["a.txt"], {
+      git: sameSecond,
+    });
+    await edit(worktreePath, "a.txt", "stashed\n");
+
+    await save(worktreePath, "unstaged", ["a.txt"], {
+      into: oid,
+      git: sameSecond,
+    });
+
+    await expect(git(worktreePath, "show", "refs/stash:a.txt")).resolves.toBe(
+      "stashed",
+    );
+  });
+
   it.each([
     { kind: "tracked", path: "a.txt", status: "M a.txt" },
     { kind: "untracked", path: "notes.md", status: "?? notes.md" },

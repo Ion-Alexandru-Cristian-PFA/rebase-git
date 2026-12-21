@@ -114,13 +114,13 @@ async function moveToStash(
       () => true,
       () => false,
     );
-    if (!(error instanceof Error) && untouched)
+    if (!(error instanceof Error) && untouched && oid !== command.into)
       await requireStashIndex(git, directory, oid)
         .then((entry) => dropEntry(git, directory, entry))
         .catch(() => undefined);
     throw error;
   }
-  if (command.into !== null) {
+  if (command.into !== null && command.into !== oid) {
     const previous = await requireStashIndex(git, directory, command.into);
     await dropEntry(git, directory, previous);
   }
