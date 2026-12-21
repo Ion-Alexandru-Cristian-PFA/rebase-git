@@ -45,7 +45,7 @@ export async function planChanges(
   const selection = command.selection;
   const paths =
     selection._tag === "All"
-      ? files.map((file) => file.path)
+      ? files.filter((file) => file.status !== "U").map((file) => file.path)
       : selection._tag === "Files"
         ? [...new Set(selection.paths)]
         : [selection.path];

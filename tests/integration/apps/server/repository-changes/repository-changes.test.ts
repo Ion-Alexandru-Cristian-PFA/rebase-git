@@ -411,6 +411,37 @@ describe("working changes through Git", () => {
       "nested/",
     ]);
   });
+  it("stages everything but the unresolved conflicts", async () => {
+    const f = await fixture();
+    const file = join(f.directory, "file.txt");
+    await f.git("checkout", "-b", "topic");
+    await writeFile(file, "topic\n");
+    await f.git("commit", "-am", "Topic");
+    await f.git("checkout", "-b", "current", "HEAD~1");
+    await writeFile(file, "current\n");
+    await f.git("commit", "-am", "Current");
+    await expect(f.git("merge", "topic")).rejects.toThrow();
+    await writeFile(join(f.directory, "new.txt"), "new\n");
+
+    const { changes } = await f.mutate("stage", "unstaged");
+
+    expect(changes.staged).toContainEqual(
+      expect.objectContaining({ path: "new.txt", status: "A" }),
+    );
+    expect(changes.unstaged).toMatchObject([{ path: "file.txt", status: "U" }]);
+  });
+  it("stages and discards more than a thousand chosen files", async () => {
+    const f = await fixture();
+    const paths = Array.from({ length: 1_100 }, (_, index) => `${index}.txt`);
+    for (const path of paths) await writeFile(join(f.directory, path), "one\n");
+    const selection = { _tag: "Files", paths } as const;
+
+    const { changes } = await f.mutate("stage", "unstaged", selection);
+    await f.mutate("discard", "staged", selection);
+
+    expect(changes.staged).toHaveLength(1_100);
+    expect(await f.read()).toMatchObject({ staged: [], unstaged: [] });
+  });
   it("handles an initial commit and partially staged untracked files", async () => {
     const f = await fixture(false);
     const diff = await f.diff();

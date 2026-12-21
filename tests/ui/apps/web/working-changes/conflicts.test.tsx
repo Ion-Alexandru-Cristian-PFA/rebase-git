@@ -224,7 +224,7 @@ describe("conflicts in the Changes tab", () => {
     await expect.poll(() => f.mutations.length).toBe(1);
     expect(f.mutations[0]).toMatchObject({
       action: "stage",
-      selection: { _tag: "Files", paths: ["src/other.ts"] },
+      selection: { _tag: "All" },
     });
   });
 

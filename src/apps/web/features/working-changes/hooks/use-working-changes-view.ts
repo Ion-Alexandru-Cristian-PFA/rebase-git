@@ -130,10 +130,7 @@ export function useWorkingChangesView({
       revision: current.revision,
       action,
       section,
-      selection:
-        shown.conflicted.length > 0
-          ? listedOnly(current, section, selected)
-          : selected,
+      selection: selected,
     });
     if (result._tag !== "Ok") {
       errorToast.failure(action, result);
@@ -211,16 +208,6 @@ export type WorkingChangesView = ReturnType<typeof useWorkingChangesView>;
 function viewing(selection: SelectedChange | null) {
   const viewed = viewedChange(selection);
   return viewed === null ? {} : { viewed };
-}
-
-function listedOnly(
-  changes: RepositoryChanges,
-  section: ChangeSection,
-  selection: ChangeSelection,
-): ChangeSelection {
-  return selection._tag === "All"
-    ? { _tag: "Files", paths: changes[section].map((file) => file.path) }
-    : selection;
 }
 
 function selectedPaths(
