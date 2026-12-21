@@ -41,7 +41,8 @@ export function useRewriteCommits(
   const [plans, setPlans] = useState<
     Partial<Record<Rewrite, RewritePlan | undefined>>
   >({});
-  const [pending, setPending] = useWorktreeState<PendingDrop>();
+  const [asked, setPending] = useWorktreeState<PendingDrop>();
+  const pending = asked?.branch === head?.branch ? asked : undefined;
   const request = useRef(0);
   const changed = useChangedFileCount(plans.drop !== undefined);
   const message = useSquashMessage(plans.squash);

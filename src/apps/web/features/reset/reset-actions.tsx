@@ -53,8 +53,9 @@ export function useResetActions(): ResetActions {
   const operation = useOperation(scope).data;
   const errorToast = useErrorToast();
   const command = useCommand(RepositoryReflogApi.reset);
-  const [pending, setPending] = useWorktreeState<PendingDiscard>();
+  const [asked, setPending] = useWorktreeState<PendingDiscard>();
   const branch = head?.branch ?? "HEAD";
+  const pending = asked?.branch === branch ? asked : undefined;
 
   const run = async (
     reset: Omit<PendingDiscard, "failure">,

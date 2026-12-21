@@ -19,6 +19,7 @@ import {
   mainPath,
   operationStarted,
   repositoryChanges,
+  repositoryId,
   repositoryOperation,
   repositoryRefs,
   repositoryScope,
@@ -31,7 +32,7 @@ import {
   fakeRepositoryHistory,
   historyOid,
 } from "#tests-support/history.ts";
-import { render } from "#tests-support/render.tsx";
+import { render, testChanges } from "#tests-support/render.tsx";
 import {
   DropConfirmation,
   useRewriteCommits,
@@ -86,7 +87,7 @@ describe("drop and squash commits from the graph", () => {
     });
   });
 
-  it("keeps a pending drop with the worktree it was asked for", async () => {
+  it("keeps a pending drop with the worktree and branch it was asked for", async () => {
     const f = await renderDrop();
     await f.row("Fix typo").click({ button: "right" });
     await f.screen.getByRole("menuitem", { name: "Drop commit" }).click();
@@ -98,6 +99,10 @@ describe("drop and squash commits from the graph", () => {
     await f.switchWorktree(topicPath);
     await expect.element(confirmation).not.toBeInTheDocument();
     await f.switchWorktree(mainPath);
+    await expect.element(confirmation).toBeVisible();
+    f.checkOut("release");
+    await expect.element(confirmation).not.toBeInTheDocument();
+    f.checkOut("topic");
     await f.screen.getByRole("button", { name: "Drop commit" }).click();
 
     await expect.poll(() => f.started).toHaveLength(1);
@@ -219,7 +224,7 @@ describe("drop and squash commits from the graph", () => {
 
 async function renderDrop({
   writable = true,
-  head = { branch: "topic", commit: typo },
+  head: initialHead = { branch: "topic", commit: typo },
   operation = repositoryOperation(),
   readChanges = () => repositoryChanges(),
 }: {
@@ -231,6 +236,8 @@ async function renderDrop({
   >[1];
 } = {}) {
   const started: StartOperation[] = [];
+  const { queryClient, publish } = testChanges();
+  let head = initialHead;
   const history = fakeRepositoryHistory({ commits });
   const tree = (worktreePath: string) => (
     <RepositoryScopeProvider
@@ -242,6 +249,7 @@ async function renderDrop({
     </RepositoryScopeProvider>
   );
   const screen = await render(tree(mainPath), {
+    queryClient,
     environment: {
       requests: fakeRequests(
         respond(RepositoryOperationsApi.read, async () => operation),
@@ -279,6 +287,10 @@ async function renderDrop({
   return {
     screen,
     started,
+    checkOut: (branch: string) => {
+      head = { branch, commit: typo };
+      publish([repositoryId], "Refs");
+    },
     switchWorktree: (worktreePath: string) =>
       screen.rerender(tree(worktreePath)),
     row: (subject: string) =>
