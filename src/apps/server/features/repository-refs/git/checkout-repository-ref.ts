@@ -19,6 +19,7 @@ import {
   isGitFailed,
   isGitRejection,
   runRepositoryGit,
+  worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
 import {
   fetchLargeFiles,
@@ -30,7 +31,7 @@ import type { RepositoryAccess } from "#server/repository/repository-access.ts";
 
 const checkoutCommand = {
   literalPathspecs: false,
-  timeoutMilliseconds: 60_000,
+  timeoutMilliseconds: worktreeTimeoutMilliseconds,
 };
 
 export async function checkoutRepositoryRef(
@@ -168,13 +169,24 @@ async function stashLocalChanges(
   target: CheckoutTarget,
 ) {
   const token = `rebase-auto-stash:${randomUUID()}`;
-  const stashed = await gitAccepts(git, directory, [
-    "stash",
-    "push",
-    "--include-untracked",
-    "--message",
-    `${token} before checking out ${target.name}`,
-  ]);
+  const stashed = await runRepositoryGit(
+    git,
+    directory,
+    [
+      "stash",
+      "push",
+      "--include-untracked",
+      "--message",
+      `${token} before checking out ${target.name}`,
+    ],
+    checkoutCommand,
+  ).then(
+    () => true,
+    (error: unknown) => {
+      if (!isGitFailed(error)) throw error;
+      return false;
+    },
+  );
   const entry = await findStash(git, directory, token);
   if (entry === undefined)
     throw {

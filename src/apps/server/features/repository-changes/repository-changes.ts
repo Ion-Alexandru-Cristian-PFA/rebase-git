@@ -21,6 +21,7 @@ import {
 import {
   type GitCommandRunner,
   runRepositoryGit,
+  worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
 import {
   safeChangePath,
@@ -156,7 +157,7 @@ export async function commitRepositoryChanges(
           globalArguments: ["-c", "user.useConfigOnly=true"],
           indexFile,
           input: command.message,
-          timeoutMilliseconds: 120_000,
+          timeoutMilliseconds: worktreeTimeoutMilliseconds,
         },
       ),
     );
