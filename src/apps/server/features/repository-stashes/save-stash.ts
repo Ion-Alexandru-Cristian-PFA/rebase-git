@@ -11,7 +11,7 @@ import {
   isGitFailed,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
-import { argumentGroups } from "#server/features/repository-changes/git/change-files.ts";
+import { requireOriginalPathsFree } from "#server/features/repository-changes/git/blocking-files.ts";
 import {
   applyPatchFile,
   withPatch,
@@ -19,6 +19,7 @@ import {
 import { readChanges } from "#server/features/repository-changes/git/read-changes.ts";
 import {
   applyChanges,
+  requireDiscardable,
   verifyChangedFiles,
 } from "#server/features/repository-changes/repository-changes.ts";
 import type { GitLfs } from "#server/features/repository-lfs/git-lfs.ts";
@@ -56,7 +57,9 @@ export async function saveStash(
   if (head === null) throw stashRejected("Unborn");
   const files = selectedFiles(snapshot[command.section], command.paths);
   if (command.section === "staged")
-    await requireOriginalPathsFree(git, directory, files);
+    await requireOriginalPathsFree(git, directory, snapshot, command.paths);
+  else if (files.every((file) => file.status !== "D"))
+    await requireDiscardable(directory, command.paths);
   const target =
     command.into === null
       ? {
@@ -148,34 +151,6 @@ function selectedFiles(
       "Resolve this file's merge conflict before stashing it.",
     );
   return chosen;
-}
-
-async function requireOriginalPathsFree(
-  git: GitCommandRunner,
-  directory: string,
-  files: readonly ChangedFile[],
-) {
-  const originals = files.flatMap(({ path, previousPath, status }) =>
-    status === "D" ? [path] : previousPath === null ? [] : [previousPath],
-  );
-  const folders = new Set(originals.map((path) => `${path}/`));
-  for (const paths of argumentGroups(originals)) {
-    const untracked = await runRepositoryGit(git, directory, [
-      "ls-files",
-      "--others",
-      "-z",
-      "--",
-      ...paths,
-    ]);
-    const occupied = untracked
-      .split("\0")
-      .find((path) => path !== "" && !folders.has(path));
-    if (occupied !== undefined)
-      throw changesFailed(
-        "Conflict",
-        `${occupied} would be overwritten and the stash has no copy of it. Move it first.`,
-      );
-  }
 }
 
 async function readTarget(

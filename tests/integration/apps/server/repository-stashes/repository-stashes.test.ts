@@ -346,6 +346,19 @@ describe("repository stashes", () => {
     },
   );
 
+  it("refuses to stash only a nested repository", async () => {
+    const worktreePath = await fixture();
+    await createRepository(join(worktreePath, "nested"), {
+      commits: ["nested"],
+    });
+
+    await expect(
+      save(worktreePath, "unstaged", ["nested/"]),
+    ).rejects.toMatchObject({ reason: "Unsupported" });
+
+    await expect(names(worktreePath)).resolves.toEqual([]);
+  });
+
   it("keeps the stash when the discard fails after removing files", async () => {
     const worktreePath = await fixture();
     await edit(worktreePath, "a.txt", lines("one", "two stashed", "three"));

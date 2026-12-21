@@ -14,6 +14,7 @@ import {
 import {
   parentFolders,
   requireNothingInTheWay,
+  requireOriginalPathsFree,
   requireWholeReplacements,
 } from "#server/features/repository-changes/git/blocking-files.ts";
 import {
@@ -248,16 +249,12 @@ async function discardFiles(
       git,
       index,
       directory,
-      ["restore", "--worktree"],
+      ["restore", "--worktree", "--no-recurse-submodules"],
       paths.filter((path) => !created.has(path)),
     );
     return;
   }
-  if (sources.some((path) => unstaged.has(path)))
-    throw changesFailed(
-      "Conflict",
-      "A new file exists at the renamed file's original path. Move it before discarding the rename.",
-    );
+  await requireOriginalPathsFree(git, directory, snapshot, paths);
   const edited = paths.filter((path) => unstaged.has(path));
   await withPatch(
     git,
@@ -278,7 +275,13 @@ async function discardFiles(
     },
     index,
   );
-  const restore = ["restore", `--source=${base}`, "--staged", "--worktree"];
+  const restore = [
+    "restore",
+    `--source=${base}`,
+    "--staged",
+    "--worktree",
+    "--no-recurse-submodules",
+  ];
   await pathspecGit(
     git,
     index,

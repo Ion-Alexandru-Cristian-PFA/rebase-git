@@ -27,6 +27,7 @@ import {
 } from "#server/adapters/local-git/git-commands.ts";
 import {
   mapConcurrently,
+  removeEmptyFolders,
   worktreeIdentities,
 } from "#server/features/repository-changes/git/change-files.ts";
 import { withChangeIndex } from "#server/features/repository-changes/git/change-index.ts";
@@ -110,14 +111,20 @@ export function applyChanges(
     const before = await capture();
     await apply(async () => {
       await unchanged();
-      recover = () => putBack(git, directory, before, capture);
+      recover = async () => {
+        for (const path of touched) await removeEmptyFolders(directory, path);
+        await putBack(git, directory, before, capture);
+      };
     });
     return { before, after: await capture(), intentToAdd };
   };
   return withChangeIndex(git, directory, mutate, () => recover());
 }
 
-async function requireDiscardable(directory: string, paths: readonly string[]) {
+export async function requireDiscardable(
+  directory: string,
+  paths: readonly string[],
+) {
   const nested = await mapConcurrently(paths, (path) =>
     lstat(join(directory, path)).then(
       (info) => info.isDirectory(),
@@ -127,7 +134,7 @@ async function requireDiscardable(directory: string, paths: readonly string[]) {
   if (paths.length > 0 && nested.every(Boolean))
     throw changesFailed(
       "Unsupported",
-      `${paths[0]} is another repository. Discard its changes there.`,
+      `${paths[0]} is another repository. Handle its changes there.`,
     );
 }
 

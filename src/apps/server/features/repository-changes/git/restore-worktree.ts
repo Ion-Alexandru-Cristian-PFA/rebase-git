@@ -1,20 +1,25 @@
 import {
   chmod,
   mkdir,
+  readdir,
   readlink,
   rename,
   rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { changesFailed } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
+  fullListing,
   type GitCommandRunner,
   runRepositoryGit,
   worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
-import { requireNothingInTheWay } from "#server/features/repository-changes/git/blocking-files.ts";
+import {
+  parentFolders,
+  requireNothingInTheWay,
+} from "#server/features/repository-changes/git/blocking-files.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
   mapConcurrently,
@@ -50,20 +55,6 @@ export async function planRestore(
 ) {
   const changed = await changedEntries(git, directory, from, to);
   const paths = changed.map((entry) => entry.path);
-  await safeChangePaths(directory, paths);
-  const current = await readWorktree(git, directory, paths);
-  if (!changed.every(({ path, from }) => same(current.get(path), from)))
-    throw changedSinceDiscard();
-  await requireNothingInTheWay(
-    git,
-    directory,
-    {},
-    {
-      source: to,
-      restored: changed.flatMap(({ path, to }) => (to === null ? [] : [path])),
-      selected: paths,
-    },
-  );
   const blobs = await readRestoredBlobs(
     git,
     directory,
@@ -72,7 +63,30 @@ export async function planRestore(
   const removed = changed.flatMap(({ path, to }) =>
     to === null ? [path] : [],
   );
+  const emptied = new Set(
+    removed.flatMap((path) => [path, ...parentFolders(path)]),
+  );
   return async () => {
+    await safeChangePaths(directory, paths);
+    await requireNothingInTheWay(
+      git,
+      directory,
+      {},
+      {
+        source: to,
+        restored: changed.flatMap(({ path, to }) =>
+          to === null ? [] : [path],
+        ),
+        selected: paths,
+      },
+    );
+    const current = await readWorktree(git, directory, paths);
+    for (const { path, from } of changed)
+      if (
+        !same(current.get(path), from) &&
+        !(from === null && (await becomesEmpty(directory, path, emptied)))
+      )
+        throw changedSinceDiscard();
     for (const path of removed) {
       await changeIo(() => rm(join(directory, path), { force: true }));
       await removeEmptyFolders(directory, path);
@@ -85,6 +99,20 @@ export async function planRestore(
       else await changeIo(() => writeEntry(target, to, content));
     }
   };
+}
+
+async function becomesEmpty(
+  directory: string,
+  path: string,
+  emptied: ReadonlySet<string>,
+) {
+  if (!emptied.has(path)) return false;
+  const children = await changeIo(() =>
+    readdir(join(directory, path), { recursive: true }),
+  );
+  return children.every((child) =>
+    emptied.has(`${path}/${child.replaceAll(sep, "/")}`),
+  );
 }
 
 async function readRestoredBlobs(
@@ -176,14 +204,12 @@ async function changedEntries(
   from: string,
   to: string,
 ) {
-  const output = await runRepositoryGit(git, directory, [
-    "diff-tree",
-    "-r",
-    "-z",
-    "--no-renames",
-    from,
-    to,
-  ]);
+  const output = await runRepositoryGit(
+    git,
+    directory,
+    ["diff-tree", "-r", "-z", "--no-renames", from, to],
+    fullListing,
+  );
   const fields = output.split("\0");
   const changed: ChangedEntry[] = [];
   for (let index = 0; index + 1 < fields.length; index += 2) {
@@ -236,7 +262,7 @@ async function writeEntry(target: string, entry: TreeEntry, bytes: Buffer) {
 }
 
 function same(current: WorktreeEntry | undefined, expected: TreeEntry | null) {
-  if (expected === null) return current === "missing" || current === "other";
+  if (expected === null) return current === "missing";
   return (
     typeof current === "object" &&
     current.mode === expected.mode &&

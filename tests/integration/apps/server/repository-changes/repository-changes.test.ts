@@ -29,7 +29,7 @@ import {
   RepositoryChangesApi,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { GitCommand } from "#server/adapters/local-git/git-commands.ts";
-import { createRepository, fastImport } from "#tests-support/git.ts";
+import { createRepository, fastImport, git } from "#tests-support/git.ts";
 import { openTestEnvironment } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 import { createChangeDiffModel } from "#web/features/file-diff/diff-model.ts";
@@ -611,7 +611,8 @@ describe("working changes through Git", () => {
       join(f.directory, ".gitattributes"),
       "*.big filter=offline\n",
     );
-    await writeFile(join(f.directory, "model.big"), "model\n");
+    await mkdir(join(f.directory, "model"));
+    await writeFile(join(f.directory, "model", "weights.big"), "weights\n");
     await f.git("add", ".");
     await f.git("commit", "-m", "Filtered file");
     await f.git("config", "filter.offline.clean", "cat");
@@ -619,16 +620,17 @@ describe("working changes through Git", () => {
     await f.git("config", "filter.offline.required", "true");
     const edited = {
       "file.txt": "edited\n",
-      "model.big": "edited model\n",
+      model: "file now\n",
       "new/created.txt": "created\n",
     };
     await mkdir(join(f.directory, "new"));
+    await rm(join(f.directory, "model"), { recursive: true });
     for (const [path, content] of Object.entries(edited))
       await writeFile(join(f.directory, path), content);
     const before = await f.read();
 
     await expect(f.mutate("discard", "unstaged")).rejects.toMatchObject({
-      detail: expect.stringContaining("model.big"),
+      detail: expect.stringContaining("weights.big"),
     });
 
     for (const [path, content] of Object.entries(edited))
@@ -803,6 +805,65 @@ describe("working changes through Git", () => {
       expect(await readlink(folder)).toBe("target");
     },
   );
+  it("refuses to undo over an empty folder before restoring other files", async () => {
+    const f = await fixture();
+    await writeFile(join(f.directory, "created.txt"), "created\n");
+    await writeFile(join(f.directory, "file.txt"), "edited\n");
+    const discarded = await f.mutate("discard", "unstaged");
+    await mkdir(join(f.directory, "created.txt"));
+
+    await expect(f.undo(discarded)).rejects.toMatchObject({
+      reason: "Conflict",
+    });
+
+    expect(await readFile(join(f.directory, "file.txt"), "utf8")).toBe(
+      "one\ntwo\nthree\n",
+    );
+  });
+  it("keeps an edit made while an undo is prepared", async () => {
+    const f = await fixture(true, async (command) => {
+      if (command.arguments.includes("--binary"))
+        await writeFile(join(f.directory, "file.txt"), "newer\n");
+    });
+    await writeFile(join(f.directory, "file.txt"), "edited\n");
+    const discarded = await f.mutate("discard", "unstaged");
+
+    await expect(f.undo(discarded)).rejects.toMatchObject({
+      reason: "Conflict",
+    });
+
+    expect(await readFile(join(f.directory, "file.txt"), "utf8")).toBe(
+      "newer\n",
+    );
+  });
+  it("keeps edits inside a submodule that is discarded with other files", async () => {
+    const f = await fixture();
+    const module = join(f.directory, "module");
+    await createRepository(module, { commits: [] });
+    await writeFile(join(module, "tracked.txt"), "tracked\n");
+    await git(module, "add", ".");
+    await git(module, "commit", "-m", "Tracked");
+    await writeFile(
+      join(f.directory, ".gitmodules"),
+      '[submodule "module"]\n\tpath = module\n\turl = ./module\n',
+    );
+    await f.git("add", ".gitmodules", "module");
+    await f.git("commit", "-m", "Module");
+    await f.git("submodule", "init");
+    await f.git("submodule", "absorbgitdirs");
+    await f.git("config", "submodule.recurse", "true");
+    await writeFile(join(module, "tracked.txt"), "only copy\n");
+    await writeFile(join(f.directory, "file.txt"), "edited\n");
+
+    await f.mutate("discard", "unstaged");
+
+    expect(await readFile(join(f.directory, "file.txt"), "utf8")).toBe(
+      "one\ntwo\nthree\n",
+    );
+    expect(await readFile(join(module, "tracked.txt"), "utf8")).toBe(
+      "only copy\n",
+    );
+  });
   it("undoes the discard of a file above 256 MiB", async () => {
     const f = await fixture();
     const file = join(f.directory, "large.bin");
@@ -1123,17 +1184,28 @@ describe("renamed files through Git", () => {
     expect((await f.git("show", ":moved.txt")).stdout).toBe(original);
     expect(await readFile(join(f.directory, "moved.txt"), "utf8")).toBe(edited);
   });
-  it("refuses to discard a rename over a new file at the original path", async () => {
-    const f = await renamed();
-    await writeFile(join(f.directory, "file.txt"), "new file\n");
-    await expect(f.mutate("discard", "staged")).rejects.toMatchObject({
-      reason: "Conflict",
-    });
-    expect(await readFile(join(f.directory, "file.txt"), "utf8")).toBe(
-      "new file\n",
-    );
-    expect(await readFile(join(f.directory, "moved.txt"), "utf8")).toBe(edited);
-  });
+  it.each(["untracked", "ignored", "marked with git add --intent-to-add"])(
+    "refuses to discard a rename over a file at the original path that is %s",
+    async (kind) => {
+      const f = await renamed();
+      const original = join(f.directory, "file.txt");
+      if (kind === "ignored")
+        await writeFile(
+          join(f.directory, ".git", "info", "exclude"),
+          "file.txt\n",
+        );
+      await writeFile(original, "new file\n");
+      if (kind.startsWith("marked"))
+        await f.git("add", "--intent-to-add", "file.txt");
+      await expect(f.mutate("discard", "staged")).rejects.toMatchObject({
+        reason: "Conflict",
+      });
+      expect(await readFile(original, "utf8")).toBe("new file\n");
+      expect(await readFile(join(f.directory, "moved.txt"), "utf8")).toBe(
+        edited,
+      );
+    },
+  );
   it("shows added and deleted files when too many files changed to match renames", async () => {
     const f = await fixture();
     const count = 1001;
