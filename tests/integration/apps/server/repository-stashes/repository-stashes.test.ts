@@ -145,6 +145,32 @@ describe("repository stashes", () => {
     await expect(names(worktreePath)).resolves.toEqual(["Conflicting"]);
   });
 
+  it("refuses to apply a stash over unresolved conflicts instead of reporting them as its own", async () => {
+    const worktreePath = await fixture();
+    await edit(worktreePath, "b.txt", "b stashed\n");
+    await git(worktreePath, "stash", "push", "-m", "Waiting");
+    await edit(worktreePath, "a.txt", "stashed\n");
+    await git(worktreePath, "stash", "push", "-m", "Conflicting");
+    await edit(worktreePath, "a.txt", "committed\n");
+    await git(worktreePath, "commit", "-qam", "change a");
+    await expect(git(worktreePath, "stash", "apply")).rejects.toThrow();
+
+    await expect(
+      applyStash(runner, {
+        repositoryId,
+        worktreePath,
+        oid: await stashOid(worktreePath, "Waiting"),
+        restoreIndex: false,
+        drop: true,
+      }),
+    ).rejects.toMatchObject({
+      _tag: "RepositoryRejected",
+      reason: "Incompatible",
+    });
+
+    await expect(names(worktreePath)).resolves.toContain("Waiting");
+  });
+
   it("drops a stash by identity after the list moved", async () => {
     const worktreePath = await fixture();
     await edit(worktreePath, "a.txt", "first\n");
