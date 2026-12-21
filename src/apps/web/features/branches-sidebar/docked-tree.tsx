@@ -105,10 +105,11 @@ export function DockedTree({
     if (draftIndex >= 0) virtualizer.scrollToIndex(draftIndex);
   }, [draftIndex, virtualizer]);
 
-  const shown = useRef<{ rowId: string | undefined; visible: boolean }>({
-    rowId: undefined,
-    visible: false,
-  });
+  const shown = useRef<{
+    rowId: string | undefined;
+    visible: boolean;
+    removed: boolean;
+  }>({ rowId: undefined, visible: false, removed: false });
   const expansions = useRef<ReadonlyMap<string, boolean>>(new Map());
   useEffect(() => {
     const previous = expansions.current;
@@ -134,11 +135,20 @@ export function DockedTree({
       return;
     }
     const scrolledAway =
-      shown.current.rowId === activeRowId && !shown.current.visible;
+      (shown.current.rowId === activeRowId || shown.current.removed) &&
+      !shown.current.visible;
     if (activeIndex >= 0 && !scrolledAway)
       virtualizer.scrollToIndex(activeIndex, { align: "auto" });
   }, [activeIndex, activeRowId, items, virtualizer]);
   useEffect(() => {
+    if (
+      activeRowId !== undefined &&
+      activeIndex < 0 &&
+      shown.current.rowId === activeRowId
+    ) {
+      shown.current.removed = true;
+      return;
+    }
     const active = placed.find(({ index }) => index === activeIndex);
     shown.current = {
       rowId: activeRowId,
@@ -146,6 +156,7 @@ export function DockedTree({
         active === undefined ||
         (active.start + active.size > viewport.top &&
           active.start < viewport.top + viewportHeight),
+      removed: false,
     };
   });
 

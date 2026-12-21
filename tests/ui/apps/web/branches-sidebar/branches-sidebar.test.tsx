@@ -425,6 +425,60 @@ describe("branches sidebar", () => {
       .toEqual([[{ _tag: "LocalBranch", name: "feature" }]]);
   });
 
+  it("leaves an Enter that confirms composed text to the input method", async () => {
+    const { checkouts, screen } = await renderSidebar();
+    const filter = screen.getByRole("textbox", { name: "Filter branches" });
+    await filter.fill("feature");
+
+    const handled = !filter.element().dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+
+    expect(handled).toBe(false);
+    expect(checkouts).not.toHaveBeenCalled();
+  });
+
+  it("keeps the scroll position when the active branch disappears while scrolled away", async () => {
+    const current = refs();
+    const remoteBranches = Array.from({ length: 60 }, (_, index) => ({
+      name: `remote-${String(index).padStart(2, "0")}`,
+      remote: "origin",
+    }));
+    const { publish, screen } = await renderSidebar({
+      refs: { ...current, remoteBranches },
+    });
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    await tree.getByRole("treeitem", { name: "origin (60)" }).click();
+    await tree.getByRole("treeitem", { name: "remote-00" }).click();
+    const last = tree.getByRole("treeitem", { name: "remote-59" });
+    await userEvent.wheel(tree, { delta: { y: 4_000 } });
+    await expect.element(last).toBeInViewport();
+
+    publish({ ...current, remoteBranches: remoteBranches.slice(1) });
+
+    const replacement = tree.getByRole("treeitem", { name: "remote-01" });
+    await expect
+      .poll(
+        () =>
+          document.getElementById(activeDescendant(tree.element()))
+            ?.textContent,
+      )
+      .toContain("remote-01");
+    await expect.element(last).toBeInViewport();
+    await expect.element(replacement).not.toBeInViewport();
+
+    (tree.element() as HTMLElement).focus({ preventScroll: true });
+    await userEvent.keyboard("{ArrowDown}");
+    await expect
+      .element(tree.getByRole("treeitem", { name: "remote-02" }))
+      .toBeInViewport();
+  });
+
   it("keeps the scroll position and the active row when refs refresh while scrolled away", async () => {
     const current = refs();
     const remoteBranches = Array.from({ length: 60 }, (_, index) => ({
