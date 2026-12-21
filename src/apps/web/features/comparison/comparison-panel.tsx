@@ -172,12 +172,13 @@ function ComparisonFiles({
     { changes: "none", enabled: active, keepPrevious: true },
   );
   const shown = run === undefined ? whole : (narrowed.data ?? whole);
+  const files = narrowed.isLoadingError ? [] : shown.files;
   const [selected, setSelected] = useState<string>();
   const path =
-    shown.files.find((file) => file.path === selected)?.path ??
-    shown.files[0]?.path ??
+    files.find((file) => file.path === selected)?.path ??
+    files[0]?.path ??
     null;
-  const file = shown.files.find((entry) => entry.path === path);
+  const file = files.find((entry) => entry.path === path);
   const diff = useDiffRead(
     CompareApi.diff,
     file === undefined
@@ -202,7 +203,7 @@ function ComparisonFiles({
         </p>
       ) : null}
       <CommitFiles
-        files={shown.files}
+        files={files}
         path={path}
         select={setSelected}
         preferences={preferences}
@@ -219,9 +220,17 @@ function ComparisonFiles({
         {(treeToggle) =>
           file === undefined ? (
             <div className="flex items-start justify-between gap-2 p-2 pl-4">
-              <p className="py-1 text-body text-muted-foreground">
-                No changes.
-              </p>
+              {narrowed.isLoadingError ? (
+                <QueryStatus
+                  className="py-1"
+                  error={narrowed.error}
+                  onRetry={() => void narrowed.refetch()}
+                />
+              ) : (
+                <p className="py-1 text-body text-muted-foreground">
+                  No changes.
+                </p>
+              )}
               {treeToggle}
             </div>
           ) : (
