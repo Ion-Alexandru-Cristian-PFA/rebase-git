@@ -259,6 +259,15 @@ jobs:
 
       - uses: ./.github/actions/setup-workspace
 
+      - name: Build desktop application
+        shell: bash
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          pnpm install --frozen-lockfile --cpu=current "--cpu=$TARGET_ARCH"
+          pnpm exec install-electron
+          pnpm build:desktop-package
+
       - name: Package desktop application
         uses: ./.github/actions/package-desktop
         with:

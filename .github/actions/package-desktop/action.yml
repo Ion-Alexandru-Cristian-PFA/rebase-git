@@ -1,5 +1,5 @@
 name: Package desktop
-description: Build native release artifacts with the selected version and channel, without publishing.
+description: Package and sign the built application with the selected version and channel, without publishing.
 inputs:
   platform:
     description: electron-builder platform, mac, linux, or win.
@@ -16,15 +16,6 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Build desktop application
-      shell: bash
-      env:
-        RELEASE_VERSION: ${{ inputs.version }}
-        TARGET_ARCH: ${{ inputs.arch }}
-      run: |
-        pnpm install --frozen-lockfile --cpu=current "--cpu=$TARGET_ARCH"
-        pnpm exec install-electron
-        pnpm build:desktop-package
     - name: Package desktop application
       shell: bash
       env:
