@@ -1,13 +1,13 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cp, mkdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { createMessage, readKey, readSignature, verify } from "openpgp";
 import { tarCommand } from "#server/cli/self-update.ts";
 
 const execute = promisify(execFile);
-const nodeVersion = "24.22.2";
+const nodeVersion = (await readFile(".node-version", "utf8")).trim();
 const nodeSigner = "5BE8A3F6C8A5C01D106C0AD820B1A390B168D356";
 const windows = process.platform === "win32";
 
