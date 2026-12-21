@@ -27,6 +27,7 @@ const watchedRootEntries = new Set([
   "packed-refs",
   "shallow",
   "refs",
+  "reftable",
   "worktrees",
   "logs",
   "MERGE_HEAD",
@@ -36,7 +37,7 @@ const watchedRootEntries = new Set([
   "rebase-apply",
   "sequencer",
 ]);
-const recursiveEntries = ["refs", "worktrees"] as const;
+const recursiveEntries = ["refs", "reftable", "worktrees"] as const;
 const separatelyWatchedEntries = new Set<string>([...recursiveEntries, "logs"]);
 const stashLogs = new Set(["refs", "refs/stash", "refs/stash.lock"]);
 const watchGitDirectory =
@@ -130,7 +131,7 @@ function gitDirectoryChange([entry, ...nested]: readonly string[]):
     if (entry === "index") return "Index";
     return watchedRootEntries.has(entry) ? "Refs" : undefined;
   }
-  if (entry === "refs") return "Refs";
+  if (entry === "refs" || entry === "reftable") return "Refs";
   if (entry === "worktrees") return worktreeChange(nested);
   if (entry === "logs" && stashLogs.has(nested.join("/"))) return "Refs";
   return undefined;

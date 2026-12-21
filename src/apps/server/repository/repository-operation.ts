@@ -52,6 +52,12 @@ const metadataNames = [
   "sequencer/todo",
   "sequencer/opts",
 ] as const;
+const refNames = [
+  "HEAD",
+  "CHERRY_PICK_HEAD",
+  "REVERT_HEAD",
+  "AUTO_MERGE",
+] as const satisfies readonly (typeof metadataNames)[number][];
 type Metadata = Record<(typeof metadataNames)[number], string | null>;
 
 interface OperationStamps {
@@ -172,6 +178,7 @@ async function readOperationState(
   const { values, metadata, stamps } = await readOperationMetadata(
     directories.gitDirectory,
     entries,
+    entries.has("reftable") ? await readReftableRefs(git, worktreePath) : {},
   );
   const lock = await readGitLock(directories, entries);
   const candidate = identifyOperation(metadata, stamps);
@@ -208,12 +215,15 @@ async function readOperationState(
 async function readOperationMetadata(
   gitDirectory: string,
   entries: ReadonlySet<string>,
+  refs: Partial<Metadata>,
 ) {
   const present = (name: string) => entries.has(name.split("/")[0] ?? name);
   const values = await Promise.all(
-    metadataNames.map((name) =>
-      present(name) ? readOperationFile(gitDirectory, name) : null,
-    ),
+    metadataNames.map((name) => {
+      const ref = refs[name];
+      if (ref !== undefined) return ref;
+      return present(name) ? readOperationFile(gitDirectory, name) : null;
+    }),
   );
   const metadata = Object.fromEntries(
     metadataNames.map((name, index) => [name, values[index] ?? null]),
@@ -227,6 +237,29 @@ async function readOperationMetadata(
   ]);
   const stamps: OperationStamps = { rebaseMerge, rebaseApply, sequencer };
   return { values, metadata, stamps };
+}
+
+async function readReftableRefs(
+  git: GitCommandRunner,
+  worktreePath: string,
+): Promise<Partial<Metadata>> {
+  const [branch, objects] = await Promise.all([
+    inspect(git, worktreePath, ["symbolic-ref", "--quiet", "HEAD"], {
+      exitCodes: [0, 1],
+    }),
+    inspect(git, worktreePath, ["cat-file", "--batch-check=%(objectname)"], {
+      input: refNames.map((name) => `${name}\n`).join(""),
+    }),
+  ]);
+  const lines = objects.split("\n");
+  const refs = refNames.map((name, index) => {
+    const oid = lines[index] ?? "";
+    return [name, /^[0-9a-f]+$/.test(oid) ? oid : null];
+  });
+  return {
+    ...Object.fromEntries(refs),
+    ...(branch === "" ? {} : { HEAD: `ref: ${branch}` }),
+  };
 }
 
 async function readGitLock(
@@ -336,9 +369,10 @@ async function inspect(
   git: GitCommandRunner,
   worktreePath: string,
   args: readonly string[],
+  options?: Parameters<typeof runRepositoryGit>[3],
 ) {
   try {
-    return await runRepositoryGit(git, worktreePath, args);
+    return await runRepositoryGit(git, worktreePath, args, options);
   } catch (error) {
     throw isGitFailed(error) ? inspectionFailed(error.detail) : error;
   }
