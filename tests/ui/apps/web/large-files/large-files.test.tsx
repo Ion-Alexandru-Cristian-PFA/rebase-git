@@ -89,7 +89,7 @@ const row = (path: string) =>
   page.getByRole("button", { name: `Unstaged ${path}`, exact: true });
 
 describe("large files in working changes", () => {
-  it("tracks a file with Git LFS and shows and releases someone else's lock", async () => {
+  it("tracks a file with Git LFS and releases someone else's lock after confirmation", async () => {
     const f = await fixture({
       locks: [{ path: model.path, owner: "bob", ours: false }],
     });
@@ -105,12 +105,19 @@ describe("large files in working changes", () => {
     await expect
       .element(page.getByRole("menuitem", { name: "Stop tracking with LFS" }))
       .toBeVisible();
-    await page.getByRole("menuitem", { name: "Force unlock" }).click();
+    await page.getByRole("menuitem", { name: "Force unlock…" }).click();
+    const confirmation = page.getByRole("alertdialog", {
+      name: "Force unlock hero.psd?",
+    });
+    await expect.element(confirmation).toMatchTextContent("bob locked it");
+    expect(f.locked).toEqual([]);
+    await confirmation.getByRole("button", { name: "Force unlock" }).click();
     await expect
       .poll(() => f.locked)
       .toEqual([
         expect.objectContaining({ path: model.path, action: "ForceUnlock" }),
       ]);
+    await expect.element(confirmation).not.toBeInTheDocument();
   });
 
   it("says Git LFS is missing and keeps large files from being staged", async () => {

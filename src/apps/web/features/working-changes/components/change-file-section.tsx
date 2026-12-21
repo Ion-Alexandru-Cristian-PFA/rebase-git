@@ -24,6 +24,7 @@ import { useFileHistoryAction } from "#web/features/file-history/file-history.ts
 import {
   LockMark,
   missingReason,
+  UnlockConfirmation,
   useLargeFiles,
 } from "#web/features/large-files/large-files.tsx";
 import { useStashMenu } from "#web/features/stashes/stashes.ts";
@@ -203,37 +204,41 @@ export function ChangeFileSection({
           </p>
         ) : null
       }
-      footer={(open) =>
-        open && selected.length > 1 ? (
-          <div className="flex shrink-0 flex-wrap items-center gap-1 border-border border-t p-1.5">
-            <span className="mr-auto text-meta text-muted-foreground">
-              {selected.length} selected
-            </span>
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={disabled || largeFiles.blocked(selected)}
-              onClick={() =>
-                act("discard", section, { _tag: "Files", paths: selected })
-              }
-            >
-              Discard
-            </Button>
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={
-                disabled || (action === "stage" && largeFiles.blocked(selected))
-              }
-              onClick={() =>
-                act(action, section, { _tag: "Files", paths: selected })
-              }
-            >
-              {actionLabel}
-            </Button>
-          </div>
-        ) : null
-      }
+      footer={(open) => (
+        <>
+          <UnlockConfirmation unlocking={largeFiles.unlocking} />
+          {open && selected.length > 1 ? (
+            <div className="flex shrink-0 flex-wrap items-center gap-1 border-border border-t p-1.5">
+              <span className="mr-auto text-meta text-muted-foreground">
+                {selected.length} selected
+              </span>
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={disabled || largeFiles.blocked(selected)}
+                onClick={() =>
+                  act("discard", section, { _tag: "Files", paths: selected })
+                }
+              >
+                Discard
+              </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={
+                  disabled ||
+                  (action === "stage" && largeFiles.blocked(selected))
+                }
+                onClick={() =>
+                  act(action, section, { _tag: "Files", paths: selected })
+                }
+              >
+                {actionLabel}
+              </Button>
+            </div>
+          ) : null}
+        </>
+      )}
     >
       {(row, { rows, index, collapsed, toggle }) => {
         const isFolder = row.file === undefined;
