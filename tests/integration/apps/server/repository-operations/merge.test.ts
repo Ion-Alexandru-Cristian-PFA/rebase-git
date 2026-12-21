@@ -87,6 +87,15 @@ describe("Starting a merge", () => {
     expect(await f.status()).toBe("A  new.txt");
   });
 
+  it("stages a squash when Git is set to always create merge commits", async () => {
+    const f = await fixture();
+    await f.git("config", "merge.ff", "false");
+    await expect(f.merge("clean", "squash")).resolves.toMatchObject({
+      outcome: "Staged",
+      operation: { kind: "idle" },
+    });
+  });
+
   it("answers up to date and refuses unrelated histories and moved targets without touching the worktree", async () => {
     const f = await fixture();
     const main = await f.revParse("HEAD");

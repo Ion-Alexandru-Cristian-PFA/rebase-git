@@ -73,6 +73,7 @@ describe("Rebase with an edited plan", () => {
 
   it("rewords, squashes into one message and reorders without opening an editor", async () => {
     const f = await fixture();
+    await git(f.directory, "config", "rebase.missingCommitsCheck", "error");
     expect(
       (
         await f.start([

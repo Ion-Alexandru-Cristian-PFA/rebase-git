@@ -61,7 +61,7 @@ const mergeArguments: Readonly<Record<MergeMode, readonly string[]>> = {
   merge: ["--ff", "--no-edit"],
   "ff-only": ["--ff-only"],
   "no-ff": ["--no-ff", "--no-edit"],
-  squash: ["--squash"],
+  squash: ["--squash", "--ff"],
 };
 
 type Expected = Pick<StartOperation, "worktreePath" | "expectedHead">;
@@ -204,7 +204,15 @@ export async function rebaseOnto(
     directory,
     ...(todo === undefined
       ? {}
-      : { globalArguments: ["-c", "sequence.editor=cat >"], input: todo }),
+      : {
+          globalArguments: [
+            "-c",
+            "sequence.editor=cat >",
+            "-c",
+            "rebase.missingCommitsCheck=ignore",
+          ],
+          input: todo,
+        }),
     arguments: [
       "rebase",
       ...(todo === undefined ? [] : ["--interactive", "--empty=drop"]),
