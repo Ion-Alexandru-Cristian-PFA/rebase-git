@@ -104,6 +104,22 @@ describe("drop and squash commits from the graph", () => {
     expect(f.started[0]?.worktreePath).toBe(mainPath);
   });
 
+  it("counts the changed files of the worktree it switched to", async () => {
+    const unread = Promise.withResolvers<never>();
+    const f = await renderDrop({
+      readChanges: ({ worktreePath }) =>
+        worktreePath === mainPath ? repositoryChanges() : unread.promise,
+    });
+    const drop = f.screen.getByRole("menuitem", { name: /^Drop commit/ });
+    await f.row("Fix typo").click({ button: "right" });
+    await expect.element(drop).not.toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
+
+    await f.switchWorktree(topicPath);
+    await f.row("Fix typo").click({ button: "right" });
+    await expect.element(drop).toMatchTextContent("Checking changes…");
+  });
+
   it("asks before dropping one commit from the keyboard", async () => {
     const f = await renderDrop();
     await f.row("Fix typo").click();
@@ -205,10 +221,14 @@ async function renderDrop({
   writable = true,
   head = { branch: "topic", commit: typo },
   operation = repositoryOperation(),
+  readChanges = () => repositoryChanges(),
 }: {
   readonly writable?: boolean;
   readonly head?: RepositoryHead;
   readonly operation?: RepositoryOperation;
+  readonly readChanges?: Parameters<
+    typeof respond<typeof RepositoryChangesApi.read>
+  >[1];
 } = {}) {
   const started: StartOperation[] = [];
   const history = fakeRepositoryHistory({ commits });
@@ -237,11 +257,15 @@ async function renderDrop({
             ],
             worktrees: [
               { head, main: true, path: mainPath },
-              { head: { commit: typo }, main: false, path: topicPath },
+              {
+                head: { branch: "other", commit: typo },
+                main: false,
+                path: topicPath,
+              },
             ],
           }),
         ),
-        respond(RepositoryChangesApi.read, async () => repositoryChanges()),
+        respond(RepositoryChangesApi.read, readChanges),
         respond(CommitInspectionApi.messages, async ({ oids }) =>
           commitMessages(oids, messages),
         ),
