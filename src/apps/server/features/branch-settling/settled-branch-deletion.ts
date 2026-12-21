@@ -54,7 +54,14 @@ export async function deleteSettledBranches(
   for (const group of settledGroups(candidates)) {
     const groupDeleted = await coordination
       .run(directory, withRemoteLock(settlePolicy, true), () =>
-        deleteSettledGroup(git, access, directory, group, skippedWorktrees),
+        deleteSettledGroup(
+          git,
+          access,
+          coordination,
+          directory,
+          group,
+          skippedWorktrees,
+        ),
       )
       .catch(() => true);
     deleted ||= groupDeleted;
@@ -65,6 +72,7 @@ export async function deleteSettledBranches(
 async function deleteSettledGroup(
   git: GitCommandRunner,
   access: RepositoryAccess,
+  coordination: RepositoryCoordination,
   directory: string,
   candidates: readonly SettledCandidate[],
   skippedWorktrees: string[],
@@ -101,7 +109,7 @@ async function deleteSettledGroup(
       )
         continue;
       try {
-        await removeWorktree(git, {
+        await removeWorktree(git, coordination, {
           worktreePath: directory,
           target: holder.path,
           confirmation: "automatic",
