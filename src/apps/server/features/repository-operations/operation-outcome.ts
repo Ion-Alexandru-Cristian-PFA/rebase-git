@@ -160,7 +160,7 @@ async function requireStashed(
   if (!stashes.split("\n").includes(autostash))
     throw repositoryRejected(
       "GitFailed",
-      `Git could not stash your local edits. Run "git stash apply ${autostash}" to get them back.`,
+      `Git could not stash your local edits. Run "git stash apply ${autostash}" to get them back. If a file is in the way, commit or stash it first.`,
     );
 }
 
