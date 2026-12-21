@@ -108,6 +108,7 @@ if [ "$previous" != "$version" ] && valid_version "$previous"; then
     [ -d "$path" ] && [ "$path" != "$target" ] && [ "$path" != "$versions/$previous" ] || continue
     valid_version "${path##*/}" && rm -rf "$path"
   done
+  rm -rf "$versions"/.[0-9]*
 fi
 printf 'Installed Rebase %s. Run rebase to open it.\n' "$version"
 

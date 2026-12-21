@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { copyFile, mkdtemp, readdir, readFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -106,6 +106,7 @@ try {
     "reinstall keeps the running server",
   );
 
+  await mkdir(join(versions, `.${version}-interrupted`));
   const updated = await rebase(["update"]);
   expectOutput(updated, 0, `Updated Rebase to ${updateVersion}.`);
   expectOutput(updated, 0, `Restarted Rebase at ${origin}`);
@@ -134,6 +135,7 @@ try {
 
   expectOutput(await rebase(["stop"]), 0, "Stopped Rebase");
   expectOutput(await rebase(["status"]), 1, "Rebase is not running.");
+  await mkdir(join(versions, `.${version}-interrupted`));
   expectOutput(await install(), 0, `Installed Rebase ${stable}.`);
   expectOutput(
     await install(undefined, "nightly"),
