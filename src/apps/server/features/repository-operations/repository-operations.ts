@@ -60,7 +60,7 @@ export function repositoryOperationsFeature(
         api.execute,
         {
           name: "recover",
-          locks: { refs: "wait", worktree: "wait" },
+          locks: ["refs", "worktree"],
           duringOperation: "proceed",
         },
         (input, git) =>
@@ -72,14 +72,11 @@ export function repositoryOperationsFeature(
         api.start,
         (input) => ({
           name: input.operation._tag.toLowerCase(),
-          locks: {
-            ...(input.operation._tag === "Merge" &&
+          locks:
+            input.operation._tag === "Merge" &&
             input.operation.source.ref !== null
-              ? { remote: "wait" }
-              : {}),
-            refs: "wait",
-            worktree: "wait",
-          },
+              ? ["remote", "refs", "worktree"]
+              : ["refs", "worktree"],
           duringOperation: "block",
         }),
         (input, git) => startOperation(git, coordination, input),

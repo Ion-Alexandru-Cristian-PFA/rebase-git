@@ -59,7 +59,7 @@ export function acquireRepositoryPullFeature(
       ...gitConfigSettingRoutes(fetchPruneSetting, dependencies),
       command(
         RepositoryPullApi.pull,
-        { name: "pull", locks: {}, duringOperation: "proceed" },
+        { name: "pull", locks: [], duringOperation: "proceed" },
         pullInCheckout(dependencies.coordination, dependencies.lfs, strategies),
       ),
       route(PullStrategyApi.read, () => strategies.server()),
@@ -97,14 +97,14 @@ function pullInCheckout(
         ? undefined
         : await coordination.run(
             checkout,
-            { name: "pull", locks: {}, duringOperation: "block" },
+            { name: "pull", locks: [], duringOperation: "block" },
             () => prefetchUpstreamLargeFiles(git, lfs, checkout, command),
           );
     return coordination.run(
       directory,
       {
         name: "pull",
-        locks: { remote: "wait", refs: "wait", worktree: "wait" },
+        locks: ["remote", "refs", "worktree"],
         duringOperation: "block",
       },
       async () => {

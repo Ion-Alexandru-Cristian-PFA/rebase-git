@@ -127,7 +127,7 @@ function choiceCommands(
 
 const resolve: RepositoryWritePolicy = {
   name: "resolve",
-  locks: { worktree: "wait" },
+  locks: ["worktree"],
   duringOperation: {
     allowWhen: (operation) =>
       operation.phase === "conflicts" || operation.phase === "ready",

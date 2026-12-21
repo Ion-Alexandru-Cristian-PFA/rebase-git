@@ -139,7 +139,7 @@ export function repositoryLfsFeature(
         api.setTracked,
         {
           name: "track large files",
-          locks: { worktree: "wait" },
+          locks: ["worktree"],
           duringOperation: "block",
         },
         setTracked,
@@ -148,7 +148,7 @@ export function repositoryLfsFeature(
         api.download,
         {
           name: "download large files",
-          locks: { worktree: "wait" },
+          locks: ["worktree"],
           duringOperation: "block",
         },
         (input, git) =>
@@ -161,7 +161,7 @@ export function repositoryLfsFeature(
       ),
       command(
         api.setLock,
-        { name: "lock", locks: {}, duringOperation: "proceed" },
+        { name: "lock", locks: [], duringOperation: "proceed" },
         setLock,
       ),
     ],

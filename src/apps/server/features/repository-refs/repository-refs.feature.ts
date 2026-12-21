@@ -46,13 +46,13 @@ import {
 
 const branchPolicy: RepositoryWritePolicy = {
   name: "branch",
-  locks: { refs: "wait" },
+  locks: ["refs"],
   duringOperation: "proceed",
 };
 
 const tagPolicy: RepositoryWritePolicy = {
   name: "tag",
-  locks: { refs: "wait" },
+  locks: ["refs"],
   duringOperation: "proceed",
 };
 
@@ -78,7 +78,7 @@ export function acquireRepositoryRefsFeature(
           withRemoteLock(
             {
               name: "checkout",
-              locks: { refs: "wait", worktree: "wait" },
+              locks: ["refs", "worktree"],
               duringOperation: "block",
             },
             input.target._tag === "RemoteBranch",

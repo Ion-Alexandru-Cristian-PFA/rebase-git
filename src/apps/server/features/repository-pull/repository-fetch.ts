@@ -331,7 +331,7 @@ async function runFetch(
       path,
       {
         name: "fetch",
-        locks: { remote: "wait" },
+        locks: ["remote"],
         duringOperation: "proceed",
       },
       async () =>

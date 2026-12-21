@@ -13,15 +13,9 @@ import {
   readRepositoryOperation,
 } from "#server/repository/repository-operation.ts";
 
-type RepositoryLockAcquisition = "wait";
-
 export interface RepositoryWritePolicy {
   readonly name: string;
-  readonly locks: {
-    readonly remote?: RepositoryLockAcquisition;
-    readonly refs?: RepositoryLockAcquisition;
-    readonly worktree?: RepositoryLockAcquisition;
-  };
+  readonly locks: readonly ("remote" | "refs" | "worktree")[];
   readonly duringOperation:
     | "proceed"
     | "block"
@@ -37,9 +31,7 @@ export function withRemoteLock(
   policy: RepositoryWritePolicy,
   needed: boolean,
 ): RepositoryWritePolicy {
-  return needed
-    ? { ...policy, locks: { ...policy.locks, remote: "wait" } }
-    : policy;
+  return needed ? { ...policy, locks: [...policy.locks, "remote"] } : policy;
 }
 
 export interface RepositoryCoordination {
@@ -76,23 +68,20 @@ export function createRepositoryCoordination(
   return {
     run: (directory, policy, operation) =>
       forgetOnError(directory, async () => {
-        const { remote, refs, worktree } = policy.locks;
         const paths = await directories(directory);
         const guarded = async () => {
           await requireCompatibleWrite(git, directory, paths, policy);
           return operation();
         };
-        const inWorktree =
-          worktree === undefined
-            ? guarded
-            : () => withLock(`worktree:${paths.gitDirectory}`, guarded);
-        const inRefs =
-          refs === undefined
-            ? inWorktree
-            : () => withLock(`refs:${paths.commonDirectory}`, inWorktree);
-        return remote === undefined
-          ? inRefs()
-          : withLock(`remote:${paths.commonDirectory}`, inRefs);
+        const inWorktree = policy.locks.includes("worktree")
+          ? () => withLock(`worktree:${paths.gitDirectory}`, guarded)
+          : guarded;
+        const inRefs = policy.locks.includes("refs")
+          ? () => withLock(`refs:${paths.commonDirectory}`, inWorktree)
+          : inWorktree;
+        return policy.locks.includes("remote")
+          ? withLock(`remote:${paths.commonDirectory}`, inRefs)
+          : inRefs();
       }),
     operation: (directory) =>
       forgetOnError(directory, async () =>

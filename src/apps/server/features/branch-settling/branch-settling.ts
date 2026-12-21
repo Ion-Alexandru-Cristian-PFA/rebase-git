@@ -25,13 +25,13 @@ const deleteSettledAfterKey = "rebase.deleteSettledAfter";
 
 export const settlePolicy: RepositoryWritePolicy = {
   name: "settle",
-  locks: { refs: "wait" },
+  locks: ["refs"],
   duringOperation: "proceed",
 };
 
 const unlockedSettlePolicy: RepositoryWritePolicy = {
   name: "settle",
-  locks: {},
+  locks: [],
   duringOperation: "proceed",
 };
 
