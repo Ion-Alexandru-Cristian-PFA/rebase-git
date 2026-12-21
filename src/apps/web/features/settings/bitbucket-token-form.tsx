@@ -216,11 +216,9 @@ function Scopes({
   return (
     <Popover>
       <PopoverTrigger
-        delay={150}
-        openOnHover
         render={
           <button
-            className={`cursor-help underline decoration-muted-foreground/70 decoration-dotted underline-offset-[3px] outline-none focus-visible:rounded-control focus-visible:ring-2 focus-visible:ring-ring/30 ${missing.length > 0 ? "text-warning" : "text-foreground/90"}`}
+            className={`underline decoration-muted-foreground/70 decoration-dotted underline-offset-[3px] outline-none focus-visible:rounded-control focus-visible:ring-2 focus-visible:ring-ring/30 ${missing.length > 0 ? "text-warning" : "text-foreground/90"}`}
             type="button"
           />
         }

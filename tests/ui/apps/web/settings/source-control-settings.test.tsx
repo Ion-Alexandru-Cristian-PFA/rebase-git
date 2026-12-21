@@ -135,7 +135,7 @@ describe("source control settings", () => {
     await expect.element(bitbucket).toBeDisabled();
 
     await page.getByRole("tab", { name: "API token" }).click();
-    await page.getByRole("button", { name: "four read scopes" }).hover();
+    await page.getByRole("button", { name: "four read scopes" }).click();
     await expect
       .element(page.getByRole("list", { name: "Required scopes" }))
       .toHaveTextContent(
@@ -167,7 +167,7 @@ describe("source control settings", () => {
       .not.toBeInTheDocument();
     await expect.element(page.getByText("Missing scopes")).toBeVisible();
     await page.getByRole("button", { name: "Bitbucket token" }).click();
-    await page.getByRole("button", { name: "four read scopes" }).hover();
+    await page.getByRole("button", { name: "four read scopes" }).click();
     await expect
       .element(page.getByRole("listitem", { name: /missing$/ }))
       .toHaveTextContent("read:workspace:bitbucket");
