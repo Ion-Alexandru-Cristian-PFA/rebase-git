@@ -1,4 +1,11 @@
-import { lstat, readFile, readlink, realpath } from "node:fs/promises";
+import {
+  lstat,
+  readFile,
+  readlink,
+  realpath,
+  rm,
+  rmdir,
+} from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
@@ -135,6 +142,28 @@ export function argumentGroups(paths: readonly string[]) {
     length += path.length + 1;
   }
   return groups;
+}
+
+export function removeCreatedFiles(
+  directory: string,
+  paths: readonly string[],
+) {
+  return mapConcurrently(paths, async (path) => {
+    if (!(await succeeded(rm(join(directory, path), { force: true })))) return;
+    await removeEmptyFolders(directory, path);
+  });
+}
+
+export async function removeEmptyFolders(directory: string, path: string) {
+  for (let folder = dirname(path); folder !== "."; folder = dirname(folder))
+    if (!(await succeeded(rmdir(join(directory, folder))))) return;
+}
+
+function succeeded(operation: Promise<unknown>) {
+  return operation.then(
+    () => true,
+    () => false,
+  );
 }
 
 export async function mapConcurrently<Item, Value>(

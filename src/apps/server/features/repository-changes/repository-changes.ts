@@ -31,6 +31,7 @@ import {
 } from "#server/features/repository-changes/git/change-files.ts";
 import { withChangeIndex } from "#server/features/repository-changes/git/change-index.ts";
 import {
+  putBack,
   restoreDiscarded,
   snapshotChanges,
 } from "#server/features/repository-changes/git/discard-snapshot.ts";
@@ -107,8 +108,13 @@ export function applyChanges(
         conflicted: conflictedPaths(current.snapshot),
       });
     const before = await capture();
-    await apply();
-    return { before, after: await capture() };
+    try {
+      await apply();
+      return { before, after: await capture() };
+    } catch (error) {
+      await putBack(git, directory, before, capture);
+      throw error;
+    }
   });
 }
 

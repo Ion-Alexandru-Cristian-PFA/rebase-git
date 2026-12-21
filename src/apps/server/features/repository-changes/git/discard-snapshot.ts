@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import {
+  chmod,
   lstat,
   mkdir,
   readlink,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -19,7 +21,10 @@ import {
   worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
-import { safeChangePaths } from "#server/features/repository-changes/git/change-files.ts";
+import {
+  removeEmptyFolders,
+  safeChangePaths,
+} from "#server/features/repository-changes/git/change-files.ts";
 import { copyIndex } from "#server/features/repository-changes/git/change-index.ts";
 import {
   applyPatchFile,
@@ -28,7 +33,6 @@ import {
 import {
   readBlobSizes,
   readBlobs,
-  unreadableBlob,
 } from "#server/repository/comparison/read-blobs.ts";
 
 interface TreeEntry {
@@ -106,17 +110,12 @@ export async function restoreDiscarded(
   indexFile: string,
   { before, after }: DiscardedChanges,
 ) {
-  const changed = await changedEntries(
+  const restore = await planRestore(
     git,
     directory,
     after.worktree,
     before.worktree,
   );
-  const paths = changed.map((entry) => entry.path);
-  await safeChangePaths(directory, paths);
-  const current = await readWorktree(git, directory, paths);
-  if (!changed.every(({ path, from }) => same(current.get(path), from)))
-    throw changedSinceDiscard();
   await withPatch(
     git,
     directory,
@@ -131,21 +130,65 @@ export async function restoreDiscarded(
       });
     },
   );
+  await restore();
+}
+
+export async function putBack(
+  git: GitCommandRunner,
+  directory: string,
+  before: DiscardedChanges["before"],
+  capture: () => Promise<DiscardedChanges["after"]>,
+) {
+  try {
+    const { worktree } = await capture();
+    const restore = await planRestore(
+      git,
+      directory,
+      worktree,
+      before.worktree,
+    );
+    await restore();
+  } catch {
+    throw changesFailed(
+      "Conflict",
+      `The discard stopped halfway and Git could not put your edits back. They are saved in the Git tree ${before.worktree}.`,
+    );
+  }
+}
+
+async function planRestore(
+  git: GitCommandRunner,
+  directory: string,
+  from: string,
+  to: string,
+) {
+  const changed = await changedEntries(git, directory, from, to);
+  const paths = changed.map((entry) => entry.path);
+  await safeChangePaths(directory, paths);
+  const current = await readWorktree(git, directory, paths);
+  if (!changed.every(({ path, from }) => same(current.get(path), from)))
+    throw changedSinceDiscard();
   const blobs = await readRestoredBlobs(
     git,
     directory,
     changed.flatMap(({ to }) => (to === null ? [] : [to.oid])),
   );
-  const contents = changed.map(({ to }) => {
-    if (to === null) return null;
-    const content = blobs.get(to.oid);
-    if (content === undefined) throw unreadableBlob();
-    return content;
-  });
-  await changeIo(async () => {
-    for (const [index, { path, to }] of changed.entries())
-      await writeEntry(join(directory, path), to, contents[index] ?? null);
-  });
+  const removed = changed.flatMap(({ path, to }) =>
+    to === null ? [path] : [],
+  );
+  return async () => {
+    for (const path of removed) {
+      await changeIo(() => rm(join(directory, path), { force: true }));
+      await removeEmptyFolders(directory, path);
+    }
+    for (const { path, to } of changed) {
+      if (to === null) continue;
+      const target = join(directory, path);
+      const content = blobs.get(to.oid);
+      if (content === undefined) await unpackEntry(git, directory, target, to);
+      else await changeIo(() => writeEntry(target, to, content));
+    }
+  };
 }
 
 async function readRestoredBlobs(
@@ -156,13 +199,9 @@ async function readRestoredBlobs(
   const contents = new Map<string, Buffer>();
   if (oids.length === 0) return contents;
   const sizes = await readBlobSizes(git, directory, [...new Set(oids)], {});
-  if ([...sizes.values()].some((bytes) => bytes > blobBytesLimit))
-    throw changesFailed(
-      "Unsupported",
-      "A discarded file is too large to restore.",
-    );
   const batches: { oids: string[]; bytes: number }[] = [];
   for (const [oid, bytes] of sizes) {
+    if (bytes > blobBytesLimit) continue;
     const last = batches.at(-1);
     if (last !== undefined && last.bytes + bytes <= blobBytesLimit) {
       last.oids.push(oid);
@@ -271,19 +310,35 @@ async function changedEntries(
   return changed;
 }
 
-async function writeEntry(
+async function unpackEntry(
+  git: GitCommandRunner,
+  directory: string,
   target: string,
-  entry: TreeEntry | null,
-  bytes: Buffer | null,
+  entry: TreeEntry,
 ) {
+  const unpacked = await runRepositoryGit(
+    git,
+    directory,
+    ["unpack-file", entry.oid],
+    { timeoutMilliseconds: worktreeTimeoutMilliseconds },
+  );
+  await changeIo(async () => {
+    const file = join(directory, unpacked.trim());
+    await chmod(file, fileMode(entry) & ~process.umask());
+    await mkdir(dirname(target), { recursive: true });
+    await rename(file, target);
+  });
+}
+
+function fileMode(entry: TreeEntry) {
+  return entry.mode === "100755" ? 0o755 : 0o644;
+}
+
+async function writeEntry(target: string, entry: TreeEntry, bytes: Buffer) {
   await rm(target, { force: true });
-  if (entry === null || bytes === null) return;
   await mkdir(dirname(target), { recursive: true });
   if (entry.mode === "120000") await symlink(bytes.toString(), target);
-  else
-    await writeFile(target, bytes, {
-      mode: entry.mode === "100755" ? 0o755 : 0o644,
-    });
+  else await writeFile(target, bytes, { mode: fileMode(entry) });
 }
 
 function same(current: WorktreeEntry | undefined, expected: TreeEntry | null) {

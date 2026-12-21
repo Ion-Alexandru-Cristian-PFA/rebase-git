@@ -1,5 +1,3 @@
-import { rm, rmdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
 import { createTwoFilesPatch, diffLines } from "diff";
 import {
   changesFailed,
@@ -14,7 +12,7 @@ import {
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import {
-  mapConcurrently,
+  removeCreatedFiles,
   safeChangePaths,
 } from "#server/features/repository-changes/git/change-files.ts";
 import {
@@ -76,9 +74,8 @@ export async function planChanges(
       );
   }
   const sources = renameSources(files, paths);
-  const unreadable = [...paths, ...sources].find((path) =>
-    path.includes("\ufffd"),
-  );
+  const touched = [...paths, ...sources];
+  const unreadable = touched.find((path) => path.includes("\ufffd"));
   if (unreadable !== undefined)
     throw changesFailed(
       "Unsupported",
@@ -86,16 +83,17 @@ export async function planChanges(
     );
   await safeChangePaths(command.worktreePath, paths);
   return {
-    touched: [...paths, ...sources],
-    apply: () =>
-      applyMutation(
+    touched,
+    apply: async () => {
+      await applyMutation(
         git,
         index,
         command,
         { snapshot, base },
         { paths, sources },
         verify,
-      ),
+      );
+    },
   };
 }
 
@@ -271,21 +269,6 @@ function renameSources(
     file.previousPath !== null && selected.has(file.path)
       ? [file.previousPath]
       : [],
-  );
-}
-
-function removeCreatedFiles(directory: string, paths: readonly string[]) {
-  return mapConcurrently(paths, async (path) => {
-    if (!(await succeeded(rm(join(directory, path), { force: true })))) return;
-    for (let folder = dirname(path); folder !== "."; folder = dirname(folder))
-      if (!(await succeeded(rmdir(join(directory, folder))))) return;
-  });
-}
-
-function succeeded(operation: Promise<unknown>) {
-  return operation.then(
-    () => true,
-    () => false,
   );
 }
 

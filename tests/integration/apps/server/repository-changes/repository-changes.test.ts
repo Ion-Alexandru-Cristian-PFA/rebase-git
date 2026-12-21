@@ -7,7 +7,9 @@ import {
   readdir,
   readFile,
   rm,
+  stat,
   symlink,
+  truncate,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -550,6 +552,54 @@ describe("working changes through Git", () => {
     expect(
       await readFile(join(f.directory, "folder", "file.txt"), "utf8"),
     ).toBe("tracked\n");
+  });
+  it("puts every edit back when Git fails halfway through a discard", async () => {
+    const f = await fixture();
+    await writeFile(
+      join(f.directory, ".gitattributes"),
+      "*.big filter=offline\n",
+    );
+    await writeFile(join(f.directory, "model.big"), "model\n");
+    await f.git("add", ".");
+    await f.git("commit", "-m", "Filtered file");
+    await f.git("config", "filter.offline.clean", "cat");
+    await f.git("config", "filter.offline.smudge", "git no-such-command");
+    await f.git("config", "filter.offline.required", "true");
+    const edited = {
+      "file.txt": "edited\n",
+      "model.big": "edited model\n",
+      "new/created.txt": "created\n",
+    };
+    await mkdir(join(f.directory, "new"));
+    for (const [path, content] of Object.entries(edited))
+      await writeFile(join(f.directory, path), content);
+    const before = await f.read();
+
+    await expect(f.mutate("discard", "unstaged")).rejects.toMatchObject({
+      detail: expect.stringContaining("model.big"),
+    });
+
+    for (const [path, content] of Object.entries(edited))
+      expect(await readFile(join(f.directory, path), "utf8")).toBe(content);
+    const after = await f.read();
+    expect(after.unstaged).toEqual(before.unstaged);
+    expect(after.staged).toEqual([]);
+  });
+  it("undoes the discard of a file above 256 MiB", async () => {
+    const f = await fixture();
+    const file = join(f.directory, "large.bin");
+    const bytes = 257 * 1_048_576;
+    await writeFile(file, "start");
+    await truncate(file, bytes);
+
+    await f.undo(await f.mutate("discard", "unstaged"));
+
+    expect((await stat(file)).size).toBe(bytes);
+    expect((await readdir(f.directory)).sort()).toEqual([
+      ".git",
+      "file.txt",
+      "large.bin",
+    ]);
   });
   it("refuses to undo a discard over later edits", async () => {
     const f = await fixture();
