@@ -381,13 +381,10 @@ export class HistoryReplica {
   }
 
   private makingRoom<T>(write: () => Promise<T>) {
-    return writeWithEviction(
-      write,
-      (environmentId, repositoryId) =>
-        (environmentId === this.environmentId &&
-          repositoryId === this.repositoryId) ||
-        this.isOpen(environmentId, repositoryId),
-    );
+    return writeWithEviction(() => {
+      if (this.closed) throw new Error("The history was closed.");
+      return write();
+    }, this.isOpen);
   }
 
   private interrupted() {

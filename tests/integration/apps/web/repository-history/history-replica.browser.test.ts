@@ -227,17 +227,23 @@ describe("history replica in browser storage", () => {
     expect(await f.oids(["c1"])).toEqual(["c1"]);
   });
 
-  it("never drops its own history to make room", async () => {
+  it("starts over after its history was dropped to make room while it was closing", async () => {
     const environmentId = crypto.randomUUID();
     const f = fixture(environmentId, (other) => other !== environmentId);
     await f.synchronize(tips(["c1"]), [historyCommit("c1", [], 1)]);
-    failRepositoryWrites((write) => write === 0);
+    const closing = Promise.withResolvers<void>();
+    failRepositoryWrites((write) => {
+      if (write === 0) closing.resolve(f.replica.close());
+      return write === 0;
+    });
 
-    await f.fail(tips(["c2"]));
-    await f.replica.close();
+    f.replica.synchronize({ socket: f.socket, repositoryId });
+    await closing.promise;
+    const reopened = fixture(environmentId);
+    await reopened.synchronize(tips(["c1"]), [historyCommit("c1", [], 1)]);
 
-    expect(f.snapshot().failure).toEqual({ _tag: "StorageUnavailable" });
-    expect(await fixture(environmentId).oids(["c1"])).toEqual(["c1"]);
+    expect(reopened.requests.at(-1)?.knownTips).toEqual([]);
+    expect(await reopened.oids(["c1"])).toEqual(["c1"]);
   });
 
   it("keeps synchronizing after a rebuild that could not clear the stored history", async () => {
