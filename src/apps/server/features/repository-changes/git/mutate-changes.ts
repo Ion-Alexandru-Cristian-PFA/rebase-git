@@ -75,8 +75,16 @@ export async function planChanges(
         "Resolve this file's merge conflict before unstaging or discarding it.",
       );
   }
-  await safeChangePaths(command.worktreePath, paths);
   const sources = renameSources(files, paths);
+  const unreadable = [...paths, ...sources].find((path) =>
+    path.includes("\ufffd"),
+  );
+  if (unreadable !== undefined)
+    throw changesFailed(
+      "Unsupported",
+      `The name of ${unreadable} is not UTF-8. Use Git in a terminal for this file.`,
+    );
+  await safeChangePaths(command.worktreePath, paths);
   return {
     touched: [...paths, ...sources],
     apply: () =>
@@ -294,15 +302,7 @@ async function pathspecGit(
     directory,
     [...args, "--pathspec-from-file=-", "--pathspec-file-nul"],
     { ...index, input: `${paths.join("\0")}\0` },
-  ).catch((error) => {
-    const unreadable = paths.find((path) => path.includes("\ufffd"));
-    throw unreadable !== undefined && isGitFailed(error)
-      ? changesFailed(
-          "Unsupported",
-          `The name of ${unreadable} is not UTF-8. Use Git in a terminal for this file.`,
-        )
-      : error;
-  });
+  );
 }
 
 function contentPatch(

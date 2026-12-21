@@ -49,7 +49,7 @@ async function pushRemoteBranch(
         ? [`--force-with-lease=${destinationRef}:${command.mode.expectedOid}`]
         : []),
       command.destination.remote,
-      `${command.setUpstream ? `refs/heads/${command.branch}` : target}:${destinationRef}`,
+      `${command.setUpstream ? `refs/heads/${command.branch}` : `${target}^{commit}`}:${destinationRef}`,
     ],
     command.destination,
     target,

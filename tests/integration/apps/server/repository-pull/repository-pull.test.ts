@@ -271,6 +271,26 @@ describe("fast-forward pull", () => {
     );
   });
 
+  it("says how to get the local edits back when a hook changed the same file and they can't be stashed", async () => {
+    const f = await fixture();
+    await f.publish("main", "other.txt", "remote\n");
+    await git(f.repositoryPath, "fetch");
+    await writeFile(join(f.repositoryPath, "file.txt"), "local edit\n");
+    await writeFile(
+      join(f.repositoryPath, ".git", "hooks", "post-merge"),
+      "#!/bin/sh\necho hook > file.txt\n: > .git/refs/stash.lock\n",
+      { mode: 0o755 },
+    );
+
+    const failure = await f.pull("main").catch((error: unknown) => error);
+
+    const [, oid = ""] =
+      /git stash apply ([0-9a-f]{40})/.exec(JSON.stringify(failure)) ?? [];
+    expect(await git(f.repositoryPath, "show", `${oid}:file.txt`)).toBe(
+      "local edit",
+    );
+  });
+
   it("pulls and merges whatever merge options the branch is set to use", async () => {
     const f = await fixture();
     await git(

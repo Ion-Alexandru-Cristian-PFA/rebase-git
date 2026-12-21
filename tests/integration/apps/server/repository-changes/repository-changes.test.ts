@@ -379,6 +379,7 @@ describe("working changes through Git", () => {
         Buffer.concat([Buffer.from(`${f.directory}/caf`), Buffer.from([0xe9])]),
         "coffee\n",
       );
+      await writeFile(join(f.directory, "caf\ufffd"), "other\n");
       await writeFile(join(f.directory, "file.txt"), "edited\n");
 
       await expect(f.mutate("stage", "unstaged")).rejects.toMatchObject({

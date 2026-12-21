@@ -118,7 +118,11 @@ export function runMerge(
       directory,
       arguments: ["merge", ...args],
     });
-    if (exitCodeOf(exit) === 0) return exit;
+    if (exit._tag === "Success" && exit.output.exitCode === 0) {
+      const lost = /cannot store ([0-9a-f]{40,64})/.exec(exit.output.stderr);
+      if (lost?.[1]) await requireStashed(git, directory, lost[1]);
+      return exit;
+    }
     const [current, merging, autostash] = await Promise.all(
       ["HEAD", "MERGE_HEAD", "MERGE_AUTOSTASH"].map((rev) =>
         readCommit(git, directory, rev),
