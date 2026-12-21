@@ -436,7 +436,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: ${{ needs.prepare.outputs.name }}
           body: |
-            Install Git 2.35 or newer. To open Rebase in your browser, install the CLI once and run `rebase` in a new terminal.
+            Install Git 2.36 or newer. To open Rebase in your browser, install the CLI once and run `rebase` in a new terminal.
 
             **macOS, Linux and WSL**
 
