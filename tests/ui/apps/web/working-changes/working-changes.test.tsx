@@ -802,6 +802,59 @@ describe("working changes", () => {
       .toBeEnabled();
     expect(shown?.isConnected).toBe(true);
   });
+  it("follows the selected hunk when an outside edit adds one above it", async () => {
+    const lines = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
+    const edited = lines.replace("k\n", "K\n");
+    const textDiff = (revision: string, after: string, hunks: string) =>
+      changeDiff(path, {
+        revision,
+        kind: "text",
+        before: lines,
+        after,
+        beforeBytes: lines.length,
+        afterBytes: after.length,
+        patch: `--- a/${path}\n+++ b/${path}\n${hunks}`,
+      });
+    const added = "@@ -1,5 +1,5 @@\n a\n-b\n+B\n c\n d\n e\n";
+    const chosen = "@@ -8,5 +8,5 @@\n h\n i\n j\n-k\n+K\n l\n";
+    const f = await fixture([], {
+      diffs: { [path]: textDiff("chosen", edited, chosen) },
+    });
+    await page.getByRole("button", { name: "Next hunk" }).click();
+    await expect.element(page.getByText("1/1", { exact: true })).toBeVisible();
+
+    f.editOutside(
+      textDiff("both", edited.replace("b\n", "B\n"), `${added}${chosen}`),
+    );
+    f.emitChange();
+    await expect.element(page.getByText("2/2", { exact: true })).toBeVisible();
+    f.editOutside(textDiff("added", lines.replace("b\n", "B\n"), added));
+    f.emitChange();
+
+    await expect.element(page.getByText("–/1", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Discard hunk" }))
+      .not.toBeInTheDocument();
+  });
+  it("clears a selected file once it leaves the list", async () => {
+    const other = "src/write-status.ts";
+    const f = await fixture([other]);
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await button(`Unstaged ${path}`).click();
+    await button(`Unstaged ${other}`).click({ modifiers: ["Control"] });
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+
+    await button("Stage").click();
+    await expect.element(button(`Unstage ${path}`)).toBeInTheDocument();
+    await button(`Unstage ${path}`).click();
+
+    await expect.element(button(`Stage ${path}`)).toBeInTheDocument();
+    await expect
+      .element(button(`Unstaged ${path}`))
+      .toHaveAttribute("aria-pressed", "false");
+    expect(f.mutations).toHaveLength(2);
+  });
   it("discards without asking and undoes one discard per Ctrl+Z outside text fields", async () => {
     const f = await fixture();
     const discard = page.getByRole("button", {

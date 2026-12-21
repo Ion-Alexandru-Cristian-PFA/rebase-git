@@ -18,9 +18,14 @@ interface Modifiers {
 export function useChangeRowSelection(
   { selection, select }: Pick<WorkingChangesView, "selection" | "select">,
   section: ChangeSection,
+  listed: ReadonlyMap<string, ChangedFile> | undefined,
 ) {
   const anchor = useRef<string | null>(null);
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
+  if (listed !== undefined) {
+    const kept = [...checked].filter((path) => listed.has(path));
+    if (kept.length < checked.size) setChecked(new Set(kept));
+  }
   const viewed = viewedChange(selection);
   const folder =
     selection !== null && "folder" in selection && selection.section === section

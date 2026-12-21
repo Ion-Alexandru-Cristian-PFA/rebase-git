@@ -16,6 +16,7 @@ import {
 import { NoticeCard } from "#web/features/notifications/notice-card.tsx";
 import { PersistentNotification } from "#web/features/notifications/persistent-notification.tsx";
 import { OperationHeader } from "#web/features/operation-recovery/operation-controls.tsx";
+import type { HunkChoice } from "#web/features/working-changes/components/change-diff-viewer.tsx";
 import { ChangeFileTree } from "#web/features/working-changes/components/change-file-tree.tsx";
 import { CommitEditor } from "#web/features/working-changes/components/commit-editor.tsx";
 import { ConflictViewer } from "#web/features/working-changes/conflicts/conflict-viewer.tsx";
@@ -55,10 +56,9 @@ export function WorkingChanges({
     [view.changes],
   );
   const largeFiles = useLargeFiles(changed);
-  const [hunk, setHunk] = useState<{
-    readonly file: string;
-    readonly index: number;
-  } | null>(null);
+  const [hunk, setHunk] = useState<
+    (HunkChoice & { readonly file: string }) | null
+  >(null);
   const { selection } = view;
   const viewed = viewedChange(selection);
   const file = `${viewed?.section}:${viewed?.path}`;
@@ -142,9 +142,9 @@ export function WorkingChanges({
                   writable={writable}
                   act={view.act}
                   ignoreRule={ignoreRule}
-                  hunk={hunk?.file === file ? hunk.index : null}
-                  onHunk={(index) =>
-                    setHunk(index === null ? null : { file, index })
+                  hunk={hunk?.file === file ? hunk : null}
+                  onHunk={(next) =>
+                    setHunk(next === null ? null : { ...next, file })
                   }
                 />
               )}

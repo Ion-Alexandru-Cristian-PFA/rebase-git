@@ -87,9 +87,17 @@ export function ChangeFileSection({
   readonly act: ChangeAction;
 }) {
   const { changes, preferences, busy, loading } = view;
-  const rowSelection = useChangeRowSelection(view, section);
-  const { checked } = rowSelection;
   const files = changes?.[section] ?? [];
+  const byPath = useMemo(
+    () => new Map(files.map((file) => [file.path, file])),
+    [files],
+  );
+  const rowSelection = useChangeRowSelection(
+    view,
+    section,
+    changes === undefined ? undefined : byPath,
+  );
+  const { checked } = rowSelection;
   const matches = fileFilter(filter);
   const selected = files
     .filter((file) => checked.has(file.path) && matches(file.path))
@@ -102,10 +110,6 @@ export function ChangeFileSection({
   const stashMenu = useStashMenu();
   const fileHistory = useFileHistoryAction();
   const blame = useBlameAction();
-  const byPath = useMemo(
-    () => new Map(files.map((file) => [file.path, file])),
-    [files],
-  );
   const statusOf = (path: string) => byPath.get(path)?.status;
   const committed = (paths: readonly string[]) =>
     paths.filter((path) => {
