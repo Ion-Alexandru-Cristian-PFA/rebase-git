@@ -252,19 +252,21 @@ export function CommitGraph({
   };
   const handleRowContextMenu = (event: MouseEvent<HTMLElement>) => {
     const oid = eventCommitOid(event);
-    const index = oid === undefined ? undefined : resident.indexOf(oid);
-    if (oid === undefined || index === undefined) return;
+    if (oid === undefined || resident.indexOf(oid) === undefined) return;
     setMenuOid(undefined);
-    navigation.withSelection((selected) => {
-      beginNavigation();
-      setMenuOid(oid);
-      merge.inspect(oid);
-      rebase.inspect(oid);
-      const inSelection = selected.has(oid, index);
-      const commits = inSelection ? selected.oids : [oid];
-      cherryPick.open(commits, scopeQuery);
-      rewrite.open(commits, scopeQuery);
-      navigation.select(oid, index, inSelection ? "activate" : "replace");
+    navigation.withSelection({
+      oid,
+      open: (selected, index) => {
+        beginNavigation();
+        setMenuOid(oid);
+        merge.inspect(oid);
+        rebase.inspect(oid);
+        const inSelection = selected.has(oid, index);
+        const commits = inSelection ? selected.oids : [oid];
+        cherryPick.open(commits, scopeQuery);
+        rewrite.open(commits, scopeQuery);
+        navigation.select(oid, index, inSelection ? "activate" : "replace");
+      },
     });
   };
 

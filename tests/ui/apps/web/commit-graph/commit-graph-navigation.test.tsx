@@ -541,6 +541,84 @@ describe("commit graph navigation", () => {
     await expect.element(grid).toHaveFocus();
   });
 
+  it.each([
+    {
+      name: "Ctrl+A",
+      keys: "{Control>}a{/Control}",
+      shown: 1,
+      across: "{Control>}{End}{/Control}",
+      hidden: 399,
+    },
+    {
+      name: "Shift+End",
+      keys: "{Shift>}{End}{/Shift}",
+      shown: 399,
+      across: "{Control>}{Home}{/Control}",
+      hidden: 1,
+    },
+    {
+      name: "Shift+ArrowUp from the last commit",
+      reach: "{Control>}{End}{/Control}",
+      keys: "{Shift>}{ArrowUp}{/Shift}",
+      shown: 397,
+      across: "{Control>}{Home}{/Control}",
+      hidden: 1,
+    },
+  ])(
+    "finishes $name when the history changes meanwhile",
+    async ({ reach, keys, shown, across, hidden }) => {
+      const commits = history(400);
+      const reader = historyReader({ commits, status: "ready" });
+      const held = Promise.withResolvers<void>();
+      let hold: Promise<void> | undefined;
+      const ask = reader.ask;
+      const asked = vi.spyOn(reader, "ask");
+      asked.mockImplementation(async (query, signal) => {
+        if (query._tag === "Oids") await hold;
+        return ask(query, signal);
+      });
+      const screen = await renderGraph(reader);
+      const grid = screen.getByRole("grid");
+      const row = (index: number) =>
+        grid.getByRole("row", { name: new RegExp(`^Commit ${index},`) });
+      await row(1).click();
+      if (reach !== undefined) {
+        await userEvent.keyboard(reach);
+        await expect.element(row(399)).toBeVisible();
+        await expect
+          .element(grid)
+          .toHaveAttribute(
+            "aria-activedescendant",
+            `commit-${historyOid(399)}`,
+          );
+      }
+      hold = held.promise;
+      asked.mockClear();
+      await userEvent.keyboard(keys);
+      await expect
+        .poll(() => asked.mock.calls.map(([query]) => query._tag))
+        .toContain("Oids");
+      hold = undefined;
+
+      const [tip, ...older] = commits;
+      act(() =>
+        reader.replace([
+          { ...(tip as RepositoryCommit), parents: [historyOid(1_000)] },
+          historyCommit(historyOid(1_000), [historyOid(1)], 0, "Inserted"),
+          ...older,
+        ]),
+      );
+      await expect.element(grid).toHaveAttribute("aria-rowcount", "402");
+      held.resolve();
+
+      await expect.element(row(shown)).toHaveAttribute("aria-selected", "true");
+      await userEvent.keyboard(across);
+      await expect
+        .element(row(hidden))
+        .toHaveAttribute("aria-selected", "true");
+    },
+  );
+
   it("selects a range past every operation limit without reading its commit ids", async () => {
     const reader = historyReader({ commits: history(2_500), status: "ready" });
     const screen = await renderGraph(reader);
