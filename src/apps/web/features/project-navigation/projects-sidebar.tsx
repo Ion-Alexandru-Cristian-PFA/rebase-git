@@ -161,7 +161,7 @@ function ExpandedProjectsSidebar({
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
-        <div aria-label="Open projects" className="px-2 py-1.5" role="tree">
+        <div className="px-2 py-1.5">
           <span
             className={
               environmentStatus.availability === "available"
@@ -172,48 +172,50 @@ function ExpandedProjectsSidebar({
           >
             {environmentStatus.status}
           </span>
-          {projects.map((repository) => (
-            <div
-              className={`group relative grid h-11 w-full min-w-0 grid-cols-[minmax(0,1fr)_1.875rem_1.875rem] items-center rounded-control pr-1.5 pl-2.5 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground ${navigation.selectedRepositoryId === repository.id ? "bg-sidebar-accent text-sidebar-accent-foreground" : ""}`}
-              key={repository.id}
-            >
-              <button
-                aria-current={
-                  isCurrentProject(navigation, repository.id)
-                    ? "page"
-                    : undefined
-                }
-                aria-label={`Open ${repository.name}`}
-                className="grid h-full min-w-0 grid-cols-[1.875rem_minmax(0,1fr)] items-center gap-2.5 text-left text-body outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 disabled:pointer-events-none disabled:opacity-40"
-                disabled={environmentStatus.availability === "unavailable"}
-                onClick={() => selectRepository(repository)}
-                type="button"
+          <ul aria-label="Open projects">
+            {projects.map((repository) => (
+              <li
+                className={`group relative grid h-11 w-full min-w-0 grid-cols-[minmax(0,1fr)_1.875rem_1.875rem] items-center rounded-control pr-1.5 pl-2.5 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground ${navigation.selectedRepositoryId === repository.id ? "bg-sidebar-accent text-sidebar-accent-foreground" : ""}`}
+                key={repository.id}
               >
-                <RepositoryBadge
-                  className="size-7.5 rounded-control text-meta"
-                  color={repository.color}
-                  name={repository.name}
+                <button
+                  aria-current={
+                    isCurrentProject(navigation, repository.id)
+                      ? "page"
+                      : undefined
+                  }
+                  aria-label={`Open ${repository.name}`}
+                  className="grid h-full min-w-0 grid-cols-[1.875rem_minmax(0,1fr)] items-center gap-2.5 text-left text-body outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 disabled:pointer-events-none disabled:opacity-40"
+                  disabled={environmentStatus.availability === "unavailable"}
+                  onClick={() => selectRepository(repository)}
+                  type="button"
+                >
+                  <RepositoryBadge
+                    className="size-7.5 rounded-control text-meta"
+                    color={repository.color}
+                    name={repository.name}
+                  />
+                  <span className="min-w-0 truncate">{repository.name}</span>
+                </button>
+                <ProjectOperations
+                  repository={repository}
+                  onOpen={(path) => selectRepository(repository, path)}
                 />
-                <span className="min-w-0 truncate">{repository.name}</span>
-              </button>
-              <ProjectOperations
-                repository={repository}
-                onOpen={(path) => selectRepository(repository, path)}
-              />
-              <RepositorySettingsButton
-                name={repository.name}
-                onOpen={() => openRepositorySettings(repository)}
-              />
-              <button
-                aria-label={`Close ${repository.name}`}
-                className="grid size-7.5 place-items-center rounded-control text-muted-foreground outline-none hover:bg-sidebar-accent-foreground/10 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/40"
-                onClick={() => closeRepository(repository)}
-                type="button"
-              >
-                <IconX aria-hidden="true" className="size-4" />
-              </button>
-            </div>
-          ))}
+                <RepositorySettingsButton
+                  name={repository.name}
+                  onOpen={() => openRepositorySettings(repository)}
+                />
+                <button
+                  aria-label={`Close ${repository.name}`}
+                  className="grid size-7.5 place-items-center rounded-control text-muted-foreground outline-none hover:bg-sidebar-accent-foreground/10 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/40"
+                  onClick={() => closeRepository(repository)}
+                  type="button"
+                >
+                  <IconX aria-hidden="true" className="size-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
       <SidebarSettings openSettings={openSettings} />
