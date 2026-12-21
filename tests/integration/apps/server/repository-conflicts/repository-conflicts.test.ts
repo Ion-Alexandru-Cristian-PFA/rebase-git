@@ -5,6 +5,7 @@ import { RepositoryConflictsApi } from "#contracts/repository-conflicts/reposito
 import {
   createConflictedRebase,
   createDivergedRepository,
+  createRepository,
   git,
   startConflict,
 } from "#tests-support/git.ts";
@@ -211,6 +212,41 @@ describe("repository conflicts", () => {
     expect(chosen.files.map((file) => file.path)).not.toContain("new-name.txt");
     expect(await f.unmerged("two.txt")).toBe("");
   });
+
+  it.each(["current", "incoming"] as const)(
+    "records the %s commit of a submodule whatever its folder has checked out",
+    async (choice) => {
+      const commits = { base: "", current: "", incoming: "" };
+      const f = await fixture(async (parent) => {
+        const { directory, git: run } = await createDivergedRepository(parent);
+        const submodule = join(directory, "sub");
+        await createRepository(submodule, {
+          commits: ["incoming", "current", "base", "checked out"],
+        });
+        [commits.base = "", commits.current = "", commits.incoming = ""] = (
+          await git(submodule, "rev-parse", "HEAD~1", "HEAD~2", "HEAD~3")
+        ).split("\n");
+        const record = async (side: keyof typeof commits) => {
+          const entry = `160000,${commits[side]},sub`;
+          await run("update-index", "--add", "--cacheinfo", entry);
+          await run("commit", "-m", side);
+        };
+        await record("base");
+        await run("switch", "-C", "topic");
+        await record("incoming");
+        await run("switch", "main");
+        await record("current");
+        await startConflict(run, "merge");
+        return directory;
+      });
+
+      await f.choose("sub", choice);
+
+      expect(await git(f.directory, "ls-files", "--stage", "sub")).toBe(
+        `160000 ${commits[choice]} 0\tsub`,
+      );
+    },
+  );
 
   it("deletes or keeps a file removed on one side", async () => {
     const f = await fixture();

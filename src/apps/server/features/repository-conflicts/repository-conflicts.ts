@@ -18,8 +18,11 @@ import {
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import { safeChangePath } from "#server/features/repository-changes/git/change-files.ts";
 import {
+  type ConflictSnapshot,
   conflictFailed,
+  gitlink,
   requireConflict,
+  symlink,
 } from "#server/features/repository-conflicts/git/conflict-files.ts";
 import { replaceLines } from "#server/features/repository-conflicts/git/conflict-text.ts";
 import { readConflictDocument } from "#server/features/repository-conflicts/git/read-conflict-document.ts";
@@ -29,7 +32,7 @@ import type {
   RepositoryWritePolicy,
 } from "#server/repository/repository-coordination.ts";
 
-const specialModes = new Set(["120000", "160000"]);
+const specialModes = new Set([symlink, gitlink]);
 
 async function editConflict(git: GitCommandRunner, input: EditConflict) {
   const snapshot = await requireConflict(
@@ -79,7 +82,7 @@ async function chooseWholeFile(
       "Unsupported",
       "This choice is not available for this conflict.",
     );
-  for (const args of choiceCommands(input.choice, input.path))
+  for (const args of choiceCommands(input.choice, input.path, snapshot.stages))
     await runRepositoryGit(git, input.worktreePath, args);
   return readConflictList(git, coordination, input.worktreePath);
 }
@@ -105,21 +108,21 @@ async function stageConflict(
   return readConflictList(git, coordination, input.worktreePath);
 }
 
-function choiceCommands(choice: WholeFileChoice, path: string) {
-  switch (choice) {
-    case "current":
-      return [
-        ["checkout", "--ours", "--", path],
-        ["add", "--", path],
-      ];
-    case "incoming":
-      return [
-        ["checkout", "--theirs", "--", path],
-        ["add", "--", path],
-      ];
-    case "delete":
-      return [["rm", "--quiet", "--", path]];
-  }
+function choiceCommands(
+  choice: WholeFileChoice,
+  path: string,
+  stages: ConflictSnapshot["stages"],
+) {
+  if (choice === "delete") return [["rm", "--quiet", "--", path]];
+  const chosen = stages.find(({ side }) => side === choice);
+  if (chosen?.mode === gitlink)
+    return [
+      ["update-index", "--cacheinfo", `${gitlink},${chosen.oid},${path}`],
+    ];
+  return [
+    ["checkout", choice === "current" ? "--ours" : "--theirs", "--", path],
+    ["add", "--", path],
+  ];
 }
 
 const resolve: RepositoryWritePolicy = {
