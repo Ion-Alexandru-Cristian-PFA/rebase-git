@@ -27,6 +27,7 @@ import {
   repositoryId,
   repositoryRefs,
   repositoryScope,
+  tagAnnotation,
   topicPath,
   upstream,
   verifiedSignature,
@@ -569,14 +570,9 @@ function activeDescendant(tree: Element) {
 
 function signedTag() {
   return [
-    respond(RepositoryTagsApi.annotation, async ({ name }) => ({
-      name,
-      object: commitId,
-      target: commitId,
-      tagger: { name: "Ana Pop", date: "2026-09-25T17:40:00+03:00" },
-      message: "Release 1.0",
-      signed: true,
-    })),
+    respond(RepositoryTagsApi.annotation, async ({ name }) =>
+      tagAnnotation({ name, signed: true }),
+    ),
     respond(SignatureVerificationApi.verify, async () => verifiedSignature()),
   ];
 }
