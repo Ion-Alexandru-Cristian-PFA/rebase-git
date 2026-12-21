@@ -61,16 +61,23 @@ describe("git ref parsing", () => {
         ["refs/remotes/origin/HEAD", commit, "refs/remotes/origin/main"],
         ["refs/remotes/origin/feature/REB-1/nested", commit, ""],
         ["refs/remotes/upstream/main", commit, ""],
+        ["refs/remotes/team/alice/fix/login", commit, ""],
       ),
     );
 
-    expect(records.map(remoteBranchFromFields)).toEqual([
+    expect(
+      records.map((fields) =>
+        remoteBranchFromFields(fields, ["team/al", "team/alice"]),
+      ),
+    ).toEqual([
       undefined,
       { name: "feature/REB-1/nested", remote: "origin", target: commit },
       { name: "main", remote: "upstream", target: commit },
+      { name: "fix/login", remote: "team/alice", target: commit },
     ]);
     expect(records.map(remoteDefaultBranchFromFields)).toEqual([
       { name: "main", remote: "origin" },
+      undefined,
       undefined,
       undefined,
     ]);

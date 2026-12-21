@@ -79,16 +79,18 @@ export function trackedBranchFromFields(
   };
 }
 
-export function remoteBranchFromFields([
-  name = "",
-  target = "",
-  symref = "",
-]: RefFields): RemoteBranch | undefined {
+export function remoteBranchFromFields(
+  [name = "", target = "", symref = ""]: RefFields,
+  remotes: readonly string[],
+): RemoteBranch | undefined {
   if (!name.startsWith(remoteBranchPrefix) || symref.length > 0) {
     return undefined;
   }
   const qualified = name.slice(remoteBranchPrefix.length);
-  const separator = qualified.indexOf("/");
+  const remote = remotes
+    .filter((name) => qualified.startsWith(`${name}/`))
+    .sort((a, b) => b.length - a.length)[0];
+  const separator = remote?.length ?? qualified.indexOf("/");
   if (separator <= 0 || separator === qualified.length - 1) {
     return undefined;
   }
