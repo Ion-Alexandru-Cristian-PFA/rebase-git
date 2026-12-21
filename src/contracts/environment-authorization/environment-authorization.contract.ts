@@ -4,7 +4,7 @@ import { IsoDate } from "#contracts/environment-connection/iso-date.contract.ts"
 
 const AuthorizationId = z.uuidv4();
 const SecretMaterial = z.string().min(32).max(512);
-const PairingCode = z.string().regex(/^\d{3}-\d{3}$/);
+const PairingMaterial = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const DeviceLabel = z.string().min(1).max(128);
 
 export const EnvironmentPairingCreated = z.object({
@@ -16,7 +16,7 @@ export type EnvironmentPairingCreated = z.infer<
 >;
 
 export const ExchangeEnvironmentPairing = z.object({
-  pairingMaterial: PairingCode,
+  pairingMaterial: PairingMaterial,
   label: DeviceLabel,
 });
 export type ExchangeEnvironmentPairing = z.infer<

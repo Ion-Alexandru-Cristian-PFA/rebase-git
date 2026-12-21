@@ -78,14 +78,20 @@ export function attachEnvironmentSocket(
     }
     authorizeUpgrade(request, authorization).then(
       (authorized) =>
-        webSocketServer.handleUpgrade(request, socket, head, (webSocket) =>
-          authorized._tag === "Unauthorized"
-            ? webSocket.close(unauthorizedCloseCode, authorized.reason)
-            : serveConnection(webSocket, handler, authorization, report, {
-                device: authorized.device,
-                origin: expectedRequestOrigin(request),
-              }),
-        ),
+        webSocketServer.handleUpgrade(request, socket, head, (webSocket) => {
+          webSocket.on("error", (error) => {
+            if (authorized._tag === "Authorized") report("WebSocket", error);
+            webSocket.terminate();
+          });
+          if (authorized._tag === "Unauthorized") {
+            webSocket.close(unauthorizedCloseCode, authorized.reason);
+            return;
+          }
+          serveConnection(webSocket, handler, authorization, {
+            device: authorized.device,
+            origin: expectedRequestOrigin(request),
+          });
+        }),
       () => rejectUpgrade(socket),
     );
   };
@@ -100,17 +106,12 @@ function serveConnection(
   webSocket: WebSocket,
   handler: RPCHandler<ConnectionContext>,
   authorization: EnvironmentAuthorization,
-  report: ReportDefect,
   context: ConnectionContext,
 ) {
   const release = authorization.watchRevocation(context.device.id, () =>
     webSocket.close(unauthorizedCloseCode, "RevokedGrant"),
   );
   webSocket.once("close", release);
-  webSocket.on("error", (error) => {
-    report("WebSocket", error);
-    webSocket.terminate();
-  });
   void handler.upgrade(webSocket, { context });
 }
 

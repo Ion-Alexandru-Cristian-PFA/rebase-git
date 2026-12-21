@@ -9,9 +9,14 @@ import {
   vi,
 } from "vite-plus/test";
 import { createEnvironmentAuthorization } from "#server/features/environment-authorization/environment-authorization.ts";
+import { createDeviceCredential } from "#server/features/environment-authorization/environment-authorization-secret.ts";
 import type { EnvironmentContext } from "#server/persistence/environment-context.ts";
 import { authorizationMetadataTable } from "#server/persistence/environment-state.schema.ts";
-import { openTestEnvironment, pairDevice } from "#tests-support/server.ts";
+import {
+  openTestEnvironment,
+  pairDevice,
+  unissuedPairingMaterial,
+} from "#tests-support/server.ts";
 
 beforeEach(() => {
   vi.useFakeTimers({
@@ -28,7 +33,7 @@ describe("Environment authorization", () => {
   it("exchanges pairing material once and keeps secrets out of SQLite", async () => {
     const { authorization, context, paths } = await openTestEnvironment();
     const pairing = authorization.createPairing();
-    expect(pairing.material).toMatch(/^\d{3}-\d{3}$/);
+    expect(pairing.material).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const exchanged = await authorization.exchangePairing({
       label: "Alex's workstation",
       pairingMaterial: pairing.material,
@@ -140,6 +145,33 @@ describe("Environment authorization", () => {
     await expectFailure(
       authorization.authorize(earlierDesktop.credential),
       "InvalidGrant",
+    );
+  });
+
+  it("rejects a credential whose signature was not made by this server", async () => {
+    const { authorization } = await openTestEnvironment();
+    const paired = await pairDevice(authorization, "Viewer");
+    const forged = createDeviceCredential(
+      "another server",
+      paired.authorization.id,
+    );
+
+    await expectFailure(authorization.authorize(forged), "InvalidGrant");
+    await expect(
+      authorization.authorize(paired.credential),
+    ).resolves.toMatchObject({ id: paired.authorization.id });
+  });
+
+  it("rejects pairing material that was never issued", async () => {
+    const { authorization } = await openTestEnvironment();
+    authorization.createPairing();
+
+    await expectFailure(
+      authorization.exchangePairing({
+        label: "Guess",
+        pairingMaterial: unissuedPairingMaterial,
+      }),
+      "InvalidPairing",
     );
   });
 
