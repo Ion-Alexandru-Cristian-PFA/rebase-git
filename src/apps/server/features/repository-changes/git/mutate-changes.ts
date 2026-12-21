@@ -11,7 +11,11 @@ import {
   isGitFailed,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
-import { requireNothingInTheWay } from "#server/features/repository-changes/git/blocking-files.ts";
+import {
+  parentFolders,
+  requireNothingInTheWay,
+  requireWholeReplacements,
+} from "#server/features/repository-changes/git/blocking-files.ts";
 import {
   removeCreatedFiles,
   safeChangePaths,
@@ -29,7 +33,6 @@ export async function planChanges(
   index: GitCommandOptions,
   command: MutateChanges,
   { snapshot, base }: { snapshot: RepositoryChanges; base: string },
-  verify: Verify,
   lfsInstalled: boolean,
 ) {
   if (
@@ -90,7 +93,8 @@ export async function planChanges(
     unstagedDiscard && selection._tag !== "Lines"
       ? paths.filter((path) => byPath.get(path)?.status === "A")
       : [];
-  if (command.action === "discard")
+  if (command.action === "discard") {
+    if (!unstagedDiscard) requireWholeReplacements(files, touched);
     await requireNothingInTheWay(git, command.worktreePath, index, {
       source: unstagedDiscard ? null : base,
       restored: touched.filter(
@@ -98,10 +102,11 @@ export async function planChanges(
       ),
       selected: touched,
     });
+  }
   return {
     touched,
     intentToAdd,
-    apply: async () => {
+    apply: async (verify: Verify) => {
       await applyMutation(
         git,
         index,
@@ -304,11 +309,15 @@ async function pathspecGit(
   paths: readonly string[],
 ) {
   if (paths.length === 0) return;
+  const listed = new Set(paths);
+  const topmost = paths.filter(
+    (path) => !parentFolders(path).some((folder) => listed.has(folder)),
+  );
   await runRepositoryGit(
     git,
     directory,
     [...args, "--pathspec-from-file=-", "--pathspec-file-nul"],
-    { ...index, input: `${paths.join("\0")}\0` },
+    { ...index, input: `${topmost.join("\0")}\0` },
   );
 }
 

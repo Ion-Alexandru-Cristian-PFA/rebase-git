@@ -6,6 +6,8 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  readlink,
+  rename,
   rm,
   stat,
   symlink,
@@ -14,7 +16,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -635,6 +637,172 @@ describe("working changes through Git", () => {
     expect(after.unstaged).toEqual(before.unstaged);
     expect(after.staged).toEqual([]);
   });
+  it("keeps an edit made while a discard is prepared", async () => {
+    let snapshots = 0;
+    const f = await fixture(true, async (command) => {
+      if (command.arguments[0] === "write-tree" && ++snapshots === 2)
+        await writeFile(join(f.directory, "file.txt"), "newer\n");
+    });
+    await writeFile(join(f.directory, "file.txt"), "edited\n");
+
+    await expect(f.mutate("discard", "unstaged")).rejects.toMatchObject({
+      reason: "Stale",
+    });
+
+    expect(await readFile(join(f.directory, "file.txt"), "utf8")).toBe(
+      "newer\n",
+    );
+  });
+  it("puts every edit back when the new index cannot be published", async () => {
+    let trees = 0;
+    const f = await fixture(true, async (command) => {
+      if (command.arguments[0] !== "write-tree") return;
+      trees++;
+      const index = join(f.directory, ".git", "index");
+      if (trees === 4) {
+        await rename(index, `${index}.saved`);
+        await mkdir(join(index, "blocked"), { recursive: true });
+      }
+      if (trees === 5) {
+        await rm(index, { recursive: true });
+        await rename(`${index}.saved`, index);
+      }
+    });
+    const edited = { "file.txt": "edited\n", "created.txt": "created\n" };
+    for (const [path, content] of Object.entries(edited))
+      await writeFile(join(f.directory, path), content);
+
+    await expect(f.mutate("discard", "unstaged")).rejects.toMatchObject({
+      _tag: "RepositoryRejected",
+    });
+
+    for (const [path, content] of Object.entries(edited))
+      expect(await readFile(join(f.directory, path), "utf8")).toBe(content);
+  });
+  it("undoes the discard of a file that became nested folders", async () => {
+    const f = await fixture();
+    const nested = join(f.directory, "file.txt", "folder");
+    await rm(join(f.directory, "file.txt"));
+    await mkdir(nested, { recursive: true });
+    await writeFile(join(nested, "inside.txt"), "only copy\n");
+
+    await f.undo(await f.mutate("discard", "unstaged"));
+
+    expect(await readFile(join(nested, "inside.txt"), "utf8")).toBe(
+      "only copy\n",
+    );
+  });
+  it.each([
+    { name: "file became a folder", before: "swap", after: "swap/child.txt" },
+    { name: "folder became a file", before: "swap/child.txt", after: "swap" },
+  ])(
+    "discards a staged change where a $name only as a whole",
+    async ({ before, after }) => {
+      const f = await fixture();
+      const replace = async (path: string, content: string) => {
+        await rm(join(f.directory, "swap"), { recursive: true, force: true });
+        await mkdir(dirname(join(f.directory, path)), { recursive: true });
+        await writeFile(join(f.directory, path), content);
+        await f.git("add", "--all");
+      };
+      await replace(before, "one\ntwo\nthree\nfour\n");
+      await f.git("commit", "-m", "Before");
+      await replace(after, "unrelated\n");
+      const changes = await f.read();
+
+      for (const path of [before, after])
+        await expect(
+          f.mutate("discard", "staged", { _tag: "Files", paths: [path] }),
+        ).rejects.toMatchObject({ reason: "Conflict" });
+      expect((await f.read()).staged).toEqual(changes.staged);
+
+      const discarded = await f.mutate("discard", "staged");
+      expect(discarded.changes.staged).toEqual([]);
+      expect(await readFile(join(f.directory, before), "utf8")).toBe(
+        "one\ntwo\nthree\nfour\n",
+      );
+      expect((await f.undo(discarded)).changes.staged).toEqual(changes.staged);
+    },
+  );
+  it.skipIf(process.platform === "win32")(
+    "reports a file that cannot be deleted and puts the other edits back",
+    async (context) => {
+      const f = await fixture();
+      const locked = join(f.directory, "locked");
+      await mkdir(locked);
+      await writeFile(join(locked, "kept.txt"), "kept\n");
+      await writeFile(join(f.directory, "created.txt"), "created\n");
+      await chmod(locked, 0o555);
+      try {
+        const writable = await writeFile(join(locked, "probe"), "").then(
+          () => true,
+          () => false,
+        );
+        if (writable) context.skip();
+        await expect(f.mutate("discard", "unstaged")).rejects.toMatchObject({
+          detail: expect.stringContaining("kept.txt"),
+        });
+        expect(await readFile(join(f.directory, "created.txt"), "utf8")).toBe(
+          "created\n",
+        );
+      } finally {
+        await chmod(locked, 0o755);
+      }
+    },
+  );
+  it("undoes a staged submodule update together with the files discarded with it", async () => {
+    const f = await fixture();
+    const { stdout } = await f.git("rev-parse", "HEAD");
+    const first = stdout.trim();
+    await f.git("commit", "--allow-empty", "-m", "Second");
+    const second = (await f.git("rev-parse", "HEAD")).stdout.trim();
+    await exec("git", [
+      "clone",
+      "--quiet",
+      f.directory,
+      join(f.directory, "module"),
+    ]);
+    const stageModule = (oid: string) =>
+      f.git("update-index", "--add", "--cacheinfo", `160000,${oid},module`);
+    await stageModule(first);
+    await f.git("commit", "-m", "Module");
+    await stageModule(second);
+    await writeFile(join(f.directory, "file.txt"), "edited\n");
+    await f.git("add", "file.txt");
+    const before = await f.read();
+
+    const discarded = await f.mutate("discard", "staged");
+    expect(discarded.changes.staged).toEqual([]);
+    const undone = await f.undo(discarded);
+
+    expect(undone.changes.staged).toEqual(before.staged);
+    expect(await readFile(join(f.directory, "file.txt"), "utf8")).toBe(
+      "edited\n",
+    );
+  });
+  it.skipIf(process.platform === "win32")(
+    "undoes the discard of a folder that was replaced by a link",
+    async () => {
+      const f = await fixture();
+      const folder = join(f.directory, "folder");
+      const target = join(f.directory, "target");
+      for (const path of [folder, target]) {
+        await mkdir(path);
+        await writeFile(join(path, "file.txt"), `${path}\n`);
+      }
+      await f.git("add", ".");
+      await f.git("commit", "-m", "Folders");
+      await rm(folder, { recursive: true });
+      await symlink("target", folder);
+      await f.git("add", "--all");
+      const before = await f.read();
+
+      const undone = await f.undo(await f.mutate("discard", "staged"));
+
+      expect(undone.changes.staged).toEqual(before.staged);
+      expect(await readlink(folder)).toBe("target");
+    },
+  );
   it("undoes the discard of a file above 256 MiB", async () => {
     const f = await fixture();
     const file = join(f.directory, "large.bin");

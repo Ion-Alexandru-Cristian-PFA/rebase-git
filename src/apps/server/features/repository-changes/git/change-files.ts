@@ -7,6 +7,7 @@ import {
   rmdir,
 } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isMissingPath } from "#server/error-inspection.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
   diffByteLimit,
@@ -29,11 +30,7 @@ export function safeChangePaths(directory: string, paths: readonly string[]) {
         folders.get(folder) ??
         realpath(folder).catch((error) => {
           const parent = dirname(folder);
-          if (
-            (error as NodeJS.ErrnoException).code !== "ENOENT" ||
-            parent === folder
-          )
-            throw error;
+          if (!isMissingPath(error) || parent === folder) throw error;
           return real(parent);
         });
       folders.set(folder, known);
@@ -148,9 +145,16 @@ export function removeCreatedFiles(
   directory: string,
   paths: readonly string[],
 ) {
-  return mapConcurrently(paths, async (path) => {
-    if (!(await succeeded(rm(join(directory, path), { force: true })))) return;
-    await removeEmptyFolders(directory, path);
+  return changeIo(async () => {
+    const files = paths.filter((path) => !path.endsWith("/"));
+    const failures = await mapConcurrently(files, (path) =>
+      rm(join(directory, path), { force: true }).then(
+        () => removeEmptyFolders(directory, path),
+        (error: Error) => error,
+      ),
+    );
+    const failure = failures.find((error) => error !== undefined);
+    if (failure !== undefined) throw failure;
   });
 }
 

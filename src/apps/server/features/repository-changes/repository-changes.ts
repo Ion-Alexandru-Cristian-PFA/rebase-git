@@ -84,7 +84,8 @@ export function applyChanges(
   undoable: boolean,
 ) {
   const directory = command.worktreePath;
-  return withChangeIndex(git, directory, async (indexFile) => {
+  let recover = async () => {};
+  const mutate = async (indexFile: string) => {
     const current = await verifyChanges(git, command);
     const unchanged = () => verifyChangedFiles(directory, current.files);
     const { touched, intentToAdd, apply } = await planChanges(
@@ -92,11 +93,10 @@ export function applyChanges(
       { indexFile },
       command,
       current,
-      unchanged,
       await lfs.installed(),
     );
     if (!undoable) {
-      await apply();
+      await apply(unchanged);
       if (command.action !== "discard") await unchanged();
       return null;
     }
@@ -108,14 +108,13 @@ export function applyChanges(
         conflicted: conflictedPaths(current.snapshot),
       });
     const before = await capture();
-    try {
-      await apply();
-      return { before, after: await capture(), intentToAdd };
-    } catch (error) {
-      await putBack(git, directory, before, capture);
-      throw error;
-    }
-  });
+    await apply(async () => {
+      await unchanged();
+      recover = () => putBack(git, directory, before, capture);
+    });
+    return { before, after: await capture(), intentToAdd };
+  };
+  return withChangeIndex(git, directory, mutate, () => recover());
 }
 
 async function requireDiscardable(directory: string, paths: readonly string[]) {
@@ -211,10 +210,9 @@ async function stageEverything(
       selection: { _tag: "All" },
     },
     current,
-    unchanged,
     lfsInstalled,
   );
-  await apply();
+  await apply(unchanged);
   await unchanged();
 }
 

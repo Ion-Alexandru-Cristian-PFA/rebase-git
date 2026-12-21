@@ -1,6 +1,9 @@
 import { lstat, readdir } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
-import { changesFailed } from "#contracts/repository-changes/repository-changes.contract.ts";
+import {
+  type ChangedFile,
+  changesFailed,
+} from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   type GitCommandOptions,
   type GitCommandRunner,
@@ -51,6 +54,34 @@ export async function requireNothingInTheWay(
       "Conflict",
       `${blockers[blocked]} is in the way of ${restored[blocked]}. Move it first.`,
     );
+}
+
+export function requireWholeReplacements(
+  files: readonly ChangedFile[],
+  selection: readonly string[],
+) {
+  const selected = new Set(selection);
+  const changed = new Set(
+    files.flatMap(({ path, previousPath }) =>
+      previousPath === null ? [path] : [path, previousPath],
+    ),
+  );
+  for (const path of changed) {
+    const parent = parentFolders(path).find(
+      (folder) =>
+        changed.has(folder) && selected.has(folder) !== selected.has(path),
+    );
+    if (parent !== undefined)
+      throw changesFailed(
+        "Conflict",
+        `${parent} and ${path} replace each other. Select both to discard them.`,
+      );
+  }
+}
+
+export function parentFolders(path: string) {
+  const parts = path.split("/");
+  return parts.slice(1).map((_, index) => parts.slice(0, index + 1).join("/"));
 }
 
 export async function blockingPaths(

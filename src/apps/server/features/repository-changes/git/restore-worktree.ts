@@ -1,6 +1,5 @@
 import {
   chmod,
-  lstat,
   mkdir,
   readlink,
   rename,
@@ -18,9 +17,11 @@ import {
 import { requireNothingInTheWay } from "#server/features/repository-changes/git/blocking-files.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
+  mapConcurrently,
   removeEmptyFolders,
   safeChangePaths,
 } from "#server/features/repository-changes/git/change-files.ts";
+import { worktreeEntry } from "#server/repository/comparison/fingerprint.ts";
 import {
   readBlobSizes,
   readBlobs,
@@ -120,15 +121,10 @@ export async function readWorktree(
   paths: readonly string[],
 ) {
   const stats = await changeIo(() =>
-    Promise.all(
-      paths.map((path) =>
-        lstat(join(directory, path)).catch((error) => {
-          const { code } = error as NodeJS.ErrnoException;
-          if (code === "ENOENT" || code === "ENOTDIR") return null;
-          throw error;
-        }),
-      ),
-    ),
+    mapConcurrently(paths, async (path) => {
+      const entry = await worktreeEntry(directory, path);
+      return entry?.path === path ? entry.info : null;
+    }),
   );
   const files = paths.filter((_, index) => stats[index]?.isFile());
   const fileOids =
@@ -195,12 +191,11 @@ async function changedEntries(
       .slice(1)
       .split(" ");
     const entry = (mode = "", oid = "") =>
-      /^0+$/.test(mode) ? null : { mode, oid };
-    changed.push({
-      path: fields[index + 1] ?? "",
-      from: entry(fromMode, fromOid),
-      to: entry(toMode, toOid),
-    });
+      /^(0+|160000)$/.test(mode) ? null : { mode, oid };
+    const from = entry(fromMode, fromOid);
+    const to = entry(toMode, toOid);
+    if (from !== null || to !== null)
+      changed.push({ path: fields[index + 1] ?? "", from, to });
   }
   return changed;
 }
@@ -219,9 +214,13 @@ async function unpackEntry(
   );
   await changeIo(async () => {
     const file = join(directory, unpacked.trim());
-    await chmod(file, fileMode(entry) & ~process.umask());
-    await mkdir(dirname(target), { recursive: true });
-    await rename(file, target);
+    try {
+      await chmod(file, fileMode(entry) & ~process.umask());
+      await mkdir(dirname(target), { recursive: true });
+      await rename(file, target);
+    } finally {
+      await rm(file, { force: true });
+    }
   });
 }
 
