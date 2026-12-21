@@ -10,6 +10,7 @@ import type {
   Terminals,
   TerminalUnavailable,
 } from "#contracts/terminal/terminal.contract.ts";
+import { environmentWithoutRepository } from "#server/adapters/local-git/git-environment.ts";
 
 const historyLimit = 1_048_576;
 const frameLimit = 65_536;
@@ -248,7 +249,7 @@ const spawnShell: SpawnShell = async ({ cwd, cols, rows }) => {
   const { spawn } = await import("@lydell/node-pty");
   const shell = defaultShell();
   const environment: Record<string, string | undefined> = {
-    ...process.env,
+    ...environmentWithoutRepository(),
     TERM: "xterm-256color",
     COLORTERM: "truecolor",
   };

@@ -3,6 +3,7 @@ import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline, type Readable, type Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
+import { environmentWithoutRepository } from "#server/adapters/local-git/git-environment.ts";
 
 export interface GitCommand {
   readonly arguments: readonly string[];
@@ -423,7 +424,7 @@ function gitEnvironment(command: GitCommand) {
     GIT_SEQUENCE_EDITOR: _editor,
     GPG_TTY: _terminal,
     ...inherited
-  } = process.env;
+  } = environmentWithoutRepository();
   return {
     ...inherited,
     ...command.environment,

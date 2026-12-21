@@ -1,7 +1,7 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, expect, it } from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
 import { createLocalGitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
 import { createRepository, gitWaitingForever } from "#tests-support/git.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
@@ -12,6 +12,10 @@ let directory = "";
 beforeAll(async () => {
   directory = await mkdtemp(join(tmpdir(), "rebase-run-"));
   await createRepository(directory);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 afterAll(async () => {
@@ -64,4 +68,18 @@ it("reports a run stopped from Diagnostics", async () => {
     reason: "Failed",
     detail: "Stopped from Diagnostics.",
   });
+});
+
+it("runs in the requested directory when Rebase was started inside another repository", async () => {
+  const other = join(directory, "other");
+  await createRepository(other, { commits: ["other"] });
+  vi.stubEnv("GIT_DIR", join(other, ".git"));
+  vi.stubEnv("GIT_WORK_TREE", other);
+
+  const output = await git.run({
+    arguments: ["log", "--format=%s"],
+    directory,
+  });
+
+  expect(output.stdout).toBe("initial\n");
 });
