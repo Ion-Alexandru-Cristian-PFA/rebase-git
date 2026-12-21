@@ -68,7 +68,6 @@ async function evictOldestCache(isOpen: IsOpen, attempted: Set<string>) {
     .filter(
       (record) =>
         !attempted.has(`${record.environmentId}\0${record.repositoryId}`) &&
-        !isOpen(record.environmentId, record.repositoryId) &&
         cacheState(record) !== "empty",
     )
     .sort(
@@ -78,6 +77,7 @@ async function evictOldestCache(isOpen: IsOpen, attempted: Set<string>) {
         left.repositoryId.localeCompare(right.repositoryId),
     );
   for (const candidate of candidates) {
+    if (isOpen(candidate.environmentId, candidate.repositoryId)) continue;
     attempted.add(`${candidate.environmentId}\0${candidate.repositoryId}`);
     try {
       await clearRepository(
