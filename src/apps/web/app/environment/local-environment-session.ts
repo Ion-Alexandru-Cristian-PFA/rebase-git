@@ -1,3 +1,4 @@
+import type { EnvironmentAccessPurpose } from "#contracts/desktop-host/desktop-host.contract.ts";
 import { environmentProtocol } from "#contracts/environment-connection/environment-rpc.contract.ts";
 import {
   type EnvironmentConnection,
@@ -48,7 +49,9 @@ export interface LocalEnvironmentSession
 }
 
 export interface LocalEnvironmentGateway {
-  readonly authorize: () => Promise<EnvironmentCredential>;
+  readonly authorize: (
+    purpose: EnvironmentAccessPurpose,
+  ) => Promise<EnvironmentCredential>;
   readonly connect: (
     credential: EnvironmentCredential,
   ) => Promise<EnvironmentConnection>;
@@ -114,7 +117,7 @@ async function authorizeSession(
     else await reconnectAfter(publish, attempt);
     if (signal.aborted) return undefined;
     try {
-      return await options.gateway.authorize();
+      return await options.gateway.authorize("open");
     } catch (error) {
       const terminal = terminalState(connectionFailure(error), {
         type: "browser-session",
@@ -130,15 +133,21 @@ async function authorizeSession(
 
 async function maintainConnection(
   options: LocalEnvironmentSessionOptions,
-  credential: EnvironmentCredential,
+  authorized: EnvironmentCredential,
   publish: Publish,
   signal: AbortSignal,
 ) {
   let attempt = 0;
+  let credential = authorized;
   let environmentId: string | undefined;
   while (!signal.aborted) {
     if (attempt === 0) publish({ _tag: "Connecting" });
-    else await reconnectAfter(publish, attempt, environmentId);
+    else {
+      await reconnectAfter(publish, attempt, environmentId);
+      credential = await options.gateway
+        .authorize("reconnect")
+        .catch(() => credential);
+    }
     if (signal.aborted) return;
     let failure = unavailable;
     try {

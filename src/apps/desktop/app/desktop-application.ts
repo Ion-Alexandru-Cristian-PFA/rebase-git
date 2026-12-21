@@ -1,14 +1,20 @@
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
-import type { DesktopEnvironmentAccess } from "#contracts/desktop-host/desktop-host.contract.ts";
+import type {
+  DesktopEnvironmentAccess,
+  EnvironmentAccessPurpose,
+} from "#contracts/desktop-host/desktop-host.contract.ts";
 import {
   EnvironmentPairingExchanged,
   type ExchangeEnvironmentPairing,
   environmentPairingExchangePath,
 } from "#contracts/environment-authorization/environment-authorization.contract.ts";
 import {
+  browserOrigin,
+  findRunningServer,
   openServer,
   type ServerLaunch,
+  serverCrashed,
 } from "#server/cli/background-server.ts";
 
 export type DesktopRenderer =
@@ -28,6 +34,23 @@ export async function connectDesktop(
     pairingMaterial: new URL(pairingUrl).hash.slice(1),
   });
   return { origin, credential };
+}
+
+export async function renewDesktopAccess(
+  access: DesktopEnvironmentAccess,
+  purpose: EnvironmentAccessPurpose,
+  connect: () => Promise<DesktopEnvironmentAccess>,
+) {
+  const server = await findRunningServer(homedir());
+  if (server !== undefined && browserOrigin(server) === access.origin)
+    return access;
+  if (
+    server === undefined &&
+    purpose === "reconnect" &&
+    !(await serverCrashed(homedir()))
+  )
+    throw new Error("The Rebase server was stopped.");
+  return connect();
 }
 
 export async function exchangeEnvironmentPairing(

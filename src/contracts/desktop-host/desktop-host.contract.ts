@@ -9,7 +9,11 @@ export interface DesktopEnvironmentAccess {
   readonly credential: string;
 }
 
+export type EnvironmentAccessPurpose = "open" | "reconnect";
+
 export interface DesktopHostBridge extends RepositoryFilesystemHost {
-  getEnvironmentAccess(): Promise<DesktopEnvironmentAccess>;
+  getEnvironmentAccess(
+    purpose: EnvironmentAccessPurpose,
+  ): Promise<DesktopEnvironmentAccess>;
   readonly updates: DesktopUpdates | undefined;
 }

@@ -59,6 +59,11 @@ export async function findRunningServer(home: string) {
   return (await answers(controlOrigin(marker))) ? marker : undefined;
 }
 
+export async function serverCrashed(home: string) {
+  const marker = await readRuntimeMarker(markerPath(home));
+  return marker !== undefined && !isProcessAlive(marker.pid);
+}
+
 export async function openServer(
   home: string,
   launch: () => Promise<ServerLaunch>,

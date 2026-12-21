@@ -3,7 +3,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
-import type { DesktopEnvironmentAccess } from "#contracts/desktop-host/desktop-host.contract.ts";
+import type {
+  DesktopEnvironmentAccess,
+  EnvironmentAccessPurpose,
+} from "#contracts/desktop-host/desktop-host.contract.ts";
 import {
   type DesktopUpdateSnapshot,
   ReleaseChannel,
@@ -11,6 +14,7 @@ import {
 import {
   connectDesktop,
   type DesktopRenderer,
+  renewDesktopAccess,
 } from "#desktop/app/desktop-application.ts";
 import { installDesktopRuntime } from "#desktop/app/desktop-runtime.ts";
 import { createApplicationUpdateSettingsStore } from "#desktop/features/application-updates/application-update-settings-store.ts";
@@ -76,7 +80,7 @@ async function start() {
     (connecting ??= connectDesktop(launch).finally(() => {
       connecting = undefined;
     }));
-  const activate = () => openWindow(connect(), renderer, trusted, appUpdates);
+  const activate = () => openWindow(connect, renderer, trusted, appUpdates);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0)
       void activate().catch(reportStartupFailure);
@@ -111,11 +115,12 @@ async function createUpdater() {
 }
 
 async function openWindow(
-  access: Promise<DesktopEnvironmentAccess>,
+  connect: () => Promise<DesktopEnvironmentAccess>,
   renderer: DesktopRenderer,
   trusted: TrustedIpcHandler,
   appUpdates: boolean,
 ) {
+  let access = connect();
   const window = new BrowserWindow({
     backgroundColor: "#000000",
     height: 800,
@@ -133,7 +138,11 @@ async function openWindow(
 
   window.webContents.ipc.handle(
     desktopApplicationIpc.getEnvironmentAccess,
-    trusted(() => access),
+    trusted(async (_event, purpose: EnvironmentAccessPurpose) => {
+      const renewed = await renewDesktopAccess(await access, purpose, connect);
+      access = Promise.resolve(renewed);
+      return renewed;
+    }),
   );
   preventUntrustedNavigation(window, renderer);
   let licenseLinks: Promise<ReadonlySet<string>> | undefined;
