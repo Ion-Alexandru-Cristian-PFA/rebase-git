@@ -36,21 +36,25 @@ export async function connectDesktop(
   return { origin, credential };
 }
 
-export async function renewDesktopAccess(
-  access: DesktopEnvironmentAccess,
-  purpose: EnvironmentAccessPurpose,
+export function createAccessRenewal(
   connect: () => Promise<DesktopEnvironmentAccess>,
 ) {
-  const server = await findRunningServer(homedir());
-  if (server !== undefined && browserOrigin(server) === access.origin)
-    return access;
-  if (
-    server === undefined &&
-    purpose === "reconnect" &&
-    !(await serverCrashed(homedir()))
-  )
-    throw new Error("The Rebase server was stopped.");
-  return connect();
+  let recovering = false;
+  return async (
+    access: DesktopEnvironmentAccess,
+    purpose: EnvironmentAccessPurpose,
+  ) => {
+    const server = await findRunningServer(homedir());
+    recovering =
+      server === undefined && (recovering || (await serverCrashed(homedir())));
+    if (server !== undefined && browserOrigin(server) === access.origin)
+      return access;
+    if (server === undefined && purpose === "reconnect" && !recovering)
+      throw new Error("The Rebase server was stopped.");
+    const renewed = await connect();
+    recovering = false;
+    return renewed;
+  };
 }
 
 export async function exchangeEnvironmentPairing(

@@ -1,12 +1,19 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
+  createAccessRenewal,
   loginShellPath,
-  renewDesktopAccess,
 } from "#desktop/app/desktop-application.ts";
 import { installDesktopRuntime } from "#desktop/app/desktop-runtime.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
@@ -30,14 +37,11 @@ describe("desktop access", () => {
     const access = { origin: "http://localhost:1", credential: "old" };
     const restarted = { origin: "http://localhost:2", credential: "new" };
     const connect = vi.fn(async () => restarted);
+    const renew = createAccessRenewal(connect);
 
-    await expect(
-      renewDesktopAccess(access, "reconnect", connect),
-    ).rejects.toThrow("stopped");
+    await expect(renew(access, "reconnect")).rejects.toThrow("stopped");
     expect(connect).not.toHaveBeenCalled();
-    await expect(renewDesktopAccess(access, "open", connect)).resolves.toBe(
-      restarted,
-    );
+    await expect(renew(access, "open")).resolves.toBe(restarted);
 
     const crashed = spawn(process.execPath, ["--version"]);
     await once(crashed, "exit");
@@ -55,9 +59,13 @@ describe("desktop access", () => {
         version: "1.0.0",
       }),
     );
-    await expect(
-      renewDesktopAccess(access, "reconnect", connect),
-    ).resolves.toBe(restarted);
+    connect.mockImplementationOnce(async () => {
+      await rm(join(runtime, "runtime.json"));
+      throw new Error("The port is taken.");
+    });
+    await expect(renew(access, "reconnect")).rejects.toThrow("port");
+    await expect(renew(access, "reconnect")).resolves.toBe(restarted);
+    await expect(renew(access, "reconnect")).rejects.toThrow("stopped");
   });
 });
 

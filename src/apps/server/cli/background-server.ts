@@ -175,13 +175,14 @@ export async function stopServer(
 }
 
 async function stopIdleServer(home: string, marker: RuntimeMarker) {
-  try {
-    const response = await controlRequest(marker, environmentIdleShutdownPath);
-    if (!response.ok) return marker;
-  } catch {
+  const response = await controlRequest(
+    marker,
+    environmentIdleShutdownPath,
+  ).catch(() => undefined);
+  if (response === undefined || response.status === 401) {
     const running = await findRunningServer(home);
     if (running !== undefined) return running;
-  }
+  } else if (!response.ok) return marker;
   await untilStopped(home, marker);
   return undefined;
 }

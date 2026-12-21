@@ -13,8 +13,8 @@ import {
 } from "#contracts/desktop-updates/desktop-updates.contract.ts";
 import {
   connectDesktop,
+  createAccessRenewal,
   type DesktopRenderer,
-  renewDesktopAccess,
 } from "#desktop/app/desktop-application.ts";
 import { installDesktopRuntime } from "#desktop/app/desktop-runtime.ts";
 import { createApplicationUpdateSettingsStore } from "#desktop/features/application-updates/application-update-settings-store.ts";
@@ -130,6 +130,7 @@ async function openWindow(
   appUpdates: boolean,
 ) {
   let access = connect();
+  const renew = createAccessRenewal(connect);
   const window = new BrowserWindow({
     backgroundColor: "#000000",
     height: 800,
@@ -148,7 +149,7 @@ async function openWindow(
   window.webContents.ipc.handle(
     desktopApplicationIpc.getEnvironmentAccess,
     trusted(async (_event, purpose: EnvironmentAccessPurpose) => {
-      const renewed = await renewDesktopAccess(await access, purpose, connect);
+      const renewed = await renew(await access, purpose);
       access = Promise.resolve(renewed);
       return renewed;
     }),

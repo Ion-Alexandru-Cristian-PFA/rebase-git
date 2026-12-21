@@ -175,7 +175,7 @@ describe("rebase", () => {
     },
   );
 
-  it.each(["is gone", "was replaced"])(
+  it.each(["is gone", "was replaced", "was replaced on its port"])(
     "opens when another client stopped the older server first and it %s",
     async (outcome) => {
       const home = await mkdtemp(join(tmpdir(), "rebase race "));
@@ -189,11 +189,13 @@ describe("rebase", () => {
         }
         older.close();
         await rm(path);
-        if (outcome === "was replaced") {
+        if (outcome !== "is gone") {
           await runCli(home, []);
           replacement = (await readRuntimeMarker(path))?.pid;
         }
-        request.socket.destroy();
+        if (outcome === "was replaced on its port")
+          response.writeHead(401).end();
+        else request.socket.destroy();
       });
       await new Promise<void>((listening) => {
         older.listen(0, "127.0.0.1", listening);
