@@ -102,25 +102,36 @@ export async function startServer(
   const logPath = serverLogPath(home);
   await mkdir(dirname(logPath), { recursive: true });
   const log = await open(logPath, "a", 0o600);
+  let refusal: string | undefined;
   try {
-    await untilReady(
-      spawn(launch.command, args, {
-        cwd: home,
-        detached: true,
-        env: { ...process.env, ...launch.env },
-        stdio: ["ignore", log.fd, log.fd, "ipc"],
-        windowsHide: true,
-      }),
-    );
+    const server = spawn(launch.command, args, {
+      cwd: home,
+      detached: true,
+      env: { ...process.env, ...launch.env },
+      stdio: ["ignore", log.fd, log.fd, "ipc"],
+      windowsHide: true,
+    });
+    server.on("message", (message) => {
+      if (message !== "ready") refusal = String(message);
+    });
+    await untilReady(server);
     const marker = await readRuntimeMarker(markerPath(home));
     if (marker !== undefined) return marker;
     throw new Error("Missing runtime marker.");
   } catch (cause) {
-    const running = await untilMarker(home, deadline - Date.now(), () =>
-      findRunningServer(home),
-    );
+    const running =
+      refusal === undefined
+        ? await untilMarker(home, deadline - Date.now(), () =>
+            findRunningServer(home),
+          )
+        : undefined;
     if (running !== undefined) return running;
-    throw new Error(`Rebase could not start. See ${logPath}.`, { cause });
+    throw new Error(
+      ["Rebase could not start.", refusal, `See ${logPath}.`]
+        .filter(Boolean)
+        .join(" "),
+      { cause },
+    );
   } finally {
     await log.close();
   }
@@ -185,12 +196,14 @@ function assertAccepted(marker: RuntimeMarker, response: Response) {
 
 function untilReady(child: ChildProcess) {
   return new Promise<void>((resolve, reject) => {
-    const ready = () =>
+    const ready = (message: unknown) => {
+      if (message !== "ready") return;
       settle(() => {
         child.disconnect();
         child.unref();
         resolve();
       });
+    };
     const exited = (code: number | null) =>
       settle(() => reject(new Error(`The server exited with ${code}.`)));
     const failed = (error: Error) => settle(() => reject(error));
@@ -209,7 +222,7 @@ function untilReady(child: ChildProcess) {
         }),
       startDeadlineMilliseconds,
     );
-    child.once("message", ready);
+    child.on("message", ready);
     child.once("exit", exited);
     child.once("error", failed);
   });

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -128,6 +129,25 @@ describe("rebase", () => {
       await exchangePairing(origin, url, "CLI");
     }
     expect(processId((await runCli(home, ["status"])).stdout)).not.toBe(pid);
+  });
+
+  it("says how to start again when another program took the saved port", async () => {
+    const home = await mkdtemp(join(tmpdir(), "rebase port "));
+    homes.add(home);
+    const started = await runCli(home, []);
+    const port = Number(new URL(pairingUrl(started.stdout)).port);
+    await runCli(home, ["stop"]);
+    const program = createServer();
+    await new Promise<void>((listening) => {
+      program.listen(port, "127.0.0.1", listening);
+    });
+
+    const blocked = await runCli(home, []).finally(() => program.close());
+
+    expect(blocked.code).toBe(1);
+    expect(blocked.stderr).toContain(
+      `Port ${port} is already in use on 127.0.0.1. Close the program using it, or choose another port with rebase open --port <port>.`,
+    );
   });
 
   it("leaves a server without a shutdown endpoint to the desktop app", async () => {

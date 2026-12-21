@@ -9,6 +9,9 @@ import {
   isMissingPath,
 } from "#server/error-inspection.ts";
 
+export const dataDirectoryInUse =
+  "The Rebase data directory is already in use. Run rebase status to see the running server.";
+
 const RuntimeMarker = z.object({
   controlPort: z.int().min(1).max(65535).optional(),
   controlToken: z.string(),
@@ -39,9 +42,7 @@ export async function acquireServerLock(directory: string) {
   } catch (error) {
     lock.close();
     if (error instanceof Error && "errcode" in error && error.errcode === 5)
-      throw new Error(
-        "The Rebase data directory is already in use. Run rebase status to see the running server.",
-      );
+      throw new Error(dataDirectoryInUse);
     throw error;
   }
 }
