@@ -33,8 +33,12 @@ export function reflogRows(
   entries: readonly ReflogEntry[],
   expanded: ReadonlySet<string>,
 ): ReflogRow[] {
-  return entries.flatMap((entry, index) => {
-    const id = `${entries.length - index}`;
+  const seen = new Map<string, number>();
+  return entries.flatMap((entry) => {
+    const recorded = `${entry.recordedAt}-${entry.previousOid}-${entry.oid}`;
+    const repeats = seen.get(recorded) ?? 0;
+    seen.set(recorded, repeats + 1);
+    const id = `${recorded}-${repeats}`;
     const open = expanded.has(id);
     const row: ReflogRow = {
       id,
