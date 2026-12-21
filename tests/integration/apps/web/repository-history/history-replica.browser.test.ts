@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type {
   RepositoryCommit,
   RepositoryHistoryRefTarget,
@@ -186,6 +186,39 @@ describe("history replica in browser storage", () => {
     expect(await f.oids(["c1"])).toEqual(["c1"]);
   });
 
+  it("loads the stored history again on the next synchronization after a failed load", async () => {
+    const first = fixture();
+    await first.synchronize(tips(["c1"]), [historyCommit("c1", [], 1)]);
+    await first.replica.close();
+    failNextTransaction();
+
+    const reopened = fixture(first.environmentId);
+    await expect
+      .poll(() => reopened.snapshot())
+      .toMatchObject({
+        status: "error",
+        failure: { _tag: "StorageUnavailable" },
+      });
+    await reopened.synchronize(tips(["c1"]), []);
+
+    expect(reopened.requests.at(-1)?.knownTips).toEqual(["c1"]);
+    expect(await reopened.oids(["c1"])).toEqual(["c1"]);
+    expect(reopened.snapshot().failure).toBeUndefined();
+  });
+
+  it("keeps synchronizing after a rebuild that could not clear the stored history", async () => {
+    const f = fixture();
+    await f.synchronize(tips(["c1"]), [historyCommit("c1", [], 1)]);
+    failNextTransaction();
+
+    await expect(f.replica.rebuild()).rejects.toMatchObject({
+      _tag: "StorageUnavailable",
+    });
+    await f.synchronize(tips(["c2"]), [historyCommit("c2", ["c1"], 2)]);
+
+    expect(await f.oids(["c2"])).toEqual(["c2", "c1"]);
+  });
+
   it("ignores a synchronization requested while the cache is being cleared", async () => {
     const f = fixture();
     await f.synchronize(tips(["c1"]), [historyCommit("c1", [], 1)]);
@@ -278,6 +311,15 @@ function fixture(environmentId: string = crypto.randomUUID()) {
       return rows.rows.map(({ commit }) => commit.oid);
     },
   };
+}
+
+function failNextTransaction() {
+  const transaction = vi
+    .spyOn(IDBDatabase.prototype, "transaction")
+    .mockImplementationOnce(() => {
+      throw new DOMException("Storage failed", "UnknownError");
+    });
+  onTestFinished(() => transaction.mockRestore());
 }
 
 function tips(

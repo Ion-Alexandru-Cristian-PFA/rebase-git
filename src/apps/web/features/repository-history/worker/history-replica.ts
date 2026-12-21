@@ -108,6 +108,11 @@ export class HistoryReplica {
     this.running = controller;
     this.task = (async () => {
       await this.loading;
+      if (this.record === undefined && !controller.signal.aborted) {
+        this.failure = undefined;
+        this.loading = this.load();
+        await this.loading;
+      }
       await this.writing;
       for (
         let next = this.requested;
@@ -231,19 +236,29 @@ export class HistoryReplica {
   }
 
   async clear() {
+    const paused = this.paused;
     this.paused = true;
     await this.stop();
     await this.loading;
     await this.writing;
-    await clearRepository(this.environmentId, this.repositoryId, false);
+    try {
+      await clearRepository(this.environmentId, this.repositoryId, false);
+    } catch (error) {
+      this.paused = paused;
+      this.interrupted();
+      throw error;
+    }
     this.reset();
     this.record = undefined;
     this.changed();
   }
 
   async rebuild() {
-    await this.clear();
-    this.paused = false;
+    try {
+      await this.clear();
+    } finally {
+      this.paused = false;
+    }
     this.loading = this.load();
     await this.loading;
   }
@@ -364,9 +379,13 @@ export class HistoryReplica {
     } catch (error) {
       if (signal.aborted) return;
       this.failure = historyFailure(error);
-      this.synchronization = this.graph.size > 0 ? "stale" : "idle";
-      this.announce();
+      this.interrupted();
     }
+  }
+
+  private interrupted() {
+    this.synchronization = this.graph.size > 0 ? "stale" : "idle";
+    this.announce();
   }
 
   private saveTopology() {
