@@ -123,7 +123,7 @@ export async function downloadLargeFiles(
   commits: readonly string[] = [],
 ) {
   if (paths !== undefined && commits.length > 0) {
-    const source = await defaultRemote(git, directory);
+    const source = await sourceRemote(git, directory);
     if (source === undefined) return;
     await runGitLfs(
       git,
@@ -160,7 +160,7 @@ export async function fetchLargeFiles(
 ) {
   if (!(await lfs.installed())) return;
   if (!(await usesLargeFiles(git, directory, target))) return;
-  const source = remote ?? (await defaultRemote(git, directory));
+  const source = remote ?? (await sourceRemote(git, directory, target));
   if (source === undefined) return;
   await runGitLfs(git, directory, ["fetch", source, target], {
     ...progressOnStdout,
@@ -189,10 +189,24 @@ async function usesLargeFiles(
   return exitCode === 0;
 }
 
-async function defaultRemote(git: GitCommandRunner, directory: string) {
-  const remotes = (await runRepositoryGit(git, directory, ["remote"]))
-    .split("\n")
-    .filter(Boolean);
+async function sourceRemote(
+  git: GitCommandRunner,
+  directory: string,
+  branchRef?: string,
+) {
+  const [remotes, upstream] = await Promise.all([
+    runRepositoryGit(git, directory, ["remote"]).then((output) =>
+      output.split("\n").filter(Boolean),
+    ),
+    branchRef === undefined
+      ? ""
+      : runRepositoryGit(git, directory, [
+          "for-each-ref",
+          "--format=%(upstream:remotename)",
+          branchRef,
+        ]).then((output) => output.trim()),
+  ]);
+  if (remotes.includes(upstream)) return upstream;
   return remotes.includes("origin") ? "origin" : remotes[0];
 }
 

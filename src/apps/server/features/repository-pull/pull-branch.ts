@@ -45,6 +45,7 @@ interface TrackedBranch {
   readonly target: string;
   readonly upstreamRef: string;
   readonly upstream: string;
+  readonly remote: string | undefined;
 }
 
 export interface PullTarget {
@@ -73,7 +74,8 @@ export async function prefetchUpstreamLargeFiles(
     tracked.target,
     upstreamTarget,
   );
-  if (behind > 0) await fetchLargeFiles(lfs, git, directory, upstreamTarget);
+  if (behind > 0)
+    await fetchLargeFiles(lfs, git, directory, upstreamTarget, tracked.remote);
   return upstreamTarget;
 }
 
@@ -204,12 +206,12 @@ async function readTrackedBranch(
     directory,
     [
       "for-each-ref",
-      "--format=%(refname)%00%(objectname)%00%(upstream)%00%(upstream:short)",
+      "--format=%(refname)%00%(objectname)%00%(upstream)%00%(upstream:short)%00%(upstream:remotename)",
       ref,
     ],
     pullCommand,
   );
-  const [, target, upstreamRef, upstream] =
+  const [, target, upstreamRef, upstream, remote] =
     output
       .split("\n")
       .map((line) => line.split("\0"))
@@ -218,7 +220,13 @@ async function readTrackedBranch(
     throw { _tag: "BranchMissing" } satisfies PullFailure;
   if (!upstreamRef || !upstream)
     throw { _tag: "UpstreamMissing" } satisfies PullFailure;
-  return { name: branch, target, upstreamRef, upstream };
+  return {
+    name: branch,
+    target,
+    upstreamRef,
+    upstream,
+    remote: remote === "." ? undefined : remote,
+  };
 }
 
 async function resolveUpstream(
