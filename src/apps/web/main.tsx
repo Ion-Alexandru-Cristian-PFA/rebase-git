@@ -10,7 +10,10 @@ import { connectRepositoryHistory } from "#web/features/repository-history/repos
 import { startTheme } from "#web/features/theme/theme.ts";
 import { createEnvironmentInvalidation } from "#web/platform/query/environment-invalidation.ts";
 import { createEnvironmentQueryClient } from "#web/platform/query/environment-query.ts";
-import { createEnvironmentQueryPersistence } from "#web/platform/query/environment-query-persistence.ts";
+import {
+  createEnvironmentQueryPersistence,
+  removeExpiredQueries,
+} from "#web/platform/query/environment-query-persistence.ts";
 import "#web/styles.css";
 
 const rootElement = document.getElementById("root");
@@ -35,6 +38,7 @@ createRoot(rootElement).render(
   <StrictMode>
     <PersistQueryClientProvider
       client={queryClient}
+      onSuccess={removeExpiredQueries}
       persistOptions={queryPersistence}
     >
       <ApplicationShell
