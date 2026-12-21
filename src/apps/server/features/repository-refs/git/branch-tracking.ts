@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type { EnvironmentEventPublisher } from "#server/adapters/environment-transport/environment-event-publisher.ts";
 import { inRequest } from "#server/adapters/environment-transport/environment-routes.ts";
@@ -7,6 +8,7 @@ import {
   isGitRejection,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
+import { createHistoryLayoutCache } from "#server/features/repository-history/git/history-layout.ts";
 import {
   type BranchTracking,
   parseForEachRef,
@@ -26,6 +28,7 @@ interface ListedRefs {
 interface DivergedBranch {
   readonly ref: string;
   readonly target: string;
+  readonly upstreamRef: string;
   readonly upstream: string;
   readonly checkedOut: boolean;
 }
@@ -35,7 +38,13 @@ interface Divergence {
   readonly behind: number;
 }
 
-type Divergences = Map<string, Divergence | undefined>;
+type Counts = Map<string, Divergence | "pending" | "failed">;
+
+interface CountedRepository {
+  readonly shallowBoundary: string;
+  readonly counts: Counts;
+  counting: Promise<void>;
+}
 
 export type BranchTrackingReader = ReturnType<typeof acquireBranchTracking>;
 
@@ -47,16 +56,19 @@ export function acquireBranchTracking({
   readonly git: GitCommandRunner;
 }) {
   const stopped = new AbortController();
-  const repositories = new Map<
-    string,
-    { readonly known: Divergences; counting: Promise<void> }
-  >();
+  const layout = createHistoryLayoutCache(git);
+  const repositories = new Map<string, CountedRepository>();
 
-  const countedRepository = (repositoryId: string) => {
-    const counted = repositories.get(repositoryId) ?? {
-      known: new Map(),
-      counting: Promise.resolve(),
-    };
+  const countedRepository = (repositoryId: string, shallowBoundary: string) => {
+    const previous = repositories.get(repositoryId);
+    const counted =
+      previous?.shallowBoundary === shallowBoundary
+        ? previous
+        : {
+            shallowBoundary,
+            counts: new Map(),
+            counting: previous?.counting ?? Promise.resolve(),
+          };
     repositories.delete(repositoryId);
     repositories.set(repositoryId, counted);
     const oldest = repositories.keys().next().value;
@@ -67,12 +79,20 @@ export function acquireBranchTracking({
 
   const countInBackground = async (
     repository: { readonly id: string; readonly path: string },
-    known: Divergences,
+    counts: Counts,
     branches: readonly DivergedBranch[],
   ) => {
-    const current = branches.filter((branch) => known.has(pairOf(branch)));
-    await countEvery(git, repository.path, current, known);
-    if (current.some((branch) => known.get(pairOf(branch)) !== undefined))
+    const current = branches.filter(
+      (branch) => counts.get(pairOf(branch)) === "pending",
+    );
+    try {
+      await countEvery(git, repository.path, current, counts);
+    } finally {
+      for (const branch of current)
+        if (counts.get(pairOf(branch)) === "pending")
+          counts.set(pairOf(branch), "failed");
+    }
+    if (current.some((branch) => countOf(counts, branch) !== undefined))
       events.publishChanged([repository.id], "Refs");
   };
 
@@ -89,18 +109,27 @@ export function acquireBranchTracking({
         remoteRefs,
       );
       const diverged = divergedBranches(branches.fields, upstreams);
-      const counted = countedRepository(repository.id);
-      const { known } = counted;
+      const { shallowFile } = await layout(repository.path);
+      const counted = countedRepository(
+        repository.id,
+        await readFile(shallowFile, "utf8").catch(() => ""),
+      );
+      const { counts } = counted;
       const pairs = new Set(diverged.map(pairOf));
-      for (const pair of known.keys()) if (!pairs.has(pair)) known.delete(pair);
+      for (const pair of counts.keys())
+        if (!pairs.has(pair)) counts.delete(pair);
       const uncounted = diverged
-        .filter((branch) => !known.has(pairOf(branch)))
+        .filter((branch) => !counts.has(pairOf(branch)))
         .sort(
           (left, right) => Number(right.checkedOut) - Number(left.checkedOut),
         );
-      const later = uncounted.slice(promptBranches);
+      const prompt = uncounted.slice(0, promptBranches);
+      const later = [
+        ...uncounted.slice(promptBranches),
+        ...diverged.filter((branch) => counts.get(pairOf(branch)) === "failed"),
+      ];
       if (later.length > 0) {
-        for (const branch of later) known.set(pairOf(branch), undefined);
+        for (const branch of later) counts.set(pairOf(branch), "pending");
         counted.counting = counted.counting
           .then(() =>
             inRequest(
@@ -109,17 +138,14 @@ export function acquireBranchTracking({
                 repositoryId: repository.id,
                 signal: stopped.signal,
               },
-              () => countInBackground(repository, known, later),
+              () => countInBackground(repository, counts, later),
             ),
           )
           .catch(() => undefined);
       }
-      await countOneByOne(
-        git,
-        repository.path,
-        uncounted.slice(0, promptBranches),
-        known,
-      );
+      await countOneByOne(git, repository.path, prompt, counts);
+      for (const branch of prompt)
+        if (!counts.has(pairOf(branch))) counts.set(pairOf(branch), "failed");
       return ([
         ,
         target = "",
@@ -130,11 +156,19 @@ export function acquireBranchTracking({
         if (upstream === undefined) return { ahead: 0, behind: 0, gone: true };
         return upstream === target
           ? { ahead: 0, behind: 0, gone: false }
-          : { ...known.get(pairOf({ target, upstream })), gone: false };
+          : { ...countOf(counts, { target, upstream }), gone: false };
       };
     },
     close: () => stopped.abort(),
   };
+}
+
+function countOf(
+  counts: Counts,
+  branch: Pick<DivergedBranch, "target" | "upstream">,
+) {
+  const count = counts.get(pairOf(branch));
+  return typeof count === "object" ? count : undefined;
 }
 
 function pairOf({
@@ -161,18 +195,29 @@ async function readUpstreamTargets(
   const unlisted = [
     ...new Set(branches.fields.map(([, , , upstream = ""]) => upstream)),
   ].filter((ref) => ref !== "" && !targets.has(ref) && !missing(ref));
-  if (unlisted.length === 0) return targets;
+  return unlisted.length === 0
+    ? targets
+    : new Map([...targets, ...(await readTargets(git, directory, unlisted))]);
+}
+
+async function readTargets(
+  git: GitCommandRunner,
+  directory: string,
+  refs: readonly string[],
+) {
   const output = await runRepositoryGit(
     git,
     directory,
     ["cat-file", "--batch-check=%(objectname)"],
-    { input: `${unlisted.join("\n")}\n` },
+    { input: `${refs.join("\n")}\n` },
   );
-  output.split("\n").forEach((line, index) => {
-    const ref = unlisted[index];
-    if (ref !== undefined && /^[0-9a-f]+$/.test(line)) targets.set(ref, line);
-  });
-  return targets;
+  const lines = output.split("\n");
+  return new Map(
+    refs.flatMap((ref, index) => {
+      const target = lines[index] ?? "";
+      return /^[0-9a-f]+$/.test(target) ? [[ref, target] as const] : [];
+    }),
+  );
 }
 
 function divergedBranches(
@@ -190,7 +235,15 @@ function divergedBranches(
       const upstream = upstreams.get(upstreamRef);
       return upstream === undefined || upstream === target
         ? []
-        : [{ ref, target, upstream, checkedOut: worktreePath !== "" }];
+        : [
+            {
+              ref,
+              target,
+              upstreamRef,
+              upstream,
+              checkedOut: worktreePath !== "",
+            },
+          ];
     },
   );
 }
@@ -199,7 +252,7 @@ async function countEvery(
   git: GitCommandRunner,
   directory: string,
   branches: readonly DivergedBranch[],
-  known: Divergences,
+  counts: Counts,
 ) {
   const single: DivergedBranch[] = [];
   for (const [upstream, sharing] of Map.groupBy(
@@ -208,7 +261,7 @@ async function countEvery(
   ))
     if (
       sharing.length <= promptBranches ||
-      !(await countAgainst(git, directory, upstream, sharing, known))
+      !(await countAgainst(git, directory, upstream, sharing, counts))
     )
       single.push(...sharing);
   for (let start = 0; start < single.length; start += promptBranches)
@@ -216,7 +269,7 @@ async function countEvery(
       git,
       directory,
       single.slice(start, start + promptBranches),
-      known,
+      counts,
     );
 }
 
@@ -225,7 +278,7 @@ async function countAgainst(
   directory: string,
   upstream: string,
   branches: readonly DivergedBranch[],
-  known: Divergences,
+  counts: Counts,
 ) {
   try {
     const output = await runRepositoryGit(
@@ -241,9 +294,9 @@ async function countAgainst(
         input: `${branches.map(({ ref }) => ref).join("\n")}\n`,
       },
     );
-    for (const [target = "", counts = ""] of parseForEachRef(output)) {
-      const [ahead = 0, behind = 0] = counts.split(" ").map(Number);
-      known.set(pairOf({ target, upstream }), { ahead, behind });
+    for (const [target = "", count = ""] of parseForEachRef(output)) {
+      const [ahead = 0, behind = 0] = count.split(" ").map(Number);
+      counts.set(pairOf({ target, upstream }), { ahead, behind });
     }
     return true;
   } catch (error) {
@@ -256,32 +309,36 @@ async function countOneByOne(
   git: GitCommandRunner,
   directory: string,
   branches: readonly DivergedBranch[],
-  known: Divergences,
+  counts: Counts,
 ) {
   if (branches.length === 0) return;
   try {
     const output = await runRepositoryGit(git, directory, [
       "for-each-ref",
-      "--format=%(refname)%00%(objectname)%00%(upstream:track,nobracket)",
+      "--format=%(refname)%00%(upstream:track,nobracket)",
       ...branches.map(({ ref }) => ref),
     ]);
-    const counted = new Map(
-      parseForEachRef(output).map(([ref = "", target, track = ""]) => [
-        ref,
-        { target, ...parseTracking(track) },
-      ]),
+    const tracks = new Map(
+      parseForEachRef(output).map(([ref = "", track = ""]) => [ref, track]),
+    );
+    const targets = await readTargets(
+      git,
+      directory,
+      branches.flatMap(({ ref, upstreamRef }) => [ref, upstreamRef]),
     );
     for (const branch of branches) {
-      const count = counted.get(branch.ref);
-      known.set(
-        pairOf(branch),
-        count === undefined || count.gone || count.target !== branch.target
-          ? undefined
-          : { ahead: count.ahead, behind: count.behind },
+      const { ahead, behind, gone } = parseTracking(
+        tracks.get(branch.ref) ?? "gone",
       );
+      if (
+        gone ||
+        targets.get(branch.ref) !== branch.target ||
+        targets.get(branch.upstreamRef) !== branch.upstream
+      )
+        continue;
+      counts.set(pairOf(branch), { ahead, behind });
     }
   } catch (error) {
     if (!isGitFailed(error)) throw error;
-    for (const branch of branches) known.set(pairOf(branch), undefined);
   }
 }

@@ -4,6 +4,7 @@ import {
   mkdtemp,
   readFile,
   realpath,
+  rm,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -235,25 +236,73 @@ describe("repository refs", () => {
     );
   });
 
-  it("reads refs without counts when Git cannot finish counting", async () => {
+  it("counts a branch on a later read after Git failed to count it", async () => {
     const repositoryPath = await staleRepository(1);
+    let failing = true;
 
-    const refs = await withRefsService(
+    await withRefsService(
       { repositoryPath },
-      ({ refs }) => refs.read(),
+      async ({ refs }) => {
+        expect(await behindOf(refs, "main")).toBeUndefined();
+        failing = false;
+        await expect.poll(() => behindOf(refs, "main")).toBe(2);
+      },
       (local) => ({
         ...local,
         run: async (command) => {
-          if (command.arguments.some((value) => value.includes(":track")))
+          if (
+            failing &&
+            command.arguments.some((value) => value.includes(":track"))
+          )
             throw gitFailed("Timeout");
           return local.run(command);
         },
       }),
     );
+  });
 
-    expect(refs.branches.find(({ name }) => name === "main")?.upstream).toEqual(
-      { gone: false, name: "origin/main" },
+  it("drops a count when the upstream moves while Git counts", async () => {
+    const repositoryPath = await staleRepository(1);
+    const upstream = "refs/remotes/origin/main";
+    const listed = await git(repositoryPath, "rev-parse", upstream);
+    let moving = true;
+
+    await withRefsService(
+      { repositoryPath },
+      async ({ refs }) => {
+        expect(await behindOf(refs, "main")).toBeUndefined();
+        await git(repositoryPath, "update-ref", upstream, listed);
+        await expect.poll(() => behindOf(refs, "main")).toBe(2);
+      },
+      (local) => ({
+        ...local,
+        run: async (command) => {
+          if (
+            moving &&
+            command.arguments.some((value) => value.includes(":track"))
+          ) {
+            moving = false;
+            await git(repositoryPath, "update-ref", upstream, `${listed}~1`);
+          }
+          return local.run(command);
+        },
+      }),
     );
+  });
+
+  it("counts again when the shallow boundary moves", async () => {
+    const repositoryPath = await staleRepository(1);
+    const boundary = join(repositoryPath, ".git", "shallow");
+    await writeFile(
+      boundary,
+      `${await git(repositoryPath, "rev-parse", "origin/main")}\n`,
+    );
+
+    await withRefsService({ repositoryPath }, async ({ refs }) => {
+      expect(await behindOf(refs, "main")).toBe(1);
+      await rm(boundary);
+      expect(await behindOf(refs, "main")).toBe(2);
+    });
   });
 
   it("restores staged, unstaged and untracked changes when checkout needs a stash", async () => {
@@ -655,6 +704,14 @@ async function withRefsService<Value>(
 
 function contents(first: string, last = "main") {
   return `${first}\n1\n2\n3\n4\n${last}`;
+}
+
+async function behindOf(
+  refs: { readonly read: () => Promise<RepositoryRefs> },
+  name: string,
+) {
+  const { branches } = await refs.read();
+  return branches.find((branch) => branch.name === name)?.upstream?.behind;
 }
 
 async function staleRepository(count: number) {
