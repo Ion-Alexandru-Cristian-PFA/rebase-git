@@ -30,6 +30,7 @@ import { canonicalizePath } from "#server/repository/repository-access.ts";
 
 const operationBranchFiles = [
   "rebase-merge/head-name",
+  "rebase-merge/update-refs",
   "rebase-apply/head-name",
   "BISECT_START",
 ];
@@ -78,10 +79,12 @@ export async function operationBranches(
       await Promise.all(
         operationBranchFiles.map((file) => read(join(gitDirectory, file))),
       )
-    ).flatMap((content) => {
-      const branch = content.trim().replace(/^refs\/heads\//, "");
-      return branch === "" ? [] : [[branch, worktreePath] as const];
-    });
+    )
+      .flatMap((content) => content.split("\n"))
+      .filter((line) => line !== "" && !/^[0-9a-f]{40,64}$/.test(line))
+      .map(
+        (line) => [line.replace(/^refs\/heads\//, ""), worktreePath] as const,
+      );
   const linked = await readdir(join(common, "worktrees")).catch(
     (): string[] => [],
   );
