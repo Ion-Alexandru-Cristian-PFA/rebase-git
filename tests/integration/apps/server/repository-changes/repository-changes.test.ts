@@ -352,6 +352,93 @@ describe("working changes through Git", () => {
     });
     expect((await f.read()).staged).toEqual([]);
   });
+  it("keeps a new script executable when only some of its lines are staged", async () => {
+    const f = await fixture();
+    const script = join(f.directory, "run.sh");
+    await writeFile(script, "one\ntwo\n");
+    await chmod(script, 0o755);
+    const diff = await f.diff("unstaged", false, "run.sh");
+
+    await f.mutate("stage", "unstaged", {
+      _tag: "Lines",
+      path: "run.sh",
+      revision: diff.revision,
+      lines: ["+1"],
+    });
+
+    expect((await f.git("ls-files", "--stage", "run.sh")).stdout).toMatch(
+      process.platform === "win32" ? /^100644 / : /^100755 /,
+    );
+    expect((await f.git("show", ":run.sh")).stdout).toBe("one\n");
+  });
+  it.skipIf(process.platform !== "linux")(
+    "stages nothing and names the file when a file name is not UTF-8",
+    async () => {
+      const f = await fixture();
+      await writeFile(
+        Buffer.concat([Buffer.from(`${f.directory}/caf`), Buffer.from([0xe9])]),
+        "coffee\n",
+      );
+      await writeFile(join(f.directory, "caf\ufffd"), "other\n");
+      await writeFile(join(f.directory, "file.txt"), "edited\n");
+
+      await expect(f.mutate("stage", "unstaged")).rejects.toMatchObject({
+        reason: "Unsupported",
+        detail: expect.stringContaining("caf\ufffd is not UTF-8"),
+      });
+
+      expect((await f.read()).staged).toEqual([]);
+    },
+  );
+  it("refuses to discard changes that live in a nested repository", async () => {
+    const f = await fixture();
+    await createRepository(join(f.directory, "nested"), {
+      commits: ["nested"],
+    });
+    await writeFile(join(f.directory, "file.txt"), "edited\n");
+    const paths = (await f.read()).unstaged.map((file) => file.path);
+
+    await expect(
+      f.mutate("discard", "unstaged", { _tag: "Files", paths: ["nested/"] }),
+    ).rejects.toMatchObject({ reason: "Unsupported" });
+    await f.mutate("discard", "unstaged");
+
+    expect(paths).toEqual(["file.txt", "nested/"]);
+    expect((await f.read()).unstaged.map((file) => file.path)).toEqual([
+      "nested/",
+    ]);
+  });
+  it("stages everything but the unresolved conflicts", async () => {
+    const f = await fixture();
+    const file = join(f.directory, "file.txt");
+    await f.git("checkout", "-b", "topic");
+    await writeFile(file, "topic\n");
+    await f.git("commit", "-am", "Topic");
+    await f.git("checkout", "-b", "current", "HEAD~1");
+    await writeFile(file, "current\n");
+    await f.git("commit", "-am", "Current");
+    await expect(f.git("merge", "topic")).rejects.toThrow();
+    await writeFile(join(f.directory, "new.txt"), "new\n");
+
+    const { changes } = await f.mutate("stage", "unstaged");
+
+    expect(changes.staged).toContainEqual(
+      expect.objectContaining({ path: "new.txt", status: "A" }),
+    );
+    expect(changes.unstaged).toMatchObject([{ path: "file.txt", status: "U" }]);
+  });
+  it("stages and discards more than a thousand chosen files", async () => {
+    const f = await fixture();
+    const paths = Array.from({ length: 1_100 }, (_, index) => `${index}.txt`);
+    for (const path of paths) await writeFile(join(f.directory, path), "one\n");
+    const selection = { _tag: "Files", paths } as const;
+
+    const { changes } = await f.mutate("stage", "unstaged", selection);
+    await f.mutate("discard", "staged", selection);
+
+    expect(changes.staged).toHaveLength(1_100);
+    expect(await f.read()).toMatchObject({ staged: [], unstaged: [] });
+  });
   it("handles an initial commit and partially staged untracked files", async () => {
     const f = await fixture(false);
     const diff = await f.diff();
@@ -431,6 +518,20 @@ describe("working changes through Git", () => {
 
     expect(await readFile(join(f.directory, "file.txt"), "utf8")).toBe(edited);
     expect(await readFile(join(f.directory, "mixed.txt"), "utf8")).toBe(mixed);
+  });
+  it("undoes a staged discard of text in another encoding byte for byte", async () => {
+    const f = await fixture();
+    const file = join(f.directory, "file.txt");
+    const edited = Buffer.from("one\ncaf\u00e9\nthree\n", "latin1");
+    await writeFile(file, edited);
+    await f.git("add", "file.txt");
+    const before = await f.read();
+
+    const undone = await f.undo(await f.mutate("discard", "staged"));
+
+    expect(undone.changes.staged).toEqual(before.staged);
+    expect(undone.changes.unstaged).toEqual([]);
+    expect(await readFile(file)).toEqual(edited);
   });
   it("discards a deleted file whose folder was replaced by a file", async () => {
     const f = await fixture();

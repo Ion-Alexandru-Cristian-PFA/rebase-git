@@ -1,5 +1,7 @@
+import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vite-plus/test";
 import {
   type PlanStep,
@@ -8,6 +10,8 @@ import {
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
 import { createRebaseRepository, git } from "#tests-support/git.ts";
 import { openTestEnvironment } from "#tests-support/server.ts";
+
+const exec = promisify(execFile);
 
 async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
   const environment = await openTestEnvironment({ git: wrap });
@@ -69,6 +73,7 @@ describe("Rebase with an edited plan", () => {
 
   it("rewords, squashes into one message and reorders without opening an editor", async () => {
     const f = await fixture();
+    await git(f.directory, "config", "rebase.missingCommitsCheck", "error");
     expect(
       (
         await f.start([
@@ -87,6 +92,27 @@ describe("Rebase with an edited plan", () => {
     expect(await readFile(join(f.directory, "file.txt"), "utf8")).toBe(
       "topic\n",
     );
+  });
+
+  it("plans signed commits when Git is set to show signatures", async () => {
+    const f = await fixture();
+    const key = join(f.directory, ".git", "signer");
+    await exec("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key]);
+    await git(f.directory, "config", "gpg.format", "ssh");
+    await git(f.directory, "config", "user.signingkey", `${key}.pub`);
+    await git(f.directory, "commit", "--amend", "--no-edit", "-S");
+    const commit = await f.tip("topic");
+    await git(f.directory, "config", "log.showSignature", "true");
+
+    await f.start([
+      f.step("one", "pick"),
+      { ...f.step("shared", "reword", "Reworded"), commit },
+      f.step("file", "drop"),
+    ]);
+
+    expect(
+      await git(f.directory, "log", "--no-show-signature", "-1", "--format=%s"),
+    ).toBe("Reworded");
   });
 
   it("drops a commit and folds a fixup into the commit below it, whatever sequence editor the environment names", async () => {

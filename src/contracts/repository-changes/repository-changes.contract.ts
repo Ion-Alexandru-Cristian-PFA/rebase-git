@@ -59,7 +59,7 @@ export const ChangeSelection = z.discriminatedUnion("_tag", [
   z.object({ _tag: z.literal("All") }),
   z.object({
     _tag: z.literal("Files"),
-    paths: z.array(RepositoryPath).min(1).max(1000).readonly(),
+    paths: z.array(RepositoryPath).min(1).readonly(),
   }),
   z.object({
     _tag: z.literal("Lines"),
@@ -107,13 +107,12 @@ export const CommitChanges = z.object({
   viewed: ViewedChange.exactOptional(),
 });
 export type CommitChanges = z.infer<typeof CommitChanges>;
-export const maximumIgnoredPaths = 1000;
 export const IgnoreTarget = z.enum(["repository", "local"]);
 export type IgnoreTarget = z.infer<typeof IgnoreTarget>;
 export const IgnorePaths = z.object({
   ...ChangesScope.shape,
   target: IgnoreTarget.nullable(),
-  paths: z.array(RepositoryPath).min(1).max(maximumIgnoredPaths).readonly(),
+  paths: z.array(RepositoryPath).min(1).readonly(),
   untrack: z.boolean(),
   viewed: ViewedChange.exactOptional(),
 });

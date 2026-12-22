@@ -145,6 +145,32 @@ describe("repository stashes", () => {
     await expect(names(worktreePath)).resolves.toEqual(["Conflicting"]);
   });
 
+  it("refuses to apply a stash over unresolved conflicts instead of reporting them as its own", async () => {
+    const worktreePath = await fixture();
+    await edit(worktreePath, "b.txt", "b stashed\n");
+    await git(worktreePath, "stash", "push", "-m", "Waiting");
+    await edit(worktreePath, "a.txt", "stashed\n");
+    await git(worktreePath, "stash", "push", "-m", "Conflicting");
+    await edit(worktreePath, "a.txt", "committed\n");
+    await git(worktreePath, "commit", "-qam", "change a");
+    await expect(git(worktreePath, "stash", "apply")).rejects.toThrow();
+
+    await expect(
+      applyStash(runner, {
+        repositoryId,
+        worktreePath,
+        oid: await stashOid(worktreePath, "Waiting"),
+        restoreIndex: false,
+        drop: true,
+      }),
+    ).rejects.toMatchObject({
+      _tag: "RepositoryRejected",
+      reason: "Incompatible",
+    });
+
+    await expect(names(worktreePath)).resolves.toContain("Waiting");
+  });
+
   it("drops a stash by identity after the list moved", async () => {
     const worktreePath = await fixture();
     await edit(worktreePath, "a.txt", "first\n");
@@ -208,6 +234,54 @@ describe("repository stashes", () => {
     );
   });
 
+  it.each(["staged", "unstaged"] as const)(
+    "brings back %s text in another encoding byte for byte",
+    async (section) => {
+      const worktreePath = await fixture();
+      const path = join(worktreePath, "a.txt");
+      const edited = Buffer.from("one\ncaf\u00e9\nthree\n", "latin1");
+      await writeFile(path, edited);
+      if (section === "staged") await git(worktreePath, "add", "a.txt");
+
+      await save(worktreePath, section, ["a.txt"]);
+
+      await expect(git(worktreePath, "status", "--porcelain")).resolves.toBe(
+        "",
+      );
+      await git(worktreePath, "stash", "pop", "--quiet");
+      await expect(readFile(path)).resolves.toEqual(edited);
+    },
+  );
+
+  it("stashes more changed paths than one Windows command line holds", async () => {
+    const worktreePath = await fixture();
+    const paths = Array.from(
+      { length: 300 },
+      (_, index) => `${"long-name-".repeat(12)}${index}.txt`,
+    );
+    for (const path of paths) await edit(worktreePath, path, "one\n");
+    await git(worktreePath, "add", ".");
+    await git(worktreePath, "commit", "-qm", "many files");
+    for (const path of paths) await edit(worktreePath, path, "two\n");
+    let longest = 0;
+
+    await save(worktreePath, "unstaged", paths, {
+      git: {
+        ...runner,
+        run: (command) => {
+          longest = Math.max(longest, command.arguments.join(" ").length);
+          return runner.run(command);
+        },
+      },
+    });
+
+    expect(longest).toBeLessThan(32_000);
+    await expect(git(worktreePath, "status", "--porcelain")).resolves.toBe("");
+    await expect(
+      git(worktreePath, "stash", "show", "--name-only"),
+    ).resolves.toBe([...paths].sort().join("\n"));
+  });
+
   it("keeps the stash when the discard fails after removing files", async () => {
     const worktreePath = await fixture();
     await edit(worktreePath, "a.txt", lines("one", "two stashed", "three"));
@@ -222,6 +296,33 @@ describe("repository stashes", () => {
     await git(worktreePath, "stash", "pop", "--quiet");
     await expect(git(worktreePath, "status", "--porcelain")).resolves.toBe(
       ["M a.txt", "?? notes.md"].join("\n"),
+    );
+  });
+
+  it("keeps a stash that receives the edits it already holds", async () => {
+    const worktreePath = await fixture();
+    const date = "2026-01-01T00:00:00Z";
+    const sameSecond: GitCommandRunner = {
+      ...runner,
+      run: (command) =>
+        runner.run({
+          ...command,
+          environment: { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+        }),
+    };
+    await edit(worktreePath, "a.txt", "stashed\n");
+    const { oid } = await save(worktreePath, "unstaged", ["a.txt"], {
+      git: sameSecond,
+    });
+    await edit(worktreePath, "a.txt", "stashed\n");
+
+    await save(worktreePath, "unstaged", ["a.txt"], {
+      into: oid,
+      git: sameSecond,
+    });
+
+    await expect(git(worktreePath, "show", "refs/stash:a.txt")).resolves.toBe(
+      "stashed",
     );
   });
 

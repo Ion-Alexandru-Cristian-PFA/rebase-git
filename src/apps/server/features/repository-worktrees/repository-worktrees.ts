@@ -1,5 +1,6 @@
 import { readdir, realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
+import type { RepositoryWorktree } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   type CreateWorktree,
   type RemoveWorktree,
@@ -12,12 +13,14 @@ import {
   type EnvironmentFeature,
   type RepositoryDependencies,
   repositoryRoutes,
+  uninterruptible,
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   type GitCommandRunner,
   type GitFailed,
   isGitFailed,
   runRepositoryGit,
+  worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
 import { branchWriteFailed } from "#server/features/repository-refs/git/branches/branch-failures.ts";
 import {
@@ -37,11 +40,15 @@ import {
 } from "#server/features/repository-worktrees/worktree-folder.ts";
 import { readWorktrees } from "#server/repository/repository-access.ts";
 import {
+  type RepositoryCoordination,
   type RepositoryWritePolicy,
   withRemoteLock,
 } from "#server/repository/repository-coordination.ts";
 
-const worktreeCommand = { ...refCommand, timeoutMilliseconds: 300_000 };
+const worktreeCommand = {
+  ...refCommand,
+  timeoutMilliseconds: worktreeTimeoutMilliseconds,
+};
 
 const worktreePolicy: RepositoryWritePolicy = {
   name: "change worktrees",
@@ -49,10 +56,17 @@ const worktreePolicy: RepositoryWritePolicy = {
   duringOperation: "proceed",
 };
 
+const removedWorktreePolicy: RepositoryWritePolicy = {
+  name: "remove the worktree",
+  locks: { worktree: "wait" },
+  duringOperation: "proceed",
+};
+
 export function repositoryWorktreesFeature(
   dependencies: RepositoryDependencies,
 ): EnvironmentFeature {
   const { command, query } = repositoryRoutes(dependencies);
+  const { coordination } = dependencies;
   const api = RepositoryWorktreesApi;
   return {
     routes: [
@@ -72,7 +86,7 @@ export function repositoryWorktreesFeature(
         (input, git) => createWorktree(git, input),
       ),
       command(api.remove, withRemoteLock(worktreePolicy, true), (input, git) =>
-        removeWorktree(git, input),
+        removeWorktree(git, coordination, input),
       ),
       command(api.unlock, worktreePolicy, (input, git) =>
         unlockWorktree(git, input),
@@ -152,21 +166,35 @@ export async function createWorktree(
 
 export async function removeWorktree(
   git: GitCommandRunner,
+  coordination: Pick<RepositoryCoordination, "run">,
   command: Omit<RemoveWorktree, "repositoryId">,
 ) {
   const worktree = await findRemovable(git, command);
   if (worktree === undefined) return {};
+  const remove = () => removeFound(git, command, worktree);
+  return worktree.missing
+    ? remove()
+    : coordination.run(worktree.path, removedWorktreePolicy, remove);
+}
+
+async function removeFound(
+  git: GitCommandRunner,
+  command: Omit<RemoveWorktree, "repositoryId">,
+  worktree: RepositoryWorktree,
+) {
   if (
     worktree.head.branch === undefined &&
     (await commitsOnNoBranch(git, command.worktreePath, worktree.head.commit))
   )
     throw rejected("Unsaved");
   const { force } = await confirmRemoval(git, worktree, command.confirmation);
-  await runRepositoryGit(
-    git,
-    command.worktreePath,
-    ["worktree", "remove", ...(force ? ["--force"] : []), worktree.path],
-    worktreeCommand,
+  await uninterruptible(() =>
+    runRepositoryGit(
+      git,
+      command.worktreePath,
+      ["worktree", "remove", ...(force ? ["--force"] : []), worktree.path],
+      worktreeCommand,
+    ),
   );
   return {};
 }

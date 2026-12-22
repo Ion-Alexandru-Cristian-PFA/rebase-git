@@ -13,6 +13,7 @@ import {
   isGitFailed,
   runRepositoryGit,
   runRepositoryGitOutput,
+  worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
 import { rejectionFromGit } from "#server/repository/git-rejection.ts";
 
@@ -85,17 +86,82 @@ export type GitExit =
 
 export async function runChange(
   git: GitCommandRunner,
-  command: GitCommand,
+  command: Pick<
+    GitCommand,
+    "arguments" | "directory" | "globalArguments" | "input"
+  >,
 ): Promise<GitExit> {
   try {
     return {
       _tag: "Success",
-      output: await uninterruptible(() => git.run(command)),
+      output: await uninterruptible(() =>
+        git.run({
+          ...command,
+          timeoutMilliseconds: worktreeTimeoutMilliseconds,
+        }),
+      ),
     };
   } catch (error) {
     if (!isGitFailed(error)) throw error;
     return { _tag: "Failure", failure: error };
   }
+}
+
+export function runMerge(
+  git: GitCommandRunner,
+  directory: string,
+  head: string,
+  args: readonly string[],
+): Promise<GitExit> {
+  return uninterruptible(async () => {
+    const exit = await runChange(git, {
+      directory,
+      arguments: ["merge", ...args],
+    });
+    if (exit._tag === "Success" && exit.output.exitCode === 0) {
+      const lost = /cannot store ([0-9a-f]{40,64})/.exec(exit.output.stderr);
+      if (lost?.[1]) await requireStashed(git, directory, lost[1]);
+      return exit;
+    }
+    const [current, merging, autostash] = await Promise.all(
+      ["HEAD", "MERGE_HEAD", "MERGE_AUTOSTASH"].map((rev) =>
+        readCommit(git, directory, rev),
+      ),
+    );
+    const landed = current !== head;
+    const stranded = autostash !== "" && merging === "";
+    if (!landed && !stranded) return exit;
+    const quit = await runChange(git, {
+      directory,
+      arguments: ["merge", "--quit"],
+    });
+    if (autostash) await requireStashed(git, directory, autostash);
+    const kept = quit._tag === "Success" ? quit.output.stderr : "";
+    if (exit._tag === "Success") {
+      const stderr = `${exit.output.stderr}\n${kept}`.trim();
+      return { _tag: "Success", output: { ...exit.output, stderr } };
+    }
+    const detail = `${exit.failure.detail}\n${kept}`.trim();
+    return { _tag: "Failure", failure: { ...exit.failure, detail } };
+  });
+}
+
+async function requireStashed(
+  git: GitCommandRunner,
+  directory: string,
+  autostash: string,
+) {
+  const stashes = await runRepositoryGit(git, directory, [
+    "stash",
+    "list",
+    "--no-show-signature",
+    "--format=%H",
+  ]).catch(() => "");
+  if (!stashes.split("\n").includes(autostash))
+    throw repositoryRejected(
+      "GitFailed",
+      `Git could not stash your local edits. Run "git stash apply ${autostash}" to get them back. If a file is in the way, commit or stash it first.`,
+    );
 }
 
 export function exitCodeOf(exit: GitExit) {

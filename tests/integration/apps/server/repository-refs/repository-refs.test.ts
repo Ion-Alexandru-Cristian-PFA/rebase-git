@@ -431,6 +431,35 @@ describe("repository refs", () => {
     );
   });
 
+  it("points at the stash when Git is stopped while saving the edits", async () => {
+    const fixture = await createFixture();
+    await writeFile(
+      join(fixture.repositoryPath, "README.md"),
+      contents("edited"),
+    );
+
+    const failure = await withRefsService(
+      fixture,
+      ({ refs, repositoryId }) =>
+        refs
+          .checkout({
+            repositoryId,
+            target: { _tag: "LocalBranch", name: "feature" },
+            worktreePath: fixture.repositoryPath,
+          })
+          .catch((error: unknown) => error),
+      interruptGit("stash push", true),
+    );
+
+    expect(failure).toEqual({
+      _tag: "CheckoutStashKept",
+      stash: {
+        oid: await git(fixture.repositoryPath, "rev-parse", "stash"),
+        outcome: "SaveFailed",
+      },
+    });
+  });
+
   it("restores each worktree's own auto-stash when checkouts overlap", async () => {
     const fixture = await createFixture();
     await writeFile(join(fixture.repositoryPath, "README.md"), "user edit");

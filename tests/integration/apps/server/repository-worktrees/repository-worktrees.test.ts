@@ -22,12 +22,20 @@ import {
   readWorktreeFolder,
   setWorktreeFolder,
 } from "#server/features/repository-worktrees/worktree-folder.ts";
-import { readWorktrees } from "#server/repository/repository-access.ts";
+import {
+  createWorktreeLocations,
+  readWorktrees,
+} from "#server/repository/repository-access.ts";
+import { createRepositoryCoordination } from "#server/repository/repository-coordination.ts";
 import { createRepository, git } from "#tests-support/git.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 
 const repositoryId = "00000000-0000-4000-8000-000000000001";
 const runner = createLocalGitCommandRunner();
+const coordination = createRepositoryCoordination(
+  runner,
+  createWorktreeLocations(runner),
+);
 const directories: string[] = [];
 
 afterEach(async () => {
@@ -98,14 +106,14 @@ describe("repository worktrees", () => {
       ],
     });
     const review = WorktreeChanged.parse(
-      await fail(removeWorktree(runner, target)),
+      await fail(removeWorktree(runner, coordination, target)),
     );
     expect(review.paths).toEqual(["plan.md", "notes.md"]);
     await expect(
-      fail(removeWorktree(runner, { ...target, target: main })),
+      fail(removeWorktree(runner, coordination, { ...target, target: main })),
     ).resolves.toEqual({ _tag: "WorktreeRejected", reason: "Main" });
 
-    await removeWorktree(runner, {
+    await removeWorktree(runner, coordination, {
       ...target,
       confirmation: review.fingerprint,
     });
@@ -116,8 +124,45 @@ describe("repository worktrees", () => {
     await git(main, "worktree", "add", "--detach", spike);
     await git(spike, "commit", "--allow-empty", "-m", "on no branch");
     await expect(
-      fail(removeWorktree(runner, { ...target, target: spike })),
+      fail(removeWorktree(runner, coordination, { ...target, target: spike })),
     ).resolves.toEqual({ _tag: "WorktreeRejected", reason: "Unsaved" });
+  });
+
+  it("waits for a write inside the worktree and then reviews what it wrote", async () => {
+    const { root, main } = await fixture();
+    const target = join(root, "topic");
+    await git(main, "worktree", "add", "-b", "topic", target);
+    const writing = Promise.withResolvers<void>();
+    const requested = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const write = coordination.run(
+      target,
+      { name: "stage", locks: { worktree: "wait" }, duringOperation: "block" },
+      async () => {
+        writing.resolve();
+        await release.promise;
+        await writeFile(join(target, "written.txt"), "written");
+      },
+    );
+    await writing.promise;
+
+    const removal = fail(
+      removeWorktree(
+        runner,
+        {
+          run: (...run) => {
+            requested.resolve();
+            return coordination.run(...run);
+          },
+        },
+        { worktreePath: main, target },
+      ),
+    );
+    await requested.promise;
+    release.resolve();
+    await write;
+
+    expect(WorktreeChanged.parse(await removal).paths).toEqual(["written.txt"]);
   });
 
   it("requires a fresh decision when a single untracked file moves or its contents change", async () => {
@@ -125,7 +170,11 @@ describe("repository worktrees", () => {
     const target = join(root, "topic");
     await git(main, "worktree", "add", "-b", "topic", target);
     const remove = (confirmation?: string) =>
-      removeWorktree(runner, { worktreePath: main, target, confirmation });
+      removeWorktree(runner, coordination, {
+        worktreePath: main,
+        target,
+        confirmation,
+      });
     await mkdir(join(target, "drafts"));
     const first = join(target, "drafts", "first.txt");
     const second = join(target, "drafts", "second.txt");
@@ -159,13 +208,21 @@ describe("repository worktrees", () => {
       worktrees: [{ path: main, unstaged: 0, staged: 0 }],
     });
     await expect(
-      fail(removeWorktree(runner, { ...target, confirmation: "prune" })),
+      fail(
+        removeWorktree(runner, coordination, {
+          ...target,
+          confirmation: "prune",
+        }),
+      ),
     ).resolves.toEqual({ _tag: "WorktreeRejected", reason: "Locked" });
     await unlockWorktree(runner, target);
     expect((await readWorktrees(runner, main))[1]).toMatchObject({
       missing: true,
     });
-    await removeWorktree(runner, { ...target, confirmation: "prune" });
+    await removeWorktree(runner, coordination, {
+      ...target,
+      confirmation: "prune",
+    });
 
     expect(await readWorktrees(runner, main)).toHaveLength(1);
     expect(await readWorktreeFolder(runner, main)).toMatchObject({

@@ -67,8 +67,8 @@ const kinds: Record<string, ConflictKind> = {
 
 const defaultMarkerSize = 7;
 const binarySniffBytes = 8000;
-const gitlink = "160000";
-const symlink = "120000";
+export const gitlink = "160000";
+export const symlink = "120000";
 
 export function conflictFailed(
   reason: ConflictFailure["reason"],

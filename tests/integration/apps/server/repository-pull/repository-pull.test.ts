@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
+import { type AddressInfo, createServer, type Socket } from "node:net";
 import { join } from "node:path";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {
   type PullBranch,
   PullStrategyApi,
@@ -127,7 +128,7 @@ describe("fast-forward pull", () => {
   });
 
   it("reports a fast-forward Git applied before it stopped as pulled and one it never ran as a Git failure", async () => {
-    const applied = await fixture(interruptGit("merge", true));
+    const applied = await fixture(interruptGit("merge --ff-only", true));
     const incoming = await applied.publish("main", "other.txt", "remote");
     await git(applied.repositoryPath, "fetch");
     await expect(applied.pull("main")).resolves.toEqual({
@@ -138,7 +139,7 @@ describe("fast-forward pull", () => {
       incoming,
     );
 
-    const untouched = await fixture(interruptGit("merge", false));
+    const untouched = await fixture(interruptGit("merge --ff-only", false));
     await untouched.publish("main", "other.txt", "remote");
     await git(untouched.repositoryPath, "fetch");
     const local = await git(untouched.repositoryPath, "rev-parse", "HEAD");
@@ -148,6 +149,59 @@ describe("fast-forward pull", () => {
     });
     expect(await git(untouched.repositoryPath, "rev-parse", "HEAD")).toBe(
       local,
+    );
+  });
+
+  it("moves the local edits to Stashes when Git is stopped in a hook after the pull landed", async () => {
+    const hook = await blockGitInHook();
+    const f = await fixture(hook.stopMerge);
+    const incoming = await f.publish("main", "other.txt", "remote\n");
+    await git(f.repositoryPath, "fetch");
+    await writeFile(join(f.repositoryPath, "file.txt"), "local edit\n");
+    await hook.install(f.repositoryPath, "post-merge");
+
+    const pulled = await f.pull("main");
+
+    expect(pulled).toEqual({
+      outcome: "FastForwarded",
+      stashKept: false,
+      movedToStash: {
+        oid: await git(f.repositoryPath, "rev-parse", "refs/stash"),
+        worktreePath: f.repositoryPath,
+      },
+    });
+    expect(await git(f.repositoryPath, "rev-parse", "HEAD")).toBe(incoming);
+    expect(await git(f.repositoryPath, "show", "refs/stash:file.txt")).toBe(
+      "local edit",
+    );
+  });
+
+  it("points at the stashed local edits when Git is stopped before the branch moved", async () => {
+    const hook = await blockGitInHook();
+    const f = await fixture(hook.stopMerge);
+    await f.publish("main", "other.txt", "remote\n");
+    await git(f.repositoryPath, "fetch");
+    const local = await git(f.repositoryPath, "rev-parse", "HEAD");
+    await writeFile(join(f.repositoryPath, "file.txt"), "local edit\n");
+    await hook.install(
+      f.repositoryPath,
+      "reference-transaction",
+      '[ "$1" = prepared ] && grep -q refs/heads/main || exit 0',
+    );
+
+    const failure = await f.pull("main").catch((error: unknown) => error);
+
+    expect(failure).toEqual({
+      _tag: "PullStashKept",
+      stash: {
+        oid: await git(f.repositoryPath, "rev-parse", "refs/stash"),
+        worktreePath: f.repositoryPath,
+      },
+      busy: false,
+    });
+    expect(await git(f.repositoryPath, "rev-parse", "HEAD")).toBe(local);
+    expect(await git(f.repositoryPath, "show", "refs/stash:file.txt")).toBe(
+      "local edit",
     );
   });
 
@@ -179,6 +233,105 @@ describe("fast-forward pull", () => {
       "main",
     );
     expect(await git(f.repositoryPath, "status", "--porcelain")).toBe("");
+  });
+
+  it.each([
+    { locks: ["refs/heads/main.lock"], stashed: true },
+    { locks: ["refs/heads/main.lock", "refs/stash.lock"], stashed: false },
+  ])("says where the local edits are when $locks stop the pull", async (c) => {
+    const f = await fixture((runner) => ({
+      ...runner,
+      run: async (command) => {
+        if (command.arguments.includes("--autostash"))
+          for (const lock of c.locks)
+            await writeFile(join(command.directory, ".git", lock), "");
+        return runner.run(command);
+      },
+    }));
+    await f.publish("main", "other.txt", "remote\n");
+    await git(f.repositoryPath, "fetch");
+    await writeFile(join(f.repositoryPath, "file.txt"), "local edit\n");
+
+    const failure = await f.pull("main").catch((error: unknown) => error);
+
+    expect(failure).toMatchObject(
+      c.stashed
+        ? { _tag: "PullStashKept", busy: true }
+        : {
+            _tag: "RepositoryRejected",
+            detail: expect.stringMatching(/git stash apply [0-9a-f]{40}/),
+          },
+    );
+    const [oid = ""] = /[0-9a-f]{40}/.exec(JSON.stringify(failure)) ?? [];
+    expect(await git(f.repositoryPath, "show", `${oid}:file.txt`)).toBe(
+      "local edit",
+    );
+    expect(await git(f.repositoryPath, "stash", "list", "--format=%H")).toBe(
+      c.stashed ? oid : "",
+    );
+  });
+
+  it("says how to get the local edits back when a hook changed the same file and they can't be stashed", async () => {
+    const f = await fixture();
+    await f.publish("main", "other.txt", "remote\n");
+    await git(f.repositoryPath, "fetch");
+    await writeFile(join(f.repositoryPath, "file.txt"), "local edit\n");
+    await writeFile(
+      join(f.repositoryPath, ".git", "hooks", "post-merge"),
+      "#!/bin/sh\necho hook > file.txt\n: > .git/refs/stash.lock\n",
+      { mode: 0o755 },
+    );
+
+    const failure = await f.pull("main").catch((error: unknown) => error);
+
+    const [, oid = ""] =
+      /git stash apply ([0-9a-f]{40})/.exec(JSON.stringify(failure)) ?? [];
+    expect(await git(f.repositoryPath, "show", `${oid}:file.txt`)).toBe(
+      "local edit",
+    );
+  });
+
+  it("pulls and merges whatever merge options the branch is set to use", async () => {
+    const f = await fixture();
+    await git(
+      f.repositoryPath,
+      "config",
+      "branch.main.mergeOptions",
+      "--squash --no-commit",
+    );
+    const incoming = await f.publish("main", "other.txt", "remote\n");
+    await git(f.repositoryPath, "fetch");
+    await f.pull("main");
+    const fastForwarded = await git(f.repositoryPath, "rev-parse", "HEAD");
+    const upstream = await f.publish("main", "other.txt", "again\n");
+    await git(f.repositoryPath, "fetch");
+    await git(f.repositoryPath, "commit", "--allow-empty", "-m", "local");
+
+    await f.pull("main", { kind: "merge", upstream });
+
+    expect(fastForwarded).toBe(incoming);
+    expect(await git(f.repositoryPath, "rev-parse", "HEAD^2")).toBe(upstream);
+  });
+
+  it("does not move a branch another worktree is rebasing", async () => {
+    const f = await fixture();
+    const linked = join(f.repositoryPath, "..", "linked");
+    await git(f.repositoryPath, "worktree", "add", linked, "-b", "feature");
+    await git(linked, "push", "-u", "origin", "feature");
+    await git(linked, "commit", "--allow-empty", "-m", "local");
+    await git(linked, "push");
+    await git(linked, "reset", "--hard", "HEAD~1");
+    await expect(
+      git(linked, "rebase", "--force-rebase", "--root", "--exec", "false"),
+    ).rejects.toThrow();
+    const local = await git(f.repositoryPath, "rev-parse", "feature");
+
+    await expect(f.pull("feature")).rejects.toEqual({
+      _tag: "PullBlocked",
+      detail: "Finish the operation in the linked worktree first.",
+    });
+
+    expect(await git(f.repositoryPath, "rev-parse", "feature")).toBe(local);
   });
 
   it("fast-forwards the worktree that holds the branch", async () => {
@@ -365,6 +518,31 @@ describe("diverged pull", () => {
     expect(await git(f.repositoryPath, "stash", "list")).not.toBe("");
   });
 
+  it("finishes the merge and moves the local edits to Stashes when Git is stopped in a hook after it landed", async () => {
+    const hook = await blockGitInHook();
+    const f = await divergedFixture({ wrap: hook.stopMerge });
+    await writeFile(join(f.repositoryPath, "file.txt"), "local edit\n");
+    await hook.install(f.repositoryPath, "post-merge");
+
+    const pulled = await f.pull("main", {
+      kind: "merge",
+      upstream: f.incoming,
+    });
+
+    expect(pulled).toEqual({
+      outcome: "Merged",
+      stashKept: false,
+      movedToStash: {
+        oid: await git(f.repositoryPath, "rev-parse", "refs/stash"),
+        worktreePath: f.repositoryPath,
+      },
+    });
+    expect(await git(f.repositoryPath, "rev-parse", "HEAD^2")).toBe(f.incoming);
+    await expect(
+      git(f.repositoryPath, "rev-parse", "--verify", "MERGE_HEAD"),
+    ).rejects.toThrow();
+  });
+
   it("refuses to merge an upstream with unrelated history without naming the remote", async () => {
     const f = await fixture();
     await git(f.repositoryPath, "switch", "--orphan", "unrelated");
@@ -397,6 +575,42 @@ describe("diverged pull", () => {
   });
 });
 
+async function blockGitInHook() {
+  const started = Promise.withResolvers<void>();
+  const sockets: Socket[] = [];
+  const server = createServer((socket) => {
+    sockets.push(socket);
+    socket.on("error", () => undefined);
+    started.resolve();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  onTestFinished(() => {
+    for (const socket of sockets) socket.destroy();
+    server.close();
+  });
+  const { port } = server.address() as AddressInfo;
+  return {
+    install: (repositoryPath: string, name: string, guard = "") =>
+      writeFile(
+        join(repositoryPath, ".git", "hooks", name),
+        `#!/bin/sh\n${guard}\nexec node -e 'require("net").connect(${port}, "127.0.0.1").resume()'\n`,
+        { mode: 0o755 },
+      ),
+    stopMerge: (runner: GitCommandRunner): GitCommandRunner => ({
+      ...runner,
+      run: (command) =>
+        runner.run(
+          command.arguments.includes("--autostash")
+            ? {
+                ...command,
+                onSpawn: (_pid, stop) => void started.promise.then(stop),
+              }
+            : command,
+        ),
+    }),
+  };
+}
+
 function keepAutostash(message: string, landed: boolean) {
   return (runner: GitCommandRunner): GitCommandRunner => ({
     ...runner,
@@ -427,8 +641,11 @@ function keepAutostash(message: string, landed: boolean) {
 async function divergedFixture({
   incoming: incomingFile = "other.txt",
   local: localFile = "local.txt",
+  wrap = undefined as
+    | ((runner: GitCommandRunner) => GitCommandRunner)
+    | undefined,
 } = {}) {
-  const f = await fixture();
+  const f = await fixture(wrap);
   const incoming = await f.publish("main", incomingFile, "remote\n");
   await git(f.repositoryPath, "fetch");
   await writeFile(join(f.repositoryPath, localFile), "local\n");

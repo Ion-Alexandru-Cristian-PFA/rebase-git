@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import {
   type RepositoryRejected,
   repositoryRejected,
@@ -27,11 +28,15 @@ import {
   isGitLocked,
   overwrittenPaths,
   readCommit,
+  runMerge,
 } from "#server/features/repository-operations/operation-outcome.ts";
 import {
+  completeMerge,
   mergeSource,
   rebaseOnto,
 } from "#server/features/repository-operations/start-operation.ts";
+import { operationBranches } from "#server/features/repository-refs/git/branches/branch-git.ts";
+import { readWorktrees } from "#server/repository/repository-access.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
 
 const pullCommand = { timeoutMilliseconds: 60_000 };
@@ -41,6 +46,7 @@ interface TrackedBranch {
   readonly target: string;
   readonly upstreamRef: string;
   readonly upstream: string;
+  readonly remote: string | undefined;
 }
 
 export interface PullTarget {
@@ -69,7 +75,8 @@ export async function prefetchUpstreamLargeFiles(
     tracked.target,
     upstreamTarget,
   );
-  if (behind > 0) await fetchLargeFiles(lfs, git, directory, upstreamTarget);
+  if (behind > 0)
+    await fetchLargeFiles(lfs, git, directory, upstreamTarget, tracked.remote);
   return upstreamTarget;
 }
 
@@ -98,7 +105,7 @@ export async function pullBranch(
       outcome: "FastForwarded",
       ...(await uninterruptible(() =>
         checkedOut
-          ? mergeFastForward(git, directory, upstreamTarget)
+          ? mergeFastForward(git, directory, tracked.target, upstreamTarget)
           : moveBranch(git, directory, tracked, upstreamTarget).then(
               () => unstashed,
             ),
@@ -200,12 +207,12 @@ async function readTrackedBranch(
     directory,
     [
       "for-each-ref",
-      "--format=%(refname)%00%(objectname)%00%(upstream)%00%(upstream:short)",
+      "--format=%(refname)%00%(objectname)%00%(upstream)%00%(upstream:short)%00%(upstream:remotename)",
       ref,
     ],
     pullCommand,
   );
-  const [, target, upstreamRef, upstream] =
+  const [, target, upstreamRef, upstream, remote] =
     output
       .split("\n")
       .map((line) => line.split("\0"))
@@ -214,7 +221,13 @@ async function readTrackedBranch(
     throw { _tag: "BranchMissing" } satisfies PullFailure;
   if (!upstreamRef || !upstream)
     throw { _tag: "UpstreamMissing" } satisfies PullFailure;
-  return { name: branch, target, upstreamRef, upstream };
+  return {
+    name: branch,
+    target,
+    upstreamRef,
+    upstream,
+    remote: remote === "." ? undefined : remote,
+  };
 }
 
 async function resolveUpstream(
@@ -255,36 +268,27 @@ async function countDivergence(
 async function mergeFastForward(
   git: GitCommandRunner,
   directory: string,
+  head: string,
   upstreamTarget: string,
 ): Promise<PulledStash> {
-  let stderr: string;
-  try {
-    ({ stderr } = await runRepositoryGitOutput(
-      git,
-      directory,
-      [
-        "merge",
-        "--ff-only",
-        "--autostash",
-        "--no-stat",
-        "--progress",
-        upstreamTarget,
-      ],
-      pullCommand,
-    ));
-  } catch (error) {
-    if (!isGitFailed(error)) throw error;
-    if (isGitRejection(error))
-      return failWithKeptStash(
-        git,
-        directory,
-        error.detail,
-        mergeFailure(error),
-      );
-    await requireAt(git, directory, "HEAD", upstreamTarget, error);
-    return unstashed;
+  const exit = await runMerge(git, directory, head, [
+    "--ff-only",
+    ...completeMerge,
+    "--autostash",
+    "--no-stat",
+    "--progress",
+    upstreamTarget,
+  ]);
+  if (exit._tag === "Success") {
+    const { exitCode, stderr } = exit.output;
+    return exitCode === 0
+      ? pulledStash(git, directory, stderr)
+      : failWithKeptStash(git, directory, stderr, mergeFailure(stderr.trim()));
   }
-  return pulledStash(git, directory, stderr);
+  const { failure } = exit;
+  return (await readCommit(git, directory, "HEAD")) === upstreamTarget
+    ? pulledStash(git, directory, failure.detail)
+    : failWithKeptStash(git, directory, failure.detail, failure);
 }
 
 type PulledStash = Pick<
@@ -337,7 +341,14 @@ async function keptAutostash(
   const output = await runRepositoryGit(
     git,
     directory,
-    ["log", "--walk-reflogs", "-1", "--format=%H%x00%gs", "refs/stash"],
+    [
+      "log",
+      "--walk-reflogs",
+      "-1",
+      "--no-show-signature",
+      "--format=%H%x00%gs",
+      "refs/stash",
+    ],
     { ...pullCommand, exitCodes: [0, 128] },
   );
   const [oid, subject] = output.trim().split("\0");
@@ -346,16 +357,12 @@ async function keptAutostash(
     : undefined;
 }
 
-function mergeFailure(error: GitFailed): PullFailure | RepositoryRejected {
-  if (isGitLocked(error.detail))
-    return repositoryRejected("Busy", error.detail);
-  if (/would be overwritten by merge/i.test(error.detail))
-    return {
-      _tag: "PullWouldOverwrite",
-      paths: overwrittenPaths(error.detail),
-    };
-  if (/not possible to fast-forward/i.test(error.detail)) return branchMoved();
-  return repositoryRejected("GitFailed", error.detail);
+function mergeFailure(detail: string): PullFailure | RepositoryRejected {
+  if (isGitLocked(detail)) return repositoryRejected("Busy", detail);
+  if (/would be overwritten by merge/i.test(detail))
+    return { _tag: "PullWouldOverwrite", paths: overwrittenPaths(detail) };
+  if (/not possible to fast-forward/i.test(detail)) return branchMoved();
+  return repositoryRejected("GitFailed", detail);
 }
 
 async function moveBranch(
@@ -364,6 +371,14 @@ async function moveBranch(
   tracked: TrackedBranch,
   upstreamTarget: string,
 ) {
+  const worktrees = await readWorktrees(git, directory);
+  const busy = (await operationBranches(git, directory, worktrees)).get(
+    tracked.name,
+  );
+  if (busy !== undefined)
+    throw pullBlocked(
+      `Finish the operation in the ${basename(busy)} worktree first.`,
+    );
   try {
     await runRepositoryGit(
       git,

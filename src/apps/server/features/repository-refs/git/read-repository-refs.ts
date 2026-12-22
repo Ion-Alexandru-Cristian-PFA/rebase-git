@@ -11,6 +11,7 @@ import type { BranchTrackingReader } from "#server/features/repository-refs/git/
 import {
   listedBranchFormat,
   parseForEachRef,
+  type RefFields,
   remoteBranchFromFields,
   remoteDefaultBranchFromFields,
   remoteRefFormat,
@@ -62,6 +63,9 @@ export async function readRepositoryRefs(
     readRefsConfig(git, repository.path),
   ]);
   const trackingOf = await tracking.read(repository, branches, remoteRefs);
+  const nestedRemotes = [...remoteUrls(config).keys()].filter((name) =>
+    name.includes("/"),
+  );
   return {
     remoteProviders: remoteProvidersFromConfig(config),
     branches: withSettlements(
@@ -76,7 +80,9 @@ export async function readRepositoryRefs(
     ),
     logicalRepositoryId: repository.logicalRepositoryId ?? repository.id,
     remoteBranches: remoteRefs.fields.flatMap(
-      withDefined(remoteBranchFromFields),
+      withDefined((fields: RefFields) =>
+        remoteBranchFromFields(fields, nestedRemotes),
+      ),
     ),
     remoteDefaultBranches: remoteRefs.fields.flatMap(
       withDefined(remoteDefaultBranchFromFields),

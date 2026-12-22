@@ -17,6 +17,10 @@ import {
   mapConcurrently,
   safeChangePaths,
 } from "#server/features/repository-changes/git/change-files.ts";
+import {
+  applyPatchFile,
+  withPatch,
+} from "#server/features/repository-changes/git/change-patches.ts";
 import { readChangeDiff } from "#server/features/repository-changes/git/read-change-diff.ts";
 
 type Verify = () => Promise<void>;
@@ -41,7 +45,7 @@ export async function planChanges(
   const selection = command.selection;
   const paths =
     selection._tag === "All"
-      ? files.map((file) => file.path)
+      ? files.filter((file) => file.status !== "U").map((file) => file.path)
       : selection._tag === "Files"
         ? [...new Set(selection.paths)]
         : [selection.path];
@@ -59,14 +63,28 @@ export async function planChanges(
         "Unsupported",
         "Git LFS isn't installed on this server.",
       );
+    if (
+      file.lfs &&
+      selection._tag === "Lines" &&
+      (command.action !== "discard" || command.section === "staged")
+    )
+      throw wholeFileOnly();
     if (file.status === "U" && command.action !== "stage")
       throw changesFailed(
         "Conflict",
         "Resolve this file's merge conflict before unstaging or discarding it.",
       );
   }
-  await safeChangePaths(command.worktreePath, paths);
   const sources = renameSources(files, paths);
+  const unreadable = [...paths, ...sources].find((path) =>
+    path.includes("\ufffd"),
+  );
+  if (unreadable !== undefined)
+    throw changesFailed(
+      "Unsupported",
+      `The name of ${unreadable} is not UTF-8. Use Git in a terminal for this file.`,
+    );
+  await safeChangePaths(command.worktreePath, paths);
   return {
     touched: [...paths, ...sources],
     apply: () =>
@@ -107,11 +125,7 @@ async function applyMutation(
         "Stale",
         "The file changed since these lines were selected. Review the updated diff.",
       );
-    if (diff.kind !== "text")
-      throw changesFailed(
-        "Unsupported",
-        "This file supports whole-file actions only.",
-      );
+    if (diff.kind !== "text") throw wholeFileOnly();
     const reverse = command.action !== "stage";
     const target = selectedLinesText(diff, selection.lines, reverse);
     const current = reverse ? diff.after : diff.before;
@@ -119,8 +133,17 @@ async function applyMutation(
       target === "" && (reverse ? diff.before : diff.after) === null
         ? null
         : target;
-    const patch = contentPatch(diff, current, destination);
+    const added = command.action === "stage" && current === null;
+    const patch = contentPatch(diff, added ? "" : current, destination);
     await verify();
+    if (added)
+      await pathspecGit(
+        git,
+        index,
+        command.worktreePath,
+        ["add", "--intent-to-add"],
+        paths,
+      );
     await applyChangePatch(git, index, command, patch);
     return;
   }
@@ -143,6 +166,13 @@ async function applyMutation(
     { snapshot, base },
     { paths, sources },
     verify,
+  );
+}
+
+function wholeFileOnly() {
+  return changesFailed(
+    "Unsupported",
+    "This file supports whole-file actions only.",
   );
 }
 
@@ -202,25 +232,25 @@ async function discardFiles(
       "A new file exists at the renamed file's original path. Move it before discarding the rename.",
     );
   const edited = paths.filter((path) => unstaged.has(path));
-  const patch =
-    edited.length === 0
-      ? ""
-      : await runRepositoryGit(
+  await withPatch(
+    git,
+    directory,
+    ["--cached", base],
+    edited,
+    async (patchFile) => {
+      await verify();
+      if (patchFile === null) return;
+      for (const target of [["--cached"], []])
+        await applyPatchFile(
           git,
           directory,
-          [
-            "diff",
-            ...patchOptions,
-            "--no-renames",
-            "--cached",
-            base,
-            "--",
-            ...edited,
-          ],
+          ["--reverse", ...target],
+          patchFile,
           index,
-        );
-  await verify();
-  await applyChangePatch(git, index, command, patch, true);
+        ).catch(overlappingChanges);
+    },
+    index,
+  );
   const restore = ["restore", `--source=${base}`, "--staged", "--worktree"];
   await pathspecGit(
     git,
@@ -243,15 +273,6 @@ function renameSources(
       : [],
   );
 }
-
-export const patchOptions = [
-  "--binary",
-  "--no-color",
-  "--no-ext-diff",
-  "--no-textconv",
-  "--src-prefix=a/",
-  "--dst-prefix=b/",
-];
 
 function removeCreatedFiles(directory: string, paths: readonly string[]) {
   return mapConcurrently(paths, async (path) => {
@@ -305,32 +326,29 @@ async function applyChangePatch(
   index: GitCommandOptions,
   command: MutateChanges,
   patch: string,
-  reverse = false,
 ) {
-  if (!patch.trim()) return;
-  const args = [
-    "apply",
-    "--whitespace=nowarn",
-    ...(reverse ? ["--reverse"] : []),
-  ];
   const apply = (extra: readonly string[]) =>
-    runRepositoryGit(git, command.worktreePath, [...args, ...extra], {
-      ...index,
-      input: patch,
-    }).catch((error) => {
-      throw isGitFailed(error)
-        ? changesFailed(
-            "Conflict",
-            "These changes overlap other edits or no longer apply. Nothing was discarded. Refresh the diff and review the overlapping lines.",
-          )
-        : error;
-    });
+    runRepositoryGit(
+      git,
+      command.worktreePath,
+      ["apply", "--whitespace=nowarn", ...extra],
+      { ...index, input: patch },
+    ).catch(overlappingChanges);
   if (command.action === "discard" && command.section === "unstaged") {
     await apply([]);
     return;
   }
   await apply(["--cached"]);
   if (command.action === "discard") await apply([]);
+}
+
+function overlappingChanges(error: unknown): never {
+  throw isGitFailed(error)
+    ? changesFailed(
+        "Conflict",
+        "These changes overlap other edits or no longer apply. Nothing was discarded. Refresh the diff and review the overlapping lines.",
+      )
+    : error;
 }
 
 export function selectedChangeText(

@@ -1,16 +1,12 @@
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { SettledDay } from "#contracts/branch-settling/branch-settling.contract.ts";
-import {
-  type GitCommandRunner,
-  readGitCommonDirectory,
-} from "#server/adapters/local-git/git-commands.ts";
+import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
 import {
   settledGroups,
   settlePolicy,
 } from "#server/features/branch-settling/branch-settling.ts";
 import {
   branchRef,
+  operationBranches,
   worktreeHolding,
 } from "#server/features/repository-refs/git/branches/branch-git.ts";
 import {
@@ -28,11 +24,6 @@ import {
 
 const dayMilliseconds = 86_400_000;
 const isSettledDay = (value: unknown) => SettledDay.safeParse(value).success;
-const operationBranchFiles = [
-  "rebase-merge/head-name",
-  "rebase-apply/head-name",
-  "BISECT_START",
-];
 
 export interface SettledCandidate {
   readonly name: string;
@@ -51,29 +42,6 @@ export function settledLongEnough(
   );
 }
 
-export async function operationBranches(
-  git: GitCommandRunner,
-  directory: string,
-) {
-  const common = await readGitCommonDirectory(git, directory);
-  const linked = await readdir(join(common, "worktrees")).catch(
-    (): string[] => [],
-  );
-  const contents = await Promise.all(
-    [common, ...linked.map((id) => join(common, "worktrees", id))].flatMap(
-      (gitDirectory) =>
-        operationBranchFiles.map((file) =>
-          readFile(join(gitDirectory, file), "utf8").catch(() => ""),
-        ),
-    ),
-  );
-  return new Set(
-    contents
-      .map((content) => content.trim().replace(/^refs\/heads\//, ""))
-      .filter((branch) => branch !== ""),
-  );
-}
-
 export async function deleteSettledBranches(
   git: GitCommandRunner,
   access: RepositoryAccess,
@@ -86,7 +54,14 @@ export async function deleteSettledBranches(
   for (const group of settledGroups(candidates)) {
     const groupDeleted = await coordination
       .run(directory, withRemoteLock(settlePolicy, true), () =>
-        deleteSettledGroup(git, access, directory, group, skippedWorktrees),
+        deleteSettledGroup(
+          git,
+          access,
+          coordination,
+          directory,
+          group,
+          skippedWorktrees,
+        ),
       )
       .catch(() => true);
     deleted ||= groupDeleted;
@@ -97,6 +72,7 @@ export async function deleteSettledBranches(
 async function deleteSettledGroup(
   git: GitCommandRunner,
   access: RepositoryAccess,
+  coordination: RepositoryCoordination,
   directory: string,
   candidates: readonly SettledCandidate[],
   skippedWorktrees: string[],
@@ -121,7 +97,7 @@ async function deleteSettledGroup(
         ),
   );
   const worktrees = await access.worktrees(directory);
-  const busy = await operationBranches(git, directory);
+  const busy = await operationBranches(git, directory, worktrees);
   const deletable = [];
   for (const { local } of settled) {
     if (unmerged.has(local.name) || busy.has(local.name)) continue;
@@ -133,7 +109,7 @@ async function deleteSettledGroup(
       )
         continue;
       try {
-        await removeWorktree(git, {
+        await removeWorktree(git, coordination, {
           worktreePath: directory,
           target: holder.path,
           confirmation: "automatic",

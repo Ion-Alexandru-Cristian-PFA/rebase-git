@@ -1,11 +1,13 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 import type { CommandProgressUpdate } from "#contracts/command-progress/command-progress.contract.ts";
 import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { RepositoryLfsApi } from "#contracts/repository-lfs/repository-lfs.contract.ts";
 import { RepositoryPullApi } from "#contracts/repository-pull/repository-pull.contract.ts";
+import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
 import { git } from "#tests-support/git.ts";
 import {
@@ -43,6 +45,7 @@ async function fixture({
     changes: environment.routes(RepositoryChangesApi),
     commits: environment.routes(CommitInspectionApi),
     pull: environment.routes(RepositoryPullApi),
+    refs: environment.routes(RepositoryRefsApi),
   };
 }
 
@@ -82,6 +85,36 @@ describe("Git LFS repositories", () => {
     expect(
       await f.commits.inspectDiff({ ...f.scope, oid, path: "level.bin" }),
     ).toMatchObject({ kind: "binary", beforeBytes: 0, afterBytes: 4_096 });
+  });
+
+  it("refuses to stage single lines of a large file instead of its pointer", async () => {
+    const f = await fixture();
+    await f.lfs.setTracked({ ...f.scope, pattern: "*.csv", tracked: true });
+    await writeFile(join(f.local, "data.csv"), "one\ntwo\n");
+    const scope = { ...f.scope, amend: false };
+    const { revision } = await f.changes.read(scope);
+    const diff = await f.changes.diff({
+      ...scope,
+      section: "unstaged",
+      path: "data.csv",
+      previousPath: null,
+    });
+
+    await expect(
+      f.changes.mutate({
+        ...scope,
+        revision,
+        section: "unstaged",
+        action: "stage",
+        selection: {
+          _tag: "Lines",
+          path: "data.csv",
+          revision: diff.revision,
+          lines: ["+1"],
+        },
+      }),
+    ).rejects.toMatchObject({ reason: "Unsupported" });
+    expect(await git(f.local, "ls-files", "data.csv")).toBe("");
   });
 
   it("marks content of a commit that is not checked out as not downloaded and downloads it with large-file progress", async () => {
@@ -129,6 +162,40 @@ describe("Git LFS repositories", () => {
       Buffer.alloc(8_192),
     );
   });
+
+  it.each(["pull", "checkout"] as const)(
+    "downloads large files for a %s from the branch's own remote",
+    async (action) => {
+      const f = await fixture();
+      const fork = join(f.remote, "..", "fork.git");
+      await git(f.local, "init", "--bare", "-b", "main", fork);
+      const forkUrl = pathToFileURL(fork).href;
+      await git(f.author, "switch", "-c", "topic");
+      await git(f.author, "push", forkUrl, "topic");
+      await writeFile(join(f.author, "music.bin"), Buffer.alloc(8_192));
+      await git(f.author, "add", "music.bin");
+      await git(f.author, "commit", "-m", "Add music");
+      await git(f.local, "remote", "add", "fork", forkUrl);
+      await git(f.local, "fetch", "fork");
+      await git(f.local, "branch", "topic", "fork/topic");
+      await git(f.author, "push", forkUrl, "topic");
+      await git(f.local, "fetch", "fork");
+      const music = join(f.local, "music.bin");
+
+      if (action === "pull") {
+        await git(f.local, "switch", "topic");
+        await f.pull.pull({ ...f.scope, branch: "topic" });
+      } else {
+        await git(f.local, "update-ref", "refs/heads/topic", "fork/topic");
+        await f.refs.checkout({
+          ...f.scope,
+          target: { _tag: "LocalBranch", name: "topic" },
+        });
+      }
+
+      expect(await readFile(music)).toEqual(Buffer.alloc(8_192));
+    },
+  );
 
   it("tracks and stops tracking a pattern in .gitattributes", async () => {
     const f = await fixture();

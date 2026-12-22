@@ -9,11 +9,13 @@ import {
   type EnvironmentFeature,
   type RepositoryDependencies,
   repositoryRoutes,
+  uninterruptible,
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   type GitCommandRunner,
   runRepositoryGit,
   runRepositoryGitOutput,
+  worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
 import { readCommitFiles } from "#server/features/commit-inspection/commit-inspection.ts";
 import { saveStash } from "#server/features/repository-stashes/save-stash.ts";
@@ -94,12 +96,28 @@ export async function readStashContents(
 
 export async function applyStash(git: GitCommandRunner, command: ApplyStash) {
   const { worktreePath, oid } = command;
-  await requireStashIndex(git, worktreePath, oid);
+  const [, unresolved] = await Promise.all([
+    requireStashIndex(git, worktreePath, oid),
+    countConflicts(git, worktreePath),
+  ]);
+  if (unresolved > 0)
+    throw repositoryRejected(
+      "Incompatible",
+      "Resolve the conflicted files before applying a stash.",
+    );
+  return uninterruptible(() => restoreEntry(git, command));
+}
+
+async function restoreEntry(git: GitCommandRunner, command: ApplyStash) {
+  const { worktreePath, oid } = command;
   const applied = await runRepositoryGitOutput(
     git,
     worktreePath,
     ["stash", "apply", ...(command.restoreIndex ? ["--index"] : []), oid],
-    { exitCodes: [0, 1, 128], timeoutMilliseconds: 120_000 },
+    {
+      exitCodes: [0, 1, 128],
+      timeoutMilliseconds: worktreeTimeoutMilliseconds,
+    },
   );
   const conflicts =
     applied.exitCode === 0 ? 0 : await countConflicts(git, worktreePath);

@@ -87,6 +87,15 @@ describe("Starting a merge", () => {
     expect(await f.status()).toBe("A  new.txt");
   });
 
+  it("stages a squash when Git is set to always create merge commits", async () => {
+    const f = await fixture();
+    await f.git("config", "merge.ff", "false");
+    await expect(f.merge("clean", "squash")).resolves.toMatchObject({
+      outcome: "Staged",
+      operation: { kind: "idle" },
+    });
+  });
+
   it("answers up to date and refuses unrelated histories and moved targets without touching the worktree", async () => {
     const f = await fixture();
     const main = await f.revParse("HEAD");
@@ -152,12 +161,14 @@ describe("Starting a merge", () => {
   ] as const)(
     "reports a %s Git applied before it stopped as done and one it never ran as a Git failure",
     async (mode, outcome) => {
-      const applied = await fixture(interruptGit("merge", true));
+      const applied = await fixture(interruptGit("merge --no-autostash", true));
       await expect(applied.merge("clean", mode)).resolves.toMatchObject({
         outcome,
       });
 
-      const untouched = await fixture(interruptGit("merge", false));
+      const untouched = await fixture(
+        interruptGit("merge --no-autostash", false),
+      );
       const main = await untouched.revParse("HEAD");
       await expect(untouched.merge("clean", mode)).rejects.toMatchObject({
         _tag: "RepositoryRejected",

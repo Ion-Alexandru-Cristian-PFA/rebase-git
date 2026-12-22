@@ -5,12 +5,16 @@ import {
   changesFailed,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { SaveStash } from "#contracts/repository-stashes/repository-stashes.contract.ts";
+import { uninterruptible } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   type GitCommandRunner,
   isGitFailed,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
-import { patchOptions } from "#server/features/repository-changes/git/mutate-changes.ts";
+import {
+  applyPatchFile,
+  withPatch,
+} from "#server/features/repository-changes/git/change-patches.ts";
 import { readChanges } from "#server/features/repository-changes/git/read-changes.ts";
 import {
   applyChanges,
@@ -38,8 +42,10 @@ export async function saveStash(
   command: SaveStash,
 ) {
   const directory = command.worktreePath;
-  const scope = { ...command, amend: false };
-  const { snapshot, files: worktree } = await readChanges(git, scope);
+  const { snapshot, files: worktree } = await readChanges(git, {
+    ...command,
+    amend: false,
+  });
   if (snapshot.revision !== command.revision)
     throw changesFailed(
       "Stale",
@@ -58,26 +64,8 @@ export async function saveStash(
           subject: null,
         }
       : await readTarget(git, directory, command.into);
-  const patches = await readPatches(git, directory, command, head, files);
   const [trees, label] = await Promise.all([
-    withTemporaryIndex(git, directory, async (indexFile) => {
-      const tree = (from: string | null, ...changes: readonly string[]) =>
-        buildTree(git, directory, indexFile, from, changes);
-      return {
-        index: await tree(target.index, patches.staged),
-        worktree: await tree(target.worktree, patches.staged, patches.unstaged),
-        untracked:
-          target.untracked === null && patches.untracked.length === 0
-            ? null
-            : await untrackedTree(
-                git,
-                directory,
-                indexFile,
-                target.untracked,
-                patches.untracked,
-              ),
-      };
-    }),
+    buildTrees(git, command, head, target, files),
     baseLabel(git, directory, target),
   ]);
   const message =
@@ -89,6 +77,19 @@ export async function saveStash(
     label: `${label.branch}: ${label.commit}`,
     message,
   });
+  return uninterruptible(() =>
+    moveToStash(git, lfs, command, worktree, { oid, message }),
+  );
+}
+
+async function moveToStash(
+  git: GitCommandRunner,
+  lfs: GitLfs,
+  command: SaveStash,
+  worktree: Parameters<typeof verifyChangedFiles>[1],
+  { oid, message }: { readonly oid: string; readonly message: string },
+) {
+  const directory = command.worktreePath;
   await runRepositoryGit(git, directory, [
     "stash",
     "store",
@@ -99,7 +100,8 @@ export async function saveStash(
   try {
     await applyChanges(
       {
-        ...scope,
+        ...command,
+        amend: false,
         action: "discard",
         selection: { _tag: "Files", paths: command.paths },
       },
@@ -112,13 +114,13 @@ export async function saveStash(
       () => true,
       () => false,
     );
-    if (!(error instanceof Error) && untouched)
+    if (!(error instanceof Error) && untouched && oid !== command.into)
       await requireStashIndex(git, directory, oid)
         .then((entry) => dropEntry(git, directory, entry))
         .catch(() => undefined);
     throw error;
   }
-  if (command.into !== null) {
+  if (command.into !== null && command.into !== oid) {
     const previous = await requireStashIndex(git, directory, command.into);
     await dropEntry(git, directory, previous);
   }
@@ -174,46 +176,52 @@ async function readTarget(
   } satisfies StashSnapshot;
 }
 
-async function readPatches(
+function buildTrees(
   git: GitCommandRunner,
-  directory: string,
   command: SaveStash,
   head: string,
+  target: StashSnapshot,
   files: readonly ChangedFile[],
 ) {
-  const diff = async (args: readonly string[], paths: readonly string[]) =>
-    paths.length === 0
-      ? ""
-      : runRepositoryGit(git, directory, [
-          "diff",
-          ...patchOptions,
-          "--no-renames",
-          ...args,
-          "--",
-          ...paths,
-        ]);
-  if (command.section === "staged")
-    return {
-      staged: await diff(
-        ["--cached", head],
-        files.flatMap((file) =>
-          file.previousPath === null
-            ? [file.path]
-            : [file.path, file.previousPath],
-        ),
-      ),
-      unstaged: "",
-      untracked: [],
-    };
+  const directory = command.worktreePath;
+  const staged = command.section === "staged";
   const created = files.filter((file) => file.status === "?");
-  return {
-    staged: "",
-    unstaged: await diff(
-      [],
-      files.filter((file) => file.status !== "?").map((file) => file.path),
+  const tracked = files.filter((file) => file.status !== "?");
+  return withPatch(
+    git,
+    directory,
+    staged ? ["--cached", head] : [],
+    tracked.flatMap((file) =>
+      file.previousPath === null ? [file.path] : [file.path, file.previousPath],
     ),
-    untracked: created.map((file) => file.path),
-  };
+    (patchFile) =>
+      withTemporaryIndex(git, directory, async (indexFile) => ({
+        index: await buildTree(
+          git,
+          directory,
+          indexFile,
+          target.index,
+          staged ? patchFile : null,
+        ),
+        worktree: await buildTree(
+          git,
+          directory,
+          indexFile,
+          target.worktree,
+          patchFile,
+        ),
+        untracked:
+          target.untracked === null && created.length === 0
+            ? null
+            : await untrackedTree(
+                git,
+                directory,
+                indexFile,
+                target.untracked,
+                created.map((file) => file.path),
+              ),
+      })),
+  );
 }
 
 async function withTemporaryIndex<Value>(
@@ -243,7 +251,7 @@ async function buildTree(
   directory: string,
   indexFile: string,
   from: string | null,
-  patches: readonly string[],
+  patchFile: string | null,
   added: readonly string[] = [],
 ) {
   await runRepositoryGit(
@@ -252,13 +260,10 @@ async function buildTree(
     from === null ? ["read-tree", "--empty"] : ["read-tree", `${from}^{tree}`],
     { indexFile },
   );
-  for (const patch of patches.filter((text) => text.trim() !== ""))
-    await runRepositoryGit(
-      git,
-      directory,
-      ["apply", "--cached", "--3way", "--whitespace=nowarn"],
-      { indexFile, input: patch },
-    ).catch((error) => {
+  if (patchFile !== null)
+    await applyPatchFile(git, directory, ["--cached", "--3way"], patchFile, {
+      indexFile,
+    }).catch((error) => {
       throw isGitFailed(error) ? stashRejected("DoesNotFit") : error;
     });
   if (added.length > 0)
@@ -295,7 +300,7 @@ async function untrackedTree(
     if (paths.some((path) => stashed.has(path)))
       throw stashRejected("DoesNotFit");
   }
-  return buildTree(git, directory, indexFile, from, [], paths);
+  return buildTree(git, directory, indexFile, from, null, paths);
 }
 
 async function commitStash(
@@ -353,6 +358,7 @@ async function baseLabel(
     runRepositoryGit(git, directory, [
       "log",
       "-1",
+      "--no-show-signature",
       "--format=%h %s",
       target.base,
       "--",

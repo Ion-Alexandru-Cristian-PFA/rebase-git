@@ -49,7 +49,7 @@ async function pushRemoteBranch(
         ? [`--force-with-lease=${destinationRef}:${command.mode.expectedOid}`]
         : []),
       command.destination.remote,
-      `refs/heads/${command.branch}:${destinationRef}`,
+      `${command.setUpstream ? `refs/heads/${command.branch}` : `${target}^{commit}`}:${destinationRef}`,
     ],
     command.destination,
     target,
@@ -232,7 +232,7 @@ export function repositoryPushFeature(
         RepositoryPushApi.push,
         {
           name: "push",
-          locks: { remote: "wait", refs: "wait" },
+          locks: { remote: "wait" },
           duringOperation: "block",
         },
         (input, git) => pushRemoteBranch(git, input),
@@ -253,7 +253,7 @@ export function repositoryPushFeature(
         RepositoryPushApi.pushTags,
         {
           name: "push",
-          locks: { remote: "wait", refs: "wait" },
+          locks: { remote: "wait" },
           duringOperation: "proceed",
         },
         (input, git) => pushTagsToRemote(git, input),

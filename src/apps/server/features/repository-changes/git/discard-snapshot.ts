@@ -16,11 +16,15 @@ import {
   type GitCommandRunner,
   isGitFailed,
   runRepositoryGit,
+  worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import { safeChangePaths } from "#server/features/repository-changes/git/change-files.ts";
 import { copyIndex } from "#server/features/repository-changes/git/change-index.ts";
-import { patchOptions } from "#server/features/repository-changes/git/mutate-changes.ts";
+import {
+  applyPatchFile,
+  withPatch,
+} from "#server/features/repository-changes/git/change-patches.ts";
 import {
   readBlobSizes,
   readBlobs,
@@ -113,23 +117,20 @@ export async function restoreDiscarded(
   const current = await readWorktree(git, directory, paths);
   if (!changed.every(({ path, from }) => same(current.get(path), from)))
     throw changedSinceDiscard();
-  const staged = await runRepositoryGit(git, directory, [
-    "diff",
-    ...patchOptions,
-    "--no-renames",
-    after.index,
-    before.index,
-    "--",
-  ]);
-  if (staged.trim() !== "")
-    await runRepositoryGit(
-      git,
-      directory,
-      ["apply", "--cached", "--whitespace=nowarn"],
-      { indexFile, input: staged },
-    ).catch((error) => {
-      throw isGitFailed(error) ? changedSinceDiscard() : error;
-    });
+  await withPatch(
+    git,
+    directory,
+    [after.index, before.index],
+    "all",
+    async (patchFile) => {
+      if (patchFile === null) return;
+      await applyPatchFile(git, directory, ["--cached"], patchFile, {
+        indexFile,
+      }).catch((error) => {
+        throw isGitFailed(error) ? changedSinceDiscard() : error;
+      });
+    },
+  );
   const blobs = await readRestoredBlobs(
     git,
     directory,
@@ -204,7 +205,10 @@ async function readWorktree(
             git,
             directory,
             ["hash-object", "-w", "--no-filters", "--stdin-paths"],
-            { input: `${files.map(quotedLine).join("\n")}\n` },
+            {
+              input: `${files.map(quotedLine).join("\n")}\n`,
+              timeoutMilliseconds: worktreeTimeoutMilliseconds,
+            },
           )
         )
           .trim()

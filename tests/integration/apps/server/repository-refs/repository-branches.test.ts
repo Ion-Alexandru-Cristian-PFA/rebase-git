@@ -321,6 +321,48 @@ describe("repository branches", () => {
     });
   });
 
+  it.each(["topic", "lower"])(
+    "rejects deleting %s while another worktree is rebasing it",
+    async (name) => {
+      const fixture = await createFixture();
+      await git(fixture.worktreePath, "branch", "lower");
+      await git(
+        fixture.worktreePath,
+        "commit",
+        "--allow-empty",
+        "-m",
+        "Upper commit",
+      );
+      const target = await git(fixture.repositoryPath, "rev-parse", name);
+      await expect(
+        git(
+          fixture.worktreePath,
+          "rebase",
+          "--update-refs",
+          "--exec",
+          "false",
+          "main~1",
+        ),
+      ).rejects.toThrow();
+
+      await expect(
+        withBranches(fixture, ({ branches, repositoryId }) =>
+          branches.delete({
+            branches: [{ local: { name, target } }],
+            force: true,
+            repositoryId,
+            worktreePath: fixture.repositoryPath,
+          }),
+        ),
+      ).rejects.toEqual({
+        _tag: "BranchCheckedOutElsewhere",
+        name,
+        worktreePath: fixture.worktreePath,
+      });
+      expect(await git(fixture.repositoryPath, "rev-parse", name)).toBe(target);
+    },
+  );
+
   it("deletes a branch locally and on the remote after warning about commits only there, even when it is the remote's default", async () => {
     const fixture = await createFixture();
     await git(fixture.repositoryPath, "push", "-u", "origin", "spike");

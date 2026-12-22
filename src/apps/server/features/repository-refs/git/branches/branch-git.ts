@@ -1,3 +1,5 @@
+import { readdir, readFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import type {
   BranchUpstreamTarget,
   RepositoryBranchesOperationFailure,
@@ -10,6 +12,7 @@ import {
   type GitCommandRunner,
   isGitFailed,
   isGitRejection,
+  readGitCommonDirectory,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import { branchWriteFailed } from "#server/features/repository-refs/git/branches/branch-failures.ts";
@@ -23,6 +26,14 @@ import {
   refCommand,
   requireValidRefName,
 } from "#server/features/repository-refs/git/ref-git.ts";
+import { canonicalizePath } from "#server/repository/repository-access.ts";
+
+const operationBranchFiles = [
+  "rebase-merge/head-name",
+  "rebase-merge/update-refs",
+  "rebase-apply/head-name",
+  "BISECT_START",
+];
 
 export function branchRef(name: string) {
   return `refs/heads/${name}`;
@@ -54,6 +65,42 @@ export function worktreeHolding(
   name: string,
 ) {
   return worktrees.find((worktree) => worktree.head.branch === name);
+}
+
+export async function operationBranches(
+  git: GitCommandRunner,
+  directory: string,
+  worktrees: readonly RepositoryWorktree[],
+): Promise<ReadonlyMap<string, string>> {
+  const common = await readGitCommonDirectory(git, directory);
+  const read = (path: string) => readFile(path, "utf8").catch(() => "");
+  const held = async (gitDirectory: string, worktreePath: string) =>
+    (
+      await Promise.all(
+        operationBranchFiles.map((file) => read(join(gitDirectory, file))),
+      )
+    )
+      .flatMap((content) => content.split("\n"))
+      .filter((line) => line !== "" && !/^[0-9a-f]{40,64}$/.test(line))
+      .map(
+        (line) => [line.replace(/^refs\/heads\//, ""), worktreePath] as const,
+      );
+  const linked = await readdir(join(common, "worktrees")).catch(
+    (): string[] => [],
+  );
+  const main = worktrees.find((worktree) => worktree.main);
+  const entries = await Promise.all([
+    held(common, main?.path ?? common),
+    ...linked.map(async (id) => {
+      const gitDirectory = join(common, "worktrees", id);
+      const entry = (await read(join(gitDirectory, "gitdir"))).trim();
+      return held(
+        gitDirectory,
+        await canonicalizePath(dirname(resolve(gitDirectory, entry))),
+      );
+    }),
+  ]);
+  return new Map(entries.flat());
 }
 
 export async function readLocalBranch(

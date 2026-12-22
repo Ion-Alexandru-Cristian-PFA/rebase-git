@@ -70,7 +70,7 @@ export const SaveStash = z.object({
   into: ObjectId.nullable(),
   name: StashText.min(1).optional(),
   section: ChangeSection,
-  paths: z.array(RepositoryPath).min(1).max(1_000).readonly(),
+  paths: z.array(RepositoryPath).min(1).readonly(),
 });
 export type SaveStash = z.infer<typeof SaveStash>;
 
