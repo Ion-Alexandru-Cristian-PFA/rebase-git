@@ -136,11 +136,7 @@ jobs:
       - name: Install Electron
         run: pnpm exec install-electron
       - name: Package and launch desktop application
-        if: runner.os != 'Linux'
         run: pnpm test:release-smoke
-      - name: Package and launch desktop application under Xvfb
-        if: runner.os == 'Linux'
-        run: xvfb-run --auto-servernum pnpm test:release-smoke
       - uses: ./workspace șț/.github/actions/upload-test-results
         if: always()
         with:
@@ -164,7 +160,7 @@ jobs:
       - name: Build desktop application
         run: pnpm build:desktop-package
       - name: Run browser and desktop journeys
-        run: xvfb-run --auto-servernum pnpm test:e2e:prepared
+        run: pnpm test:e2e:prepared
       - uses: ./.github/actions/upload-test-results
         if: always()
 
