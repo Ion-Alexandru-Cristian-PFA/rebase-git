@@ -178,6 +178,43 @@ describe("repository stashes", () => {
     await expect(names(worktreePath)).resolves.toContain("Waiting");
   });
 
+  it("refuses to apply a stash over local edits and keeps both", async () => {
+    const worktreePath = await fixture();
+    await edit(worktreePath, "a.txt", "stashed\n");
+    await git(worktreePath, "stash", "push", "-m", "Waiting");
+    await edit(worktreePath, "a.txt", "only copy\n");
+
+    await expect(
+      applyStash(runner, {
+        repositoryId,
+        worktreePath,
+        oid: await stashOid(worktreePath, "Waiting"),
+        restoreIndex: false,
+        drop: true,
+      }),
+    ).rejects.toEqual({ _tag: "StashRejected", reason: "LocalChanges" });
+
+    await expect(names(worktreePath)).resolves.toEqual(["Waiting"]);
+    await expect(readFile(join(worktreePath, "a.txt"), "utf8")).resolves.toBe(
+      "only copy\n",
+    );
+  });
+
+  it("refuses to stash on a branch without commits", async () => {
+    const worktreePath = await fixture();
+    await git(worktreePath, "switch", "--orphan", "empty");
+    await edit(worktreePath, "notes.md", "only copy\n");
+
+    await expect(save(worktreePath, "unstaged", ["notes.md"])).rejects.toEqual({
+      _tag: "StashRejected",
+      reason: "Unborn",
+    });
+
+    await expect(
+      readFile(join(worktreePath, "notes.md"), "utf8"),
+    ).resolves.toBe("only copy\n");
+  });
+
   it("drops a stash by identity after the list moved", async () => {
     const worktreePath = await fixture();
     await edit(worktreePath, "a.txt", "first\n");

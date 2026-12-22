@@ -10,6 +10,9 @@ import {
   type CheckoutRepositoryRef,
   RepositoryRefsApi,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
+import { RepositoryTagsApi } from "#contracts/repository-refs/repository-tags.contract.ts";
+import { RepositoryStashesApi } from "#contracts/repository-stashes/repository-stashes.contract.ts";
+import { RepositoryWorktreesApi } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
 import type { RepositoryWritePolicy } from "#server/repository/repository-coordination.ts";
 import { createDivergedRepository, startConflict } from "#tests-support/git.ts";
 import { openTestEnvironment } from "#tests-support/server.ts";
@@ -50,6 +53,7 @@ async function fixture() {
     changes,
     reflog,
     checkout,
+    routes: environment.routes,
     scope,
     readOperation: () => operations.read(scope),
     continueOperation,
@@ -107,6 +111,40 @@ it("rejects incompatible writes during a merge and stages its resolution", async
   });
   expect((await f.continueOperation()).kind).toBe("idle");
   expect((await f.git("show", "HEAD:file.txt")).stdout).toBe("resolved\n");
+});
+
+it("keeps stashes out of a stopped rebase but still drops them, tags commits and adds worktrees", async () => {
+  const f = await fixture();
+  await f.git("checkout", "topic");
+  await writeFile(join(f.directory, "file.txt"), "stashed\n");
+  await f.git("stash", "push");
+  await stopToEditTopic(f);
+  const [oid = "", target = ""] = (
+    await f.git("rev-parse", "stash", "HEAD")
+  ).stdout.split("\n");
+  const stashes = f.routes(RepositoryStashesApi);
+  const tags = f.routes(RepositoryTagsApi);
+  const tag = { ...f.scope, name: "v1" };
+
+  await expect(
+    stashes.apply({ ...f.scope, oid, restoreIndex: false, drop: true }),
+  ).rejects.toMatchObject({
+    detail: "Cannot stash while rebase is in progress.",
+  });
+  await stashes.drop({ ...f.scope, oid });
+  await tags.create({ ...tag, target, message: "First" });
+  const { object, message } = await tags.annotation(tag);
+  await f.routes(RepositoryWorktreesApi).create({
+    ...f.scope,
+    path: join(f.directory, "..", "linked"),
+    start: { _tag: "Branch", name: "main" },
+  });
+
+  expect(message).toBe("First");
+  expect((await f.git("stash", "list")).stdout).toBe("");
+  expect((await f.git("worktree", "list")).stdout).toContain("[main]");
+  await tags.delete({ ...tag, local: { object } });
+  expect((await f.git("tag", "--list")).stdout).toBe("");
 });
 
 it("amends the commit at a rebase edit stop before continuing", async () => {
