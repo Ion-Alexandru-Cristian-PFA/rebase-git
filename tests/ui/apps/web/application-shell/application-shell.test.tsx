@@ -8,7 +8,6 @@ import {
   RepositoryCatalogApi,
   type RepositoryCatalogEntry,
 } from "#contracts/repository-catalog/repository-catalog.contract.ts";
-import type { RepositoryCommit } from "#contracts/repository-history/repository-history.contract.ts";
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   fakeRequests,
@@ -23,7 +22,7 @@ import {
   repositoryRefs,
   repositoryScope,
 } from "#tests-support/fixtures.ts";
-import { storeHistory } from "#tests-support/history.ts";
+import { historyCommit, storeHistory } from "#tests-support/history.ts";
 import { pairingSession, render } from "#tests-support/render.tsx";
 import type { LocalEnvironmentSession } from "#web/app/environment/local-environment-session.ts";
 import { ApplicationShell } from "#web/app/shell/application-shell.tsx";
@@ -433,13 +432,7 @@ async function connectedSession(
   const environmentId = "00000000-0000-4000-8000-000000000020";
   const repositoryId = "00000000-0000-4000-8000-000000000021";
   const oid = "c".repeat(40);
-  const commit: RepositoryCommit = {
-    author: identity(),
-    committer: identity(),
-    oid,
-    parents: [],
-    subject: "cached commit",
-  };
+  const commit = historyCommit(oid, [], 1_777_777_777, "cached commit");
   const root = { name: "main", oid, type: "branch" as const };
   const repository = catalogEntry({ id: repositoryId, name: "rebase-test" });
   const recordOpened = vi.fn(() => repository);
@@ -496,14 +489,5 @@ async function connectedSession(
     recordOpened,
     requirePairing: () => publish({ _tag: "PairingRequired" }),
     session,
-  };
-}
-
-function identity() {
-  return {
-    email: "alex@example.test",
-    name: "Alex",
-    timestampSeconds: 1_777_777_777,
-    timezoneOffsetMinutes: 120,
   };
 }

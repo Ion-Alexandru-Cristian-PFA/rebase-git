@@ -7,7 +7,6 @@ import {
   onTestFinished,
   vi,
 } from "vite-plus/test";
-import type { RepositoryCatalogEntry } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { createEnvironmentEventPublisher } from "#server/adapters/environment-transport/environment-event-publisher.ts";
 import {
   type GitCommandRunner,
@@ -19,8 +18,8 @@ import {
   acquireRepositoryFetch,
 } from "#server/features/repository-pull/repository-fetch.ts";
 import type { RepositoryAccess } from "#server/repository/repository-access.ts";
+import { catalogEntry, repositoryId } from "#tests-support/fixtures.ts";
 
-const repositoryId = "00000000-0000-4000-8000-000000000001";
 const linkedId = "00000000-0000-4000-8000-000000000002";
 
 beforeEach(() => {
@@ -278,17 +277,13 @@ function withFetch(options: {
       return output(options.setting ?? "inherit");
     },
   };
-  const entry = (id: string): RepositoryCatalogEntry => ({
-    id,
-    logicalRepositoryId: repositoryId,
-    path: id === linkedId ? "/linked" : "/repo",
-    name: "repo",
-    addedAt: "2026-09-04T00:00:00.000Z",
-    color: "blue",
-    lastOpenedAt: "2026-09-04T00:00:00.000Z",
-  });
   const access: RepositoryAccess = {
-    repository: async (id) => entry(id),
+    repository: async (id) =>
+      catalogEntry({
+        id,
+        logicalRepositoryId: repositoryId,
+        path: id === linkedId ? "/linked" : "/repo",
+      }),
     worktrees: async () => [],
     requireWorktree: async () => {},
   };
