@@ -84,16 +84,15 @@ it("feeds input from an iterable and fails with the input's own failure", async 
 });
 
 it("fails with a timeout when the command outlives its deadline", async () => {
-  const consume = async () => {
-    for await (const _ of git.stream({
-      arguments: ["log", "--format=%H %s", "--all"],
-      directory,
-      timeoutMilliseconds: 200,
-    }))
-      await new Promise((resolve) => setTimeout(resolve, 500));
-  };
-
-  await expect(consume()).rejects.toMatchObject({ reason: "Timeout" });
+  await expect(
+    collect(
+      git.stream({
+        arguments: gitWaitingForever,
+        directory,
+        timeoutMilliseconds: 1_000,
+      }),
+    ),
+  ).rejects.toMatchObject({ reason: "Timeout" });
 });
 
 it("stops Git and everything it started when the consumer finishes early", async () => {

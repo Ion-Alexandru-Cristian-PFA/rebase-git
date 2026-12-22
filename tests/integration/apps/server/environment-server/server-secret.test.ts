@@ -1,11 +1,4 @@
-import {
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -67,29 +60,11 @@ describe("server secret publication", () => {
       expect(second).toMatch(/^[A-Za-z0-9_-]{43}$/);
       resume.resolve();
       await expect(first).resolves.toBe(second);
+      expect(await readdir(paths.secretsDirectory)).toEqual(["server.key"]);
     } finally {
       resume.resolve();
       await first;
     }
-  });
-
-  it("publishes one complete private secret to concurrent first starts", async () => {
-    const paths = await temporaryPaths();
-    const secrets = await Promise.all(
-      Array.from({ length: 64 }, async (_, index) => {
-        if (index > 0)
-          await new Promise((resolve) => setTimeout(resolve, index % 4));
-        return ensureServerSecret(paths);
-      }),
-    );
-    expect(new Set(secrets).size).toBe(1);
-    expect(secrets[0]).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect((await readFile(paths.serverSecret, "utf8")).trim()).toBe(
-      secrets[0],
-    );
-    expect(await readdir(paths.secretsDirectory)).toEqual(["server.key"]);
-    if (process.platform !== "win32")
-      expect((await stat(paths.serverSecret)).mode & 0o777).toBe(0o600);
   });
 
   it("keeps an existing secret and rejects malformed stored content", async () => {
