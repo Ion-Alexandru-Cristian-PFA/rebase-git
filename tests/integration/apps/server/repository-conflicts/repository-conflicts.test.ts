@@ -77,6 +77,24 @@ describe("repository conflicts", () => {
         openRegions: 0,
       },
       {
+        path: "moved-here.txt",
+        kind: "added-in-current",
+        choices: ["current"],
+        openRegions: 0,
+      },
+      {
+        path: "moved-there.txt",
+        kind: "added-in-incoming",
+        choices: ["incoming"],
+        openRegions: 0,
+      },
+      {
+        path: "moved.txt",
+        kind: "both-deleted",
+        choices: ["delete"],
+        openRegions: 0,
+      },
+      {
         path: "new-name.txt",
         kind: "both-modified",
         choices: ["current", "incoming"],
@@ -148,6 +166,13 @@ describe("repository conflicts", () => {
       await f.content("added.txt"),
     );
     expect(added.file.kind).toBe("both-added");
+    await writeFile(
+      join(f.directory, "two.txt"),
+      original.replace("B incoming\n", "incoming line\n".repeat(80_000)),
+    );
+    await expect(f.document("two.txt")).rejects.toMatchObject({
+      reason: "TooLarge",
+    });
   });
 
   it("replaces lines of the working file without staging it and rejects a stale revision", async () => {
@@ -172,6 +197,14 @@ describe("repository conflicts", () => {
     await expect(edit(loaded.file.revision)).rejects.toMatchObject({
       reason: "Stale",
     });
+    await expect(
+      f.service.choose({
+        ...f.scope,
+        path: "two.txt",
+        revision: loaded.file.revision,
+        choice: "incoming",
+      }),
+    ).rejects.toMatchObject({ reason: "Stale" });
     expect(await f.content("two.txt")).toBe(edited);
   });
 
@@ -260,6 +293,8 @@ describe("repository conflicts", () => {
     await f.choose("removed-here.txt", "delete");
     await f.choose("removed-there.txt", "current");
     await f.choose("image.bin", "incoming");
+    await f.choose("moved.txt", "delete");
+    await f.choose("moved-there.txt", "incoming");
 
     await expect(f.content("removed-here.txt")).rejects.toMatchObject({
       code: "ENOENT",
@@ -271,5 +306,14 @@ describe("repository conflicts", () => {
     expect(await f.unmerged("removed-there.txt")).toBe("");
     expect(await f.content("image.bin")).toBe("incoming\0binary");
     expect(await f.unmerged("image.bin")).toBe("");
+    expect(await git(f.directory, "ls-files", "moved*.txt")).toBe(
+      "moved-here.txt\nmoved-there.txt",
+    );
+    expect((await f.list()).files.map((file) => file.path)).toEqual([
+      "added.txt",
+      "moved-here.txt",
+      "new-name.txt",
+      "two.txt",
+    ]);
   });
 });

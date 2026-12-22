@@ -304,6 +304,7 @@ const base = {
   "removed-there.txt": lines("removed there"),
   "image.bin": "base\0binary",
   "old-name.txt": lines(...renamed),
+  "moved.txt": lines("moved by both"),
 };
 
 const current = {
@@ -312,6 +313,7 @@ const current = {
   "added.txt": lines("added by current"),
   "image.bin": "current\0binary",
   "new-name.txt": lines("line 0 current", ...renamed.slice(1)),
+  "moved-here.txt": lines("moved by both"),
 };
 
 const incoming = {
@@ -320,6 +322,7 @@ const incoming = {
   "added.txt": lines("added by incoming"),
   "image.bin": "incoming\0binary",
   "old-name.txt": lines("line 0 incoming", ...renamed.slice(1)),
+  "moved-there.txt": lines("moved by both"),
 };
 
 const textFiles = new Set(["two.txt", "added.txt"]);
@@ -427,13 +430,13 @@ export async function createConflictedRebase(
         "refs/heads/topic",
         "incoming change",
         ":1",
-        `${deleted("removed-there.txt")}${files(only(incoming))}`,
+        `${deleted("removed-there.txt", "moved.txt")}${files(only(incoming))}`,
       ) +
       commit(
         "refs/heads/main",
         "current change",
         ":1",
-        `${deleted("removed-here.txt", "old-name.txt")}${files(only(current))}`,
+        `${deleted("removed-here.txt", "old-name.txt", "moved.txt")}${files(only(current))}`,
       ),
   );
   await git(directory, "checkout", "--force", "topic");
