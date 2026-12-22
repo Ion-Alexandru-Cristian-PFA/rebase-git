@@ -1,6 +1,5 @@
 import {
   appendFile,
-  mkdir,
   mkdtemp,
   readFile,
   realpath,
@@ -21,7 +20,13 @@ import {
   type GitCommandRunner,
   gitFailed,
 } from "#server/adapters/local-git/git-commands.ts";
-import { createRepository, fastImport, git } from "#tests-support/git.ts";
+import {
+  commit,
+  createRepository,
+  fastImport,
+  files,
+  git,
+} from "#tests-support/git.ts";
 import { waitForObservation } from "#tests-support/observation.ts";
 import { interruptGit, openTestEnvironment } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
@@ -625,7 +630,7 @@ describe("repository refs", () => {
       "remote",
       "add",
       "upstream",
-      fixture.originPath,
+      fixture.repositoryPath,
     );
     await git(fixture.repositoryPath, "fetch", "upstream");
 
@@ -756,63 +761,66 @@ async function behindOf(
 async function staleRepository(count: number) {
   const repositoryPath = join(await createTemporaryDirectory(), "repository");
   await createRepository(repositoryPath, { commits: [] });
-  const committed = (ref: string, from?: string) =>
-    `commit ${ref}\ncommitter Rebase test <rebase@example.test> 1700000000 +0000\ndata ${ref.length}\n${ref}\n${from === undefined ? "" : `from ${from}\n`}\n`;
   const stale = Array.from({ length: count }, (_, index) => `stale-${index}`);
   await fastImport(
     repositoryPath,
     [
-      committed("refs/heads/main"),
-      committed("refs/remotes/origin/main", "refs/heads/main"),
-      committed("refs/remotes/origin/main"),
-      ...stale.map((name) =>
-        committed(`refs/heads/${name}`, "refs/heads/main"),
-      ),
+      commit("refs/heads/main", "base", null, ""),
+      commit("refs/remotes/origin/main", "next", ":1", ""),
+      commit("refs/remotes/origin/main", "latest", undefined, ""),
+      ...stale.map((name) => commit(`refs/heads/${name}`, name, ":1", "")),
       "reset refs/heads/synced\nfrom refs/remotes/origin/main\n\n",
       "reset refs/heads/deleted\nfrom refs/heads/main\n\n",
     ].join(""),
   );
-  const tracking = (name: string, upstream: string) =>
-    `[branch "${name}"]\n\tremote = origin\n\tmerge = refs/heads/${upstream}\n`;
-  await appendFile(
+  await configureOrigin(repositoryPath, {
+    ...Object.fromEntries(
+      ["main", "synced", ...stale].map((name) => [name, "main"]),
+    ),
+    deleted: "deleted",
+  });
+  return repositoryPath;
+}
+
+function configureOrigin(
+  repositoryPath: string,
+  upstreams: Readonly<Record<string, string>>,
+) {
+  return appendFile(
     join(repositoryPath, ".git", "config"),
     [
       '[remote "origin"]\n\turl = missing\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n',
-      ...["main", "synced", ...stale].map((name) => tracking(name, "main")),
-      tracking("deleted", "deleted"),
+      ...Object.entries(upstreams).map(
+        ([name, upstream]) =>
+          `[branch "${name}"]\n\tremote = origin\n\tmerge = refs/heads/${upstream}\n`,
+      ),
     ].join(""),
   );
-  return repositoryPath;
 }
 
 async function createFixture(): Promise<Fixture> {
   const root = await createTemporaryDirectory();
-  const originPath = join(root, "origin.git");
   const repositoryPath = join(root, "repository");
   const worktreePath = join(root, "topic worktree");
-  await mkdir(originPath);
-  await git(originPath, "init", "--bare", "-b", "main");
   await createRepository(repositoryPath, { commits: [] });
-  await git(repositoryPath, "remote", "add", "origin", originPath);
-  await writeFile(join(repositoryPath, "README.md"), contents("hello"));
-  await git(repositoryPath, "add", "README.md");
-  await git(repositoryPath, "commit", "--allow-empty", "-m", "initial");
-  await git(repositoryPath, "push", "-u", "origin", "main");
-  await git(repositoryPath, "tag", "v1.0.0");
-  await git(repositoryPath, "checkout", "-b", "feature");
-  await writeFile(
-    join(repositoryPath, "README.md"),
-    contents("hello", "feature"),
+  const readme = (last?: string) =>
+    files({ "README.md": contents("hello", last) });
+  await fastImport(
+    repositoryPath,
+    [
+      commit("refs/heads/main", "initial", null, readme()),
+      "reset refs/remotes/origin/main\nfrom refs/heads/main\n\n",
+      "reset refs/tags/v1.0.0\nfrom refs/heads/main\n\n",
+      commit("refs/heads/feature", "base", ":1", readme("feature")),
+      "reset refs/remotes/origin/feature\nfrom refs/heads/feature\n\n",
+      commit("refs/heads/feature", "ahead", undefined, ""),
+      "reset refs/remotes/origin/remote-only\nfrom refs/heads/feature\n\n",
+    ].join(""),
   );
-  await git(repositoryPath, "commit", "-am", "feature base");
-  await git(repositoryPath, "push", "-u", "origin", "feature");
-  await git(repositoryPath, "commit", "--allow-empty", "-m", "feature ahead");
-  await git(repositoryPath, "checkout", "-b", "remote-only");
-  await git(repositoryPath, "push", "-u", "origin", "remote-only");
-  await git(repositoryPath, "checkout", "main");
-  await git(repositoryPath, "branch", "-D", "remote-only");
+  await configureOrigin(repositoryPath, { main: "main", feature: "feature" });
+  await git(repositoryPath, "reset", "--hard");
   await git(repositoryPath, "worktree", "add", worktreePath, "-b", "topic");
-  return { originPath, repositoryPath, root, worktreePath };
+  return { repositoryPath, root, worktreePath };
 }
 
 async function createTemporaryDirectory() {
@@ -822,7 +830,6 @@ async function createTemporaryDirectory() {
 }
 
 interface Fixture {
-  readonly originPath: string;
   readonly repositoryPath: string;
   readonly root: string;
   readonly worktreePath: string;

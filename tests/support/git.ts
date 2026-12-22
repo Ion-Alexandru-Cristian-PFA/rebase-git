@@ -33,13 +33,15 @@ export async function createRepository(
   {
     commits = ["initial"],
     branches = [],
+    objectFormat = "sha1",
   }: {
     readonly commits?: readonly string[];
     readonly branches?: readonly string[];
+    readonly objectFormat?: "sha1" | "sha256";
   } = {},
 ) {
   await mkdir(path, { recursive: true });
-  await git(path, "init", "-b", "main");
+  await git(path, "init", `--object-format=${objectFormat}`, "-b", "main");
   await appendFile(
     join(path, ".git", "config"),
     "[core]\n\tautocrlf = false\n",
@@ -450,7 +452,7 @@ export async function createConflictedRebase(
   return directory;
 }
 
-function files(entries: Record<string, string>) {
+export function files(entries: Record<string, string>) {
   return Object.entries(entries)
     .map(
       ([path, content]) =>
@@ -459,7 +461,7 @@ function files(entries: Record<string, string>) {
     .join("");
 }
 
-function commit(
+export function commit(
   ref: string,
   message: string,
   from: string | null | undefined,
@@ -471,7 +473,7 @@ function commit(
   }: {
     readonly author?: string;
     readonly mark?: string;
-    readonly merge?: string;
+    readonly merge?: string | readonly string[];
   } = {},
 ) {
   return [
@@ -481,7 +483,7 @@ function commit(
     "committer Rebase test <rebase@example.test> 1700000000 +0000\n",
     `data ${Buffer.byteLength(message)}\n${message}\n`,
     from === null || from === undefined ? "" : `from ${from}\n`,
-    merge === undefined ? "" : `merge ${merge}\n`,
+    ...[merge ?? []].flat().map((parent) => `merge ${parent}\n`),
     changes,
     "\n",
   ].join("");
