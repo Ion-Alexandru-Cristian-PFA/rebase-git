@@ -44,7 +44,7 @@ jobs:
             node-version: 22.18.0
             shard: 1/1
           - name: macOS
-            runner: macos-latest
+            runner: ${{ github.ref == 'refs/heads/main' && 'rebase-mac' || 'macos-latest' }}
             node-version: ""
             shard: 1/1
           - name: Windows 1 of 2
