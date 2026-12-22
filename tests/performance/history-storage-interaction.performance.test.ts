@@ -6,7 +6,6 @@ import { assertTimingBudget } from "#tests-performance/timing-budget.ts";
 test("quota cleanup and cache rebuild keep graph interaction within its timing budget", async ({
   page,
 }) => {
-  test.setTimeout(120_000);
   const fixturePath = `/@fs${resolve("tests/performance/fixtures/history-storage-interaction.browser.tsx")}`;
   const server = await createServer({
     configFile: resolve("src/apps/web/vite.config.ts"),

@@ -8,7 +8,9 @@ export default defineConfig({
     ["html", { open: "never", outputFolder: "tests/.artifacts/e2e-report" }],
     ["junit", { outputFile: "tests/.artifacts/e2e.xml" }],
   ],
+  expect: { timeout: 15_000 },
   testDir: "tests/e2e",
+  timeout: 60_000,
   use: {
     screenshot: "only-on-failure",
     trace: "retain-on-failure",

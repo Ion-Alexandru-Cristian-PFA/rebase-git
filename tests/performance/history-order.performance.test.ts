@@ -6,7 +6,6 @@ import { assertTimingBudget } from "#tests-performance/timing-budget.ts";
 test("cached order changes on 250,000 merge-heavy commits", async ({
   page,
 }) => {
-  test.setTimeout(600_000);
   page.on("console", (message) => {
     if (message.text().startsWith("history-order:"))
       process.stdout.write(`${message.text()}\n`);
