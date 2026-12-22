@@ -794,7 +794,7 @@ describe("working changes through Git", () => {
     );
   });
   it.skipIf(process.platform === "win32")(
-    "undoes the discard of a folder that was replaced by a link",
+    "undoes the discard of a script and of a folder that was replaced by a link",
     async () => {
       const f = await fixture();
       const folder = join(f.directory, "folder");
@@ -807,6 +807,9 @@ describe("working changes through Git", () => {
       await f.git("commit", "-m", "Folders");
       await rm(folder, { recursive: true });
       await symlink("target", folder);
+      const script = join(f.directory, "run.sh");
+      await writeFile(script, "run\n");
+      await chmod(script, 0o755);
       await f.git("add", "--all");
       const before = await f.read();
 
@@ -814,6 +817,7 @@ describe("working changes through Git", () => {
 
       expect(undone.changes.staged).toEqual(before.staged);
       expect(await readlink(folder)).toBe("target");
+      expect((await stat(script)).mode & 0o111).not.toBe(0);
     },
   );
   it("refuses to undo over an empty folder before restoring other files", async () => {
@@ -974,6 +978,35 @@ describe("working changes through Git", () => {
     expect((await f.git("show", "HEAD:new.txt")).stdout).toBe("new\n");
     const after = await f.read();
     expect([...after.unstaged, ...after.staged]).toEqual([]);
+  });
+  it("refuses to commit nothing, without a message or over the conflicts a stash left", async () => {
+    const f = await fixture();
+    const file = join(f.directory, "file.txt");
+    const commit = async (message: string) =>
+      f.service.commit({
+        ...f.scope,
+        revision: (await f.read()).revision,
+        message,
+      });
+
+    await expect(commit("Nothing")).rejects.toMatchObject({
+      detail: "There is nothing to commit.",
+    });
+    await writeFile(file, "stashed\n");
+    await expect(commit(" \n")).rejects.toMatchObject({
+      detail: "Write a commit message first.",
+    });
+    await f.git("stash", "push");
+    await writeFile(file, "committed\n");
+    await commit("Committed");
+    await expect(f.git("stash", "apply")).rejects.toThrow();
+    await expect(commit("Conflicted")).rejects.toMatchObject({
+      reason: "Conflict",
+    });
+
+    expect((await f.git("log", "-1", "--format=%s")).stdout.trim()).toBe(
+      "Committed",
+    );
   });
   it("refuses to commit everything when a file changes while it is staged", async () => {
     let changed = false;
