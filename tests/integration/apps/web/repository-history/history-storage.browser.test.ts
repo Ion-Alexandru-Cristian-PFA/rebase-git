@@ -22,7 +22,12 @@ it("makes room by dropping a closed history whose first synchronization never fi
     .mockRejectedValueOnce({ _tag: "StorageUnavailable", quotaExceeded: true })
     .mockResolvedValue("stored");
 
-  await expect(writeWithEviction(write, () => false)).resolves.toBe("stored");
+  await expect(
+    writeWithEviction(
+      write,
+      (environmentId) => environmentId !== interrupted.environmentId,
+    ),
+  ).resolves.toBe("stored");
 
   expect((await readRepositories()).map(({ id }) => id)).not.toContain(
     interrupted.id,
