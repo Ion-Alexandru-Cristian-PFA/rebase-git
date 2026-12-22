@@ -738,7 +738,6 @@ describe("working changes", () => {
         );
       })
       .toBe(true);
-    await page.getByRole("button", { name: "Word wrap" }).click();
   });
   it("follows the last file across staging and unstaging its hunk", async () => {
     const f = await fixture([], {
