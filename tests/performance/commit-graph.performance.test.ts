@@ -148,10 +148,7 @@ async function measureCommitGraph(
     }
     return metrics;
   } finally {
-    if (server.child.exitCode === null && server.child.signalCode === null) {
-      server.child.kill("SIGTERM");
-      await once(server.child, "exit");
-    }
+    await server.stop();
     await removeTemporaryDirectory(testHome);
   }
 }

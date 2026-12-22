@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { startEnvironmentServer } from "#tests-support/environment-server.ts";
 import { createRepository } from "#tests-support/git.ts";
+import { openRepository } from "#tests-support/repository-journeys.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 
 test("keeps the shell across reload and reconnects after restarting the server with a terminal attached", async ({
@@ -22,14 +23,7 @@ test("keeps the shell across reload and reconnects after restarting the server w
 
   try {
     await page.goto(await server.waitForPairingUrl());
-    await page.getByRole("button", { name: "Browse files" }).click();
-    const picker = page.getByRole("dialog", { name: "Choose repository" });
-    await picker
-      .getByRole("button", { name: /^rebase-test Repository/ })
-      .click();
-    await picker
-      .getByRole("button", { name: "Open rebase-test", exact: true })
-      .click();
+    await openRepository(page, "rebase-test");
 
     await page.getByRole("button", { name: "Show terminal" }).click();
     await expect(page.getByRole("tab", { name: "Terminal 1" })).toBeVisible();
