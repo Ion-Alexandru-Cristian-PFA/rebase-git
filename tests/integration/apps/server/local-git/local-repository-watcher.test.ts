@@ -8,7 +8,14 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 import type { RepositoryChangeKind } from "#contracts/environment-connection/environment-rpc.contract.ts";
 import { createLocalRepositoryWatcher } from "#server/adapters/local-git/local-repository-watcher.ts";
 import { cloneRepository, fastImport, git } from "#tests-support/git.ts";
@@ -16,6 +23,10 @@ import { waitForObservation } from "#tests-support/observation.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 
 const committer = "committer Rebase test <rebase@example.test> 0 +0000\n";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe("local repository watcher", () => {
   for (const entry of ["logs/refs", "logs"])
@@ -71,6 +82,24 @@ describe("local repository watcher", () => {
       },
     ];
     for (const edit of edits) {
+      const before = changes.refs();
+      await edit();
+      await waitForObservation(() =>
+        expect(changes.refs()).toBeGreaterThan(before),
+      );
+    }
+  });
+
+  it("reports branch and linked HEAD changes stored in reftables", async () => {
+    vi.stubEnv("GIT_DEFAULT_REF_FORMAT", "reftable");
+    const fixture = await createFixture();
+    const linked = join(fixture.root, "linked");
+    await git(fixture.local, "worktree", "add", "--detach", linked);
+    const changes = watch(join(fixture.local, ".git"));
+    for (const edit of [
+      () => git(fixture.local, "branch", "local-branch"),
+      () => git(linked, "commit", "--allow-empty", "-m", "detached worktree"),
+    ]) {
       const before = changes.refs();
       await edit();
       await waitForObservation(() =>

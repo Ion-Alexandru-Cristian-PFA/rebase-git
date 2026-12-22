@@ -1,11 +1,26 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { access, mkdtemp, readFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vite-plus/test";
 import type { ThirdPartyLicense } from "#contracts/third-party-licenses/third-party-licenses.contract.ts";
+import { respondWithBrowserAsset } from "#server/adapters/browser-assets.ts";
 import { startEnvironmentServer } from "#tests-support/environment-server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 
@@ -26,6 +41,36 @@ afterEach(async () => {
 
   children.clear();
   directories.clear();
+});
+
+it("keeps fingerprinted assets in memory and reads the entry point again", async () => {
+  const root = await createTemporaryDirectory();
+  await mkdir(join(root, "assets"));
+  await writeFile(join(root, "assets", "app-1.js"), "application");
+  await writeFile(join(root, "index.html"), "first");
+  const server = createServer((request, response) => {
+    void respondWithBrowserAsset(request, response, root);
+  });
+  await new Promise<void>((listening) => {
+    server.listen(0, "127.0.0.1", listening);
+  });
+  onTestFinished(() => {
+    server.close();
+  });
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const read = async (path: string) => (await fetch(origin + path)).text();
+  expect(await read("/assets/app-1.js")).toBe("application");
+  expect(await read("/")).toBe("first");
+
+  await rm(join(root, "assets", "app-1.js"));
+  await writeFile(join(root, "index.html"), "second");
+
+  expect(await read("/assets/app-1.js")).toBe("application");
+  expect(await read("/")).toBe("second");
+  expect((await fetch(origin, { method: "HEAD" })).status).toBe(200);
+  expect(
+    (await fetch(`${origin}/assets/app-2.js`, { method: "HEAD" })).status,
+  ).toBe(404);
 });
 
 describe("rebase serve", () => {
@@ -127,7 +172,7 @@ describe("rebase serve", () => {
 
     expect(exit.code).toBe(1);
     expect(processOutput.stderr()).toContain(
-      "Git 2.35 or newer is required, but Git was not found.",
+      "Git 2.36 or newer is required, but Git was not found.",
     );
     expect(processOutput.stdout()).not.toContain("Listening URL:");
     await expect(access(runtimePath)).rejects.toMatchObject({ code: "ENOENT" });

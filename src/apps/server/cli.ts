@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { environmentProtocol } from "#contracts/environment-connection/environment-rpc.contract.ts";
 import { productVersion } from "#server/app/runtime/product-version.ts";
+import { dataDirectoryInUse } from "#server/app/runtime/runtime-marker.ts";
 import { resolveHostAddress } from "#server/app/server/host-address.ts";
 import { startEnvironmentServer } from "#server/app/server/serve-environment.ts";
 import {
@@ -67,10 +68,12 @@ const listenOptions = {
 
 async function runCommand(command: string, args: string[]) {
   const home = homedir();
+  const directory = process.cwd();
+  process.chdir(home);
   switch (command) {
     case ".":
       parseArgs({ args });
-      await open(home, {}, false, process.cwd());
+      await open(home, {}, false, directory);
       return 0;
     case "open": {
       const { values } = parseArgs({
@@ -163,7 +166,7 @@ async function serve(home: string, address: ServerAddress) {
       home,
       ...address,
       requestShutdown: stop,
-    });
+    }).catch(reportStartFailure);
     try {
       if (shutdown.signal.aborted) return;
       if (process.send) {
@@ -189,6 +192,15 @@ async function serve(home: string, address: ServerAddress) {
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
   }
+}
+
+async function reportStartFailure(error: unknown): Promise<never> {
+  const message = errorMessage(error);
+  if (process.connected && message !== dataDirectoryInUse)
+    await new Promise((sent) =>
+      process.send?.(message, undefined, undefined, sent),
+    );
+  throw error;
 }
 
 async function stop(home: string) {

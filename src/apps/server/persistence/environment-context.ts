@@ -31,7 +31,7 @@ export async function acquireEnvironmentContext(
 ): Promise<EnvironmentContext> {
   await prepareEnvironmentDirectories(paths);
   const serverSecret = await ensureServerSecret(paths);
-  const database = await openEnvironmentDatabase(paths);
+  const database = openEnvironmentDatabase(paths);
   try {
     const context = storageSync(
       "Could not read Environment state settings",

@@ -64,6 +64,31 @@ describe("Git operation recovery", () => {
     },
   );
 
+  it.each(["cherry-pick", "revert"] as const)(
+    "discovers and aborts an external %s in a repository that stores refs in reftables",
+    async (kind) => {
+      vi.stubEnv("GIT_DEFAULT_REF_FORMAT", "reftable");
+      const f = await fixture();
+      const linked = join(f.scope.worktreePath, "..", "linked worktree");
+      await f.git("worktree", "add", "-b", "linked", linked);
+      await f.git("branch", "CHERRY_PICK_HEAD");
+      await f.git("tag", "REVERT_HEAD");
+      expect(await f.read()).toMatchObject({ kind: "idle", branch: "main" });
+
+      await startConflict(f.git, kind);
+
+      expect(await f.read()).toMatchObject({
+        kind,
+        branch: "main",
+        unresolvedPaths: ["file.txt"],
+      });
+      expect(
+        await f.service.read({ ...f.scope, worktreePath: linked }),
+      ).toMatchObject({ kind: "idle", branch: "linked" });
+      expect((await f.execute("abort")).kind).toBe("idle");
+    },
+  );
+
   it("continues a resolved merge without the inherited editor and rejects stale requests", async () => {
     vi.stubEnv("GIT_EDITOR", "false");
     const f = await fixture();

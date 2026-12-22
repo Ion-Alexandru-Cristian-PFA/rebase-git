@@ -7,7 +7,7 @@ import { verifyGitVersion } from "#server/app/runtime/runtime-requirements.ts";
 
 describe("runtime requirements", () => {
   it.each([
-    "git version 2.35.0",
+    "git version 2.36.0",
     "git version 2.45.2.windows.1",
     "git version 2.39.3 (Apple Git-145)",
   ])("accepts %s", async (output) => {
@@ -16,10 +16,10 @@ describe("runtime requirements", () => {
     );
   });
 
-  it("rejects Git versions older than 2.35", async () => {
+  it("rejects Git versions older than 2.36", async () => {
     await expect(
-      verifyGitVersion(gitAnswering("git version 2.34.9")),
-    ).rejects.toThrow("Git 2.35 or newer is required. Found Git 2.34.9.");
+      verifyGitVersion(gitAnswering("git version 2.35.9")),
+    ).rejects.toThrow("Git 2.36 or newer is required. Found Git 2.35.9.");
   });
 
   it("explains when Git starts but fails", async () => {
@@ -31,7 +31,7 @@ describe("runtime requirements", () => {
   it("explains when Git is not installed", async () => {
     await expect(
       verifyGitVersion(gitAnswering(gitFailed("GitUnavailable"))),
-    ).rejects.toThrow("Git 2.35 or newer is required, but Git was not found.");
+    ).rejects.toThrow("Git 2.36 or newer is required, but Git was not found.");
   });
 });
 

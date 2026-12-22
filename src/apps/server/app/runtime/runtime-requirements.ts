@@ -5,13 +5,13 @@ import {
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 
-const minimumGitVersion = [2, 35, 0] as const;
+const minimumGitVersion = [2, 36, 0] as const;
 
 export async function verifyGitVersion(git: GitCommandRunner) {
   const version = parseGitVersion(await readGitVersion(git));
   if (compareVersions(version, minimumGitVersion) < 0)
     throw new Error(
-      `Git 2.35 or newer is required. Found Git ${version.join(".")}.`,
+      `Git 2.36 or newer is required. Found Git ${version.join(".")}.`,
     );
 }
 
@@ -22,7 +22,7 @@ async function readGitVersion(git: GitCommandRunner) {
     if (!isGitFailed(error)) throw error;
     throw new Error(
       error.reason === "GitUnavailable"
-        ? "Git 2.35 or newer is required, but Git was not found."
+        ? "Git 2.36 or newer is required, but Git was not found."
         : `Could not run Git: ${error.detail}`,
       { cause: error },
     );

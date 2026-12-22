@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAbsolute, relative, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -14,6 +14,7 @@ const contentTypes: Readonly<Record<string, string>> = {
   ".svg": "image/svg+xml",
 };
 const compress = promisify(gzip);
+const compressedAssets = new Map<string, Promise<Buffer>>();
 
 export async function respondWithBrowserAsset(
   request: IncomingMessage,
@@ -34,8 +35,12 @@ export async function respondWithBrowserAsset(
     const compressed =
       asset.extension in contentTypes &&
       /\bgzip\b/.test(request.headers["accept-encoding"] ?? "");
-    const file = await readFile(asset.path);
-    const content = compressed ? await compress(file) : file;
+    const content =
+      request.method === "HEAD"
+        ? await access(asset.path)
+        : compressed
+          ? await readCompressed(asset)
+          : await readFile(asset.path);
     response.writeHead(200, {
       ...browserAssetHeaders(
         asset.extension,
@@ -45,12 +50,29 @@ export async function respondWithBrowserAsset(
       ...(compressed ? { "content-encoding": "gzip" } : {}),
       vary: "accept-encoding",
     });
-    response.end(request.method === "HEAD" ? undefined : content);
+    response.end(content ?? undefined);
   } catch (error) {
     const status = isMissingAsset(error) ? 404 : 500;
     response.writeHead(status).end();
   }
   return true;
+}
+
+function readCompressed({
+  cache,
+  path,
+}: {
+  readonly cache: boolean;
+  readonly path: string;
+}) {
+  const known = compressedAssets.get(path);
+  if (known !== undefined) return known;
+  const content = readFile(path).then((file) => compress(file));
+  if (cache) {
+    compressedAssets.set(path, content);
+    content.catch(() => compressedAssets.delete(path));
+  }
+  return content;
 }
 
 export function resolveBrowserAsset(

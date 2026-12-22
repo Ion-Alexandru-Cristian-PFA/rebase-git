@@ -3,32 +3,26 @@ import { join } from "node:path";
 import { storageOperation } from "#server/persistence/sqlite/storage-operation.ts";
 
 export interface EnvironmentPaths {
-  readonly cacheDirectory: string;
   readonly root: string;
   readonly runtimeDirectory: string;
   readonly runtimeMarker: string;
   readonly secretsDirectory: string;
   readonly serverSecret: string;
-  readonly settingsDirectory: string;
   readonly stateDatabase: string;
   readonly stateDirectory: string;
 }
 
 export function environmentPaths(root: string): EnvironmentPaths {
-  const cacheDirectory = join(root, "cache");
   const runtimeDirectory = join(root, "runtime");
   const secretsDirectory = join(root, "secrets");
-  const settingsDirectory = join(root, "settings");
   const stateDirectory = join(root, "state");
 
   return {
-    cacheDirectory,
     root,
     runtimeDirectory,
     runtimeMarker: join(runtimeDirectory, "runtime.json"),
     secretsDirectory,
     serverSecret: join(secretsDirectory, "server.key"),
-    settingsDirectory,
     stateDatabase: join(stateDirectory, "state.sqlite"),
     stateDirectory,
   };
@@ -39,9 +33,7 @@ export function prepareEnvironmentDirectories(paths: EnvironmentPaths) {
     paths.root,
     paths.stateDirectory,
     paths.runtimeDirectory,
-    paths.settingsDirectory,
     paths.secretsDirectory,
-    paths.cacheDirectory,
   ];
 
   return storageOperation("Could not prepare Environment storage", async () => {

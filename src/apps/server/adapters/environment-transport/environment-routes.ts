@@ -92,6 +92,34 @@ export function combineEnvironmentFeatures(
   return { routes: features.flatMap((feature) => feature.routes) };
 }
 
+export function createRunningRequests() {
+  const running = new Set<Promise<unknown>>();
+  return {
+    track: ({ routes }: EnvironmentFeature): EnvironmentFeature => ({
+      routes: routes.map((handler): RouteHandler => {
+        if (handler.route.stream) return handler;
+        const { route, handle } = handler as Extract<
+          RouteHandler,
+          { route: EnvironmentRoute }
+        >;
+        return {
+          route,
+          handle: (input, context) => {
+            const request = handle(input, context);
+            const settle = () => running.delete(request);
+            running.add(request);
+            request.then(settle, settle);
+            return request;
+          },
+        };
+      }),
+    }),
+    settled: async () => {
+      while (running.size > 0) await Promise.allSettled(running);
+    },
+  };
+}
+
 export function route<Route extends EnvironmentRoute>(
   definition: Route,
   handle: (

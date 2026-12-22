@@ -1,14 +1,19 @@
 import { join } from "node:path";
-import { expect, it } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { TerminalsApi } from "#contracts/terminal/terminal.contract.ts";
 import { createRepository } from "#tests-support/git.ts";
 import { openTestServer } from "#tests-support/server.ts";
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 it("runs the user's shell in the worktree over the environment socket until it exits", async () => {
   const server = await openTestServer();
   const worktreePath = join(server.home, "repository");
   await createRepository(worktreePath);
+  vi.stubEnv("GIT_DIR", "/another-repository/.git");
   const requests = server.requests(server.owner);
   const { id: repositoryId } = await requests(RepositoryCatalogApi.remember, {
     path: worktreePath,

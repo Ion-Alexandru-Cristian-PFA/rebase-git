@@ -6,6 +6,7 @@ import { environmentProtocol } from "#contracts/environment-connection/environme
 import { createEnvironmentEventPublisher } from "#server/adapters/environment-transport/environment-event-publisher.ts";
 import {
   combineEnvironmentFeatures,
+  createRunningRequests,
   requestScopedGit,
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
@@ -146,6 +147,8 @@ export function serveEnvironment(
     const environment = await readCurrentEnvironment(dependencies.context);
     const useAutomaticPort = options.port === undefined || options.port === 0;
     const controlToken = randomBytes(32).toString("base64url");
+    const requests = createRunningRequests();
+    scope.defer(requests.settled);
     const listener = scope.use(
       await acquireEnvironmentListener({
         authorization: dependencies.authorization,
@@ -160,7 +163,7 @@ export function serveEnvironment(
         },
         environmentId: environment.id,
         events: dependencies.events,
-        features: environmentFeatures(dependencies, scope),
+        features: requests.track(environmentFeatures(dependencies, scope)),
         ...(options.host === undefined ? {} : { host: options.host }),
         port: useAutomaticPort
           ? (environment.automaticPort ?? 0)

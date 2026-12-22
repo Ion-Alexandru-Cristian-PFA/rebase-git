@@ -137,8 +137,13 @@ function isServerNotRunning(error: unknown) {
 }
 
 function listenerErrorMessage(cause: unknown, host: string, port: number) {
-  if (isFileSystemError(cause) && cause.code === "EADDRINUSE" && port !== 0) {
-    return `Port ${port} is already in use on ${host}.`;
+  if (isFileSystemError(cause) && port !== 0) {
+    const recovery =
+      "Close the program using it, or choose another port with rebase open --port <port>.";
+    if (cause.code === "EADDRINUSE")
+      return `Port ${port} is already in use on ${host}. ${recovery}`;
+    if (cause.code === "EACCES")
+      return `Port ${port} is reserved by the system on ${host}. ${recovery}`;
   }
   if (isFileSystemError(cause) && cause.code === "EADDRNOTAVAIL") {
     return `Address ${host} is not available on this machine.`;
