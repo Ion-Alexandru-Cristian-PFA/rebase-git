@@ -52,13 +52,13 @@ const worktreeCommand = {
 
 const worktreePolicy: RepositoryWritePolicy = {
   name: "change worktrees",
-  locks: { refs: "wait" },
+  locks: ["refs"],
   duringOperation: "proceed",
 };
 
 const removedWorktreePolicy: RepositoryWritePolicy = {
   name: "remove the worktree",
-  locks: { worktree: "wait" },
+  locks: ["worktree"],
   duringOperation: "proceed",
 };
 

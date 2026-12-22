@@ -325,7 +325,7 @@ export function repositoryChangesFeature(
         api.mutate,
         (input) => ({
           name: input.action,
-          locks: { worktree: "wait" },
+          locks: ["worktree"],
           duringOperation:
             input.action === "discard"
               ? "block"
@@ -337,7 +337,7 @@ export function repositoryChangesFeature(
         api.undoDiscard,
         () => ({
           name: "undo the discard",
-          locks: { worktree: "wait" },
+          locks: ["worktree"],
           duringOperation: "block",
         }),
         undoRepositoryDiscard,
@@ -346,7 +346,7 @@ export function repositoryChangesFeature(
         api.ignore,
         () => ({
           name: "ignore",
-          locks: { worktree: "wait" },
+          locks: ["worktree"],
           duringOperation: {
             allowWhen: (operation) => operation.kind !== "unknown",
           },
@@ -357,7 +357,7 @@ export function repositoryChangesFeature(
         api.commit,
         (input) => ({
           name: input.amend ? "amend" : "commit",
-          locks: { refs: "wait", worktree: "wait" },
+          locks: ["refs", "worktree"],
           duringOperation: atRebaseEditStop,
         }),
         (input, git) => commitRepositoryChanges(input, git, dependencies.lfs),

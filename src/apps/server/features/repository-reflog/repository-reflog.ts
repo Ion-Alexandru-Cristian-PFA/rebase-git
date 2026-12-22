@@ -43,7 +43,7 @@ const lineFormat = "%H%x1f%gd%x1f%gs%x1f%s";
 
 const resetPolicy: RepositoryWritePolicy = {
   name: "reset",
-  locks: { refs: "wait", worktree: "wait" },
+  locks: ["refs", "worktree"],
   duringOperation: atRebaseEditStop,
 };
 

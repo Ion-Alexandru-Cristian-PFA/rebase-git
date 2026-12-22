@@ -137,7 +137,7 @@ describe("repository worktrees", () => {
     const release = Promise.withResolvers<void>();
     const write = coordination.run(
       target,
-      { name: "stage", locks: { worktree: "wait" }, duringOperation: "block" },
+      { name: "stage", locks: ["worktree"], duringOperation: "block" },
       async () => {
         writing.resolve();
         await release.promise;

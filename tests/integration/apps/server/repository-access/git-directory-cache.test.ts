@@ -22,7 +22,7 @@ import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts"
 
 const recoverPolicy: RepositoryWritePolicy = {
   name: "recover",
-  locks: { refs: "wait", worktree: "wait" },
+  locks: ["refs", "worktree"],
   duringOperation: "proceed",
 };
 

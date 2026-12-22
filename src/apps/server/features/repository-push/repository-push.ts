@@ -232,7 +232,7 @@ export function repositoryPushFeature(
         RepositoryPushApi.push,
         {
           name: "push",
-          locks: { remote: "wait" },
+          locks: ["remote"],
           duringOperation: "block",
         },
         (input, git) => pushRemoteBranch(git, input),
@@ -241,7 +241,7 @@ export function repositoryPushFeature(
         RepositoryPushApi.verify,
         {
           name: "verify push",
-          locks: { remote: "wait", refs: "wait" },
+          locks: ["remote", "refs"],
           duringOperation: "proceed",
         },
         async ({ worktreePath, destination, publish }, git) => {
@@ -253,7 +253,7 @@ export function repositoryPushFeature(
         RepositoryPushApi.pushTags,
         {
           name: "push",
-          locks: { remote: "wait" },
+          locks: ["remote"],
           duringOperation: "proceed",
         },
         (input, git) => pushTagsToRemote(git, input),

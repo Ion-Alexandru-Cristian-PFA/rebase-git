@@ -32,13 +32,13 @@ const maximumFiles = 5_000;
 
 const worktreePolicy: RepositoryWritePolicy = {
   name: "stash",
-  locks: { refs: "wait", worktree: "wait" },
+  locks: ["refs", "worktree"],
   duringOperation: "block",
 };
 
 const dropPolicy: RepositoryWritePolicy = {
   name: "stash",
-  locks: { refs: "wait" },
+  locks: ["refs"],
   duringOperation: "proceed",
 };
 

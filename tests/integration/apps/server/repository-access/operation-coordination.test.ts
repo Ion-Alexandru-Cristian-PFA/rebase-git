@@ -20,12 +20,12 @@ import { openTestEnvironment } from "#tests-support/server.ts";
 const exec = promisify(execFile);
 const refsAndWorktreeWrite: RepositoryWritePolicy = {
   name: "write refs and worktree",
-  locks: { refs: "wait", worktree: "wait" },
+  locks: ["refs", "worktree"],
   duringOperation: "block",
 };
 const worktreeWrite: RepositoryWritePolicy = {
   name: "write worktree",
-  locks: { worktree: "wait" },
+  locks: ["worktree"],
   duringOperation: "proceed",
 };
 async function fixture() {

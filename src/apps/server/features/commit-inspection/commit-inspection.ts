@@ -345,7 +345,7 @@ export function commitInspectionFeature(
         api.restore,
         {
           name: "restore",
-          locks: { worktree: "wait" },
+          locks: ["worktree"],
           duringOperation: "block",
         },
         (input, git) => restoreFiles(git, input),
