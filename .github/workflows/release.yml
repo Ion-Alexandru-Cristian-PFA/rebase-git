@@ -235,7 +235,7 @@ jobs:
             platform: mac
             arch: arm64
           - name: macOS x64
-            runner: macos-latest
+            runner: macos-15-intel
             platform: mac
             arch: x64
           - name: Linux x64
@@ -523,7 +523,7 @@ jobs:
   deploy-site:
     name: Deploy website
     needs: [prepare, publish-github]
-    if: ${{ !failure() && !cancelled() && needs.prepare.outputs.channel == 'stable' }}
+    if: ${{ !failure() && !cancelled() && needs.publish-github.result == 'success' && needs.prepare.outputs.channel == 'stable' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
