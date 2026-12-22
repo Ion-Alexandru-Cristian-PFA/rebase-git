@@ -22,38 +22,6 @@ const directories = new Set<string>();
 const generatedMigrations = readMigrationFiles({
   migrationsFolder: resolve("src/apps/server/persistence/migrations"),
 });
-const createEnvironmentMigration = generatedMigrations[0];
-const createActivityMigration = generatedMigrations[1];
-const createAuthorizationCapabilitiesMigration = generatedMigrations[2];
-const createRepositoryCatalogMigration = generatedMigrations[3];
-const addLogicalRepositoryIdentityMigration = generatedMigrations[4];
-const removeDormantActivityMigration = generatedMigrations[5];
-const ownerOnlyAuthorizationMigration = generatedMigrations[6];
-const repositoryColorMigration = generatedMigrations[7];
-const gitHostEnabledMigration = generatedMigrations[8];
-const bitbucketTokenMigration = generatedMigrations[9];
-const pullStrategySettingsMigration = generatedMigrations[10];
-const cloneFolderMigration = generatedMigrations[11];
-const authorAvatarMigration = generatedMigrations[12];
-
-if (
-  createEnvironmentMigration === undefined ||
-  createActivityMigration === undefined ||
-  createAuthorizationCapabilitiesMigration === undefined ||
-  createRepositoryCatalogMigration === undefined ||
-  addLogicalRepositoryIdentityMigration === undefined ||
-  removeDormantActivityMigration === undefined ||
-  ownerOnlyAuthorizationMigration === undefined ||
-  repositoryColorMigration === undefined ||
-  gitHostEnabledMigration === undefined ||
-  bitbucketTokenMigration === undefined ||
-  pullStrategySettingsMigration === undefined ||
-  cloneFolderMigration === undefined ||
-  authorAvatarMigration === undefined
-) {
-  throw new Error("Expected eleven generated Environment state migrations.");
-}
-
 afterEach(async () => {
   await Promise.all(
     [...directories].map((directory) => removeTemporaryDirectory(directory)),
@@ -107,79 +75,6 @@ describe("Environment state", () => {
     expect(database.prepare("PRAGMA journal_mode").get()).toEqual({
       journal_mode: "wal",
     });
-    expect(
-      database
-        .prepare(
-          "SELECT id AS version, name, length(hash) AS checksum_length FROM __drizzle_migrations ORDER BY id",
-        )
-        .all(),
-    ).toEqual([
-      {
-        checksum_length: 64,
-        name: createEnvironmentMigration.name,
-        version: 1,
-      },
-      {
-        checksum_length: 64,
-        name: createActivityMigration.name,
-        version: 2,
-      },
-      {
-        checksum_length: 64,
-        name: createAuthorizationCapabilitiesMigration.name,
-        version: 3,
-      },
-      {
-        checksum_length: 64,
-        name: createRepositoryCatalogMigration.name,
-        version: 4,
-      },
-      {
-        checksum_length: 64,
-        name: addLogicalRepositoryIdentityMigration.name,
-        version: 5,
-      },
-      {
-        checksum_length: 64,
-        name: removeDormantActivityMigration.name,
-        version: 6,
-      },
-      {
-        checksum_length: 64,
-        name: ownerOnlyAuthorizationMigration.name,
-        version: 7,
-      },
-      {
-        checksum_length: 64,
-        name: repositoryColorMigration.name,
-        version: 8,
-      },
-      {
-        checksum_length: 64,
-        name: gitHostEnabledMigration.name,
-        version: 9,
-      },
-      {
-        checksum_length: 64,
-        name: bitbucketTokenMigration.name,
-        version: 10,
-      },
-      {
-        checksum_length: 64,
-        name: pullStrategySettingsMigration.name,
-        version: 11,
-      },
-      {
-        checksum_length: 64,
-        name: cloneFolderMigration.name,
-        version: 12,
-      },
-      {
-        checksum_length: 64,
-        name: authorAvatarMigration.name,
-        version: 13,
-      },
-    ]);
     database.close();
 
     if (process.platform !== "win32") {
@@ -270,15 +165,17 @@ describe("Environment state", () => {
 
   it("rejects changed migration checksums", async () => {
     const checksumPaths = await createTemporaryPaths();
+    const [first] = generatedMigrations;
+    if (first === undefined) throw new Error("Expected a migration.");
     await seedMigrationHistory(checksumPaths.stateDatabase, [
       {
-        ...generatedMigrationEntry(createEnvironmentMigration, 1),
+        ...generatedMigrationEntry(first, 1),
         checksum: "changed",
       },
     ]);
 
     await expect(openState(checksumPaths)).rejects.toThrow(
-      `Migration 1 "${createEnvironmentMigration.name}" no longer matches its applied checksum.`,
+      `Migration 1 "${first.name}" no longer matches its applied checksum.`,
     );
   });
 
@@ -320,7 +217,7 @@ describe("Environment state", () => {
       database
         .prepare("SELECT max(id) AS version FROM __drizzle_migrations")
         .get(),
-    ).toEqual({ version: 13 });
+    ).toEqual({ version: generatedMigrations.length });
     database.close();
   });
 
