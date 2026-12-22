@@ -33,13 +33,15 @@ export async function createRepository(
   {
     commits = ["initial"],
     branches = [],
+    objectFormat = "sha1",
   }: {
     readonly commits?: readonly string[];
     readonly branches?: readonly string[];
+    readonly objectFormat?: "sha1" | "sha256";
   } = {},
 ) {
   await mkdir(path, { recursive: true });
-  await git(path, "init", "-b", "main");
+  await git(path, "init", `--object-format=${objectFormat}`, "-b", "main");
   await appendFile(
     join(path, ".git", "config"),
     "[core]\n\tautocrlf = false\n",
@@ -82,8 +84,6 @@ export async function createDivergedRepository(parent = tmpdir()) {
   await createRepository(directory, { commits: [] });
   await git("config", "user.name", "Test");
   await git("config", "user.email", "test@example.com");
-  await git("config", "commit.gpgsign", "false");
-  await git("config", "rerere.enabled", "false");
   await fastImport(
     directory,
     commit("refs/heads/main", "base", null, files({ "file.txt": "base\n" })) +
@@ -242,7 +242,6 @@ export async function createRebaseRepository(parent = tmpdir()) {
   await createRepository(directory, { commits: [] });
   await git(directory, "config", "user.name", "Rebase test");
   await git(directory, "config", "user.email", "rebase@example.test");
-  await git(directory, "config", "commit.gpgsign", "false");
   await fastImport(
     directory,
     commit(
@@ -256,6 +255,7 @@ export async function createRebaseRepository(parent = tmpdir()) {
         "topic one",
         ":1",
         files({ "one.txt": "one\n" }),
+        { author: "Ada <ada@example.test> 1600000000 +0300" },
       ) +
       commit(
         "refs/heads/topic",
@@ -268,6 +268,7 @@ export async function createRebaseRepository(parent = tmpdir()) {
         "shared change",
         undefined,
         files({ "shared.txt": "changed\n" }),
+        { author: "Grace <grace@example.test> 1500000000 -0700" },
       ) +
       commit("refs/heads/side", "side", ":1", files({ "side.txt": "side\n" })) +
       commit(
@@ -305,6 +306,7 @@ const base = {
   "removed-there.txt": lines("removed there"),
   "image.bin": "base\0binary",
   "old-name.txt": lines(...renamed),
+  "moved.txt": lines("moved by both"),
 };
 
 const current = {
@@ -313,6 +315,7 @@ const current = {
   "added.txt": lines("added by current"),
   "image.bin": "current\0binary",
   "new-name.txt": lines("line 0 current", ...renamed.slice(1)),
+  "moved-here.txt": lines("moved by both"),
 };
 
 const incoming = {
@@ -321,6 +324,7 @@ const incoming = {
   "added.txt": lines("added by incoming"),
   "image.bin": "incoming\0binary",
   "old-name.txt": lines("line 0 incoming", ...renamed.slice(1)),
+  "moved-there.txt": lines("moved by both"),
 };
 
 const textFiles = new Set(["two.txt", "added.txt"]);
@@ -332,7 +336,6 @@ export async function createCherryPickRepository(parent = tmpdir()) {
   await createRepository(directory, { commits: [] });
   await git(directory, "config", "user.name", "Rebase test");
   await git(directory, "config", "user.email", "rebase@example.test");
-  await git(directory, "config", "commit.gpgsign", "false");
   await fastImport(
     directory,
     commit(
@@ -429,13 +432,13 @@ export async function createConflictedRebase(
         "refs/heads/topic",
         "incoming change",
         ":1",
-        `${deleted("removed-there.txt")}${files(only(incoming))}`,
+        `${deleted("removed-there.txt", "moved.txt")}${files(only(incoming))}`,
       ) +
       commit(
         "refs/heads/main",
         "current change",
         ":1",
-        `${deleted("removed-here.txt", "old-name.txt")}${files(only(current))}`,
+        `${deleted("removed-here.txt", "old-name.txt", "moved.txt")}${files(only(current))}`,
       ),
   );
   await git(directory, "checkout", "--force", "topic");
@@ -449,7 +452,7 @@ export async function createConflictedRebase(
   return directory;
 }
 
-function files(entries: Record<string, string>) {
+export function files(entries: Record<string, string>) {
   return Object.entries(entries)
     .map(
       ([path, content]) =>
@@ -458,20 +461,29 @@ function files(entries: Record<string, string>) {
     .join("");
 }
 
-function commit(
+export function commit(
   ref: string,
   message: string,
   from: string | null | undefined,
   changes: string,
-  { mark, merge }: { readonly mark?: string; readonly merge?: string } = {},
+  {
+    author,
+    mark,
+    merge,
+  }: {
+    readonly author?: string;
+    readonly mark?: string;
+    readonly merge?: string | readonly string[];
+  } = {},
 ) {
   return [
     `commit ${ref}\n`,
     from === null ? "mark :1\n" : mark === undefined ? "" : `mark ${mark}\n`,
+    author === undefined ? "" : `author ${author}\n`,
     "committer Rebase test <rebase@example.test> 1700000000 +0000\n",
     `data ${Buffer.byteLength(message)}\n${message}\n`,
     from === null || from === undefined ? "" : `from ${from}\n`,
-    merge === undefined ? "" : `merge ${merge}\n`,
+    ...[merge ?? []].flat().map((parent) => `merge ${parent}\n`),
     changes,
     "\n",
   ].join("");

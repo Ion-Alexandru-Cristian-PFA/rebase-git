@@ -1,4 +1,5 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { once } from "node:events";
 import { resolve } from "node:path";
 
 const cliPath = resolve("src/apps/server/cli.ts");
@@ -42,6 +43,12 @@ export function startEnvironmentServer(
     child,
     stderr: () => stderr,
     stdout: () => stdout,
+    stop: async () => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      const exited = once(child, "exit");
+      child.kill("SIGTERM");
+      await exited;
+    },
     waitFor,
     waitForPairingUrl: () =>
       waitFor((output) => output.match(/^Pairing URL: (http:\/\/\S+)$/m)?.[1]),

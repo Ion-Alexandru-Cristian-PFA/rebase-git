@@ -21,7 +21,6 @@ import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts"
 const directories = new Set<string>();
 
 afterEach(async () => {
-  vi.unstubAllEnvs();
   await Promise.all(
     [...directories].map((directory) => removeTemporaryDirectory(directory)),
   );

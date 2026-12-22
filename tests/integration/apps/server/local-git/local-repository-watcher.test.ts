@@ -8,14 +8,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  afterEach,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-  vi,
-} from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type { RepositoryChangeKind } from "#contracts/environment-connection/environment-rpc.contract.ts";
 import { createLocalRepositoryWatcher } from "#server/adapters/local-git/local-repository-watcher.ts";
 import { cloneRepository, fastImport, git } from "#tests-support/git.ts";
@@ -23,10 +16,6 @@ import { waitForObservation } from "#tests-support/observation.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 
 const committer = "committer Rebase test <rebase@example.test> 0 +0000\n";
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
 
 describe("local repository watcher", () => {
   for (const entry of ["logs/refs", "logs"])

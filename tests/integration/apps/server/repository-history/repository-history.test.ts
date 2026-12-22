@@ -15,6 +15,7 @@ import {
 } from "#server/adapters/local-git/git-commands.ts";
 import {
   cloneRepository,
+  commit,
   createRepository,
   fastImport,
   git,
@@ -374,47 +375,45 @@ async function importLinearHistory(
   objectFormat: "sha1" | "sha256",
   commitCount: number,
 ) {
-  await mkdir(path, { recursive: true });
-  await git(path, "init", `--object-format=${objectFormat}`, "-b", "main");
-  const commands: string[] = [];
-  for (let index = 0; index < commitCount; index += 1) {
-    const subject = `commit ${index}`;
-    commands.push(
-      "commit refs/heads/main\n",
-      `mark :${index + 1}\n`,
-      `committer Rebase test <rebase@example.test> ${1_700_000_000 + index} +0000\n`,
-      `data ${Buffer.byteLength(subject)}\n${subject}\n`,
-      index === 0 ? "" : `from :${index}\n`,
-      "\n",
-    );
-  }
-  await fastImport(path, commands.join(""));
+  await createRepository(path, { commits: [], objectFormat });
+  await fastImport(
+    path,
+    Array.from({ length: commitCount }, (_, index) =>
+      commit(
+        "refs/heads/main",
+        `commit ${index}`,
+        index === 0 ? null : undefined,
+        "",
+      ),
+    ).join(""),
+  );
 }
 
 async function createMergeRepository(path: string) {
   await createRepository(path, { commits: [] });
-  await commitFile(path, "base.txt", "base");
-  await git(path, "checkout", "-b", "feature");
-  await commitFile(path, "feature.txt", "feature one");
-  await git(path, "checkout", "-b", "nested");
-  await commitFile(path, "nested.txt", "nested");
-  await git(path, "checkout", "feature");
-  await commitFile(path, "feature.txt", "feature two");
-  await git(path, "merge", "--no-ff", "nested", "-m", "nested merge");
-  await git(path, "checkout", "main");
-  await commitFile(path, "main.txt", "main");
-  await git(path, "merge", "--no-ff", "feature", "-m", "feature merge");
-  await git(path, "checkout", "-b", "octo-a");
-  await commitFile(path, "octo-a.txt", "octo a");
-  await git(path, "checkout", "main");
-  await git(path, "checkout", "-b", "octo-b");
-  await commitFile(path, "octo-b.txt", "octo b");
-  await git(path, "checkout", "main");
-  await git(path, "merge", "--no-ff", "octo-a", "octo-b", "-m", "octopus");
-}
-
-async function commitFile(path: string, name: string, subject: string) {
-  await writeFile(join(path, name), subject);
-  await git(path, "add", name);
-  await git(path, "commit", "-m", subject);
+  const step = (
+    mark: number,
+    subject: string,
+    from: number | null,
+    ...merge: readonly number[]
+  ) =>
+    commit("refs/heads/main", subject, from === null ? null : `:${from}`, "", {
+      mark: `:${mark}`,
+      merge: merge.map((parent) => `:${parent}`),
+    });
+  await fastImport(
+    path,
+    [
+      step(1, "base", null),
+      step(2, "feature one", 1),
+      step(3, "nested", 2),
+      step(4, "feature two", 2),
+      step(5, "nested merge", 4, 3),
+      step(6, "main", 1),
+      step(7, "feature merge", 6, 5),
+      step(8, "octo a", 7),
+      step(9, "octo b", 7),
+      step(10, "octopus", 7, 8, 9),
+    ].join(""),
+  );
 }

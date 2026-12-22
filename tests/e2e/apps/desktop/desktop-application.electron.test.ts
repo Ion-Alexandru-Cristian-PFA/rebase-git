@@ -13,6 +13,10 @@ import {
 import type { DesktopHostBridge } from "#contracts/desktop-host/desktop-host.contract.ts";
 import { stopServer } from "#server/cli/background-server.ts";
 import { createRepository, git } from "#tests-support/git.ts";
+import {
+  hasCompletedHistory,
+  openRepository,
+} from "#tests-support/repository-journeys.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 import { runOnVirtualDisplay } from "#tests-support/virtual-display.ts";
 
@@ -238,21 +242,6 @@ async function connectedWindow(application: ElectronApplication) {
   return window;
 }
 
-async function openRepository(window: Page, repositoryName: string) {
-  await window.getByRole("button", { name: "Browse files" }).click();
-  const picker = window.getByRole("dialog", { name: "Choose repository" });
-  await expect(picker).toBeVisible();
-  await picker
-    .getByRole("button")
-    .filter({ hasText: repositoryName })
-    .first()
-    .click();
-  await picker
-    .getByRole("button", { name: `Open ${repositoryName}`, exact: true })
-    .click();
-  await expect(picker).not.toBeVisible();
-}
-
 function environmentCredential(window: Page) {
   return window.evaluate(
     async () =>
@@ -270,48 +259,4 @@ function recentRepository(window: Page, repositoryName: string) {
     .getByRole("option")
     .filter({ hasText: repositoryName })
     .first();
-}
-
-async function hasCompletedHistory(page: Page) {
-  return page.evaluate(
-    () =>
-      new Promise<boolean>((resolve, reject) => {
-        const request = indexedDB.open("rebase-repository-history");
-        let createdDatabase = false;
-        request.onupgradeneeded = () => {
-          createdDatabase = true;
-          request.transaction?.abort();
-        };
-        request.onerror = () => {
-          if (createdDatabase) {
-            resolve(false);
-            return;
-          }
-          reject(request.error);
-        };
-        request.onsuccess = () => {
-          const database = request.result;
-          if (!database.objectStoreNames.contains("repositories")) {
-            database.close();
-            resolve(false);
-            return;
-          }
-          const transaction = database.transaction("repositories", "readonly");
-          const repositories = transaction.objectStore("repositories").getAll();
-          repositories.onerror = () => {
-            database.close();
-            reject(repositories.error);
-          };
-          repositories.onsuccess = () => {
-            database.close();
-            resolve(
-              repositories.result.some(
-                (repository: { tips?: unknown }) =>
-                  repository.tips !== undefined,
-              ),
-            );
-          };
-        };
-      }),
-  );
 }

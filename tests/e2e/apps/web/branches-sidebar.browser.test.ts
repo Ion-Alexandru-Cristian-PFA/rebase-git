@@ -1,13 +1,17 @@
 import { mkdtemp, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { startEnvironmentServer } from "#tests-support/environment-server.ts";
 import {
   createDivergedRepository,
   createRepository,
   git,
 } from "#tests-support/git.ts";
+import {
+  hasCompletedHistory,
+  openRepository,
+} from "#tests-support/repository-journeys.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 
 test("opens a repository and checks out a local branch", async ({ page }) => {
@@ -47,15 +51,7 @@ test("opens a repository and checks out a local branch", async ({ page }) => {
       await reopened.close();
     }
 
-    await page.getByRole("button", { name: "Browse files" }).click();
-    const picker = page.getByRole("dialog", { name: "Choose repository" });
-    await picker
-      .getByRole("button", { name: /^rebase-test Repository/ })
-      .click();
-    await picker
-      .getByRole("button", { name: "Open rebase-test", exact: true })
-      .click();
-    await expect(picker).not.toBeVisible();
+    await openRepository(page, "rebase-test");
     await expect(
       projects.getByRole("button", { name: "Open rebase-test" }),
     ).toHaveAttribute("aria-current", "page");
@@ -80,7 +76,7 @@ test("opens a repository and checks out a local branch", async ({ page }) => {
       .poll(() => git(repositoryPath, "branch", "--show-current"))
       .toBe("feature");
   } finally {
-    server.child.kill("SIGTERM");
+    await server.stop();
     await removeTemporaryDirectory(testHome);
   }
 });
@@ -135,7 +131,7 @@ test("reopens cached history and reveals a merged commit through offline search"
       .click();
     await expect(initial).toBeVisible();
 
-    server.child.kill("SIGTERM");
+    await server.stop();
     await expect(projects.getByRole("status")).toHaveText("Reconnecting");
     await initial.click();
     await expect(initial).toHaveAttribute("aria-selected", "true");
@@ -150,7 +146,7 @@ test("reopens cached history and reveals a merged commit through offline search"
       history.getByRole("row", { name: /^merge feature,/ }),
     ).toHaveAttribute("aria-expanded", "true");
   } finally {
-    if (server.child.exitCode === null) server.child.kill("SIGTERM");
+    await server.stop();
     await removeTemporaryDirectory(testHome);
   }
 });
@@ -192,7 +188,7 @@ test("restores open projects and the linked worktree's Changes draft after reloa
     await page.getByRole("button", { name: "Restore side panel" }).click();
     await expect(linked).toBeVisible();
   } finally {
-    server.child.kill("SIGTERM");
+    await server.stop();
     await removeTemporaryDirectory(home);
   }
 });
@@ -241,63 +237,7 @@ test("finds a linked rebase after reload and opens its conflicts from another pr
     await git(linked, "rebase", "--abort");
     await expect(recovery).toHaveCount(0);
   } finally {
-    server.child.kill("SIGTERM");
+    await server.stop();
     await removeTemporaryDirectory(home);
   }
 });
-
-async function openRepository(page: Page, name: string) {
-  await page.getByRole("button", { name: "Browse files" }).click();
-  const picker = page.getByRole("dialog", { name: "Choose repository" });
-  await picker
-    .getByRole("button", { name: new RegExp(`^${name} Repository`) })
-    .click();
-  await picker
-    .getByRole("button", { name: `Open ${name}`, exact: true })
-    .click();
-  await expect(picker).not.toBeVisible();
-}
-
-async function hasCompletedHistory(page: Page) {
-  return page.evaluate(
-    () =>
-      new Promise<boolean>((resolve, reject) => {
-        const request = indexedDB.open("rebase-repository-history");
-        let createdDatabase = false;
-        request.onupgradeneeded = () => {
-          createdDatabase = true;
-          request.transaction?.abort();
-        };
-        request.onerror = () => {
-          if (createdDatabase) {
-            resolve(false);
-            return;
-          }
-          reject(request.error);
-        };
-        request.onsuccess = () => {
-          const database = request.result;
-          if (!database.objectStoreNames.contains("repositories")) {
-            database.close();
-            resolve(false);
-            return;
-          }
-          const transaction = database.transaction("repositories", "readonly");
-          const repositories = transaction.objectStore("repositories").getAll();
-          repositories.onerror = () => {
-            database.close();
-            reject(repositories.error);
-          };
-          repositories.onsuccess = () => {
-            database.close();
-            resolve(
-              repositories.result.some(
-                (repository: { tips?: unknown }) =>
-                  repository.tips !== undefined,
-              ),
-            );
-          };
-        };
-      }),
-  );
-}

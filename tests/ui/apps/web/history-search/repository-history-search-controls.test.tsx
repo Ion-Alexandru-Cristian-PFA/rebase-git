@@ -4,6 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import type { CodeSearchUpdate } from "#contracts/history-search/history-search.contract.ts";
 import type { RepositoryCommit } from "#contracts/repository-history/repository-history.contract.ts";
 import { repositoryScope } from "#tests-support/fixtures.ts";
+import { historyCommit, historyOid } from "#tests-support/history.ts";
 import { render } from "#tests-support/render.tsx";
 import { RepositoryHistorySearchControls } from "#web/features/history-search/repository-history-search-controls.tsx";
 import type {
@@ -185,7 +186,7 @@ describe("history search controls", () => {
       expect.any(AbortSignal),
     );
     await expect
-      .element(page.getByText("Alex · alex@example.test"))
+      .element(page.getByText("Alex I. · alex@example.test"))
       .toBeVisible();
     await expect
       .element(page.getByText("Offline · Partial results"))
@@ -788,18 +789,11 @@ function searchable<Searching extends Search>(search: Searching) {
   } as RepositoryHistory & { readonly search: Searching };
 }
 
-function commit(index: number): RepositoryCommit {
-  const identity = {
-    name: "Alex",
-    email: "alex@example.test",
-    timestampSeconds: 1_777_777_777 - index,
-    timezoneOffsetMinutes: 0,
-  };
-  return {
-    oid: index.toString(16).padStart(40, "0"),
-    parents: [],
-    author: identity,
-    committer: identity,
-    subject: `Repair shallow history ${index}`,
-  };
+function commit(index: number) {
+  return historyCommit(
+    historyOid(index),
+    [],
+    1_777_777_777 - index,
+    `Repair shallow history ${index}`,
+  );
 }

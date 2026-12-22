@@ -1,27 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import type { CommitInspection } from "#contracts/commit-inspection/commit-inspection.contract.ts";
+import { commitInspection } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { CommitMetadata } from "#web/features/commit-inspection/commit-metadata.tsx";
 
-const details: CommitInspection = {
-  oid: "a".repeat(40),
-  parentOid: null,
-  parents: [],
+const details = commitInspection({
   message: "Refresh history\n\nKeep the cache fresh.",
-  author: {
-    name: "Alex",
-    email: "alex@example.test",
-    date: "2026-09-15T10:00:00Z",
-  },
   committer: {
     name: "Jamie",
     email: "jamie@example.test",
     date: "2026-09-15T11:00:00Z",
   },
-  files: [],
-  truncated: false,
-};
+});
 const body =
   "First paragraph.\n\nSecond paragraph with the reason for this change.\n\nFinal paragraph with implementation details.";
 

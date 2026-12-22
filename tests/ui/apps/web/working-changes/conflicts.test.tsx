@@ -6,7 +6,6 @@ import {
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   type ChooseConflict,
-  type ConflictDocument,
   type ConflictFile,
   type ConflictList,
   type EditConflict,
@@ -18,7 +17,11 @@ import {
   rejected,
   respond,
 } from "#tests-support/fake-requests.ts";
-import { changedFile, repositoryChanges } from "#tests-support/fixtures.ts";
+import {
+  changedFile,
+  conflictDocument,
+  repositoryChanges,
+} from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { WorkingChanges } from "#web/features/working-changes/working-changes.tsx";
 
@@ -28,41 +31,6 @@ const base = "b".repeat(40);
 const conflicted = "src/app.ts";
 const removed = "src/removed.ts";
 const logo = "assets/logo.png";
-
-function stage(side: "base" | "current" | "incoming", binary = false) {
-  return { side, bytes: 1200, binary };
-}
-
-const files: readonly ConflictFile[] = [
-  {
-    path: conflicted,
-    revision: "app-1",
-    kind: "both-modified",
-    stages: [stage("base"), stage("current"), stage("incoming")],
-    openRegions: 1,
-    choices: ["current", "incoming"],
-  },
-  {
-    path: removed,
-    revision: "removed-1",
-    kind: "deleted-in-current",
-    stages: [stage("base"), stage("incoming")],
-    openRegions: 0,
-    choices: ["incoming", "delete"],
-  },
-  {
-    path: logo,
-    revision: "logo-1",
-    kind: "both-modified",
-    stages: [
-      stage("base", true),
-      stage("current", true),
-      stage("incoming", true),
-    ],
-    openRegions: 0,
-    choices: ["current", "incoming"],
-  },
-];
 
 const sides = {
   base: { ref: null, commit: base, subject: null },
@@ -76,6 +44,31 @@ const marker = [
   "=======",
   "export const reader = readIncoming;",
   `>>>>>>> ${incoming.slice(0, 8)}`,
+];
+
+const app = conflictDocument(
+  conflicted,
+  ["export const status = 1;", ...marker, ""].join("\n"),
+  "app-1",
+);
+const files: readonly ConflictFile[] = [
+  app.file,
+  {
+    ...app.file,
+    path: removed,
+    revision: "removed-1",
+    kind: "deleted-in-current",
+    stages: app.file.stages.filter(({ side }) => side !== "current"),
+    openRegions: 0,
+    choices: ["incoming", "delete"],
+  },
+  {
+    ...app.file,
+    path: logo,
+    revision: "logo-1",
+    stages: app.file.stages.map((stage) => ({ ...stage, binary: true })),
+    openRegions: 0,
+  },
 ];
 
 async function fixture() {
@@ -107,24 +100,14 @@ async function fixture() {
     sides,
     files: files.filter((file) => unresolved.has(file.path)),
   });
-  const document = (path: string): ConflictDocument => {
-    const file = files.find((candidate) => candidate.path === path);
-    if (file === undefined) throw new Error(`No conflict for ${path}`);
+  const document = (path: string) => {
     if (path !== conflicted)
       throw rejected({
         _tag: "ConflictFailed",
         reason: "Unsupported",
         detail: "Resolve it as a whole file.",
       });
-    return {
-      file,
-      excerpts: [
-        {
-          line: 1,
-          text: ["export const status = 1;", ...marker, ""].join("\n"),
-        },
-      ],
-    };
+    return app;
   };
   const requests = fakeRequests(
     respond(RepositoryChangesApi.read, () => changes()),

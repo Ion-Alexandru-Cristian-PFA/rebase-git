@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { startEnvironmentServer } from "#tests-support/environment-server.ts";
 import { createConflictedRebase, git } from "#tests-support/git.ts";
+import { openRepository } from "#tests-support/repository-journeys.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 
 test("rebases onto main from the branch menu, resolves each conflict block in the Changes tab and continues", async ({
@@ -23,20 +24,7 @@ test("rebases onto main from the branch menu, resolves each conflict block in th
     await page.goto(await server.waitForPairingUrl());
     const projects = page.getByRole("navigation", { name: "Projects" });
     await expect(projects.getByRole("status")).toHaveText("Available");
-    await page.getByRole("button", { name: "Browse files" }).click();
-    const picker = page.getByRole("dialog", { name: "Choose repository" });
-    await picker
-      .getByRole("button", {
-        name: new RegExp(`^${basename(repositoryPath)} Repository`),
-      })
-      .click();
-    await picker
-      .getByRole("button", {
-        name: `Open ${basename(repositoryPath)}`,
-        exact: true,
-      })
-      .click();
-    await expect(picker).not.toBeVisible();
+    await openRepository(page, basename(repositoryPath));
 
     await page
       .getByRole("navigation", { name: "Branches" })
@@ -102,7 +90,7 @@ test("rebases onto main from the branch menu, resolves each conflict block in th
       .poll(() => git(repositoryPath, "log", "-1", "--format=%s"))
       .toBe("incoming change");
   } finally {
-    server.child.kill("SIGTERM");
+    await server.stop();
     await removeTemporaryDirectory(testHome);
   }
 });

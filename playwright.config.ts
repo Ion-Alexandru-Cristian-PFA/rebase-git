@@ -1,5 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
+process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+process.env.GIT_CONFIG_NOSYSTEM = "1";
+
 export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   outputDir: "tests/.artifacts/playwright",
@@ -8,7 +11,9 @@ export default defineConfig({
     ["html", { open: "never", outputFolder: "tests/.artifacts/e2e-report" }],
     ["junit", { outputFile: "tests/.artifacts/e2e.xml" }],
   ],
+  expect: { timeout: 15_000 },
   testDir: "tests/e2e",
+  timeout: 60_000,
   use: {
     screenshot: "only-on-failure",
     trace: "retain-on-failure",

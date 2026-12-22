@@ -18,7 +18,7 @@ export default defineConfig({
     ["json", { outputFile: "tests/.artifacts/performance.json" }],
   ],
   testDir: "tests/performance",
-  timeout: 60_000,
+  timeout: 30 * 60_000,
   use: {
     screenshot: "only-on-failure",
   },

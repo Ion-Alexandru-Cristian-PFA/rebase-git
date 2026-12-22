@@ -13,7 +13,6 @@ import { assertTimingBudget } from "#tests-performance/timing-budget.ts";
 test("cached metadata search on repository history and 250,000 merge-heavy commits", async ({
   page,
 }) => {
-  test.setTimeout(600_000);
   const onlyRepository = process.env.HISTORY_SEARCH_ONLY_REPOSITORY === "1";
   const { stdout } = await promisify(execFile)(
     "git",

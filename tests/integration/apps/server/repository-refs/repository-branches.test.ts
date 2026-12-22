@@ -99,33 +99,31 @@ describe("repository branches", () => {
   it("renames the unborn branch of an empty repository", async () => {
     const root = await createTemporaryDirectory();
     const repositoryPath = join(root, "empty");
-    await mkdir(repositoryPath);
-    await git(repositoryPath, "init", "-b", "master");
+    await createRepository(repositoryPath, { commits: [] });
 
     const renamed = await withBranches(
       { repositoryPath },
       ({ branches, repositoryId }) =>
         branches.rename({
-          name: "master",
-          newName: "main",
+          name: "main",
+          newName: "trunk",
           repositoryId,
           worktreePath: repositoryPath,
         }),
     );
 
     expect(renamed).toMatchObject({
-      branch: { name: "main" },
-      previousName: "master",
+      branch: { name: "trunk" },
+      previousName: "main",
     });
     await expect(git(repositoryPath, "symbolic-ref", "HEAD")).resolves.toBe(
-      "refs/heads/main",
+      "refs/heads/trunk",
     );
   });
 
   it("rejects renaming a branch held by another worktree or moved since it was read", async () => {
     const fixture = await createFixture();
     const topic = await git(fixture.repositoryPath, "rev-parse", "topic");
-    const _spike = await git(fixture.repositoryPath, "rev-parse", "spike");
     const rename = (name: string, expectedTarget: string) =>
       withBranches(fixture, ({ branches, repositoryId }) =>
         branches.rename({

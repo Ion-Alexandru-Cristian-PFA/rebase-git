@@ -29,7 +29,6 @@ test("prepared corpus stays within server and Git process budgets", async () => 
     "Set HISTORY_PROCESS_CORPUS_PATH to a manually prepared repository",
   );
   if (corpusPath === undefined) return;
-  test.setTimeout(30 * 60_000);
   const revision = (
     await execute("git", ["-C", corpusPath, "rev-parse", "HEAD"])
   ).stdout.trim();

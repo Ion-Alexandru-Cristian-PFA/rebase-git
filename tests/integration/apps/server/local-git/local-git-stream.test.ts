@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vite-plus/test";
 import { createLocalGitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
 import {
+  commit,
   createRepository,
   fastImport,
   gitWaitingForever,
@@ -84,16 +85,15 @@ it("feeds input from an iterable and fails with the input's own failure", async 
 });
 
 it("fails with a timeout when the command outlives its deadline", async () => {
-  const consume = async () => {
-    for await (const _ of git.stream({
-      arguments: ["log", "--format=%H %s", "--all"],
-      directory,
-      timeoutMilliseconds: 200,
-    }))
-      await new Promise((resolve) => setTimeout(resolve, 500));
-  };
-
-  await expect(consume()).rejects.toMatchObject({ reason: "Timeout" });
+  await expect(
+    collect(
+      git.stream({
+        arguments: gitWaitingForever,
+        directory,
+        timeoutMilliseconds: 1_000,
+      }),
+    ),
+  ).rejects.toMatchObject({ reason: "Timeout" });
 });
 
 it("stops Git and everything it started when the consumer finishes early", async () => {
@@ -112,19 +112,17 @@ it("stops Git and everything it started when the consumer finishes early", async
 
 async function createHistory(directory: string) {
   await createRepository(directory, { commits: [] });
-  const commands: string[] = [];
-  for (let index = 0; index < 2_000; index += 1) {
-    const subject = `commit ${index} ${"x".repeat(1_024)}`;
-    commands.push(
-      "commit refs/heads/main\n",
-      `mark :${index + 1}\n`,
-      `committer Rebase test <rebase@example.test> ${1_700_000_000 + index} +0000\n`,
-      `data ${Buffer.byteLength(subject)}\n${subject}\n`,
-      index === 0 ? "" : `from :${index}\n`,
-      "\n",
-    );
-  }
-  await fastImport(directory, commands.join(""));
+  await fastImport(
+    directory,
+    Array.from({ length: 2_000 }, (_, index) =>
+      commit(
+        "refs/heads/main",
+        `commit ${index} ${"x".repeat(1_024)}`,
+        index === 0 ? null : undefined,
+        "",
+      ),
+    ).join(""),
+  );
 }
 
 async function collect(chunks: AsyncIterable<string>) {

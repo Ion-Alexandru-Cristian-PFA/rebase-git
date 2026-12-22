@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { expect, it, onTestFinished } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 
 const execute = promisify(execFile);
@@ -23,8 +23,8 @@ it.skipIf(process.platform !== "darwin")(
       .map((line) => line.trim().replace(/^"|"$/g, ""))
       .filter(Boolean);
 
-    process.env.APP_BUILDER_TMP_DIR = directory;
-    process.env.ELECTRON_BUILDER_CACHE = join(directory, "cache");
+    vi.stubEnv("APP_BUILDER_TMP_DIR", directory);
+    vi.stubEnv("ELECTRON_BUILDER_CACHE", join(directory, "cache"));
 
     const requireBuilder = createRequire(
       import.meta.resolve("electron-builder"),

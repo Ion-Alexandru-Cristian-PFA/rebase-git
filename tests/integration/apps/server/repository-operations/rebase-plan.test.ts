@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
   type PlanStep,
   RepositoryOperationsApi,
@@ -49,7 +49,13 @@ async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
       action,
     });
   const log = () =>
-    git(directory, "log", "--format=%s|%an", "topic~0", "--not", "main~2");
+    git(
+      directory,
+      "log",
+      "--date=raw",
+      "--format=%s|%an|%ae|%ad",
+      "main~2..topic",
+    );
   return { directory, tip, step, start, execute, log };
 }
 
@@ -84,7 +90,10 @@ describe("Rebase with an edited plan", () => {
       ).outcome,
     ).toBe("Rebased");
     expect(await f.log()).toBe(
-      "One and file|Rebase test\n#12 Shared change, reworded|Rebase test",
+      [
+        "One and file|Ada|ada@example.test|1600000000 +0300",
+        "#12 Shared change, reworded|Grace|grace@example.test|1500000000 -0700",
+      ].join("\n"),
     );
     expect(await git(f.directory, "log", "-1", "--format=%b", "topic")).toBe(
       "Folded together",
@@ -117,17 +126,15 @@ describe("Rebase with an edited plan", () => {
 
   it("drops a commit and folds a fixup into the commit below it, whatever sequence editor the environment names", async () => {
     const f = await fixture();
-    process.env.GIT_SEQUENCE_EDITOR = "true";
-    try {
-      await f.start([
-        f.step("shared", "pick"),
-        f.step("file", "fixup"),
-        f.step("one", "drop"),
-      ]);
-    } finally {
-      delete process.env.GIT_SEQUENCE_EDITOR;
-    }
-    expect(await f.log()).toBe("shared change|Rebase test");
+    vi.stubEnv("GIT_SEQUENCE_EDITOR", "true");
+    await f.start([
+      f.step("shared", "pick"),
+      f.step("file", "fixup"),
+      f.step("one", "drop"),
+    ]);
+    expect(await f.log()).toBe(
+      "shared change|Grace|grace@example.test|1500000000 -0700",
+    );
     expect(
       await git(f.directory, "ls-files", "one.txt", "file.txt", "shared.txt"),
     ).toBe("file.txt\nshared.txt");

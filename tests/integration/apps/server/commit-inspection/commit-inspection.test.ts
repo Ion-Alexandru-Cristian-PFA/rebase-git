@@ -18,7 +18,6 @@ async function fixture() {
   await createRepository(directory, { commits: [] });
   await git("config", "user.name", "Inspector");
   await git("config", "user.email", "inspector@example.test");
-  await git("config", "commit.gpgsign", "false");
   await writeFile(join(directory, "old.txt"), "one\ntwo\nthree\n");
   await git("add", ".");
   await git("commit", "-m", "Initial\n\nFull commit body.");

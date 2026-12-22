@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { historyCache } from "#tests-support/history.ts";
 import { render } from "#tests-support/render.tsx";
 import type {
   HistorySnapshot,
@@ -17,23 +18,12 @@ const diagnostics: HistoryStorage = {
   usageBytes: 2048,
   quotaBytes: 4096,
   caches: [
-    {
-      ...identity,
-      estimatedBytes: 1024,
-      commitCount: 12,
-      lastOpenedAt: 2,
-      open: true,
-      state: "complete",
-    },
-    {
+    historyCache({
       environmentId: "environment-2",
-      repositoryId: "repository-2",
       estimatedBytes: 512,
-      commitCount: 5,
-      lastOpenedAt: 1,
-      open: false,
       state: "partial",
-    },
+    }),
+    historyCache({ ...identity, open: true }),
   ],
 };
 
