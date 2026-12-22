@@ -18,8 +18,12 @@ const diagnostics: HistoryStorage = {
   usageBytes: 2048,
   quotaBytes: 4096,
   caches: [
+    historyCache({
+      environmentId: "environment-2",
+      estimatedBytes: 512,
+      state: "partial",
+    }),
     historyCache({ ...identity, open: true }),
-    historyCache({ environmentId: "environment-2", state: "partial" }),
   ],
 };
 

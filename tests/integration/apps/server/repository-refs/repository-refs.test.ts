@@ -632,7 +632,12 @@ describe("repository refs", () => {
       "upstream",
       fixture.repositoryPath,
     );
-    await git(fixture.repositoryPath, "fetch", "upstream");
+    await git(
+      fixture.repositoryPath,
+      "update-ref",
+      "refs/remotes/upstream/feature",
+      "main",
+    );
 
     const result = await withRefsService(fixture, ({ refs, repositoryId }) =>
       refs.checkout({
