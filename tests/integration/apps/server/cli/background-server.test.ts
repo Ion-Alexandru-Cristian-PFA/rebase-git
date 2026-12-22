@@ -254,7 +254,9 @@ describe("rebase", () => {
       expect(new URL(url).origin).toBe(origin);
       await exchangePairing(origin, url, "CLI");
     }
-    expect(processId((await runCli(home, ["status"])).stdout)).not.toBe(pid);
+    expect(processId((await runCli(home, ["status"])).stdout)).not.toBe(
+      process.pid,
+    );
   });
 
   it("says how to start again when another program took the saved port", async () => {
