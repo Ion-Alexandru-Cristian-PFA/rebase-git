@@ -1,8 +1,4 @@
-import {
-  defaultRangeExtractor,
-  type Range,
-  useVirtualizer,
-} from "@tanstack/react-virtual";
+import { type Range, useVirtualizer } from "@tanstack/react-virtual";
 import {
   type JSX,
   type KeyboardEvent,
@@ -27,6 +23,7 @@ import {
   type PlacedRow,
   useRowMotion,
 } from "#web/features/branches-sidebar/row-motion.ts";
+import { pinnedRange } from "#web/lib/pinned-range.ts";
 
 type RenderItem = (item: BranchesSidebarItem) => ReactNode;
 
@@ -60,11 +57,8 @@ export function DockedTree({
   const dockIndex = useMemo(() => firstDockedIndex(items), [items]);
   const activeIndex = items.findIndex((item) => item.id === activeRowId);
   const rangeExtractor = useCallback(
-    (range: Range) =>
-      [...new Set([...headers, ...defaultRangeExtractor(range)])].sort(
-        (left, right) => left - right,
-      ),
-    [headers],
+    (range: Range) => pinnedRange(range, [...headers, activeIndex]),
+    [activeIndex, headers],
   );
   const virtualizer = useVirtualizer({
     count: items.length,
@@ -111,6 +105,11 @@ export function DockedTree({
     if (draftIndex >= 0) virtualizer.scrollToIndex(draftIndex);
   }, [draftIndex, virtualizer]);
 
+  const shown = useRef<{
+    rowId: string | undefined;
+    visible: boolean;
+    removed: boolean;
+  }>({ rowId: undefined, visible: false, removed: false });
   const expansions = useRef<ReadonlyMap<string, boolean>>(new Map());
   useEffect(() => {
     const previous = expansions.current;
@@ -135,9 +134,31 @@ export function DockedTree({
       virtualizer.scrollToOffset(header.start);
       return;
     }
-    if (activeIndex >= 0)
+    const scrolledAway =
+      (shown.current.rowId === activeRowId || shown.current.removed) &&
+      !shown.current.visible;
+    if (activeIndex >= 0 && !scrolledAway)
       virtualizer.scrollToIndex(activeIndex, { align: "auto" });
-  }, [activeIndex, items, virtualizer]);
+  }, [activeIndex, activeRowId, items, virtualizer]);
+  useEffect(() => {
+    if (
+      activeRowId !== undefined &&
+      activeIndex < 0 &&
+      shown.current.rowId === activeRowId
+    ) {
+      shown.current.removed = true;
+      return;
+    }
+    const active = placed.find(({ index }) => index === activeIndex);
+    shown.current = {
+      rowId: activeRowId,
+      visible:
+        active === undefined ||
+        (active.start + active.size > viewport.top &&
+          active.start < viewport.top + viewportHeight),
+      removed: false,
+    };
+  });
 
   let cursor = 0;
   return (

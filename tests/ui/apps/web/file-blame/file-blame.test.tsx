@@ -169,6 +169,42 @@ describe("file blame", () => {
       .toMatchObject({ path: "lib/app.ts", revision: added.oid });
   });
 
+  it("moves an open blame tab to the line it is opened at again", async () => {
+    const { screen, blames } = await fixture();
+    blames.mockImplementation(() =>
+      fileBlame({
+        text: "one\ntwo\nthree",
+        ranges: [
+          { start: 1, count: 1, oid: tidied.oid, originalLine: 1 },
+          { start: 2, count: 1, oid: added.oid, originalLine: 2 },
+          { start: 3, count: 1, oid: tidied.oid, originalLine: 3 },
+        ],
+        commits: [tidied, added],
+      }),
+    );
+    const blamed = screen.getByRole("option", { name: /Tidy the app/ });
+    const blameBefore = async (row: number) => {
+      await blamed.nth(row).click({ button: "right" });
+      await screen
+        .getByRole("menuitem", { name: "Blame before this commit" })
+        .click();
+      await expect
+        .element(screen.getByRole("tab", { name: /^22222222\/app\.ts$/ }))
+        .toHaveAttribute("aria-selected", "true");
+      await expect
+        .element(blamed.nth(row))
+        .toHaveAttribute("aria-selected", "true");
+    };
+    await screen
+      .getByRole("button", { name: "src/app.ts", exact: true })
+      .click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Blame" }).click();
+
+    await blameBefore(0);
+    await screen.getByRole("tab", { name: /^00000000\/app\.ts$/ }).click();
+    await blameBefore(1);
+  });
+
   it("renders only visible blame rows and keeps keyboard navigation across them", async () => {
     const rangeCount = 60;
     const linesPerRange = 10;

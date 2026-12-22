@@ -13,7 +13,7 @@ import {
 import { type JSX, useRef } from "react";
 import type { PullRequest } from "#contracts/pull-requests/pull-requests.contract.ts";
 import type { BranchUpstream } from "#contracts/repository-refs/repository-refs.contract.ts";
-import { ActionMenuItems, runAction } from "#web/components/ui/action-menu.tsx";
+import { ActionMenuItems } from "#web/components/ui/action-menu.tsx";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -134,6 +134,7 @@ export function RefRow({
   card,
   selected,
   onActivate,
+  onOpen,
   onToggleHistory,
   pullRequests,
   row,
@@ -144,6 +145,7 @@ export function RefRow({
   readonly card: BranchCardHandle | undefined;
   readonly selected: boolean;
   readonly onActivate: (mode: RefSelectionMode) => void;
+  readonly onOpen: () => void;
   readonly onToggleHistory: () => void;
   readonly pullRequests: readonly PullRequest[];
   readonly row: BranchesSidebarRefRow;
@@ -183,9 +185,7 @@ export function RefRow({
                 );
               }}
               onContextMenu={() => onActivate("keep")}
-              onDoubleClick={() =>
-                runAction(actions().find(({ id }) => id === "checkout"))
-              }
+              onDoubleClick={onOpen}
               role="treeitem"
               tabIndex={-1}
               type="button"

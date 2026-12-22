@@ -85,8 +85,6 @@ export function SignatureStatus({
   return (
     <Popover>
       <PopoverTrigger
-        delay={0}
-        openOnHover
         render={
           <button
             aria-label={`Signature: ${label}`}

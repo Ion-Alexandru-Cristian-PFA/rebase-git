@@ -4,8 +4,8 @@ import type {
 } from "#contracts/repository-history/repository-history.contract.ts";
 import {
   clearRepository,
-  HistoryStorageUnavailable,
   historyRank,
+  isStorageFailure,
   openRepository,
   readCommitChunk,
   readCommits,
@@ -108,6 +108,11 @@ export class HistoryReplica {
     this.running = controller;
     this.task = (async () => {
       await this.loading;
+      if (this.record === undefined && !controller.signal.aborted) {
+        this.failure = undefined;
+        this.loading = this.load();
+        await this.loading;
+      }
       await this.writing;
       for (
         let next = this.requested;
@@ -231,28 +236,37 @@ export class HistoryReplica {
   }
 
   async clear() {
+    const paused = this.paused;
     this.paused = true;
     await this.stop();
     await this.loading;
     await this.writing;
-    await clearRepository(this.environmentId, this.repositoryId, false);
+    try {
+      await clearRepository(this.environmentId, this.repositoryId, false);
+    } catch (error) {
+      this.paused = paused;
+      this.interrupted();
+      throw error;
+    }
     this.reset();
     this.record = undefined;
     this.changed();
   }
 
   async rebuild() {
-    await this.clear();
-    this.paused = false;
+    try {
+      await this.clear();
+    } finally {
+      this.paused = false;
+    }
     this.loading = this.load();
     await this.loading;
   }
 
   private async load() {
     try {
-      const record = await openRepository(
-        this.environmentId,
-        this.repositoryId,
+      const record = await this.makingRoom(() =>
+        openRepository(this.environmentId, this.repositoryId),
       );
       const topology = await readTopology(record.id);
       this.graph =
@@ -311,10 +325,7 @@ export class HistoryReplica {
       };
       const written = record;
       const recent = this.savedTopology;
-      await writeWithEviction(
-        () => storeCommits(written, stored, recent),
-        this.isOpen,
-      );
+      await this.makingRoom(() => storeCommits(written, stored, recent));
       if (signal.aborted) throw signal.reason;
       this.record = record;
       for (const commit of stored)
@@ -326,7 +337,8 @@ export class HistoryReplica {
       this.announce();
     };
     try {
-      await updateRepository(record);
+      const started = record;
+      await this.makingRoom(() => updateRepository(started));
       await sync.socket.synchronizeHistory(
         {
           repositoryId: sync.repositoryId,
@@ -354,19 +366,30 @@ export class HistoryReplica {
       if (pending.length > 0) await flush();
       if (tips === undefined)
         throw new Error("The server sent no history tips");
-      record = { ...record, tips, commitCount: this.graph.size };
-      await updateRepository(record);
+      const completed = { ...record, tips, commitCount: this.graph.size };
+      await this.makingRoom(() => updateRepository(completed));
       if (signal.aborted) return;
-      this.record = record;
+      this.record = completed;
       this.synchronization = "complete";
       this.failure = undefined;
       this.applyRefTargets(tips.refTargets);
     } catch (error) {
       if (signal.aborted) return;
       this.failure = historyFailure(error);
-      this.synchronization = this.graph.size > 0 ? "stale" : "idle";
-      this.announce();
+      this.interrupted();
     }
+  }
+
+  private makingRoom<T>(write: () => Promise<T>) {
+    return writeWithEviction(() => {
+      if (this.closed) throw new Error("The history was closed.");
+      return write();
+    }, this.isOpen);
+  }
+
+  private interrupted() {
+    this.synchronization = this.graph.size > 0 ? "stale" : "idle";
+    this.announce();
   }
 
   private saveTopology() {
@@ -466,8 +489,7 @@ function sameRefTargets(
 }
 
 export function historyFailure(error: unknown): HistoryFailure {
-  if (error instanceof HistoryStorageUnavailable)
-    return { _tag: "StorageUnavailable" };
+  if (isStorageFailure(error)) return { _tag: "StorageUnavailable" };
   if (typeof error === "object" && error !== null && "_tag" in error) {
     if (error._tag === "Unanswered") return { _tag: "Offline" };
     if (error._tag === "Rejected" && "failure" in error)

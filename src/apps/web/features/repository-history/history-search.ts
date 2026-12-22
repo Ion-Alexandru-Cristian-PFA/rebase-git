@@ -7,20 +7,50 @@ import type { HistoryGraph } from "#web/features/repository-history/history-grap
 
 const maximumScannedCommits = 4_096;
 const chunkSize = 1_024;
-const maximumCachedCommits = 16_384;
+const maximumIndexedCommits = 524_288;
 
-interface CachedSearchCommit {
-  readonly commit: RepositoryCommit;
-  readonly oid: string;
-  readonly subject: string;
-  readonly authorName: string;
-  readonly authorEmail: string;
+interface SearchAuthor {
+  readonly name: string;
+  readonly email: string;
 }
 
-const searchCache = new WeakMap<
-  HistoryGraph,
-  Map<number, CachedSearchCommit>
->();
+interface SearchEntry {
+  readonly subject: string;
+  readonly author: SearchAuthor;
+}
+
+class SearchIndex {
+  private readonly entries = new Map<number, SearchEntry>();
+  private readonly authors = new Map<string, SearchAuthor>();
+
+  get(id: number) {
+    return this.entries.get(id);
+  }
+
+  add(id: number, commit: RepositoryCommit) {
+    const subject = commit.subject.toLowerCase();
+    if (this.entries.size >= maximumIndexedCommits)
+      return { subject, author: lowerCased(commit.author) };
+    const entry = { subject, author: this.author(commit.author) };
+    this.entries.set(id, entry);
+    return entry;
+  }
+
+  private author(identity: SearchAuthor) {
+    const key = `${identity.name}\0${identity.email}`;
+    const known = this.authors.get(key);
+    if (known !== undefined) return known;
+    const author = lowerCased(identity);
+    this.authors.set(key, author);
+    return author;
+  }
+}
+
+function lowerCased({ name, email }: SearchAuthor): SearchAuthor {
+  return { name: name.toLowerCase(), email: email.toLowerCase() };
+}
+
+const searchIndexes = new WeakMap<HistoryGraph, SearchIndex>();
 const refIndexes = new WeakMap<
   readonly RepositoryHistoryRefTarget[],
   ReadonlyMap<string, readonly string[]>
@@ -46,51 +76,38 @@ export async function searchHistory(
     throw new Error("History search query exceeds its limits");
   const after = decodeCursor(repository, query.text, query.cursor);
   const matcher = createSearchMatcher(query.text, refTargets);
-  const commits: RepositoryCommit[] = [];
-  if (matcher === undefined) return { commits };
+  if (matcher === undefined) return { commits: [] };
   const newest = graph.newest();
   let next = resumePosition(graph, newest, after);
   const end = Math.min(newest.length, next + maximumScannedCommits);
-  let cache = searchCache.get(graph);
-  if (cache === undefined) {
-    cache = new Map();
-    searchCache.set(graph, cache);
-  }
-  while (next < end && commits.length < query.limit) {
+  const index = searchIndexes.get(graph) ?? new SearchIndex();
+  searchIndexes.set(graph, index);
+  const found: string[] = [];
+  while (next < end && found.length < query.limit) {
     signal.throwIfAborted();
     const slice = newest.subarray(next, Math.min(end, next + chunkSize));
-    const missingOids: string[] = [];
-    const missingIds: number[] = [];
-    for (let i = 0; i < slice.length; i += 1) {
-      const id = slice[i] as number;
-      if (matcher.candidate(graph.oid(id)) && !cache.has(id)) {
-        missingIds.push(id);
-        missingOids.push(graph.oid(id));
-      }
-    }
-    let fetched: Map<string, CachedSearchCommit> | undefined;
-    if (missingOids.length > 0) {
-      const loaded = await readCommits(repository, missingOids);
+    const missing = Array.from(slice, (id) => graph.oid(id)).filter(
+      (oid, position) =>
+        matcher.candidate(oid) &&
+        index.get(slice[position] ?? -1) === undefined,
+    );
+    const read = new Map<string, SearchEntry>();
+    if (missing.length > 0) {
+      for (const commit of await readCommits(repository, missing))
+        read.set(commit.oid, index.add(graph.id(commit.oid) ?? -1, commit));
       signal.throwIfAborted();
-      fetched = new Map();
-      for (const commit of loaded)
-        fetched.set(commit.oid, toCachedEntry(commit));
-      for (let i = 0; i < missingIds.length; i += 1) {
-        if (cache.size >= maximumCachedCommits) break;
-        const id = missingIds[i] as number;
-        const entry = fetched.get(missingOids[i] as string);
-        if (entry !== undefined) cache.set(id, entry);
-      }
     }
-    for (let i = 0; i < slice.length; i += 1) {
+    for (const id of slice) {
       next += 1;
-      const id = slice[i] as number;
-      const entry = cache.get(id) ?? fetched?.get(graph.oid(id));
-      if (entry !== undefined && matcher.matches(entry))
-        commits.push(entry.commit);
-      if (commits.length === query.limit) break;
+      const oid = graph.oid(id);
+      const entry = read.get(oid) ?? index.get(id);
+      if (entry !== undefined && matcher.matches(oid, entry)) found.push(oid);
+      if (found.length === query.limit) break;
     }
   }
+  const commits =
+    found.length === 0 ? [] : await readCommits(repository, found);
+  signal.throwIfAborted();
   return next < newest.length
     ? {
         commits,
@@ -106,16 +123,6 @@ export async function searchHistory(
 interface SearchToken {
   readonly kind: "any" | "author" | "ref";
   readonly value: string;
-}
-
-function toCachedEntry(commit: RepositoryCommit): CachedSearchCommit {
-  return {
-    commit,
-    oid: commit.oid.toLowerCase(),
-    subject: commit.subject.toLowerCase(),
-    authorName: commit.author.name.toLowerCase(),
-    authorEmail: commit.author.email.toLowerCase(),
-  };
 }
 
 function parseSearchTokens(text: string): readonly SearchToken[] {
@@ -143,8 +150,8 @@ function createSearchMatcher(
   const needsRef = tokens.some((token) => token.kind === "ref");
   return {
     candidate: (oid: string) => !needsRef || refsByOid.has(oid),
-    matches: (entry: CachedSearchCommit) =>
-      matchesTokens(entry, tokens, refsByOid.get(entry.commit.oid)),
+    matches: (oid: string, entry: SearchEntry) =>
+      matchesTokens(oid, entry, tokens, refsByOid.get(oid)),
   };
 }
 
@@ -162,15 +169,16 @@ function refIndex(refs: readonly RepositoryHistoryRefTarget[]) {
 }
 
 function matchesTokens(
-  entry: CachedSearchCommit,
+  oid: string,
+  { subject, author }: SearchEntry,
   tokens: readonly SearchToken[],
   refNames: readonly string[] | undefined,
 ) {
   for (const token of tokens) {
     if (token.kind === "author") {
       if (
-        !entry.authorName.includes(token.value) &&
-        !entry.authorEmail.includes(token.value)
+        !author.name.includes(token.value) &&
+        !author.email.includes(token.value)
       )
         return false;
     } else if (token.kind === "ref") {
@@ -180,10 +188,10 @@ function matchesTokens(
       )
         return false;
     } else if (
-      !entry.subject.includes(token.value) &&
-      !entry.authorName.includes(token.value) &&
-      !entry.authorEmail.includes(token.value) &&
-      !entry.oid.includes(token.value) &&
+      !subject.includes(token.value) &&
+      !author.name.includes(token.value) &&
+      !author.email.includes(token.value) &&
+      !oid.includes(token.value) &&
       !refNames?.some((name) => name.includes(token.value))
     ) {
       return false;

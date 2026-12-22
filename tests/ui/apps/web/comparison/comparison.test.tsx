@@ -5,7 +5,11 @@ import {
   type CompareRevisions,
 } from "#contracts/repository-comparison/compare-revisions.contract.ts";
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
-import { fakeRequests, respond } from "#tests-support/fake-requests.ts";
+import {
+  fakeRequests,
+  respond,
+  unanswered,
+} from "#tests-support/fake-requests.ts";
 import {
   changeDiff,
   changedFile,
@@ -148,6 +152,26 @@ describe("comparison", () => {
     await expect
       .element(screen.getByRole("button", { name: "First change" }))
       .toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("reports a failed narrowed comparison instead of showing every change", async () => {
+    const { screen, compares } = await fixture();
+    const second = screen.getByRole("button", { name: "src/second.ts" });
+    await expect.element(second).toBeInTheDocument();
+    compares.mockImplementationOnce(() => {
+      throw unanswered;
+    });
+
+    await screen.getByRole("button", { name: "First change" }).click();
+    const retry = screen.getByRole("button", { name: "Retry" });
+    await expect.element(retry).toBeVisible();
+    await expect.element(second).not.toBeInTheDocument();
+    await retry.click();
+
+    await expect
+      .element(screen.getByRole("button", { name: "src/first.ts" }))
+      .toBeInTheDocument();
+    await expect.element(retry).not.toBeInTheDocument();
   });
 
   it("keeps the shown files until Refresh when a compared branch moves", async () => {

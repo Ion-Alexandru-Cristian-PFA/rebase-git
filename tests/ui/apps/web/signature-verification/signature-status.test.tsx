@@ -12,7 +12,7 @@ import { CommitMetadata } from "#web/features/commit-inspection/commit-metadata.
 const key = "SHA256:aFbW+AMOCtKlhfHTnE0UV4Ra0aQIWfa6u3japROpK2c";
 
 describe("signature status", () => {
-  it("shows the result as one glyph and explains it on hover and from the keyboard", async () => {
+  it("shows the result as one glyph and explains it when pressed", async () => {
     const screen = await render(
       <CommitMetadata
         details={commitInspection({ message: "Sign releases" })}
@@ -34,7 +34,7 @@ describe("signature status", () => {
     await expect.element(explanation).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect.element(explanation).not.toBeInTheDocument();
-    await glyph.hover();
+    await glyph.click();
     await expect.element(explanation).toBeVisible();
     await expect
       .element(screen.getByRole("button", { name: `Copy ${key}` }))

@@ -46,7 +46,9 @@ export function CommitGraphCanvas({
     return () => element.removeEventListener("scroll", scroll);
   }, [scrollRef]);
   const tiles = new Set(
-    virtualRows.map((row) => Math.floor((row.index + offset) / tileRows)),
+    virtualRows
+      .filter((row) => laneRows[row.index] !== undefined)
+      .map((row) => Math.floor((row.index + offset) / tileRows)),
   );
   const graphWidth = commitGraphGutterWidth(laneRows);
   const maximumWidth = Math.min(graphWidth, viewportWidth + 768);

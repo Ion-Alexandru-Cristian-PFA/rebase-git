@@ -1,7 +1,16 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
+import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
+import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
+import { fakeRequests, respond } from "#tests-support/fake-requests.ts";
+import { catalogEntry, repositoryRefs } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { RepositoryDetailsSettings } from "#web/features/repository-settings/repository-details-settings.tsx";
+import { RepositorySettingsPage } from "#web/features/repository-settings/repository-settings-page.tsx";
+import {
+  createEnvironmentQueryClient,
+  environmentQueryKey,
+} from "#web/platform/query/environment-query.ts";
 
 describe("repository details settings", () => {
   it("shows a failed copy as a notification", async () => {
@@ -26,5 +35,57 @@ describe("repository details settings", () => {
     await expect
       .element(page.getByRole("button", { name: "Copy path" }))
       .toBeEnabled();
+  });
+
+  it("forgets the stored refs of a removed repository", async () => {
+    const queryClient = createEnvironmentQueryClient();
+    const repository = catalogEntry();
+    const environmentId = crypto.randomUUID();
+    const refsKey = environmentQueryKey(
+      environmentId,
+      repository.id,
+      RepositoryRefsApi.read,
+      { repositoryId: repository.id },
+    );
+    queryClient
+      .getQueryCache()
+      .build(queryClient, {
+        queryKey: refsKey,
+        meta: { changes: "refs", repositoryId: repository.id },
+      })
+      .setData(repositoryRefs());
+    const onRemoved = vi.fn();
+    const screen = await render(
+      <RepositorySettingsPage
+        history={undefined}
+        onClose={() => undefined}
+        onRemoved={onRemoved}
+        repositoryId={repository.id}
+        reveal={undefined}
+      />,
+      {
+        queryClient,
+        environment: {
+          environmentId,
+          requests: fakeRequests(
+            respond(RepositoryCatalogApi.list, () => ({
+              repositories: [repository],
+            })),
+            respond(RepositoryCatalogApi.remove, ({ repositoryId }) => ({
+              repositoryId,
+            })),
+          ),
+        },
+      },
+    );
+
+    await screen.getByRole("button", { name: "Remove repository" }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Remove repository" })
+      .click();
+
+    await expect.poll(() => onRemoved).toHaveBeenCalledOnce();
+    expect(queryClient.getQueryData(refsKey)).toBeUndefined();
   });
 });

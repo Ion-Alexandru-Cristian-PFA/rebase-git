@@ -28,6 +28,22 @@ export interface ResidentRows {
   readonly indexOf: (oid: string) => number | undefined;
 }
 
+interface SelectionMenu {
+  readonly oid: string;
+  readonly open: (selected: SelectedCommits, index: number) => void;
+}
+
+type Destination = number | "first" | "last";
+
+type PendingSelection =
+  | { readonly type: "all"; readonly menu?: SelectionMenu | undefined }
+  | { readonly type: "range"; readonly oid: string }
+  | {
+      readonly type: "move";
+      readonly target: Destination;
+      readonly mode: CommitGraphSelectionMode;
+    };
+
 export function useCommitGraphSelection({
   history,
   scope,
@@ -63,14 +79,21 @@ export function useCommitGraphSelection({
   const [selection, setSelection] = useState(emptySelection);
   const current = useRef(selection);
   const intent = useRef(0);
-  const selectingAll = useRef<{
-    request: number;
-    openMenu?: (selected: SelectedCommits) => void;
-  } | null>(null);
+  const pending = useRef<PendingSelection | undefined>(undefined);
   const activeChanged = useRef(onActiveCommitChange);
   useLayoutEffect(() => {
     activeChanged.current = onActiveCommitChange;
   });
+  const begin = (next?: PendingSelection) => {
+    pending.current = next;
+    intent.current += 1;
+    return intent.current;
+  };
+  const finish = (request: number) => {
+    if (request !== intent.current) return false;
+    pending.current = undefined;
+    return true;
+  };
   const update = (next: CommitGraphSelection) => {
     const previous = current.current.activeOid;
     current.current = next;
@@ -89,25 +112,14 @@ export function useCommitGraphSelection({
     return history.ask({ _tag: "Oids", scope, start: from, end: to + 1 });
   };
 
-  const reconcileSelection = useEffectEvent(() => {
-    const request = ++intent.current;
-    void reconcile(history, scope, current.current, total, oidsBetween).then(
-      (next) => {
-        if (next !== undefined && request === intent.current) update(next);
-      },
-      () => undefined,
-    );
-  });
-  useEffect(() => {
-    if (version !== undefined) reconcileSelection();
-  }, [version]);
-
   const select = (
     oid: string,
     index: number,
     mode: CommitGraphSelectionMode = "replace",
   ) => {
-    const request = ++intent.current;
+    const request = begin(
+      mode === "range" ? { type: "range", oid } : undefined,
+    );
     const state = current.current;
     if (mode !== "range") {
       update(selectCommit(state, oid, index, mode));
@@ -120,6 +132,7 @@ export function useCommitGraphSelection({
       { oid, index },
     );
     if (span !== undefined) {
+      finish(request);
       update({
         selectedOids: [],
         span,
@@ -136,7 +149,7 @@ export function useCommitGraphSelection({
       Math.max(anchorIndex, index),
     ).then(
       (oids) => {
-        if (oids === undefined || request !== intent.current) return;
+        if (!finish(request) || oids === undefined) return;
         update({
           selectedOids: oids,
           span: undefined,
@@ -146,13 +159,21 @@ export function useCommitGraphSelection({
           anchorIndex,
         });
       },
-      () => undefined,
+      () => finish(request),
     );
   };
 
-  const move = (target: number, mode: CommitGraphSelectionMode = "replace") => {
+  const move = (
+    target: Destination,
+    mode: CommitGraphSelectionMode = "replace",
+  ) => {
     if (total === 0) return;
-    const index = Math.max(0, Math.min(total - 1, target));
+    const index =
+      target === "first"
+        ? 0
+        : target === "last"
+          ? total - 1
+          : Math.max(0, Math.min(total - 1, target));
     const oid = resident.oidAt(index);
     onSelectionIntent?.();
     scrollToIndex(index);
@@ -160,16 +181,65 @@ export function useCommitGraphSelection({
       select(oid, index, mode);
       return;
     }
-    const request = ++intent.current;
+    const request = begin({
+      type: "move",
+      target: typeof target === "number" ? index : target,
+      mode,
+    });
     void oidsBetween(index, index).then(
       (oids) => {
         const found = oids?.[0];
-        if (found !== undefined && request === intent.current)
-          select(found, index, mode);
+        if (finish(request) && found !== undefined) select(found, index, mode);
       },
-      () => undefined,
+      () => finish(request),
     );
   };
+
+  const openMenu = (menu: SelectionMenu) => {
+    const index = resident.indexOf(menu.oid);
+    if (index !== undefined) menu.open(selectedCommits(current.current), index);
+  };
+
+  const selectEverything = (menu?: SelectionMenu) => {
+    const request = begin({ type: "all", menu });
+    void selectAll(total, oidsBetween).then(
+      (all) => {
+        const finished = pending.current;
+        if (!finish(request) || all === undefined) return;
+        update({ ...current.current, ...all });
+        if (finished?.type === "all" && finished.menu !== undefined)
+          openMenu(finished.menu);
+      },
+      () => finish(request),
+    );
+  };
+
+  const reconcileSelection = useEffectEvent(() => {
+    const request = ++intent.current;
+    const previous = current.current;
+    void reconcile(history, scope, previous, total, oidsBetween).then(
+      (next) => {
+        const interrupted = pending.current;
+        if (!finish(request) || next === undefined) return;
+        update(next);
+        if (total === 0 || interrupted === undefined) return;
+        if (interrupted.type === "all") selectEverything(interrupted.menu);
+        else if (interrupted.type === "move")
+          move(
+            typeof interrupted.target === "number"
+              ? interrupted.target + next.activeIndex - previous.activeIndex
+              : interrupted.target,
+            interrupted.mode,
+          );
+        else if (next.activeOid === interrupted.oid)
+          select(interrupted.oid, next.activeIndex, "range");
+      },
+      () => finish(request),
+    );
+  });
+  useEffect(() => {
+    if (version !== undefined) reconcileSelection();
+  }, [version]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing) return;
@@ -204,9 +274,9 @@ export function useCommitGraphSelection({
             : event.key === "PageUp"
               ? activeIndex - pageSize
               : event.key === "Home"
-                ? 0
+                ? "first"
                 : event.key === "End"
-                  ? total - 1
+                  ? "last"
                   : undefined;
     if (destination !== undefined) {
       event.preventDefault();
@@ -225,28 +295,13 @@ export function useCommitGraphSelection({
     } else if (event.key === "Escape") {
       event.preventDefault();
       onSelectionIntent?.();
-      intent.current += 1;
+      begin();
       update({ ...current.current, selectedOids: [], span: undefined });
     } else if (modifier && event.key.toLowerCase() === "a") {
       event.preventDefault();
       if (total === 0) return;
       onSelectionIntent?.();
-      const request = ++intent.current;
-      selectingAll.current = { request };
-      void selectAll(total, oidsBetween).then(
-        (all) => {
-          if (request !== intent.current) return;
-          const menu = selectingAll.current?.openMenu;
-          selectingAll.current = null;
-          if (all === undefined) return;
-          const next = { ...current.current, ...all };
-          update(next);
-          menu?.(selectedCommits(next));
-        },
-        () => {
-          if (request === intent.current) selectingAll.current = null;
-        },
-      );
+      selectEverything();
     }
   };
 
@@ -273,15 +328,17 @@ export function useCommitGraphSelection({
     move,
     onKeyDown,
     onClick,
-    isSelectingAll: () => selectingAll.current?.request === intent.current,
-    withSelection: (openMenu: (selected: SelectedCommits) => void) => {
-      const pending = selectingAll.current;
-      if (pending?.request === intent.current) pending.openMenu = openMenu;
-      else openMenu(selectedCommits(current.current));
+    isSelectingAll: () => pending.current?.type === "all",
+    withSelection: (menu: SelectionMenu) => {
+      if (pending.current?.type === "all")
+        pending.current = { type: "all", menu };
+      else openMenu(menu);
+    },
+    forgetMenu: () => {
+      if (pending.current?.type === "all") pending.current = { type: "all" };
     },
     cancel: () => {
-      selectingAll.current = null;
-      intent.current += 1;
+      begin();
     },
   };
 }

@@ -46,14 +46,28 @@ export interface StoredTopology {
   readonly missing: readonly (readonly [number, string])[];
 }
 
-export class HistoryStorageUnavailable extends Error {
+export interface HistoryStorageFailure {
+  readonly _tag: "StorageUnavailable";
   readonly quotaExceeded: boolean;
+}
 
-  constructor(cause: unknown) {
-    super("Browser storage is unavailable", { cause });
-    this.quotaExceeded =
-      cause instanceof DOMException && cause.name === "QuotaExceededError";
-  }
+function storageFailure(cause?: unknown): HistoryStorageFailure {
+  return {
+    _tag: "StorageUnavailable",
+    quotaExceeded:
+      cause instanceof DOMException && cause.name === "QuotaExceededError",
+  };
+}
+
+export function isStorageFailure(
+  error: unknown,
+): error is HistoryStorageFailure {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "_tag" in error &&
+    error._tag === "StorageUnavailable"
+  );
 }
 
 let connection: Promise<IDBDatabase> | undefined;
@@ -65,8 +79,7 @@ async function withHistoryDatabase<T>(
   try {
     return await use(database);
   } catch (cause) {
-    if (cause instanceof DOMException)
-      throw new HistoryStorageUnavailable(cause);
+    if (cause instanceof DOMException) throw storageFailure(cause);
     throw cause;
   }
 }
@@ -74,18 +87,14 @@ async function withHistoryDatabase<T>(
 function requestResult<T>(request: IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () =>
-      reject(new HistoryStorageUnavailable(request.error));
+    request.onerror = () => reject(storageFailure(request.error));
   });
 }
 
 function transactionCompleted(transaction: IDBTransaction) {
   return new Promise<void>((resolve, reject) => {
     transaction.oncomplete = () => resolve();
-    transaction.onerror = () =>
-      reject(new HistoryStorageUnavailable(transaction.error));
-    transaction.onabort = () =>
-      reject(new HistoryStorageUnavailable(transaction.error));
+    transaction.onabort = () => reject(storageFailure(transaction.error));
   });
 }
 
@@ -315,7 +324,7 @@ function openDatabase(closed: () => void) {
     try {
       request = globalThis.indexedDB.open(databaseName, databaseVersion);
     } catch (cause) {
-      reject(new HistoryStorageUnavailable(cause));
+      reject(storageFailure(cause));
       return;
     }
     request.onupgradeneeded = () => recreateHistoryStores(request.result);
@@ -341,11 +350,11 @@ function openDatabase(closed: () => void) {
         );
         return;
       }
-      reject(new HistoryStorageUnavailable(request.error));
+      reject(storageFailure(request.error));
     };
     request.onblocked = () => {
       blocked = true;
-      reject(new HistoryStorageUnavailable(new Error("IndexedDB is blocked")));
+      reject(storageFailure());
     };
   });
 }

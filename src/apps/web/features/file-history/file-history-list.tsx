@@ -1,9 +1,5 @@
 import { IconGitCommit } from "@tabler/icons-react";
-import {
-  defaultRangeExtractor,
-  type Range,
-  useVirtualizer,
-} from "@tanstack/react-virtual";
+import { type Range, useVirtualizer } from "@tanstack/react-virtual";
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -27,6 +23,7 @@ import {
 } from "#web/components/ui/context-menu.tsx";
 import { LineCounts } from "#web/features/file-diff/file-row-name.tsx";
 import { listKeyIndex } from "#web/lib/list-key-index.ts";
+import { pinnedRange } from "#web/lib/pinned-range.ts";
 
 const rowHeight = 44;
 
@@ -58,12 +55,7 @@ export function HistoryList({
   );
   const activeIndex = entries.indexOf(active);
   const withActive = useCallback(
-    (range: Range) => {
-      const indexes = defaultRangeExtractor(range);
-      return activeIndex < 0 || indexes.includes(activeIndex)
-        ? indexes
-        : [...indexes, activeIndex].sort((left, right) => left - right);
-    },
+    (range: Range) => pinnedRange(range, [activeIndex]),
     [activeIndex],
   );
   const rows = useVirtualizer({

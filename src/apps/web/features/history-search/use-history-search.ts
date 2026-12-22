@@ -335,7 +335,12 @@ export function useHistorySearch(
     stop: () => {
       running.current?.abort();
       running.current = undefined;
-      publish({ ...latest.current, loading: false, progress: undefined });
+      publish({
+        ...latest.current,
+        loading: false,
+        navigating: false,
+        progress: undefined,
+      });
     },
     retry: () => search(),
     loadMore: () => {
@@ -424,5 +429,7 @@ async function restoreResults(
     );
     commits.push(...page.commits);
   }
+  if (commits.length === 0 && page.cursor !== undefined)
+    return readPage(history, text, page.cursor, signal);
   return { ...page, commits };
 }

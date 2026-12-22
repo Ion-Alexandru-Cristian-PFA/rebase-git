@@ -57,6 +57,7 @@ import type {
   RepositoryRefs,
   RepositoryWorktree,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
+import type { RepositoryTagAnnotation } from "#contracts/repository-refs/repository-tags.contract.ts";
 import type { RepositoryStash } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import type {
   WorktreeChanged,
@@ -95,6 +96,20 @@ export function repositoryRefs(
     truncated: { branches: false, remoteBranches: false, tags: false },
     worktrees: [],
     ...refs,
+  };
+}
+
+export function tagAnnotation(
+  annotation: Partial<RepositoryTagAnnotation> = {},
+): RepositoryTagAnnotation {
+  return {
+    name: "v1.0.0",
+    object: commitId,
+    target: commitId,
+    tagger: { name: "Ana Pop", date: "2026-09-25T17:40:00+03:00" },
+    message: "Release 1.0",
+    signed: false,
+    ...annotation,
   };
 }
 

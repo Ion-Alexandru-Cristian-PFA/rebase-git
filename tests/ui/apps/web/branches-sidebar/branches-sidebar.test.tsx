@@ -8,6 +8,8 @@ import {
   RepositoryRefsApi,
   type RepositoryRefTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
+import { RepositoryTagsApi } from "#contracts/repository-refs/repository-tags.contract.ts";
+import { SignatureVerificationApi } from "#contracts/signature-verification/signature-verification.contract.ts";
 import { BranchesSidebarFixture } from "#tests-support/branches-sidebar-fixture.tsx";
 import {
   type FakeRoute,
@@ -25,8 +27,10 @@ import {
   repositoryId,
   repositoryRefs,
   repositoryScope,
+  tagAnnotation,
   topicPath,
   upstream,
+  verifiedSignature,
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import { historyRefKey } from "#web/features/commit-graph/scope/history-scope.ts";
@@ -380,6 +384,136 @@ describe("branches sidebar", () => {
       .toBeVisible();
   });
 
+  it("leaves the keys of a control inside the tree to that control", async () => {
+    const current = refs();
+    const { checkouts, onToggleHistoryRef, screen } = await renderSidebar({
+      refs: { ...current, tags: [{ name: "v1.0.0", object: commitId }] },
+      routes: signedTag(),
+    });
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    await tree.getByRole("treeitem", { name: "Tags (1)" }).click();
+    await tree.getByRole("treeitem", { name: "v1.0.0" }).click();
+    const signature = screen.getByRole("button", {
+      name: "Signature: Verified",
+    });
+    await expect.element(signature).toBeVisible();
+    signature.element().focus();
+
+    await userEvent.keyboard(" ");
+    await expect.element(screen.getByText("Signed by Ana Pop.")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect
+      .element(screen.getByText("Signed by Ana Pop."))
+      .not.toBeInTheDocument();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(screen.getByText("Signed by Ana Pop.")).toBeVisible();
+
+    expect(onToggleHistoryRef).not.toHaveBeenCalled();
+    expect(checkouts).not.toHaveBeenCalled();
+  });
+
+  it("opens the first match of the filter with Enter", async () => {
+    const { checkouts, screen } = await renderSidebar();
+    await screen.getByRole("treeitem", { name: "topic" }).click();
+    const filter = screen.getByRole("textbox", { name: "Filter branches" });
+
+    await filter.fill("e");
+    await userEvent.keyboard("{Enter}");
+
+    await expect
+      .poll(() => checkouts.mock.calls)
+      .toEqual([[{ _tag: "LocalBranch", name: "feature" }]]);
+  });
+
+  it("leaves an Enter that confirms composed text to the input method", async () => {
+    const { checkouts, screen } = await renderSidebar();
+    const filter = screen.getByRole("textbox", { name: "Filter branches" });
+    await filter.fill("feature");
+
+    const handled = !filter.element().dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+
+    expect(handled).toBe(false);
+    expect(checkouts).not.toHaveBeenCalled();
+  });
+
+  it("keeps the scroll position when the active branch disappears while scrolled away", async () => {
+    const current = refs();
+    const remoteBranches = Array.from({ length: 60 }, (_, index) => ({
+      name: `remote-${String(index).padStart(2, "0")}`,
+      remote: "origin",
+    }));
+    const { publish, screen } = await renderSidebar({
+      refs: { ...current, remoteBranches },
+    });
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    await tree.getByRole("treeitem", { name: "origin (60)" }).click();
+    await tree.getByRole("treeitem", { name: "remote-00" }).click();
+    const last = tree.getByRole("treeitem", { name: "remote-59" });
+    await userEvent.wheel(tree, { delta: { y: 4_000 } });
+    await expect.element(last).toBeInViewport();
+
+    publish({ ...current, remoteBranches: remoteBranches.slice(1) });
+
+    const replacement = tree.getByRole("treeitem", { name: "remote-01" });
+    await expect
+      .poll(
+        () =>
+          document.getElementById(activeDescendant(tree.element()))
+            ?.textContent,
+      )
+      .toContain("remote-01");
+    await expect.element(last).toBeInViewport();
+    await expect.element(replacement).not.toBeInViewport();
+
+    (tree.element() as HTMLElement).focus({ preventScroll: true });
+    await userEvent.keyboard("{ArrowDown}");
+    await expect
+      .element(tree.getByRole("treeitem", { name: "remote-02" }))
+      .toBeInViewport();
+  });
+
+  it("keeps the scroll position and the active row when refs refresh while scrolled away", async () => {
+    const current = refs();
+    const remoteBranches = Array.from({ length: 60 }, (_, index) => ({
+      name: `remote-${String(index).padStart(2, "0")}`,
+      remote: "origin",
+    }));
+    const { publish, screen } = await renderSidebar({
+      refs: { ...current, remoteBranches },
+    });
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    await tree.getByRole("treeitem", { name: "origin (60)" }).click();
+    const first = tree.getByRole("treeitem", { name: "remote-00" });
+    await first.click();
+    const last = tree.getByRole("treeitem", { name: "remote-59" });
+    await userEvent.wheel(tree, { delta: { y: 4_000 } });
+    await expect.element(last).toBeInViewport();
+
+    publish({
+      ...current,
+      remoteBranches: [
+        { name: "incoming", remote: "origin" },
+        ...remoteBranches,
+      ],
+    });
+
+    await expect
+      .element(tree.getByRole("treeitem", { name: "origin (61)" }))
+      .toBeVisible();
+    await expect.element(last).toBeInViewport();
+    await expect.element(first).not.toBeInViewport();
+    expect(document.getElementById(activeDescendant(tree.element()))).toBe(
+      first.element(),
+    );
+  });
+
   it("renders idle, loading, fetch error, and retry states", async () => {
     const reads: PromiseWithResolvers<RepositoryRefs>[] = [];
     const requests = fakeRequests(
@@ -483,6 +617,19 @@ describe("branches sidebar", () => {
     expect(checkouts).toHaveBeenCalledTimes(2);
   });
 });
+
+function activeDescendant(tree: Element) {
+  return tree.getAttribute("aria-activedescendant") ?? "";
+}
+
+function signedTag() {
+  return [
+    respond(RepositoryTagsApi.annotation, async ({ name }) =>
+      tagAnnotation({ name, signed: true }),
+    ),
+    respond(SignatureVerificationApi.verify, async () => verifiedSignature()),
+  ];
+}
 
 function pullRequests() {
   const pulled = vi.fn<(branch: string) => void>();

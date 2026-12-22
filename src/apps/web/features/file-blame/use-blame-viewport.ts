@@ -10,8 +10,9 @@ export function useBlameViewport(line: number | undefined, text: string) {
     readonly container: HTMLElement;
     readonly instance: File<number>;
   }>(undefined);
+  const clamp = (target: number) => Math.min(target, lineCount(text));
   const [start] = useState(() =>
-    line === undefined ? undefined : Math.min(line, lineCount(text)),
+    line === undefined ? undefined : clamp(line),
   );
   const pending = useRef(start);
   const [shown, setShown] = useState(() => ({
@@ -54,7 +55,7 @@ export function useBlameViewport(line: number | undefined, text: string) {
     shows: (lineNumber: number) =>
       lineNumber >= shown.start && lineNumber <= shown.end,
     revealLine: (target: number) => {
-      pending.current = target;
+      pending.current = clamp(target);
       reveal();
     },
     rendered: (container: HTMLElement, instance: File<number>) => {

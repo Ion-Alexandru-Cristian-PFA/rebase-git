@@ -3,7 +3,10 @@ import { expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "vitest-browser-react";
 import { DiffDisplayControls } from "#web/features/file-diff/diff-display-controls.tsx";
-import { defaultDiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
+import {
+  defaultDiffPreferences,
+  useDiffPreferences,
+} from "#web/features/file-diff/hooks/use-diff-preferences.ts";
 
 function Controls({ width }: { readonly width: number }) {
   const region = useRef<HTMLElement>(null);
@@ -53,4 +56,31 @@ it("shows the display options inline when the diff has room", async () => {
       screen.getByRole("button", { name: "View options", includeHidden: true }),
     )
     .not.toBeVisible();
+});
+
+it("shares a changed preference with every open panel", async () => {
+  function Panel({ name }: { readonly name: string }) {
+    const [preferences, choose] = useDiffPreferences();
+    return (
+      <button
+        aria-pressed={preferences.split}
+        onClick={() => choose({ ...preferences, split: !preferences.split })}
+        type="button"
+      >
+        {name}
+      </button>
+    );
+  }
+  const screen = await render(
+    <>
+      <Panel name="Details" />
+      <Panel name="Changes" />
+    </>,
+  );
+
+  await screen.getByRole("button", { name: "Details" }).click();
+
+  await expect
+    .element(screen.getByRole("button", { name: "Changes" }))
+    .toHaveAttribute("aria-pressed", "true");
 });

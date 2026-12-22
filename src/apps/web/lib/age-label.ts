@@ -12,7 +12,7 @@ const dayMonthAndYear = new Intl.DateTimeFormat(undefined, {
 });
 
 export function useNow() {
-  return useSyncExternalStore(noChanges, currentMinute, currentMinute);
+  return useSyncExternalStore(everyMinute, currentMinute, currentMinute);
 }
 
 export function ageLabel(seconds: number, now = Date.now()) {
@@ -36,6 +36,7 @@ function currentMinute() {
   return Math.floor(Date.now() / minute) * minute;
 }
 
-function noChanges() {
-  return () => {};
+function everyMinute(changed: () => void) {
+  const timer = setInterval(changed, minute);
+  return () => clearInterval(timer);
 }

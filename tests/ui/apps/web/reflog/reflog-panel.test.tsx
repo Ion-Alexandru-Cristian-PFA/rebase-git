@@ -130,6 +130,14 @@ describe("reflog panel", () => {
         }),
       )
       .toHaveAttribute("aria-selected", "true");
+    await userEvent.wheel(screen.getByRole("tree"), {
+      delta: { y: -4_000 },
+    });
+    await expect
+      .element(screen.getByRole("treeitem", { name: /Entry 380\b/ }))
+      .not.toBeInTheDocument();
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    await expect.element(screen.getByRole("menu")).toBeVisible();
   });
 });
 

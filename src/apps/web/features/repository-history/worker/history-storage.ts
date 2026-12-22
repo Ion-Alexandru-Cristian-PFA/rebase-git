@@ -1,6 +1,6 @@
 import {
   clearRepository,
-  HistoryStorageUnavailable,
+  isStorageFailure,
   readRepositories,
   type StoredRepository,
 } from "#web/features/repository-history/history-database.ts";
@@ -54,7 +54,7 @@ export async function writeWithEviction<T>(
       return await write();
     } catch (error) {
       if (
-        !(error instanceof HistoryStorageUnavailable) ||
+        !isStorageFailure(error) ||
         !error.quotaExceeded ||
         !(await evictOldestCache(isOpen, attempted))
       )
@@ -68,8 +68,7 @@ async function evictOldestCache(isOpen: IsOpen, attempted: Set<string>) {
     .filter(
       (record) =>
         !attempted.has(`${record.environmentId}\0${record.repositoryId}`) &&
-        !isOpen(record.environmentId, record.repositoryId) &&
-        cacheState(record) === "complete",
+        cacheState(record) !== "empty",
     )
     .sort(
       (left, right) =>
@@ -78,6 +77,7 @@ async function evictOldestCache(isOpen: IsOpen, attempted: Set<string>) {
         left.repositoryId.localeCompare(right.repositoryId),
     );
   for (const candidate of candidates) {
+    if (isOpen(candidate.environmentId, candidate.repositoryId)) continue;
     attempted.add(`${candidate.environmentId}\0${candidate.repositoryId}`);
     try {
       await clearRepository(

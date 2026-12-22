@@ -7,7 +7,7 @@ import {
   type Persister,
   type PersistQueryClientOptions,
 } from "@tanstack/react-query-persist-client";
-import { createStore, del, get, set } from "idb-keyval";
+import { createStore, del, entries, get, set } from "idb-keyval";
 import { environmentProtocol } from "#contracts/environment-connection/environment-rpc.contract.ts";
 
 type EnvironmentQueryPersistence = Omit<
@@ -17,7 +17,7 @@ type EnvironmentQueryPersistence = Omit<
 
 const buster = `protocol-${environmentProtocol}`;
 
-const restoreOrFetch = experimental_createQueryPersister({
+const storedQueries = experimental_createQueryPersister({
   storage: indexedStorage<PersistedQuery>(
     "rebase-environment-query",
     "queries",
@@ -26,13 +26,15 @@ const restoreOrFetch = experimental_createQueryPersister({
   deserialize: (query) => query,
   buster,
   maxAge: 7 * 86_400_000,
-}).persisterFn;
+});
 
-export const queryPersister: typeof restoreOrFetch = (
+export const queryPersister: typeof storedQueries.persisterFn = (
   queryFn,
   { signal, ...context },
   query,
-) => restoreOrFetch(queryFn, { ...context, signal }, query);
+) => storedQueries.persisterFn(queryFn, { ...context, signal }, query);
+
+export const removeExpiredQueries = storedQueries.persisterGc;
 
 export function createEnvironmentQueryPersistence(): EnvironmentQueryPersistence {
   const storage = indexedStorage<string>(
@@ -63,6 +65,8 @@ function indexedStorage<Value>(database: string, table: string) {
     setItem: (key: string, value: Value) =>
       quietly(() => set(key, value, store)),
     removeItem: (key: string) => quietly(() => del(key, store)),
+    entries: async () =>
+      (await quietly(() => entries<string, Value>(store))) ?? [],
   };
 }
 

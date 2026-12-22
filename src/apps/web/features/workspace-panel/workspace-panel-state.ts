@@ -187,10 +187,7 @@ export function reduceWorkspacePanel(
         );
       const tab = instanceTab(action.kind, action.input);
       if (tab === undefined) return state;
-      return openTab(
-        state.tabs.includes(tab) ? state : setInput(state, tab, action.input),
-        tab,
-      );
+      return openTab(setInput(state, tab, action.input), tab);
     }
     case "replace": {
       const previous = instanceTab(action.kind, action.previous);

@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import type {
   RepositoryCommit,
   RepositoryHistoryRefTarget,
@@ -186,6 +186,79 @@ describe("history replica in browser storage", () => {
     expect(await f.oids(["c1"])).toEqual(["c1"]);
   });
 
+  it("loads the stored history again on the next synchronization after a failed load", async () => {
+    const first = fixture();
+    await first.synchronize(tips(["c1"]), [historyCommit("c1", [], 1)]);
+    await first.replica.close();
+    failNextTransaction();
+
+    const reopened = fixture(first.environmentId);
+    await expect
+      .poll(() => reopened.snapshot())
+      .toMatchObject({
+        status: "error",
+        failure: { _tag: "StorageUnavailable" },
+      });
+    await reopened.synchronize(tips(["c1"]), []);
+
+    expect(reopened.requests.at(-1)?.knownTips).toEqual(["c1"]);
+    expect(await reopened.oids(["c1"])).toEqual(["c1"]);
+    expect(reopened.snapshot().failure).toBeUndefined();
+  });
+
+  it("makes room for its own record when every write finds the disk full", async () => {
+    const closed = Array.from({ length: 4 }, (): string => crypto.randomUUID());
+    for (const environmentId of closed) {
+      const other = fixture(environmentId);
+      await other.synchronize(tips(["c1"]), [historyCommit("c1", [], 1)]);
+      await other.replica.close();
+    }
+    failRepositoryWrites((write) => write % 2 === 0);
+
+    const f = fixture(
+      crypto.randomUUID(),
+      (environmentId) => !closed.includes(environmentId),
+    );
+    await f.synchronize(tips(["c1"]), [historyCommit("c1", [], 1)]);
+
+    expect(f.snapshots.filter(({ failure }) => failure !== undefined)).toEqual(
+      [],
+    );
+    expect(await f.oids(["c1"])).toEqual(["c1"]);
+  });
+
+  it("starts over after its history was dropped to make room while it was closing", async () => {
+    const environmentId = crypto.randomUUID();
+    const f = fixture(environmentId, (other) => other !== environmentId);
+    await f.synchronize(tips(["c1"]), [historyCommit("c1", [], 1)]);
+    const closing = Promise.withResolvers<void>();
+    failRepositoryWrites((write) => {
+      if (write === 0) closing.resolve(f.replica.close());
+      return write === 0;
+    });
+
+    f.replica.synchronize({ socket: f.socket, repositoryId });
+    await closing.promise;
+    const reopened = fixture(environmentId);
+    await reopened.synchronize(tips(["c1"]), [historyCommit("c1", [], 1)]);
+
+    expect(reopened.requests.at(-1)?.knownTips).toEqual([]);
+    expect(await reopened.oids(["c1"])).toEqual(["c1"]);
+  });
+
+  it("keeps synchronizing after a rebuild that could not clear the stored history", async () => {
+    const f = fixture();
+    await f.synchronize(tips(["c1"]), [historyCommit("c1", [], 1)]);
+    failNextTransaction();
+
+    await expect(f.replica.rebuild()).rejects.toMatchObject({
+      _tag: "StorageUnavailable",
+    });
+    await f.synchronize(tips(["c2"]), [historyCommit("c2", ["c1"], 2)]);
+
+    expect(await f.oids(["c2"])).toEqual(["c2", "c1"]);
+  });
+
   it("ignores a synchronization requested while the cache is being cleared", async () => {
     const f = fixture();
     await f.synchronize(tips(["c1"]), [historyCommit("c1", [], 1)]);
@@ -217,7 +290,10 @@ describe("history replica in browser storage", () => {
   });
 });
 
-function fixture(environmentId: string = crypto.randomUUID()) {
+function fixture(
+  environmentId: string = crypto.randomUUID(),
+  isOpen: (environmentId: string) => boolean = () => true,
+) {
   const snapshots: HistorySnapshot[] = [];
   const requests: SynchronizeRepositoryHistory[] = [];
   let updates: readonly RepositoryHistoryUpdate[] = [];
@@ -239,7 +315,7 @@ function fixture(environmentId: string = crypto.randomUUID()) {
     environmentId,
     repositoryId,
     (snapshot) => snapshots.push(snapshot),
-    () => true,
+    isOpen,
   );
   onTestFinished(() => replica.close());
   const snapshot = () => snapshots.at(-1) ?? replica.snapshot();
@@ -278,6 +354,28 @@ function fixture(environmentId: string = crypto.randomUUID()) {
       return rows.rows.map(({ commit }) => commit.oid);
     },
   };
+}
+
+function failNextTransaction() {
+  const transaction = vi
+    .spyOn(IDBDatabase.prototype, "transaction")
+    .mockImplementationOnce(() => {
+      throw new DOMException("Storage failed", "UnknownError");
+    });
+  onTestFinished(() => transaction.mockRestore());
+}
+
+function failRepositoryWrites(full: (write: number) => boolean) {
+  const put = IDBObjectStore.prototype.put;
+  let writes = 0;
+  const failing = vi
+    .spyOn(IDBObjectStore.prototype, "put")
+    .mockImplementation(function (this: IDBObjectStore, value, key) {
+      if (this.name === "repositories" && full(writes++))
+        throw new DOMException("Storage is full", "QuotaExceededError");
+      return put.call(this, value, key);
+    });
+  onTestFinished(() => failing.mockRestore());
 }
 
 function tips(
