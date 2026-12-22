@@ -11,7 +11,7 @@ import {
   isGitFailed,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
-import { requireOriginalPathsFree } from "#server/features/repository-changes/git/blocking-files.ts";
+import { requireEditsSaved } from "#server/features/repository-changes/git/blocking-files.ts";
 import {
   applyPatchFile,
   withPatch,
@@ -57,7 +57,7 @@ export async function saveStash(
   if (head === null) throw stashRejected("Unborn");
   const files = selectedFiles(snapshot[command.section], command.paths);
   if (command.section === "staged")
-    await requireOriginalPathsFree(git, directory, snapshot, command.paths);
+    await requireEditsSaved(git, directory, snapshot.staged, command.paths);
   else if (files.every((file) => file.status !== "D"))
     await requireDiscardable(directory, command.paths);
   const target =

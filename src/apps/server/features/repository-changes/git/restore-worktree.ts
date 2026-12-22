@@ -1,14 +1,13 @@
 import {
   chmod,
   mkdir,
-  readdir,
   readlink,
   rename,
   rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { dirname, join, sep } from "node:path";
+import { dirname, join } from "node:path";
 import { changesFailed } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   fullListing,
@@ -17,6 +16,7 @@ import {
   worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
 import {
+  folderEntries,
   parentFolders,
   requireNothingInTheWay,
 } from "#server/features/repository-changes/git/blocking-files.ts";
@@ -107,12 +107,8 @@ async function becomesEmpty(
   emptied: ReadonlySet<string>,
 ) {
   if (!emptied.has(path)) return false;
-  const children = await changeIo(() =>
-    readdir(join(directory, path), { recursive: true }),
-  );
-  return children.every((child) =>
-    emptied.has(`${path}/${child.replaceAll(sep, "/")}`),
-  );
+  const children = await changeIo(() => folderEntries(directory, path));
+  return children.every((child) => emptied.has(child.path));
 }
 
 async function readRestoredBlobs(

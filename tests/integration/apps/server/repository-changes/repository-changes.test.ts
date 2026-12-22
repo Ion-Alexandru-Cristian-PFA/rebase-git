@@ -481,6 +481,18 @@ describe("working changes through Git", () => {
       before.replace("line 23\n", "UNSTAGED\n"),
     );
   });
+  it("refuses to discard a staged edit of a file whose later edits Git hides", async () => {
+    const f = await fixture();
+    const file = join(f.directory, "file.txt");
+    await writeFile(file, "staged\n");
+    await f.git("add", "file.txt");
+    await f.git("update-index", "--assume-unchanged", "file.txt");
+    await writeFile(file, "only copy\n");
+    await expect(f.mutate("discard", "staged")).rejects.toMatchObject({
+      reason: "Conflict",
+    });
+    expect(await readFile(file, "utf8")).toBe("only copy\n");
+  });
   it("undoes staged, unstaged and untracked discards", async () => {
     const f = await fixture();
     const file = join(f.directory, "file.txt");
@@ -1203,6 +1215,21 @@ describe("renamed files through Git", () => {
       expect(await readFile(original, "utf8")).toBe("new file\n");
       expect(await readFile(join(f.directory, "moved.txt"), "utf8")).toBe(
         edited,
+      );
+    },
+  );
+  it.skipIf(caseInsensitive)(
+    "refuses to discard a case-only rename over another file that Git hides",
+    async () => {
+      const f = await fixture();
+      await f.git("mv", "file.txt", "File.txt");
+      await f.git("config", "core.ignorecase", "true");
+      await writeFile(join(f.directory, "file.txt"), "only copy\n");
+      await expect(f.mutate("discard", "staged")).rejects.toMatchObject({
+        reason: "Conflict",
+      });
+      expect(await readFile(join(f.directory, "file.txt"), "utf8")).toBe(
+        "only copy\n",
       );
     },
   );

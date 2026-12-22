@@ -10,6 +10,7 @@ import {
   type GitCommandRunner,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
+import { hiddenFiles } from "#server/features/repository-changes/git/blocking-files.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
   argumentGroups,
@@ -113,43 +114,43 @@ async function requireOverwriteConfirmed(
     ...paths,
     ...(await changeIo(() => blockingAncestors(directory, paths))),
   ];
-  const read = async (args: readonly string[]) => {
-    const outputs: string[] = [];
-    for (const chunk of argumentGroups(checked))
-      outputs.push(
-        await runRepositoryGit(
-          git,
-          directory,
-          [...args, "--", ...chunk.map((path) => `:(literal,icase)${path}`)],
-          {
-            literalPathspecs: false,
-            globalArguments: ["--no-optional-locks"],
-            maxOutputBytes: 16 * 1_048_576,
-          },
-        ),
-      );
-    return outputs.flatMap((output) => output.split("\0"));
-  };
-  const [statuses, entries] = await Promise.all([
-    read([
-      "status",
-      "--porcelain=v1",
-      "-z",
-      "--untracked-files=all",
-      "--ignored=matching",
-      "--no-renames",
-    ]),
-    read(["ls-files", "-v", "-z"]),
-  ]);
-  const hidden = entries
-    .filter((entry) => entry.length > 2 && hidesEdits(entry))
-    .map((entry) => entry.slice(2));
+  const statuses: string[][] = [];
+  const marked: string[][] = [];
+  for (const chunk of argumentGroups(checked)) {
+    const pathspecs = chunk.map((path) => `:(literal,icase)${path}`);
+    const [status, hiddenPaths] = await Promise.all([
+      runRepositoryGit(
+        git,
+        directory,
+        [
+          "status",
+          "--porcelain=v1",
+          "-z",
+          "--untracked-files=all",
+          "--ignored=matching",
+          "--no-renames",
+          "--",
+          ...pathspecs,
+        ],
+        {
+          literalPathspecs: false,
+          globalArguments: ["--no-optional-locks"],
+          maxOutputBytes: 16 * 1_048_576,
+        },
+      ),
+      hiddenFiles(git, directory, pathspecs),
+    ]);
+    statuses.push(status.split("\0"));
+    marked.push(hiddenPaths);
+  }
+  const hidden = marked.flat();
   const existing = await changeIo(() =>
     Promise.all(hidden.map((path) => exists(join(directory, path)))),
   );
   const edited = [
     ...new Set([
       ...statuses
+        .flat()
         .filter((record) => record.length > 3 && hasLocalEdits(record))
         .map((record) => record.slice(3)),
       ...hidden.filter((_, index) => existing[index]),
@@ -175,11 +176,6 @@ function hasLocalEdits(record: string) {
     state === "DD" ||
     (state[1] !== " " && state[1] !== "D")
   );
-}
-
-function hidesEdits(entry: string) {
-  const tag = entry[0] ?? "";
-  return tag === "S" || tag !== tag.toUpperCase();
 }
 
 async function blockingAncestors(directory: string, paths: readonly string[]) {

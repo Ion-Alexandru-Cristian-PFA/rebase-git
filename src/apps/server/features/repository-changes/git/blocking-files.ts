@@ -3,7 +3,6 @@ import { join, relative, sep } from "node:path";
 import {
   type ChangedFile,
   changesFailed,
-  type RepositoryChanges,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   fullListing,
@@ -12,10 +11,7 @@ import {
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
-import {
-  argumentGroups,
-  mapConcurrently,
-} from "#server/features/repository-changes/git/change-files.ts";
+import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
 import { worktreeEntry } from "#server/repository/comparison/fingerprint.ts";
 
 export async function requireNothingInTheWay(
@@ -61,43 +57,75 @@ export async function requireNothingInTheWay(
     );
 }
 
-export async function requireOriginalPathsFree(
+export async function requireEditsSaved(
   git: GitCommandRunner,
   directory: string,
-  { staged, unstaged }: RepositoryChanges,
+  staged: readonly ChangedFile[],
   selection: readonly string[],
 ) {
   const selected = new Set(selection);
-  const originals = staged
-    .filter(({ path }) => selected.has(path))
-    .flatMap(({ path, previousPath, status }) =>
+  const files = staged.filter(({ path }) => selected.has(path));
+  const originals = await onDisk(
+    directory,
+    files.flatMap(({ path, previousPath, status }) =>
       status === "D" ? [path] : previousPath === null ? [] : [previousPath],
-    );
-  const taken = new Set(unstaged.map((file) => file.path));
-  const folders = new Set(originals.map((path) => `${path}/`));
-  let occupied = originals.find((path) => taken.has(path));
-  const present = await mapConcurrently(originals, (path) =>
-    lstat(join(directory, path)).then(
-      () => [path],
-      () => [],
     ),
   );
-  for (const paths of argumentGroups(present.flat())) {
-    const untracked = await runRepositoryGit(
-      git,
-      directory,
-      ["ls-files", "--others", "-z", "--", ...paths],
-      fullListing,
+  if (originals.length > 0) {
+    const identity = (path: string) =>
+      lstat(join(directory, path), { bigint: true }).then(
+        ({ dev, ino }) => `${dev}:${ino}`,
+        () => path,
+      );
+    const kept = new Set(
+      await mapConcurrently(
+        files.flatMap(({ path, status }) => (status === "D" ? [] : [path])),
+        identity,
+      ),
     );
-    occupied ??= untracked
-      .split("\0")
-      .find((path) => path !== "" && !folders.has(path));
+    for (const path of originals)
+      if (!kept.has(await identity(path)))
+        throw changesFailed(
+          "Conflict",
+          `${path} would be overwritten. Move it first.`,
+        );
   }
-  if (occupied !== undefined)
+  const [hidden] = await onDisk(
+    directory,
+    (await hiddenFiles(git, directory)).filter((path) => selected.has(path)),
+  );
+  if (hidden !== undefined)
     throw changesFailed(
       "Conflict",
-      `${occupied} would be overwritten. Move it first.`,
+      `${hidden} is marked assume-unchanged or skip-worktree, so Git hides its later edits. Remove the mark first.`,
     );
+}
+
+async function onDisk(directory: string, paths: readonly string[]) {
+  const found = await changeIo(() =>
+    mapConcurrently(paths, async (path) => {
+      const entry = await worktreeEntry(directory, path);
+      return entry?.path === path && !entry.info.isDirectory() ? [path] : [];
+    }),
+  );
+  return found.flat();
+}
+
+export async function hiddenFiles(
+  git: GitCommandRunner,
+  directory: string,
+  pathspecs: readonly string[] = [],
+) {
+  const entries = await runRepositoryGit(
+    git,
+    directory,
+    ["ls-files", "-v", "-z", "--", ...pathspecs],
+    { ...fullListing, literalPathspecs: false },
+  );
+  return entries
+    .split("\0")
+    .filter((entry) => /^[Sa-z] /.test(entry))
+    .map((entry) => entry.slice(2));
 }
 
 export function requireWholeReplacements(
@@ -137,16 +165,20 @@ export async function blockingPaths(
   if (!entry) return [];
   if (!entry.info.isDirectory()) return [entry.path];
   if (mode === "160000") return [];
+  const entries = await folderEntries(directory, path);
+  return entries.filter((entry) => !entry.folder).map((entry) => entry.path);
+}
+
+export async function folderEntries(directory: string, path: string) {
   const entries = await readdir(join(directory, path), {
     recursive: true,
     withFileTypes: true,
   });
-  return entries
-    .filter((child) => !child.isDirectory())
-    .map((child) =>
-      relative(directory, join(child.parentPath, child.name)).replaceAll(
-        sep,
-        "/",
-      ),
-    );
+  return entries.map((child) => ({
+    path: relative(directory, join(child.parentPath, child.name)).replaceAll(
+      sep,
+      "/",
+    ),
+    folder: child.isDirectory(),
+  }));
 }

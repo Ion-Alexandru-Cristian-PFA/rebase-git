@@ -13,8 +13,8 @@ import {
 } from "#server/adapters/local-git/git-commands.ts";
 import {
   parentFolders,
+  requireEditsSaved,
   requireNothingInTheWay,
-  requireOriginalPathsFree,
   requireWholeReplacements,
 } from "#server/features/repository-changes/git/blocking-files.ts";
 import {
@@ -254,7 +254,7 @@ async function discardFiles(
     );
     return;
   }
-  await requireOriginalPathsFree(git, directory, snapshot, paths);
+  await requireEditsSaved(git, directory, snapshot.staged, paths);
   const edited = paths.filter((path) => unstaged.has(path));
   await withPatch(
     git,
