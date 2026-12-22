@@ -1,10 +1,15 @@
-import { Menu } from "@base-ui/react/menu";
 import { useRef } from "react";
 import type {
   OperationAction,
   RepositoryOperation,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "#web/components/ui/dropdown-menu.tsx";
 
 export function OperationActionsMenu({
   operation,
@@ -23,44 +28,41 @@ export function OperationActionsMenu({
   );
   if (actions.length === 0) return null;
   return (
-    <Menu.Root
+    <DropdownMenu
       onOpenChange={(open) => {
         if (open) chosen.current = false;
       }}
     >
-      <Menu.Trigger
+      <DropdownMenuTrigger
         render={<Button size="xs" variant="ghost" />}
         disabled={disabled}
       >
         Actions
-      </Menu.Trigger>
-      <Menu.Portal>
-        <Menu.Positioner align="end" sideOffset={4} className="z-110">
-          <Menu.Popup
-            finalFocus={() => !chosen.current}
-            className="w-44 elevation-menu p-1 outline-none"
+      </DropdownMenuTrigger>
+      <DropdownMenuContent finalFocus={() => !chosen.current} className="w-44">
+        {actions.map(({ action, enabled, reason }) => (
+          <DropdownMenuItem
+            key={action}
+            disabled={!enabled}
+            aria-description={reason ?? undefined}
+            onClick={() => {
+              chosen.current = true;
+              choose(action);
+            }}
+            className={
+              action === "abort"
+                ? "text-destructive data-highlighted:text-destructive"
+                : ""
+            }
           >
-            {actions.map(({ action, enabled, reason }) => (
-              <Menu.Item
-                key={action}
-                disabled={!enabled}
-                aria-description={reason ?? undefined}
-                onClick={() => {
-                  chosen.current = true;
-                  choose(action);
-                }}
-                className={`rounded-control px-2 py-2 text-body outline-none data-highlighted:bg-accent data-disabled:opacity-40 ${action === "abort" ? "text-destructive" : ""}`}
-              >
-                {action === "skip"
-                  ? operation.kind === "am"
-                    ? "Skip patch…"
-                    : "Skip commit…"
-                  : "Abort…"}
-              </Menu.Item>
-            ))}
-          </Menu.Popup>
-        </Menu.Positioner>
-      </Menu.Portal>
-    </Menu.Root>
+            {action === "skip"
+              ? operation.kind === "am"
+                ? "Skip patch…"
+                : "Skip commit…"
+              : "Abort…"}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

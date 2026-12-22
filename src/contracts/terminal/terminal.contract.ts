@@ -63,11 +63,13 @@ export const TerminalOutput = z.discriminatedUnion("_tag", [
     _tag: z.literal("Output"),
     data: z.string(),
     end: z.int().nonnegative(),
+    replayed: z.boolean(),
   }),
   z.object({
     _tag: z.literal("Reset"),
     data: z.string(),
     end: z.int().nonnegative(),
+    replayed: z.boolean(),
   }),
   z.object({ _tag: z.literal("Exited") }),
 ]);

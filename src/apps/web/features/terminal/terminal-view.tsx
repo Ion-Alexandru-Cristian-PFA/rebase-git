@@ -2,12 +2,14 @@ import "@xterm/xterm/css/xterm.css";
 import "#web/features/terminal/terminal.css";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   type TerminalSize,
   TerminalsApi,
   terminalWriteLimit,
 } from "#contracts/terminal/terminal.contract.ts";
+import { writeClipboardText } from "#web/features/clipboard/write-clipboard-text.ts";
+import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { isTerminalShortcut } from "#web/features/terminal/terminal-panel.tsx";
 import { onThemeChange } from "#web/features/theme/theme.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
@@ -55,6 +57,16 @@ function zoom(event: KeyboardEvent) {
   return true;
 }
 
+function isCopyShortcut(event: KeyboardEvent) {
+  return (
+    event.key.toLowerCase() === "c" &&
+    event.ctrlKey &&
+    event.shiftKey &&
+    !event.altKey &&
+    !event.metaKey
+  );
+}
+
 function terminalColors(element: HTMLElement) {
   const style = getComputedStyle(element);
   const color = (name: string) => style.getPropertyValue(name).trim();
@@ -73,17 +85,28 @@ function applyFontSize(xterm: Terminal, fontSize: number) {
 export function TerminalView({
   id,
   visible,
-  focus,
+  focusing,
+  onFocused,
 }: {
   readonly id: string;
   readonly visible: boolean;
-  readonly focus: number;
+  readonly focusing: boolean;
+  readonly onFocused: () => void;
 }) {
   const { requests, subscribe, connected } = useEnvironment();
   const host = useRef<HTMLDivElement>(null);
   const offset = useRef(0);
+  const replaying = useRef(0);
   const [surface, setSurface] = useState<Surface>();
   const fontSize = useStore(fontSizeStore);
+  const errorToast = useErrorToast();
+  const copySelection = useEffectEvent((event: KeyboardEvent, text: string) => {
+    if (!isCopyShortcut(event)) return false;
+    event.preventDefault();
+    if (event.type === "keydown" && text !== "")
+      void writeClipboardText(text).catch(() => errorToast.show("copy"));
+    return true;
+  });
 
   useEffect(() => {
     const element = host.current;
@@ -102,7 +125,10 @@ export function TerminalView({
     const fit = new FitAddon();
     xterm.loadAddon(fit);
     xterm.attachCustomKeyEventHandler(
-      (event) => !isTerminalShortcut(event) && !zoom(event),
+      (event) =>
+        !isTerminalShortcut(event) &&
+        !copySelection(event, xterm.getSelection()) &&
+        !zoom(event),
     );
     xterm.open(element);
     setSurface({ xterm, fit });
@@ -117,7 +143,9 @@ export function TerminalView({
     const write = sendInOrder((data) =>
       requests(TerminalsApi.write, { id, data }),
     );
-    const input = surface.xterm.onData(write);
+    const input = surface.xterm.onData((data) => {
+      if (replaying.current === 0) write(data);
+    });
     return () => input.dispose();
   }, [surface, requests, id]);
 
@@ -130,7 +158,12 @@ export function TerminalView({
       (output) => {
         if (output._tag === "Exited") return;
         if (output._tag === "Reset") surface.xterm.reset();
-        surface.xterm.write(output.data);
+        if (output.replayed) {
+          replaying.current += 1;
+          surface.xterm.write(output.data, () => {
+            replaying.current -= 1;
+          });
+        } else surface.xterm.write(output.data);
         offset.current = output.end;
       },
       controller.signal,
@@ -159,8 +192,10 @@ export function TerminalView({
   }, [surface, visible, fontSize, requests, id]);
 
   useEffect(() => {
-    if (surface !== undefined && visible && focus > 0) surface.xterm.focus();
-  }, [surface, visible, focus]);
+    if (surface === undefined || !visible || !focusing) return;
+    surface.xterm.focus();
+    onFocused();
+  }, [surface, visible, focusing, onFocused]);
 
   return <div ref={host} className="h-full w-full" />;
 }

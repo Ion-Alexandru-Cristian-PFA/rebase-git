@@ -1,6 +1,6 @@
 import type { Hunk, SelectedLineRange } from "@pierre/diffs";
 import { IconCheck, IconChevronDown, IconChevronUp } from "@tabler/icons-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { IgnoreRule } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import {
@@ -31,6 +31,12 @@ type DiffView = Pick<
   | "ignore"
 >;
 
+export interface HunkChoice {
+  readonly revision: string;
+  readonly index: number;
+  readonly written?: boolean;
+}
+
 export default function ChangeDiffViewer({
   view,
   writable,
@@ -43,8 +49,8 @@ export default function ChangeDiffViewer({
   readonly ignoreRule: IgnoreRule | null;
   readonly writable: boolean;
   readonly act: ChangeAction;
-  readonly hunk: number | null;
-  readonly onHunk: (index: number | null) => void;
+  readonly hunk: HunkChoice | null;
+  readonly onHunk: (hunk: HunkChoice | null, instead?: HunkChoice) => void;
 }) {
   const { changes, selection, loading } = view;
   const diff = view.diff.value ?? null;
@@ -67,20 +73,21 @@ export default function ChangeDiffViewer({
       }) ?? [],
     [lineActions, metadata],
   );
+  const revision = diff?.revision;
   const current =
-    hunk !== null && hunks.length > 0 ? Math.min(hunk, hunks.length - 1) : null;
-  const currentRange =
-    current === null ? null : (hunks[current]?.range ?? null);
-  const [chosen, setChosen] = useState(() => ({
-    revision: diff?.revision,
-    range: currentRange,
-  }));
-  if (chosen.revision !== diff?.revision)
-    setChosen({ revision: diff?.revision, range: currentRange });
+    hunk !== null && hunk.revision === revision && hunks.length > 0
+      ? Math.min(hunk.index, hunks.length - 1)
+      : null;
+  const [chosen, setChosen] = useState<{
+    readonly revision: string | undefined;
+    readonly range: SelectedLineRange | null;
+  }>();
   const selected =
-    chosen.revision === diff?.revision ? chosen.range : currentRange;
-  const setSelected = (range: SelectedLineRange | null) =>
-    setChosen({ revision: diff?.revision, range });
+    current !== null
+      ? (hunks[current]?.range ?? null)
+      : chosen?.revision === revision
+        ? (chosen?.range ?? null)
+        : null;
   const revealRange = useRef<RevealRange>(undefined);
   const revealedRevision = useRef<string>(undefined);
   const region = useRef<HTMLElement>(null);
@@ -89,14 +96,19 @@ export default function ChangeDiffViewer({
     pendingReveal.current = revealRange.current?.(range) ? null : range;
   };
   const selectHunk = (index: number) => {
-    const range = hunks[index]?.range;
-    if (range === undefined) return;
-    setSelected(range);
-    onHunk(index);
-    reveal(range);
+    const next = hunks[index];
+    if (next === undefined || revision === undefined) return;
+    setChosen(undefined);
+    onHunk({ revision, index });
+    reveal(next.range);
   };
+  const revealNext = useEffectEvent(reveal);
+  const next = hunk?.written ? selected : null;
+  useEffect(() => {
+    if (next !== null) revealNext(next);
+  }, [next]);
   const selectLines = (range: SelectedLineRange | null) => {
-    setSelected(range);
+    setChosen({ revision, range });
     onHunk(null);
   };
   const lines = useMemo(
@@ -112,17 +124,22 @@ export default function ChangeDiffViewer({
   const label = section === "unstaged" ? "Stage" : "Unstage";
   const disabled = !writable || view.busy || loading;
   const scope = current === null ? "lines" : "hunk";
-  const actOnLines = (
+  const actOnLines = async (
     lineAction: "stage" | "unstage" | "discard",
     ids: readonly string[],
   ) => {
-    if (diff)
-      act(lineAction, section, {
-        _tag: "Lines",
-        path: diff.path,
-        revision: diff.revision,
-        lines: ids,
-      });
+    if (diff === null) return;
+    const written = await act(lineAction, section, {
+      _tag: "Lines",
+      path: diff.path,
+      revision: diff.revision,
+      lines: ids,
+    });
+    if (hunk !== null && current !== null && written?.diff)
+      onHunk(
+        { revision: written.diff.revision, index: current, written: true },
+        hunk,
+      );
   };
   const empty = changes !== undefined && file === undefined;
   return (

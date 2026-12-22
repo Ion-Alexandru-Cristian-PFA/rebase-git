@@ -17,9 +17,12 @@ import {
 import {
   conflictedRebase,
   mainPath,
+  repositoryId,
   repositoryOperation,
   repositoryRefs,
   repositoryScope,
+  resetDiscards,
+  topicPath,
 } from "#tests-support/fixtures.ts";
 import {
   historyCommit as commit,
@@ -27,7 +30,7 @@ import {
   fakeRepositoryHistory,
   historyOid,
 } from "#tests-support/history.ts";
-import { render } from "#tests-support/render.tsx";
+import { render, testChanges } from "#tests-support/render.tsx";
 import {
   ResetConfirmation,
   useResetActions,
@@ -42,12 +45,15 @@ const commits = [
   commit(parent, [base], 1, "Parent"),
   commit(base, [], 2, "Base"),
 ];
-const refs = repositoryRefs({
-  branches: [{ name: "main", target: main, worktreePath: mainPath }],
-  worktrees: [
-    { head: { branch: "main", commit: main }, main: true, path: mainPath },
-  ],
-});
+const history = fakeRepositoryHistory({ commits });
+const refsOn = (branch: string) =>
+  repositoryRefs({
+    branches: [{ name: branch, target: main, worktreePath: mainPath }],
+    worktrees: [
+      { head: { branch, commit: main }, main: true, path: mainPath },
+      { head: { branch: "topic", commit: main }, main: false, path: topicPath },
+    ],
+  });
 
 describe("reset actions", () => {
   it("resets the current branch to a graph commit with the keyboard", async () => {
@@ -83,12 +89,7 @@ describe("reset actions", () => {
 
   it("lists the files a hard reset discards and sends the confirmed fingerprint", async () => {
     const reset = resetFixture();
-    reset.failures.push({
-      _tag: "ResetDiscardsChanges",
-      paths: ["src/config.ts", "src/retry.ts"],
-      count: 2,
-      fingerprint: "f".repeat(64),
-    });
+    reset.failures.push(resetDiscards("src/config.ts", "src/retry.ts"));
     const screen = await renderReset(reset);
     await openReset(screen, /^Base,/);
     await screen.getByRole("menuitem", { name: "Discard changes…" }).click();
@@ -104,6 +105,50 @@ describe("reset actions", () => {
       mode: "hard",
       discard: "f".repeat(64),
     });
+  });
+
+  it("keeps a pending discard with the worktree it was asked for", async () => {
+    const reset = resetFixture();
+    reset.failures.push(resetDiscards("src/config.ts"));
+    const answer = reset.holdAnswer();
+    const screen = await renderReset(reset);
+    const confirmation = screen.getByRole("alertdialog");
+    await openReset(screen, /^Base,/);
+    await screen.getByRole("menuitem", { name: "Discard changes…" }).click();
+    await expect.poll(() => reset.calls).toHaveLength(1);
+
+    await screen.rerender(resetTree(topicPath));
+    answer();
+    await screen.rerender(resetTree(mainPath));
+    await expect.element(confirmation).toBeVisible();
+    await screen.rerender(resetTree(topicPath));
+    await expect.element(confirmation).not.toBeInTheDocument();
+    await screen.rerender(resetTree(mainPath));
+    await screen.getByRole("button", { name: "Discard and reset" }).click();
+
+    await expect.poll(() => reset.calls).toHaveLength(2);
+    expect(reset.calls[1]).toMatchObject({
+      worktreePath: mainPath,
+      mode: "hard",
+    });
+  });
+
+  it("hides a pending discard while another branch is checked out at the same commit", async () => {
+    const reset = resetFixture();
+    reset.failures.push(resetDiscards("src/config.ts"));
+    const screen = await renderReset(reset);
+    const confirmation = screen.getByRole("alertdialog", {
+      name: "Reset main and discard changes?",
+    });
+    await openReset(screen, /^Base,/);
+    await screen.getByRole("menuitem", { name: "Discard changes…" }).click();
+    await expect.element(confirmation).toBeVisible();
+
+    reset.checkOut("release");
+    await expect.element(confirmation).not.toBeInTheDocument();
+    reset.checkOut("main");
+    await expect.element(confirmation).toBeVisible();
+    expect(reset.calls).toHaveLength(1);
   });
 
   it("resets at a rebase edit stop so the stopped commit can be split", async () => {
@@ -150,17 +195,35 @@ describe("reset actions", () => {
 function resetFixture(operation: RepositoryOperation = repositoryOperation()) {
   const calls: ResetToCommit[] = [];
   const failures: ResetFailure[] = [];
+  const { queryClient, publish } = testChanges();
+  let branch = "main";
+  let answered = Promise.resolve();
   const requests = fakeRequests(
     respond(RepositoryOperationsApi.read, async () => operation),
-    respond(RepositoryRefsApi.read, () => refs),
+    respond(RepositoryRefsApi.read, () => refsOn(branch)),
     respond(RepositoryReflogApi.reset, async (command) => {
       calls.push(command);
+      await answered;
       const failure = failures.shift();
       if (failure !== undefined) throw rejected(failure);
       return { head: command.target };
     }),
   );
-  return { requests, calls, failures };
+  return {
+    requests,
+    queryClient,
+    calls,
+    failures,
+    checkOut: (next: string) => {
+      branch = next;
+      publish([repositoryId], "Refs");
+    },
+    holdAnswer: () => {
+      const held = Promise.withResolvers<void>();
+      answered = held.promise;
+      return held.resolve;
+    },
+  };
 }
 
 async function openReset(
@@ -175,14 +238,19 @@ async function openReset(
 }
 
 function renderReset(reset: ReturnType<typeof resetFixture>) {
-  const history = fakeRepositoryHistory({ commits });
-  return render(
-    <RepositoryScopeProvider scope={repositoryScope()}>
+  return render(resetTree(mainPath), {
+    environment: { requests: reset.requests },
+    queryClient: reset.queryClient,
+  });
+}
+
+function resetTree(worktreePath: string) {
+  return (
+    <RepositoryScopeProvider scope={repositoryScope({ worktreePath })}>
       <div style={{ height: 420, width: 900 }}>
         <ResetGraph history={history} />
       </div>
-    </RepositoryScopeProvider>,
-    { environment: { requests: reset.requests } },
+    </RepositoryScopeProvider>
   );
 }
 

@@ -9,6 +9,7 @@ import {
   fakeRequests,
   fakeSubscription,
   respond,
+  unanswered,
 } from "#tests-support/fake-requests.ts";
 import {
   catalogEntry,
@@ -19,6 +20,11 @@ import {
 } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { DiagnosticsSettings } from "#web/features/diagnostics/diagnostics-settings.tsx";
+import type { EnvironmentSubscriptions } from "#web/platform/query/environment-context.tsx";
+
+const catalog = respond(RepositoryCatalogApi.list, async () => ({
+  repositories: [catalogEntry({ name: "linux", color: "amber" })],
+}));
 
 function renderDiagnostics(events: readonly DiagnosticsEvent[]) {
   const stopped: unknown[] = [];
@@ -31,9 +37,7 @@ function renderDiagnostics(events: readonly DiagnosticsEvent[]) {
     environment: {
       subscribe,
       requests: fakeRequests(
-        respond(RepositoryCatalogApi.list, async () => ({
-          repositories: [catalogEntry({ name: "linux", color: "amber" })],
-        })),
+        catalog,
         respond(DiagnosticsApi.stop, async (input) => {
           stopped.push(input);
           return {};
@@ -106,6 +110,58 @@ describe("diagnostics settings", () => {
     await expect
       .element(page.getByRole("status"))
       .toHaveTextContent("The process monitor isn't included in this build.");
+  });
+
+  it("says when a process could not be stopped or a watcher not restarted", async () => {
+    const { subscribe } = fakeSubscription(DiagnosticsApi.watch, [
+      diagnosticsSample({
+        processes: [diagnosticsProcess({ command: "git gc", stoppable: true })],
+        watchers: [{ repositoryId, failure: "ENOSPC" }],
+      }),
+    ]);
+    const fail = async () => {
+      throw unanswered;
+    };
+    await render(<DiagnosticsSettings productVersion="0.0.7" />, {
+      environment: {
+        subscribe,
+        requests: fakeRequests(
+          catalog,
+          respond(DiagnosticsApi.stop, fail),
+          respond(DiagnosticsApi.watchAgain, fail),
+        ),
+      },
+    });
+
+    await page.getByRole("button", { name: "Watch again" }).click();
+    await expect
+      .element(page.getByText("Couldn't watch the repository again"))
+      .toBeVisible();
+    await page.getByRole("button", { name: /^Stop / }).click();
+    await expect
+      .element(page.getByText("Couldn't stop the process"))
+      .toBeVisible();
+  });
+
+  it("says when the live figures stop and starts them again", async () => {
+    const live = fakeSubscription(DiagnosticsApi.watch, [diagnosticsSample()]);
+    const subscribe = vi
+      .fn<EnvironmentSubscriptions>(live.subscribe)
+      .mockRejectedValueOnce(unanswered);
+    await render(<DiagnosticsSettings productVersion="0.0.7" />, {
+      environment: { subscribe, requests: fakeRequests(catalog) },
+    });
+
+    const alert = page.getByRole("alert");
+    await expect
+      .element(alert)
+      .toHaveTextContent("The server stopped responding. Retry");
+    await alert.getByRole("button", { name: "Retry" }).click();
+
+    await expect
+      .element(page.getByRole("button", { name: "Copy report" }))
+      .toBeVisible();
+    await expect.element(alert).not.toBeInTheDocument();
   });
 
   it("lists hidden errors, restarts a stopped watcher and copies a report", async () => {

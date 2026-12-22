@@ -1,11 +1,16 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
+import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import {
   type ReadChangeDiff,
   RepositoryChangesApi,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { WorktreeFilesApi } from "#contracts/worktree-files/worktree-files.contract.ts";
-import { fakeRequests, respond } from "#tests-support/fake-requests.ts";
+import {
+  fakeRequests,
+  rejected,
+  respond,
+} from "#tests-support/fake-requests.ts";
 import {
   changeDiff,
   changedFile,
@@ -38,6 +43,7 @@ const appSource = Array.from(
 
 async function fixture(tabs: readonly string[] = ["files"]) {
   let listing = folders;
+  const removed = new Set<string>();
   const listed = vi.fn((folder: string) => folder);
   const changesRead = vi.fn();
   const read = vi.fn((path: string) => path);
@@ -45,6 +51,10 @@ async function fixture(tabs: readonly string[] = ["files"]) {
   const requests = fakeRequests(
     respond(WorktreeFilesApi.list, ({ folder }) => {
       listed(folder);
+      if (removed.has(folder))
+        throw rejected(
+          repositoryRejected("GitFailed", "The folder could not be read."),
+        );
       return { entries: listing[folder] ?? [], complete: true };
     }),
     respond(WorktreeFilesApi.read, ({ path }) => {
@@ -103,6 +113,7 @@ async function fixture(tabs: readonly string[] = ["files"]) {
     });
   const changed = () => changes.publish([panelScope.repositoryId], "Index");
   const remove = (name: string) => {
+    removed.add(name);
     listing = {
       ...listing,
       "": (listing[""] ?? []).filter((entry) => entry.name !== name),
@@ -150,6 +161,24 @@ describe("worktree files", () => {
     expect(listed).toHaveBeenCalledTimes(folderReads);
   });
 
+  it("reads a collapsed folder again only once it reopens, even around the open file", async () => {
+    const { listed, changed, row } = await fixture();
+    const reads = (folder: string) =>
+      listed.mock.calls.filter(([read]) => read === folder).length;
+    await row("src/").click();
+    await row("src/app.ts").click();
+    await row("src/").click();
+    await expect.element(row("src/app.ts")).not.toBeInTheDocument();
+    const rootReads = reads("");
+
+    changed();
+
+    await expect.poll(() => reads("")).toBeGreaterThan(rootReads);
+    expect(reads("src")).toBe(1);
+    await row("src/").click();
+    await expect.poll(() => reads("src")).toBe(2);
+  });
+
   it("says which rule ignores an open file and opens that rule at its line", async () => {
     const { screen, read, row } = await fixture();
 
@@ -171,9 +200,10 @@ describe("worktree files", () => {
   });
 
   it("drops a deleted folder with its loaded files", async () => {
-    const { row, remove } = await fixture();
+    const { screen, listed, row, remove } = await fixture();
     await row("src/").click();
     await expect.element(row("src/new.ts")).toBeInTheDocument();
+    const reads = listed.mock.calls.length;
 
     remove("src");
 
@@ -181,6 +211,8 @@ describe("worktree files", () => {
     await expect.element(row("src/app.ts")).not.toBeInTheDocument();
     await expect.element(row("src/new.ts")).not.toBeInTheDocument();
     await expect.element(row("README.md")).toBeInTheDocument();
+    await expect.poll(() => listed.mock.calls.length).toBe(reads + 2);
+    await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
   });
 
   it("expands a folder with the keyboard and loads its children", async () => {

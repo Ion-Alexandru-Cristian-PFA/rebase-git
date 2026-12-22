@@ -99,6 +99,22 @@ describe("cloning from the open project screen", () => {
     expect(requested[0]?.path).toBe("/home/alex/code/legacy");
   });
 
+  it("moves the caret inside a pasted URL with the arrow keys", async () => {
+    await renderScreen(
+      respond(RepositoryCatalogApi.clone, () => {
+        throw rejected({
+          _tag: "RepositoryNotCreated",
+          reason: "DestinationNotEmpty",
+        });
+      }),
+    );
+    await userEvent.type(search(), "https://git.example.com/acme/legcy.git");
+    await userEvent.keyboard("{ArrowLeft>6/}a");
+    await expect
+      .element(search())
+      .toHaveValue("https://git.example.com/acme/legacy.git");
+  });
+
   it("hides each GitLab account, names its server and collapses them apart", async () => {
     await renderScreen(respond(
       RepositoryCatalogApi.clone,

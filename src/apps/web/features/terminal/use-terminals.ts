@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { TerminalsApi } from "#contracts/terminal/terminal.contract.ts";
+import {
+  type Terminal,
+  TerminalsApi,
+} from "#contracts/terminal/terminal.contract.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
-import type { RepositoryScope } from "#web/platform/query/repository-scope.tsx";
+import {
+  type RepositoryScope,
+  useWorktreeState,
+} from "#web/platform/query/repository-scope.tsx";
 import { useCommand } from "#web/platform/query/use-command.ts";
 import { useStoredStore } from "#web/platform/store/stored-store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
@@ -38,29 +44,43 @@ export function useTerminals(environmentId: string, scope: RepositoryScope) {
   const list = useEnvironmentQuery(TerminalsApi.list, worktree, {
     changes: "terminals",
   });
-  const opening = useCommand(TerminalsApi.open, { changes: "Terminals" });
+  const start = useCommand(TerminalsApi.open, { changes: "Terminals" });
   const closing = useCommand(TerminalsApi.close, { changes: "Terminals" });
   const errorToast = useErrorToast();
-  const [focus, setFocus] = useState(0);
+  const [opening, setOpening] = useWorktreeState<boolean>();
+  const [focusing, setFocusing] = useState<string>();
   const terminals = list.data?.terminals ?? [];
-  const active =
-    terminals.find(({ id }) => id === state.active) ?? terminals[0];
+  const active = activeTerminal(terminals, state.active);
   const empty = list.isSuccess && terminals.length === 0;
 
   useEffect(() => {
-    if (state.open && empty && !opening.running) update({ open: false });
-  }, [state.open, empty, opening.running, update]);
+    if (state.open && empty && !opening) update({ open: false });
+  }, [state.open, empty, opening, update]);
 
-  const create = async () => {
-    const result = await opening.run({ cols: 80, rows: 24 });
-    if (result._tag !== "Ok") {
+  const show = (id: string) => {
+    update({ open: true, active: id });
+    setFocusing(id);
+  };
+  const open = async () => {
+    const result = await start.run({ cols: 80, rows: 24 });
+    if (result._tag === "Ok") show(result.value.id);
+    else
       errorToast.failure("openTerminal", result, {
         TerminalUnavailable: ({ detail }) => detail,
       });
-      return;
-    }
-    update({ open: true, active: result.value.id });
-    setFocus((count) => count + 1);
+  };
+  const openExisting = async () => {
+    const known = await list.refetch({ cancelRefetch: false });
+    if (known.isError) errorToast.failure("openTerminal", known.error);
+    if (known.data === undefined) return;
+    const shown = activeTerminal(known.data.terminals, state.active);
+    if (shown === undefined) await open();
+    else show(shown.id);
+  };
+  const once = (action: () => Promise<void>) => {
+    if (opening) return;
+    setOpening(true);
+    void action().finally(() => setOpening(false));
   };
 
   return {
@@ -70,25 +90,26 @@ export function useTerminals(environmentId: string, scope: RepositoryScope) {
     open: state.open,
     size: state.size,
     collapsed: state.collapsed,
-    focus,
-    create,
+    opening: opening === true,
+    focusing,
+    focused: () => setFocusing(undefined),
+    create: () => once(open),
     toggle: () => {
       if (state.open) update({ open: false });
-      else if (terminals.length === 0) void create();
-      else {
-        update({ open: true });
-        setFocus((count) => count + 1);
-      }
+      else if (active !== undefined) show(active.id);
+      else once(list.isSuccess ? open : openExisting);
     },
     hide: () => update({ open: false }),
-    select: (id: string) => {
-      update({ active: id });
-      setFocus((count) => count + 1);
-    },
-    close: (id: string) => void closing.run({ id }),
+    select: show,
+    close: async (id: string) =>
+      errorToast.failure("closeTerminal", await closing.run({ id })),
     collapse: (collapsed: boolean) => update({ collapsed }),
     resize: (size: number) => update({ size }),
   };
+}
+
+function activeTerminal(terminals: readonly Terminal[], active: string | null) {
+  return terminals.find(({ id }) => id === active) ?? terminals[0];
 }
 
 function decodePanelState(saved: unknown): TerminalPanelState {

@@ -40,6 +40,27 @@ const after = 'export const status = "new";\n';
 const patch =
   'Index: "src/read-status.ts"\n===================================================================\n--- "src/read-status.ts"\t\n+++ "src/read-status.ts"\t\n@@ -1,1 +1,1 @@\n-export const status = "old";\n+export const status = "new";\n';
 
+const lines = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
+const firstHunk = "@@ -1,5 +1,5 @@\n a\n-b\n+B\n c\n d\n e\n";
+const lastHunk = "@@ -8,5 +8,5 @@\n h\n i\n j\n-k\n+K\n l\n";
+
+function hunksDiff(
+  revision: string,
+  before: string,
+  after: string,
+  ...hunks: readonly string[]
+) {
+  return changeDiff(path, {
+    revision,
+    kind: "text",
+    before,
+    after,
+    beforeBytes: before.length,
+    afterBytes: after.length,
+    patch: `--- a/${path}\n+++ b/${path}\n${hunks.join("")}`,
+  });
+}
+
 async function diffReady() {
   await expect
     .element(page.getByRole("button", { name: `Stage ${path}`, exact: true }))
@@ -166,27 +187,29 @@ async function fixture(
     }),
   );
   const { queryClient, publish } = testChanges();
-  const view = await render(
+  const tree = (worktreePath: string) => (
     <div className="dark text-foreground" style={{ width: 1100, height: 700 }}>
       <WorkingChanges
         target={{
           repositoryId,
-          worktreePath: "/repo",
-          draftKey,
+          worktreePath,
+          draftKey:
+            worktreePath === "/repo" ? draftKey : draftKey + worktreePath,
           active: true,
         }}
         writable
       />
-    </div>,
-    {
-      environment: { requests },
-      queryClient,
-      notifications: { openGitSettings },
-    },
+    </div>
   );
+  const view = await render(tree("/repo"), {
+    environment: { requests },
+    queryClient,
+    notifications: { openGitSettings },
+  });
   if (!rejectDiffs) await diffReady();
   return {
     view,
+    switchWorktree: (worktreePath: string) => view.rerender(tree(worktreePath)),
     queryClient,
     mutations,
     commits,
@@ -224,7 +247,7 @@ async function fixture(
     holdWrites: () => {
       const held = Promise.withResolvers<void>();
       writesHeld = held.promise;
-      return (failure?: RepositoryRejected) => {
+      return (failure?: RepositoryRejected | ChangesFailure) => {
         writesHeld = undefined;
         if (failure) held.reject(rejected(failure));
         else held.resolve();
@@ -239,6 +262,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   localStorage.removeItem("rebase:diff-preferences:v1");
 });
+
+const discardsKey = (draftKey: string) => `rebase:discards:v1:${draftKey}`;
 
 async function stageAll() {
   page.getByRole("button", { name: "Collapse unstaged" }).element().focus();
@@ -746,30 +771,18 @@ describe("working changes", () => {
     });
   });
   it("steps through hunks, discards the selected hunk and selects the next one in the same view after the write", async () => {
-    const lines = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
-    const twoHunks = lines.replace("b\n", "B\n").replace("k\n", "K\n");
     const oneHunk = lines.replace("b\n", "B\n");
-    const firstHunk = "@@ -1,5 +1,5 @@\n a\n-b\n+B\n c\n d\n e\n";
-    const header = `--- a/${path}\n+++ b/${path}\n`;
-    const textDiff = (revision: string, after: string, patch: string) =>
-      changeDiff(path, {
-        revision,
-        kind: "text",
-        before: lines,
-        after,
-        beforeBytes: lines.length,
-        afterBytes: after.length,
-        patch: header + patch,
-      });
     const f = await fixture([], {
       diffs: {
-        [path]: textDiff(
+        [path]: hunksDiff(
           "two-hunks",
-          twoHunks,
-          `${firstHunk}@@ -8,5 +8,5 @@\n h\n i\n j\n-k\n+K\n l\n`,
+          lines,
+          oneHunk.replace("k\n", "K\n"),
+          firstHunk,
+          lastHunk,
         ),
       },
-      afterWrite: textDiff("one-hunk", oneHunk, firstHunk),
+      afterWrite: hunksDiff("one-hunk", lines, oneHunk, firstHunk),
     });
     const next = page.getByRole("button", { name: "Next hunk" });
     await expect.element(page.getByText("–/2", { exact: true })).toBeVisible();
@@ -801,6 +814,68 @@ describe("working changes", () => {
       .element(page.getByRole("button", { name: "Stage hunk", exact: true }))
       .toBeEnabled();
     expect(shown?.isConnected).toBe(true);
+  });
+  it("deselects a hunk when an outside edit changes the file", async () => {
+    const chosen = lines.replace("k\n", "K\n");
+    const f = await fixture([], {
+      diffs: { [path]: hunksDiff("chosen", lines, chosen, lastHunk) },
+    });
+    await page.getByRole("button", { name: "Next hunk" }).click();
+    await expect.element(page.getByText("1/1", { exact: true })).toBeVisible();
+
+    f.editOutside(
+      hunksDiff(
+        "both",
+        lines,
+        chosen.replace("b\n", "B\n"),
+        firstHunk,
+        lastHunk,
+      ),
+    );
+    f.emitChange();
+
+    await expect.element(page.getByText("–/2", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Discard hunk" }))
+      .not.toBeInTheDocument();
+  });
+  it("deselects a hunk that is gone after its write was rejected", async () => {
+    const both = lines.replace("b\n", "B\n").replace("k\n", "K\n");
+    const f = await fixture([], {
+      diffs: { [path]: hunksDiff("both", lines, both, firstHunk, lastHunk) },
+    });
+    await page.getByRole("button", { name: "Next hunk" }).click();
+    f.rejectMutationsAsStale();
+    const stage = page.getByRole("button", { name: "Stage hunk", exact: true });
+    await stage.click();
+    await expect.element(page.getByText("The changes moved on.")).toBeVisible();
+    await expect.element(stage).toBeEnabled();
+
+    f.editOutside(
+      hunksDiff("last", lines, lines.replace("k\n", "K\n"), lastHunk),
+    );
+    f.emitChange();
+
+    await expect.element(page.getByText("–/1", { exact: true })).toBeVisible();
+  });
+  it("clears a selected file once it leaves the list", async () => {
+    const other = "src/write-status.ts";
+    const f = await fixture([other]);
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await button(`Unstaged ${path}`).click();
+    await button(`Unstaged ${other}`).click({ modifiers: ["Control"] });
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+
+    await button("Stage").click();
+    await expect.element(button(`Unstage ${path}`)).toBeInTheDocument();
+    await button(`Unstage ${path}`).click();
+
+    await expect.element(button(`Stage ${path}`)).toBeInTheDocument();
+    await expect
+      .element(button(`Unstaged ${path}`))
+      .toHaveAttribute("aria-pressed", "false");
+    expect(f.mutations).toHaveLength(2);
   });
   it("discards without asking and undoes one discard per Ctrl+Z outside text fields", async () => {
     const f = await fixture();
@@ -860,6 +935,99 @@ describe("working changes", () => {
         discardedChanges("1"),
       ]);
     await expect.element(undo).not.toBeInTheDocument();
+  });
+  it.each(["Conflict", "Unsupported"] as const)(
+    "reaches an older discard when the newest one can no longer be undone: %s",
+    async (reason) => {
+      const f = await fixture();
+      const discard = page.getByRole("button", {
+        name: `Discard unstaged ${path}`,
+        exact: true,
+      });
+      await discard.click();
+      await expect.poll(() => f.mutations.length).toBe(1);
+      await discard.click();
+      const undo = page.getByRole("button", { name: /to undo$/ });
+      await expect.poll(() => f.mutations.length).toBe(2);
+      const release = f.holdWrites();
+      await undo.click();
+      await expect.poll(() => f.undos.length).toBe(1);
+      release(changesFailed(reason, "These files changed."));
+      await expect
+        .element(page.getByText("These files changed."))
+        .toBeVisible();
+
+      await undo.click();
+      await undo.click();
+      await expect
+        .poll(() => f.undos.map(({ discarded }) => discarded))
+        .toEqual([
+          discardedChanges("2"),
+          discardedChanges("1"),
+          discardedChanges("2"),
+        ]);
+    },
+  );
+  it("undoes a discard once, and again only if the page was loaded before it finished", async () => {
+    const f = await fixture();
+    await page
+      .getByRole("button", { name: `Discard unstaged ${path}`, exact: true })
+      .click();
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent("Discarded read-status.ts, Ctrl+Z to undo");
+    const undo = page.getByRole("button", { name: /to undo$/ });
+    const release = f.holdWrites();
+    await undo.click();
+    await expect.poll(() => f.undos.length).toBe(1);
+    await expect.element(undo).not.toBeInTheDocument();
+    const loadAgain = () => {
+      const draftKey = crypto.randomUUID();
+      sessionStorage.setItem(
+        discardsKey(draftKey),
+        sessionStorage.getItem(discardsKey(f.draftKey)) ?? "",
+      );
+      return fixture([], { draftKey });
+    };
+    await f.view.unmount();
+
+    const loaded = await loadAgain();
+    await undo.click();
+    await expect
+      .poll(() => loaded.undos.map(({ discarded }) => discarded))
+      .toEqual([discardedChanges("1")]);
+    await loaded.view.unmount();
+    release();
+    await expect
+      .poll(() => sessionStorage.getItem(discardsKey(f.draftKey)))
+      .toBe("[]");
+    await loadAgain();
+    await expect.element(undo).not.toBeInTheDocument();
+  });
+  it("undoes a discard in its own worktree while another one is being restored", async () => {
+    const f = await fixture();
+    const discard = page.getByRole("button", {
+      name: `Discard unstaged ${path}`,
+      exact: true,
+    });
+    const undo = page.getByRole("button", { name: /to undo$/ });
+    await discard.click();
+    await expect.element(undo).toBeVisible();
+    await f.switchWorktree("/repo/topic");
+    await expect.element(undo).not.toBeInTheDocument();
+    await discard.click();
+    await expect.element(undo).toBeVisible();
+
+    const release = f.holdWrites();
+    await undo.click();
+    await f.switchWorktree("/repo");
+    await undo.click();
+    await expect
+      .poll(() => f.undos.map(({ worktreePath }) => worktreePath))
+      .toEqual(["/repo/topic", "/repo"]);
+    await f.switchWorktree("/repo/topic");
+    await expect.element(undo).not.toBeInTheDocument();
+    release();
   });
   it("keeps discard undo through staging, unstaging and committing another file", async () => {
     const f = await fixture(["report.ts"]);

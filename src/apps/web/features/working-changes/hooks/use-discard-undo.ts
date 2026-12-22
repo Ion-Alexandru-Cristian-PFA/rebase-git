@@ -1,57 +1,96 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { DiscardedChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
+import { useEffect, useEffectEvent } from "react";
+import { z } from "zod";
+import { DiscardedChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { fileName } from "#web/features/file-diff/file-row-name.tsx";
+import { createStore, type Store } from "#web/platform/store/store.ts";
+import { createStoredStore } from "#web/platform/store/stored-store.ts";
+import { useStore } from "#web/platform/store/use-store.ts";
 
-export interface Discard {
-  readonly discarded: DiscardedChanges;
-  readonly paths: readonly string[];
-  readonly lines: boolean;
-}
+const Discard = z.object({
+  discarded: DiscardedChanges,
+  paths: z.array(z.string()).readonly(),
+  lines: z.boolean(),
+});
+export type Discard = z.infer<typeof Discard>;
+const Discards = z.array(Discard).readonly();
+
+export type RestoreOutcome = "Restored" | "Changed" | "Failed";
 
 export interface DiscardNotice {
   readonly title: string;
   readonly undo: () => void;
 }
 
+interface DiscardHistory {
+  readonly discards: Store<readonly Discard[]>;
+  readonly restoring: Store<readonly Discard[]>;
+}
+
+const histories = new Map<string, DiscardHistory>();
+
 export function useDiscardUndo(
-  restore: (discarded: DiscardedChanges) => Promise<boolean>,
+  worktreeKey: string,
+  restore: (discarded: DiscardedChanges) => Promise<RestoreOutcome>,
   active: boolean,
 ) {
-  const [discards, setDiscards] = useState<readonly Discard[]>([]);
-  const latest = useRef(discards);
-  const restoring = useRef<Discard[]>([]);
-  const keep = (next: readonly Discard[]) => {
-    latest.current = next;
-    setDiscards(next);
-  };
+  const { discards, restoring } = discardHistory(worktreeKey);
+  const offered = notRestoring(useStore(discards), useStore(restoring));
   const drain = async () => {
     for (
-      let next = restoring.current[0];
+      let next = restoring.getSnapshot()[0];
       next !== undefined;
-      next = restoring.current[0]
+      next = restoring.getSnapshot()[0]
     ) {
-      if (await restore(next.discarded)) restoring.current.shift();
-      else {
-        keep([...latest.current, ...restoring.current.toReversed()]);
-        restoring.current = [];
-      }
+      const outcome = await restore(next.discarded);
+      if (outcome === "Failed") return restoring.set([]);
+      const others = notRestoring(discards.getSnapshot(), [next]);
+      discards.set(outcome === "Changed" ? [next, ...others] : others);
+      restoring.set(restoring.getSnapshot().slice(1));
     }
   };
   const undo = () => {
-    const newest = latest.current.at(-1);
+    const queue = restoring.getSnapshot();
+    const newest = notRestoring(discards.getSnapshot(), queue).at(-1);
     if (newest === undefined) return;
-    keep(latest.current.slice(0, -1));
-    restoring.current.push(newest);
-    if (restoring.current.length === 1) void drain();
+    restoring.set([...queue, newest]);
+    if (queue.length === 0) void drain();
   };
-  useUndoKey(active && discards.length > 0, undo);
+  useUndoKey(active && offered.length > 0, undo);
   return {
     notice:
-      discards.length === 0
+      offered.length === 0
         ? null
-        : ({ title: discardTitle(discards), undo } satisfies DiscardNotice),
-    add: (discard: Discard) => keep([...latest.current, discard]),
+        : ({ title: discardTitle(offered), undo } satisfies DiscardNotice),
+    add: (discard: Discard) =>
+      discards.set([...discards.getSnapshot(), discard]),
   };
+}
+
+function discardHistory(worktreeKey: string) {
+  const existing = histories.get(worktreeKey);
+  if (existing !== undefined) return existing;
+  const history: DiscardHistory = {
+    discards: createStoredStore(
+      `rebase:discards:v1:${worktreeKey}`,
+      decodeDiscards,
+      { session: true },
+    ),
+    restoring: createStore<readonly Discard[]>([]),
+  };
+  histories.set(worktreeKey, history);
+  return history;
+}
+
+function notRestoring(
+  discards: readonly Discard[],
+  restoring: readonly Discard[],
+) {
+  return discards.filter((discard) => !restoring.includes(discard));
+}
+
+function decodeDiscards(saved: unknown): readonly Discard[] {
+  const discards = Discards.safeParse(saved);
+  return discards.success ? discards.data : [];
 }
 
 function useUndoKey(enabled: boolean, undo: () => void) {

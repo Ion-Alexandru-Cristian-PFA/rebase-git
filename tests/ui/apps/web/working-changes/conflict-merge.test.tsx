@@ -11,7 +11,7 @@ import {
   respond,
 } from "#tests-support/fake-requests.ts";
 import { conflictDocument, repositoryId } from "#tests-support/fixtures.ts";
-import { render } from "#tests-support/render.tsx";
+import { render, testChanges } from "#tests-support/render.tsx";
 import { ConflictMerge } from "#web/features/working-changes/conflicts/conflict-merge.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 
@@ -66,13 +66,15 @@ async function fixture({
   readonly stale?: boolean;
 } = {}) {
   const edits: EditConflict[] = [];
+  const { queryClient, publish } = testChanges();
   let saved = content;
+  let revision: string | undefined;
   let documentReads = 0;
   const input = { repositoryId, worktreePath: "/repo", path };
   const requests = fakeRequests(
     respond(RepositoryConflictsApi.document, () => {
       documentReads += 1;
-      return excerpted(saved);
+      return excerpted(saved, revision);
     }),
     respond(RepositoryConflictsApi.edit, async (command) => {
       edits.push(command);
@@ -84,20 +86,26 @@ async function fixture({
         });
       await waitForSave();
       saved = applyEdit(saved, command);
-      return excerpted(saved, `saved-${edits.length}`);
+      revision = `saved-${edits.length}`;
+      return excerpted(saved, revision);
     }),
   );
   await render(
     <div className="dark text-foreground" style={{ width: 700, height: 500 }}>
       <QueriedMerge input={input} />
     </div>,
-    { environment: { requests } },
+    { environment: { requests }, queryClient },
   );
   const file = page.getByRole("region", { name: "Working file" });
   await expect
     .element(file.getByRole("button", { name: "Accept both" }).first())
     .toBeVisible();
   return {
+    editOutside: (text: string) => {
+      saved = text;
+      revision = "outside";
+      publish([repositoryId], "Index");
+    },
     edits,
     file,
     saved: () => saved,
@@ -142,6 +150,24 @@ it("undoes the last choice by writing the conflict block back", async () => {
   await expect
     .element(page.getByRole("button", { name: "Undo" }))
     .toBeDisabled();
+});
+
+it("offers no undo for a choice once the file changed outside the app", async () => {
+  const { edits, file, saved, editOutside } = await fixture();
+  const incoming = file.getByRole("button", { name: "Accept incoming change" });
+  const undo = page.getByRole("button", { name: "Undo" });
+  await incoming.first().click();
+  await expect.element(undo).toBeEnabled();
+
+  editOutside(`added outside\n${saved()}`);
+
+  await expect.element(undo).toBeDisabled();
+  await incoming.first().click();
+  await expect.element(page.getByText("10/12 open")).toBeVisible();
+  await undo.click();
+  await expect.element(page.getByText("11/12 open")).toBeVisible();
+  await expect.element(undo).toBeDisabled();
+  expect(edits).toHaveLength(3);
 });
 
 it("keeps remaining choices on the saved revision while an edit is pending", async () => {

@@ -1,6 +1,6 @@
 import { IconCloudDownload, IconLock } from "@tabler/icons-react";
 import { skipToken, useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { ChangedFile } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   type LfsLock,
@@ -9,10 +9,12 @@ import {
 } from "#contracts/repository-lfs/repository-lfs.contract.ts";
 import { type Action, submenu } from "#web/components/ui/action-menu.tsx";
 import { Button } from "#web/components/ui/button.tsx";
+import { fileName } from "#web/features/file-diff/file-row-name.tsx";
 import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
+import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
@@ -23,7 +25,7 @@ type LargeFile = Pick<ChangedFile, "path" | "status" | "lfs">;
 const lockLabels: Record<LockAction, string> = {
   Lock: "Lock",
   Unlock: "Unlock",
-  ForceUnlock: "Force unlock",
+  ForceUnlock: "Force unlock…",
 };
 
 export const missingReason = "Needs Git LFS";
@@ -69,10 +71,9 @@ export function useLargeFiles(files: readonly LargeFile[]) {
     void setTracked
       .run({ pattern, tracked })
       .then((result) => errorToast.failure("trackLargeFiles", result));
-  const lock = (path: string, action: LockAction) =>
-    void setLock
-      .run({ path, action })
-      .then((result) => errorToast.failure("lockFile", result));
+  const [unlocking, setUnlocking] = useState<LfsLock>();
+  const lock = async (path: string, action: LockAction) =>
+    errorToast.failure("lockFile", await setLock.run({ path, action }));
   const patternActions = (
     id: string,
     patterns: readonly string[],
@@ -90,6 +91,16 @@ export function useLargeFiles(files: readonly LargeFile[]) {
       read?.installed === false &&
       paths.some((path) => byPath.get(path)?.lfs === true),
     lockOf,
+    unlocking: {
+      lock: unlocking,
+      busy: setLock.running,
+      confirm: async () => {
+        if (unlocking === undefined) return;
+        await lock(unlocking.path, "ForceUnlock");
+        setUnlocking(undefined);
+      },
+      cancel: () => setUnlocking(undefined),
+    },
     actions: (paths: readonly string[]): readonly Action[] => {
       const file = paths[0] === undefined ? undefined : byPath.get(paths[0]);
       if (read?.installed !== true || paths.length !== 1 || file === undefined)
@@ -134,7 +145,10 @@ export function useLargeFiles(files: readonly LargeFile[]) {
                 label: lockLabels[action],
                 enabled: !setLock.running,
                 group: "edit" as const,
-                run: () => lock(file.path, action),
+                run: () => {
+                  if (action === "ForceUnlock") setUnlocking(current);
+                  else void lock(file.path, action);
+                },
               },
             ]),
       ];
@@ -168,6 +182,27 @@ export function LockMark({ lock }: { readonly lock: LfsLock }) {
       <span className="sr-only">Locked by</span>
       <span className="truncate">{lock.ours ? "you" : lock.owner}</span>
     </span>
+  );
+}
+
+export function UnlockConfirmation({
+  unlocking,
+}: {
+  readonly unlocking: ReturnType<typeof useLargeFiles>["unlocking"];
+}) {
+  const { lock, busy, confirm, cancel } = unlocking;
+  if (lock === undefined) return null;
+  return (
+    <ConfirmNotice
+      notice="lockFile"
+      action="Force unlock"
+      busy={busy ? "Unlocking" : undefined}
+      onCancel={cancel}
+      onConfirm={() => void confirm()}
+      title={`Force unlock ${fileName(lock.path)}?`}
+    >
+      {lock.owner} locked it and may still be changing it.
+    </ConfirmNotice>
   );
 }
 

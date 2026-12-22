@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 
 export interface RepositoryScope {
   readonly repositoryId: string;
@@ -30,4 +30,14 @@ export function RepositoryScopeProvider({
 
 export function useRepositoryScope() {
   return useContext(RepositoryScopeContext);
+}
+
+export function useWorktreeState<Value>() {
+  const worktreePath = useRepositoryScope()?.worktreePath;
+  const [values, setValues] = useState<
+    ReadonlyMap<string | undefined, Value | undefined>
+  >(new Map());
+  const setValue = (value: Value | undefined) =>
+    setValues((current) => new Map(current).set(worktreePath, value));
+  return [values.get(worktreePath), setValue] as const;
 }

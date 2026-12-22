@@ -16,7 +16,10 @@ import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { listenerBus, useListener } from "#web/lib/listener-bus.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
-import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
+import {
+  useRepositoryScope,
+  useWorktreeState,
+} from "#web/platform/query/repository-scope.tsx";
 import {
   describeFailure,
   type FailureMessages,
@@ -60,7 +63,7 @@ export function isStashInput(input: unknown): input is StashInput {
 }
 
 export function useStashDraft(onDraft: () => void) {
-  const [selection, setSelection] = useState<StashSelection>();
+  const [selection, setSelection] = useWorktreeState<StashSelection>();
   useListener(stashDrafts, (next) => {
     setSelection(next);
     onDraft();
@@ -141,6 +144,8 @@ export function useStashCommands() {
     restored: string,
     worktreePath?: string,
   ) => {
+    if (apply.running) return;
+    statusToast.progress("applyStash", "Applying the stash");
     const result = await apply.run(input, worktreePath);
     const name =
       worktreePath === undefined ? undefined : worktreeName(worktreePath);
@@ -206,6 +211,10 @@ export function useStashCommands() {
   };
 
   const actionsFor = (stash: RepositoryStash): readonly Action[] => {
+    const restorable = {
+      enabled: writable && !apply.running,
+      ...(apply.running ? { reason: "Applying…" } : {}),
+    };
     const restoreAction = (id: "apply" | "pop", label: string): Action => {
       const run = (restoreIndex: boolean) => () =>
         void restore(
@@ -217,20 +226,20 @@ export function useStashCommands() {
             {
               id: `${id}.index`,
               label: "Keep staged files staged",
-              enabled: writable,
+              ...restorable,
               run: run(true),
             },
             {
               id: `${id}.unstaged`,
               label: "Unstage everything",
-              enabled: writable,
+              ...restorable,
               run: run(false),
             },
           ])
         : {
             id,
             label,
-            enabled: writable,
+            ...restorable,
             group: "operation",
             run: run(false),
           };

@@ -98,6 +98,10 @@ export function LinkPullRequestField({
         : isError
           ? "Couldn't look it up"
           : undefined;
+  const link = (pullRequest: PullRequest) => {
+    setLinked(branch, pullRequest, true);
+    onLinked();
+  };
   return (
     <>
       <div className="flex items-center gap-2.5">
@@ -115,15 +119,18 @@ export function LinkPullRequestField({
           onKeyDown={(event) => {
             if (event.key !== "Enter" || found === undefined) return;
             event.preventDefault();
-            setLinked(branch, found, true);
-            onLinked();
+            link(found);
           }}
           placeholder="Number or link"
           value={reference}
         />
       </div>
       {found === undefined ? null : (
-        <div className="mt-1.5 flex h-6 min-w-0 items-center gap-2.5 pl-6 text-body">
+        <button
+          className="mt-1.5 flex h-6 w-full min-w-0 items-center gap-2.5 rounded-control pl-6 text-left text-body outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30"
+          onClick={() => link(found)}
+          type="button"
+        >
           <PullRequestStateIcon pullRequest={found} />
           <span className="shrink-0 text-muted-foreground tabular-nums">
             {pullRequestReference(found)}
@@ -134,7 +141,7 @@ export function LinkPullRequestField({
           <kbd className="shrink-0 font-sans text-badge text-muted-foreground">
             Enter
           </kbd>
-        </div>
+        </button>
       )}
       {problem === undefined ? null : (
         <p className="mt-1.5 pl-6 text-body text-destructive" id={problemId}>

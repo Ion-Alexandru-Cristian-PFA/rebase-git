@@ -3,6 +3,7 @@ import type {
   ChangeSection,
   ChangeSelection,
   ChangesScope,
+  ChangesWritten,
   MutateChanges,
   RepositoryChanges,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
@@ -32,7 +33,10 @@ import {
 } from "#web/features/working-changes/hooks/use-working-changes.ts";
 import { useIgnorePaths } from "#web/features/working-changes/ignore-paths.tsx";
 import type { ShowChangeInput } from "#web/features/working-changes/show-change.ts";
-import { describeFailure } from "#web/platform/query/request-failure.ts";
+import {
+  describeFailure,
+  rejection,
+} from "#web/platform/query/request-failure.ts";
 
 const headMovedMessage = "Amend stopped because HEAD changed";
 
@@ -48,7 +52,7 @@ export type ChangeAction = (
   action: MutateChanges["action"],
   section: ChangeSection,
   selection: ChangeSelection,
-) => void;
+) => Promise<ChangesWritten | undefined>;
 
 export function useWorkingChangesView({
   repositoryId,
@@ -95,15 +99,23 @@ export function useWorkingChangesView({
     amend: scope.amend,
     ...viewing(selection),
   });
-  const discardUndo = useDiscardUndo(async (discarded) => {
-    const result = await actions.undoDiscard.run({
-      amend: scope.amend,
-      ...viewing(selection),
-      discarded,
-    });
-    errorToast.failure("undoDiscard", result);
-    return result._tag === "Ok";
-  }, active);
+  const discardUndo = useDiscardUndo(
+    draftKey,
+    async (discarded) => {
+      const result = await actions.undoDiscard.run({
+        amend: scope.amend,
+        ...viewing(selection),
+        discarded,
+      });
+      errorToast.failure("undoDiscard", result);
+      if (result._tag === "Ok") return "Restored";
+      const failure = rejection(result);
+      return failure?._tag === "ChangesFailed" && failure.reason !== "Stale"
+        ? "Changed"
+        : "Failed";
+    },
+    active,
+  );
   const begin = (): RepositoryChanges | undefined => {
     if (changes === undefined || busy || loading) return undefined;
     return changes;
@@ -111,7 +123,7 @@ export function useWorkingChangesView({
 
   const act: ChangeAction = async (action, section, selected) => {
     const current = begin();
-    if (current === undefined) return;
+    if (current === undefined) return undefined;
     const result = await actions.mutate.run({
       amend: scope.amend,
       ...viewing(selection),
@@ -123,14 +135,18 @@ export function useWorkingChangesView({
           ? listedOnly(current, section, selected)
           : selected,
     });
-    if (result._tag !== "Ok") return errorToast.failure(action, result);
+    if (result._tag !== "Ok") {
+      errorToast.failure(action, result);
+      return undefined;
+    }
     const { discarded } = result.value;
-    if (discarded === null) return;
-    discardUndo.add({
-      discarded,
-      paths: selectedPaths(current, section, selected),
-      lines: selected._tag === "Lines",
-    });
+    if (discarded !== null)
+      discardUndo.add({
+        discarded,
+        paths: selectedPaths(current, section, selected),
+        lines: selected._tag === "Lines",
+      });
+    return result.value;
   };
 
   const commit = async () => {

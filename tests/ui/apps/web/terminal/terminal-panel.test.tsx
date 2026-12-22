@@ -1,8 +1,20 @@
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import type { Terminal } from "#contracts/terminal/terminal.contract.ts";
-import { fakeRequests } from "#tests-support/fake-requests.ts";
-import { repositoryScope } from "#tests-support/fixtures.ts";
+import {
+  type Terminal,
+  TerminalsApi,
+} from "#contracts/terminal/terminal.contract.ts";
+import {
+  type FakeRoute,
+  fakeRequests,
+  respond,
+  unanswered,
+} from "#tests-support/fake-requests.ts";
+import {
+  mainPath,
+  repositoryScope,
+  topicPath,
+} from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import { fakeTerminalServer } from "#tests-support/terminals.ts";
 import {
@@ -10,12 +22,20 @@ import {
   TerminalToggle,
 } from "#web/features/terminal/terminal-panel.tsx";
 import { useTerminals } from "#web/features/terminal/use-terminals.ts";
-import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
+import {
+  type RepositoryScope,
+  RepositoryScopeProvider,
+} from "#web/platform/query/repository-scope.tsx";
 
 const environmentId = "00000000-0000-4000-8000-000000000100";
 const scope = repositoryScope();
+const restored = { id: "00000000-0000-4000-8000-000000000042", number: 1 };
 
-function Workspace() {
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function Workspace({ scope }: { readonly scope: RepositoryScope }) {
   const terminals = useTerminals(environmentId, scope);
   return (
     <div className="flex h-[600px] w-[900px] flex-col">
@@ -28,25 +48,34 @@ function Workspace() {
   );
 }
 
-async function renderTerminals(restored: readonly Terminal[] = []) {
+async function renderTerminals(
+  restored: readonly Terminal[] = [],
+  ...routes: readonly FakeRoute[]
+) {
   localStorage.clear();
   const server = fakeTerminalServer();
   server.terminals.push(...restored);
   const changes = testChanges();
-  const screen = await render(
+  const tree = (scope: RepositoryScope) => (
     <RepositoryScopeProvider scope={scope}>
-      <Workspace />
-    </RepositoryScopeProvider>,
-    {
-      queryClient: changes.queryClient,
-      environment: {
-        environmentId,
-        requests: fakeRequests(...server.routes),
-        subscribe: server.subscribe,
-      },
-    },
+      <Workspace scope={scope} />
+    </RepositoryScopeProvider>
   );
-  return { screen, server, changes };
+  const screen = await render(tree(scope), {
+    queryClient: changes.queryClient,
+    environment: {
+      environmentId,
+      requests: fakeRequests(...routes, ...server.routes),
+      subscribe: server.subscribe,
+    },
+  });
+  return {
+    screen,
+    server,
+    changes,
+    switchWorktree: (worktreePath: string) =>
+      screen.rerender(tree({ ...scope, worktreePath })),
+  };
 }
 
 describe("terminal panel", () => {
@@ -82,8 +111,109 @@ describe("terminal panel", () => {
       .toBe(true);
   });
 
+  it("answers the shell's queries but not the ones replayed to a new view", async () => {
+    const { screen, server } = await renderTerminals([restored]);
+    await screen.getByRole("button", { name: "Show terminal" }).click();
+    await expect.poll(() => server.attached(restored.id)).toBe(true);
+
+    server.emit(restored.id, "\u001b[6n", true);
+    server.emit(restored.id, "ready\u001b[6n");
+
+    await expect
+      .poll(() => server.writes)
+      .toEqual([{ id: restored.id, data: "\u001b[1;6R" }]);
+  });
+
+  it("opens one shell however often it is asked while the server is busy", async () => {
+    const { screen, server } = await renderTerminals();
+    const release = server.holdOpens();
+    const show = screen.getByRole("button", { name: "Show terminal" });
+    await expect
+      .element(screen.getByLabelText("Shells"))
+      .toHaveTextContent("0");
+
+    await userEvent.keyboard("{Control>}``{/Control}");
+    await expect.element(show).toBeDisabled();
+    release();
+
+    await expect
+      .element(screen.getByRole("textbox", { name: "Terminal input" }))
+      .toHaveFocus();
+    expect(server.terminals).toHaveLength(1);
+  });
+
+  it("shows the running shell when the first read of the terminals failed", async () => {
+    let failing = true;
+    const { screen, server } = await renderTerminals(
+      [restored],
+      respond(TerminalsApi.list, () => {
+        if (failing) throw unanswered;
+        return { terminals: [restored] };
+      }),
+    );
+    const show = screen.getByRole("button", { name: "Show terminal" });
+    await show.click();
+    await expect
+      .element(screen.getByText("Couldn't open a terminal"))
+      .toBeVisible();
+
+    failing = false;
+    await show.click();
+    await expect
+      .element(screen.getByRole("tab", { name: "Terminal 1" }))
+      .toBeInTheDocument();
+    expect(server.terminals).toEqual([restored]);
+  });
+
+  it("leaves the focus alone when a worktree with an open terminal is shown again", async () => {
+    const { screen, server, switchWorktree } = await renderTerminals([
+      restored,
+    ]);
+    const graph = screen.getByRole("button", { name: "Graph" });
+    await screen.getByRole("button", { name: "Show terminal" }).click();
+    await expect
+      .element(screen.getByRole("textbox", { name: "Terminal input" }))
+      .toHaveFocus();
+    await expect.poll(() => server.sizes.length).toBeGreaterThan(0);
+    await switchWorktree(topicPath);
+    await graph.click();
+
+    const sized = server.sizes.length;
+    await switchWorktree(mainPath);
+    await expect.poll(() => server.sizes.length).toBeGreaterThan(sized);
+    await expect.element(graph).toHaveFocus();
+  });
+
+  it("copies the selection with Ctrl+Shift+C", async () => {
+    const copied = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue();
+    const { screen, server } = await renderTerminals([restored]);
+    await screen.getByRole("button", { name: "Show terminal" }).click();
+    await expect.poll(() => server.attached(restored.id)).toBe(true);
+    server.emit(restored.id, "deployment");
+    await screen.getByText("deployment").dblClick({ force: true });
+    await userEvent.keyboard("{Control>}{Shift>}C{/Shift}{/Control}");
+
+    await expect.poll(() => copied.mock.calls).toEqual([["deployment"]]);
+    expect(server.writes).toEqual([]);
+  });
+
+  it("says when a terminal could not be closed", async () => {
+    const { screen } = await renderTerminals(
+      [restored],
+      respond(TerminalsApi.close, () => {
+        throw unanswered;
+      }),
+    );
+    await screen.getByRole("button", { name: "Show terminal" }).click();
+    await screen.getByRole("button", { name: "Close Terminal 1" }).click();
+    await expect
+      .element(screen.getByText("Couldn't close the terminal"))
+      .toBeVisible();
+  });
+
   it("leaves a restored shell unloaded until the terminal is shown", async () => {
-    const restored = { id: "00000000-0000-4000-8000-000000000042", number: 1 };
     const { screen, server } = await renderTerminals([restored]);
 
     await expect

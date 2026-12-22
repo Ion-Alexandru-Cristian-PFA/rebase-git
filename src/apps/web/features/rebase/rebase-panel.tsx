@@ -18,16 +18,39 @@ import {
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 import { cn } from "#web/lib/utils.ts";
-import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
+import {
+  type RepositoryScope,
+  RepositoryScopeProvider,
+  useRepositoryScope,
+} from "#web/platform/query/repository-scope.tsx";
 
-export function RebasePanel({
-  history,
-  onClose = () => undefined,
-}: {
+interface RebasePanelProps {
   readonly history?: PlanHistory;
   readonly onClose?: () => void;
-}) {
-  const scope = useRepositoryScope();
+}
+
+export function RebasePanel(props: RebasePanelProps) {
+  const active = useRepositoryScope();
+  const own = usePanelFeature()?.scope;
+  if (active === undefined || own === undefined) return null;
+  const scope = {
+    ...active,
+    repositoryId: own.repositoryId,
+    logicalRepositoryId: own.logicalRepositoryId,
+    worktreePath: own.worktreePath,
+  };
+  return (
+    <RepositoryScopeProvider scope={scope}>
+      <WorktreeRebase scope={scope} {...props} />
+    </RepositoryScopeProvider>
+  );
+}
+
+function WorktreeRebase({
+  scope,
+  history,
+  onClose = () => undefined,
+}: RebasePanelProps & { readonly scope: RepositoryScope }) {
   const feature = usePanelFeature();
   const operation = useOperation(scope).data;
   const running = operation?.kind === "rebase" && operation.steps !== null;
@@ -41,7 +64,6 @@ export function RebasePanel({
   }, [running, operation?.kind, onClose]);
   const head = useActiveHead();
   const target = isRebasePlanTarget(feature?.input) ? feature.input : undefined;
-  if (scope === undefined) return null;
   return (
     <section
       aria-label="Interactive rebase"

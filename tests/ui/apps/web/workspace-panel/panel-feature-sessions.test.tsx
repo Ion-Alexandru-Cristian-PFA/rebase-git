@@ -4,8 +4,15 @@ import {
   type CommitInspection,
   CommitInspectionApi,
 } from "#contracts/commit-inspection/commit-inspection.contract.ts";
-import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
-import { fakeRequests, respond } from "#tests-support/fake-requests.ts";
+import {
+  ignoreTracked,
+  RepositoryChangesApi,
+} from "#contracts/repository-changes/repository-changes.contract.ts";
+import {
+  fakeRequests,
+  rejected,
+  respond,
+} from "#tests-support/fake-requests.ts";
 import {
   changeDiff,
   changedFile,
@@ -70,6 +77,9 @@ async function fixture(linkedWorktree = false) {
       requestCount++;
       diffs.push(`${RepositoryChangesApi.diff._tag}:${scope.path}`);
       return binaryDiff(scope.path);
+    }),
+    respond(RepositoryChangesApi.ignore, () => {
+      throw rejected(ignoreTracked("first.bin", 1));
     }),
     respond(CommitInspectionApi.inspect, (scope, { signal }) => {
       requestCount++;
@@ -285,6 +295,26 @@ it("retains an inspected commit and file while another tab and another project a
     .element(page.getByRole("button", { name: "second.bin", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
   expect(f.inspections).toHaveLength(count);
+});
+
+it("hides a panel's confirmation while another project is shown", async () => {
+  const f = await fixture();
+  await openChanges();
+  await page
+    .getByRole("button", { name: "Unstaged first.bin", exact: true })
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Ignore" }).click();
+  await page.getByRole("menuitem", { name: ".gitignore" }).click();
+  const confirmation = page.getByRole("alertdialog", {
+    name: "Ignore and untrack first.bin?",
+  });
+  await expect.element(confirmation).toBeVisible();
+
+  await f.show(f.projectB);
+  await expect.element(confirmation).not.toBeInTheDocument();
+
+  await f.show(f.projectA);
+  await expect.element(confirmation).toBeVisible();
 });
 
 it("interrupts reads when a project deactivates and releases its feature sessions when closed", async () => {

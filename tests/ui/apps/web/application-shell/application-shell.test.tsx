@@ -93,9 +93,8 @@ describe("application shell", () => {
     await expect
       .element(page.getByRole("navigation", { name: "Branches" }))
       .not.toBeInTheDocument();
-    await page
-      .getByRole("combobox", { name: "History ordering" })
-      .selectOptions("chronological");
+    await page.getByRole("combobox", { name: "History ordering" }).click();
+    await page.getByRole("option", { name: "Chronological" }).click();
     await page
       .getByRole("button", { name: "Open rebase-test", exact: true })
       .click();
@@ -110,7 +109,7 @@ describe("application shell", () => {
       .click();
     await expect
       .element(page.getByRole("combobox", { name: "History ordering" }))
-      .toHaveValue("chronological");
+      .toHaveTextContent("Chronological");
   });
 
   it("opens the repository chosen in the folder picker", async () => {

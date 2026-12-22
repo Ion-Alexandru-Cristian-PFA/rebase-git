@@ -25,6 +25,11 @@ const failed = fetchStatus({
   failure: { _tag: "FetchFailed", reason: "Failed" },
 });
 
+async function choose(name: string) {
+  await page.getByRole("combobox", { name: "Automatic fetch" }).click();
+  await page.getByRole("option", { name, exact: true }).click();
+}
+
 describe("repository fetch controls", () => {
   it("updates clean settings from other clients while preserving an edited interval", async () => {
     const f = await fixture({
@@ -38,8 +43,8 @@ describe("repository fetch controls", () => {
       .toHaveAccessibleDescription(
         "Shared by clients connected to this repository.",
       );
-    await expect.element(mode).toHaveValue("Inherit");
-    await mode.selectOptions("Interval");
+    await expect.element(mode).toHaveTextContent("Server default · 10 minutes");
+    await choose("Custom interval");
     const interval = page.getByRole("spinbutton", {
       name: "Interval in seconds",
     });
@@ -50,7 +55,7 @@ describe("repository fetch controls", () => {
       setting: { _tag: "Disabled" },
       defaultIntervalSeconds: 900,
     });
-    await expect.element(mode).toHaveValue("Interval");
+    await expect.element(mode).toHaveTextContent("Custom interval");
     await expect.element(interval).toHaveValue(90);
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect
@@ -71,8 +76,7 @@ describe("repository fetch controls", () => {
 
   it("saves custom intervals with Save and other choices as soon as they change", async () => {
     const f = await fixture(fresh);
-    const mode = page.getByRole("combobox", { name: "Automatic fetch" });
-    await mode.selectOptions("Interval");
+    await choose("Custom interval");
     await page
       .getByRole("spinbutton", { name: "Interval in seconds" })
       .fill("120");
@@ -80,11 +84,11 @@ describe("repository fetch controls", () => {
     await expect
       .poll(() => f.configure)
       .toHaveBeenLastCalledWith({ _tag: "Interval", seconds: 120 });
-    await mode.selectOptions("Disabled");
+    await choose("Off");
     await expect
       .poll(() => f.configure)
       .toHaveBeenLastCalledWith({ _tag: "Disabled" });
-    await mode.selectOptions("Inherit");
+    await choose("Server default · 5 minutes");
     await expect
       .poll(() => f.configure)
       .toHaveBeenLastCalledWith({ _tag: "Inherit" });
@@ -93,9 +97,7 @@ describe("repository fetch controls", () => {
   it("keeps the edited interval available after a failed save", async () => {
     const f = await fixture(fresh);
     f.configure.mockRejectedValueOnce(unanswered);
-    await page
-      .getByRole("combobox", { name: "Automatic fetch" })
-      .selectOptions("Interval");
+    await choose("Custom interval");
     await page
       .getByRole("spinbutton", { name: "Interval in seconds" })
       .fill("90");

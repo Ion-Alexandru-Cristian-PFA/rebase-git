@@ -63,17 +63,24 @@ export function WorktreeTree({
 }) {
   const [loaded, setLoaded] = useState<readonly string[]>([""]);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const revealing =
+    selected === null || query !== "" || revealed === selected
+      ? []
+      : folderAncestors(selected);
   const folders = useEnvironmentQueries(
     WorktreeFilesApi.list,
     loaded.map((folder) => ({ ...scope, folder })),
     {
-      enabled: active,
+      enabled: ({ folder }) =>
+        active &&
+        (revealing.includes(folder) ||
+          folderAncestors(`${folder}/`).every(
+            (ancestor) => ancestor === "" || expanded.has(ancestor),
+          )),
       changes: "index",
       staleTime: 0,
-      refetchOnWindowFocus: ({ folder }) =>
-        folderAncestors(`${folder}/`).every(
-          (ancestor) => ancestor === "" || expanded.has(ancestor),
-        ),
+      refetchOnWindowFocus: true,
     },
   );
   const sources = folders.map((folder) => folder.data);
@@ -144,16 +151,14 @@ export function WorktreeTree({
       }),
     [model],
   );
-  const revealed = useRef<string | null>(null);
   useEffect(() => {
-    if (query !== "") revealed.current = null;
-    if (selected === null || query !== "" || revealed.current === selected)
-      return;
+    if (query !== "") setRevealed(null);
+    if (selected === null || query !== "" || revealed === selected) return;
     const ancestors = folderAncestors(selected);
     setLoaded((current) => withFolders(current, ancestors));
     const item = model.getItem(selected);
     if (item === null || !paths.includes(selected)) return;
-    revealed.current = selected;
+    setRevealed(selected);
     echo.current = true;
     for (const folder of ancestors.slice(1)) {
       const parent = model.getItem(`${folder}/`);
@@ -166,10 +171,14 @@ export function WorktreeTree({
     }
     model.scrollToPath(selected, { offset: "nearest" });
     echo.current = false;
-  }, [model, selected, query, paths]);
+  }, [model, selected, revealed, query, paths]);
   const [menuPath, setMenuPath] = useState<string | null>(null);
   const actions = useRowActions(changes, ignored);
-  const failed = folders.find((folder) => folder.error !== null)?.error;
+  const failed = folders.find(
+    ({ error }, index) =>
+      error !== null &&
+      (loaded[index] === "" || paths.includes(`${loaded[index]}/`)),
+  )?.error;
   return (
     <ContextMenu>
       <ContextMenuTrigger

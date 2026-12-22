@@ -48,7 +48,10 @@ import type {
   PushDestination,
   RemoteBranchUpdated,
 } from "#contracts/repository-push/repository-push.contract.ts";
-import type { ReflogEntry } from "#contracts/repository-reflog/repository-reflog.contract.ts";
+import type {
+  ReflogEntry,
+  ResetDiscardsChanges,
+} from "#contracts/repository-reflog/repository-reflog.contract.ts";
 import type {
   BranchUpstream,
   RepositoryRefs,
@@ -293,6 +296,15 @@ export function discardedChanges(after = "d"): DiscardedChanges {
   return {
     before: { index: "b".repeat(40), worktree: "c".repeat(40) },
     after: { index: "b".repeat(40), worktree: after.repeat(40) },
+  };
+}
+
+export function resetDiscards(...paths: string[]): ResetDiscardsChanges {
+  return {
+    _tag: "ResetDiscardsChanges",
+    paths,
+    count: paths.length,
+    fingerprint: "f".repeat(64),
   };
 }
 

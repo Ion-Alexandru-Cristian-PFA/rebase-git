@@ -19,6 +19,7 @@ import {
   repositoryOperation,
   repositoryRefs,
   repositoryScope,
+  topicPath,
 } from "#tests-support/fixtures.ts";
 import {
   fakeRepositoryHistory,
@@ -27,11 +28,15 @@ import {
 } from "#tests-support/history.ts";
 import { render } from "#tests-support/render.tsx";
 import { workspacePanelScope } from "#tests-support/workspace-panel.tsx";
+import { useOperation } from "#web/features/operation-recovery/use-operation.ts";
 import { RebasePanel } from "#web/features/rebase/rebase-panel.tsx";
 import type { RebasePlanTarget } from "#web/features/rebase/rebase-plan.ts";
 import { PanelFeatureContext } from "#web/features/workspace-panel/api.ts";
 import { createWorkspacePanelStore } from "#web/features/workspace-panel/workspace-panel-store.ts";
-import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
+import {
+  RepositoryScopeProvider,
+  useRepositoryScope,
+} from "#web/platform/query/repository-scope.tsx";
 import { useStore } from "#web/platform/store/use-store.ts";
 
 const main = historyOid(1);
@@ -274,6 +279,28 @@ describe("interactive rebase tab", () => {
       .element(f.screen.getByRole("listitem").nth(1))
       .toMatchTextContent(/edit.*wip/);
   });
+  it("keeps a running rebase open while another worktree is shown", async () => {
+    const f = await fixture(
+      repositoryOperation({
+        kind: "rebase",
+        phase: "edit",
+        revision: "a".repeat(64),
+        branch: "topic",
+        actions: [{ action: "continue", enabled: true, reason: null }],
+        steps: [
+          { commit: engine, action: "edit", subject: "Add engine", done: true },
+        ],
+      }),
+    );
+    const step = f.screen.getByRole("listitem");
+    await expect.element(step).toMatchTextContent(/edit.*Add engine/);
+
+    await f.showWorktree(topicPath);
+    await expect.poll(() => f.operationReads).toContain(topicPath);
+
+    await expect.element(step).toMatchTextContent(/edit.*Add engine/);
+    expect(f.closed).not.toHaveBeenCalled();
+  });
   it("keeps another operation's controls in reach while the plan waits", async () => {
     const f = await fixture(
       repositoryOperation({
@@ -295,6 +322,11 @@ describe("interactive rebase tab", () => {
   });
 });
 
+function ActiveOperation() {
+  useOperation(useRepositoryScope());
+  return null;
+}
+
 async function fixture(
   operation = repositoryOperation(),
   extraCommits = 0,
@@ -303,6 +335,7 @@ async function fixture(
   const head = historyOid(5 + extraCommits);
   const started = vi.fn<(command: StartOperation) => void | Promise<void>>();
   const closed = vi.fn();
+  const operationReads: string[] = [];
   const history = fakeRepositoryHistory({
     commits: [
       ...Array.from({ length: extraCommits }, (_, offset) => {
@@ -326,7 +359,10 @@ async function fixture(
     [wip]: "wip\n",
   };
   const requests = fakeRequests(
-    respond(RepositoryOperationsApi.read, async () => operation),
+    respond(RepositoryOperationsApi.read, async ({ worktreePath }) => {
+      operationReads.push(worktreePath);
+      return worktreePath === mainPath ? operation : repositoryOperation();
+    }),
     respond(RepositoryRefsApi.read, async () =>
       repositoryRefs({
         branches: [
@@ -379,11 +415,18 @@ async function fixture(
       </PanelFeatureContext.Provider>
     );
   }
-  const screen = await render(
-    <RepositoryScopeProvider scope={repositoryScope()}>
+  const tree = (worktreePath: string) => (
+    <RepositoryScopeProvider scope={repositoryScope({ worktreePath })}>
       <Panel />
-    </RepositoryScopeProvider>,
-    { environment: { requests } },
+      <ActiveOperation />
+    </RepositoryScopeProvider>
   );
-  return { screen, started, closed };
+  const screen = await render(tree(mainPath), { environment: { requests } });
+  return {
+    screen,
+    started,
+    closed,
+    operationReads,
+    showWorktree: (worktreePath: string) => screen.rerender(tree(worktreePath)),
+  };
 }

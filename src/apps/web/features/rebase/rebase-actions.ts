@@ -226,7 +226,7 @@ export function useChangedFileCount(enabled: boolean) {
           worktreePath: scope.worktreePath,
           amend: false,
         },
-    { changes: "index", keepPrevious: true },
+    { changes: "index" },
   );
   return changes.data === undefined
     ? undefined

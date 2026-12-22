@@ -6,6 +6,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "#web/components/ui/settings-layout.tsx";
+import { SettingsSelect } from "#web/components/ui/settings-select.tsx";
 import { BranchSettings } from "#web/features/branch-settling/branch-settings.tsx";
 import { writeClipboardText } from "#web/features/clipboard/write-clipboard-text.ts";
 import { RepositoryIdentityRow } from "#web/features/git-identity/git-identity.tsx";
@@ -205,25 +206,21 @@ function RepositoryOrderSettings({
   const errorToast = useErrorToast();
   return (
     <SettingsRow title="History ordering">
-      <select
-        aria-label="History ordering"
-        className="h-8 rounded-control border border-input bg-field px-3 text-control"
+      <SettingsSelect
+        label="History ordering"
+        options={[
+          { label: "Topological", value: "topological" },
+          { label: "Chronological", value: "chronological" },
+        ]}
         value={order}
-        onChange={(event) => {
-          const next =
-            event.currentTarget.value === "chronological"
-              ? "chronological"
-              : "topological";
+        onValueChange={(next) => {
           try {
             saveRepositoryHistoryOrder(identity, next);
           } catch {
             errorToast.show("saveHistoryOrder");
           }
         }}
-      >
-        <option value="topological">Topological</option>
-        <option value="chronological">Chronological</option>
-      </select>
+      />
     </SettingsRow>
   );
 }

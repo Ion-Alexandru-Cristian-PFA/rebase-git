@@ -5,6 +5,7 @@ import {
   messageSources,
   moveRow,
   type PlanRow,
+  planMessage,
   planProblem,
   planRows,
   planSteps,
@@ -67,6 +68,42 @@ describe("rebase plan", () => {
         { commit: oid("c"), action: "squash", message: null },
       ],
     );
+  });
+
+  it("adds the message of a commit squashed in after its target was edited", () => {
+    const [first, second, third] = [oid("a"), oid("b"), oid("c")];
+    const originals = new Map([
+      [first, "First\n"],
+      [second, "Second\n"],
+      [third, "Third\n"],
+    ]);
+    const edits = {
+      [first]: { text: "Reworded", covers: [first, second] },
+      [third]: { text: "Third, reworded", covers: [third] },
+    };
+    expect(planMessage([first, second, third], edits, originals)).toBe(
+      "Reworded\n\nThird, reworded",
+    );
+    expect(planMessage([first, second], edits, originals)).toBe("Reworded");
+    expect(planMessage([second, third], {}, originals)).toBe("Second\n\nThird");
+  });
+
+  it("adds a commit already covered by a squashed-in edit only once", () => {
+    const [first, second, third] = [oid("a"), oid("b"), oid("c")];
+    const originals = new Map([
+      [first, "First\n"],
+      [third, "Third\n"],
+    ]);
+    const edits = {
+      [second]: { text: "Second and third", covers: [second, third] },
+    };
+    for (const sources of [
+      [first, second, third],
+      [first, third, second],
+    ])
+      expect(planMessage(sources, edits, originals)).toBe(
+        "First\n\nSecond and third",
+      );
   });
 
   it("reports a fold with nothing older and an emptied message", () => {

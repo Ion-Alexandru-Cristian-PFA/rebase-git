@@ -15,10 +15,12 @@ import {
   messageOwner,
   messageSources,
   moveRow,
+  type PlanEdits,
   type PlanHistory,
   type PlanMessages,
   type PlanRow,
   planCount,
+  planMessage,
   planMismatch,
   planProblem,
   planSteps,
@@ -51,7 +53,7 @@ export function PlanEditor({
     : initial;
   const rows = loaded._tag === "Ready" ? loaded.rows : [];
   const [selected, setSelected] = useState(0);
-  const edits = target.draft?.edits ?? {};
+  const edits: PlanEdits = target.draft?.edits ?? {};
   const subject = useRef<HTMLInputElement>(null);
   const changed = useChangedFileCount(true);
   const command = useRebaseStart();
@@ -89,20 +91,26 @@ export function PlanEditor({
               : undefined));
   const select = (index: number) =>
     setSelected(Math.max(0, Math.min(rows.length - 1, index)));
-  const save = (next: readonly PlanRow[], messages = edits) => {
+  const save = (next: readonly PlanRow[], nextEdits = edits) => {
     if (loaded._tag !== "Ready" || readOnly) return;
     feature?.dispatch({
       type: "input",
       kind: "rebase",
       input: {
         ...target,
-        draft: { head, onto: loaded.onto, rows: next, edits: messages },
+        draft: { head, onto: loaded.onto, rows: next, edits: nextEdits },
       },
     });
   };
   const editMessage = (next: string) => {
-    if (ownerCommit !== undefined)
-      save(rows, { ...edits, [ownerCommit]: next });
+    if (owner !== undefined && ownerCommit !== undefined)
+      save(rows, {
+        ...edits,
+        [ownerCommit]: {
+          text: next,
+          covers: messageSources(rows).get(owner) ?? [],
+        },
+      });
   };
   const start = async () => {
     if (loaded._tag !== "Ready" || status !== undefined || problem) return;
@@ -241,7 +249,7 @@ export function PlanEditor({
 function usePlanMessages(
   scope: RepositoryScope,
   rows: readonly PlanRow[],
-  edits: PlanMessages,
+  edits: PlanEdits,
 ) {
   const sources = messageSources(rows);
   const owners = [...sources.keys()];
@@ -257,22 +265,13 @@ function usePlanMessages(
         },
     { changes: "none", keepPrevious: true },
   );
-  const original = new Map(
+  const originals = new Map(
     read.data?.map(({ oid, message }) => [oid, message]),
   );
   const values: PlanMessages = Object.fromEntries(
     owners.map((owner) => {
       const commit = rows[owner]?.commit ?? "";
-      const parts = (sources.get(owner) ?? []).map((oid) =>
-        original.get(oid)?.trim(),
-      );
-      return [
-        commit,
-        edits[commit] ??
-          (parts.every((part) => part !== undefined)
-            ? parts.join("\n\n")
-            : undefined),
-      ];
+      return [commit, planMessage(sources.get(owner) ?? [], edits, originals)];
     }),
   );
   return {

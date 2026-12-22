@@ -24,6 +24,7 @@ import { useFileHistoryAction } from "#web/features/file-history/file-history.ts
 import {
   LockMark,
   missingReason,
+  UnlockConfirmation,
   useLargeFiles,
 } from "#web/features/large-files/large-files.tsx";
 import { useStashMenu } from "#web/features/stashes/stashes.ts";
@@ -86,9 +87,17 @@ export function ChangeFileSection({
   readonly act: ChangeAction;
 }) {
   const { changes, preferences, busy, loading } = view;
-  const rowSelection = useChangeRowSelection(view, section);
-  const { checked } = rowSelection;
   const files = changes?.[section] ?? [];
+  const byPath = useMemo(
+    () => new Map(files.map((file) => [file.path, file])),
+    [files],
+  );
+  const rowSelection = useChangeRowSelection(
+    view,
+    section,
+    changes === undefined ? undefined : byPath,
+  );
+  const { checked } = rowSelection;
   const matches = fileFilter(filter);
   const selected = files
     .filter((file) => checked.has(file.path) && matches(file.path))
@@ -101,10 +110,6 @@ export function ChangeFileSection({
   const stashMenu = useStashMenu();
   const fileHistory = useFileHistoryAction();
   const blame = useBlameAction();
-  const byPath = useMemo(
-    () => new Map(files.map((file) => [file.path, file])),
-    [files],
-  );
   const statusOf = (path: string) => byPath.get(path)?.status;
   const committed = (paths: readonly string[]) =>
     paths.filter((path) => {
@@ -203,37 +208,41 @@ export function ChangeFileSection({
           </p>
         ) : null
       }
-      footer={(open) =>
-        open && selected.length > 1 ? (
-          <div className="flex shrink-0 flex-wrap items-center gap-1 border-border border-t p-1.5">
-            <span className="mr-auto text-meta text-muted-foreground">
-              {selected.length} selected
-            </span>
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={disabled || largeFiles.blocked(selected)}
-              onClick={() =>
-                act("discard", section, { _tag: "Files", paths: selected })
-              }
-            >
-              Discard
-            </Button>
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={
-                disabled || (action === "stage" && largeFiles.blocked(selected))
-              }
-              onClick={() =>
-                act(action, section, { _tag: "Files", paths: selected })
-              }
-            >
-              {actionLabel}
-            </Button>
-          </div>
-        ) : null
-      }
+      footer={(open) => (
+        <>
+          <UnlockConfirmation unlocking={largeFiles.unlocking} />
+          {open && selected.length > 1 ? (
+            <div className="flex shrink-0 flex-wrap items-center gap-1 border-border border-t p-1.5">
+              <span className="mr-auto text-meta text-muted-foreground">
+                {selected.length} selected
+              </span>
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={disabled || largeFiles.blocked(selected)}
+                onClick={() =>
+                  act("discard", section, { _tag: "Files", paths: selected })
+                }
+              >
+                Discard
+              </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={
+                  disabled ||
+                  (action === "stage" && largeFiles.blocked(selected))
+                }
+                onClick={() =>
+                  act(action, section, { _tag: "Files", paths: selected })
+                }
+              >
+                {actionLabel}
+              </Button>
+            </div>
+          ) : null}
+        </>
+      )}
     >
       {(row, { rows, index, collapsed, toggle }) => {
         const isFolder = row.file === undefined;

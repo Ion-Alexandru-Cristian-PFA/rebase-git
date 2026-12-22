@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   RepositoryReflogApi,
   type ResetDiscardsChanges,
@@ -15,7 +14,10 @@ import {
   useActiveHead,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
-import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
+import {
+  useRepositoryScope,
+  useWorktreeState,
+} from "#web/platform/query/repository-scope.tsx";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
 export type ResetActionId = "reset" | `reset.${ResetMode}`;
@@ -51,8 +53,9 @@ export function useResetActions(): ResetActions {
   const operation = useOperation(scope).data;
   const errorToast = useErrorToast();
   const command = useCommand(RepositoryReflogApi.reset);
-  const [pending, setPending] = useState<PendingDiscard>();
+  const [asked, setPending] = useWorktreeState<PendingDiscard>();
   const branch = head?.branch ?? "HEAD";
+  const pending = asked?.branch === branch ? asked : undefined;
 
   const run = async (
     reset: Omit<PendingDiscard, "failure">,

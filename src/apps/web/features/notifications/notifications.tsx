@@ -91,9 +91,12 @@ const errorTitles = {
   saveUpdateSettings: "Couldn't save the update settings",
   saveSourceControl: "Couldn't save the source control settings",
   openTerminal: "Couldn't open a terminal",
+  closeTerminal: "Couldn't close the terminal",
   trackLargeFiles: "Couldn't change Git LFS tracking",
   downloadLargeFiles: "Couldn't pull the large files",
   lockFile: "Couldn't change the file lock",
+  stopProcess: "Couldn't stop the process",
+  watchRepository: "Couldn't watch the repository again",
 } as const;
 
 export type ErrorAction = keyof typeof errorTitles;
@@ -145,7 +148,11 @@ function useActionToasts() {
       add({
         id,
         type: notice.type,
-        timeout: notice.choices === undefined ? undefined : 0,
+        timeout:
+          notice.choices !== undefined ||
+          (notice.type === "error" && button !== undefined)
+            ? 0
+            : undefined,
         title: notice.title,
         description: notice.description ?? "",
         actionProps:
