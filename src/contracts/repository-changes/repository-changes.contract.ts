@@ -87,6 +87,7 @@ const ChangesSnapshot = z.object({ index: Tree, worktree: Tree });
 export const DiscardedChanges = z.object({
   before: ChangesSnapshot,
   after: ChangesSnapshot,
+  intentToAdd: z.array(RepositoryPath).readonly(),
 });
 export type DiscardedChanges = z.infer<typeof DiscardedChanges>;
 export const ChangesMutated = z.object({

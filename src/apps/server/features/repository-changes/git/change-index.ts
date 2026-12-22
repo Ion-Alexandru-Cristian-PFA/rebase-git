@@ -13,6 +13,7 @@ export async function withChangeIndex<Value>(
   git: GitCommandRunner,
   directory: string,
   mutate: (indexFile: string) => Promise<Value>,
+  recover: () => Promise<void> = async () => {},
 ) {
   const index = (
     await runRepositoryGit(git, directory, [
@@ -47,13 +48,18 @@ export async function withChangeIndex<Value>(
         indexFile: temporary,
       });
     return await uninterruptible(async () => {
-      const result = await mutate(temporary);
-      await changeIo(async () => {
-        const published = await open(temporary, "r+");
-        await published.sync().finally(() => published.close());
-        await rename(temporary, index);
-      });
-      return result;
+      try {
+        const result = await mutate(temporary);
+        await changeIo(async () => {
+          const published = await open(temporary, "r+");
+          await published.sync().finally(() => published.close());
+          await rename(temporary, index);
+        });
+        return result;
+      } catch (error) {
+        await recover();
+        throw error;
+      }
     });
   } finally {
     await rm(temporary, { force: true });

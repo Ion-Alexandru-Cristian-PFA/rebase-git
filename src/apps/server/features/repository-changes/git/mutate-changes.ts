@@ -1,5 +1,3 @@
-import { rm, rmdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
 import { createTwoFilesPatch, diffLines } from "diff";
 import {
   changesFailed,
@@ -14,7 +12,13 @@ import {
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import {
-  mapConcurrently,
+  parentFolders,
+  requireEditsSaved,
+  requireNothingInTheWay,
+  requireWholeReplacements,
+} from "#server/features/repository-changes/git/blocking-files.ts";
+import {
+  removeCreatedFiles,
   safeChangePaths,
 } from "#server/features/repository-changes/git/change-files.ts";
 import {
@@ -30,7 +34,6 @@ export async function planChanges(
   index: GitCommandOptions,
   command: MutateChanges,
   { snapshot, base }: { snapshot: RepositoryChanges; base: string },
-  verify: Verify,
   lfsInstalled: boolean,
 ) {
   if (
@@ -49,7 +52,8 @@ export async function planChanges(
       : selection._tag === "Files"
         ? [...new Set(selection.paths)]
         : [selection.path];
-  if (paths.length === 0) return { touched: [], apply: async () => {} };
+  if (paths.length === 0)
+    return { touched: [], intentToAdd: [], apply: async () => {} };
   const byPath = new Map(files.map((file) => [file.path, file]));
   for (const path of paths) {
     const file = byPath.get(path);
@@ -76,26 +80,50 @@ export async function planChanges(
       );
   }
   const sources = renameSources(files, paths);
-  const unreadable = [...paths, ...sources].find((path) =>
-    path.includes("\ufffd"),
-  );
+  const touched = [...paths, ...sources];
+  const unreadable = touched.find((path) => path.includes("\ufffd"));
   if (unreadable !== undefined)
     throw changesFailed(
       "Unsupported",
       `The name of ${unreadable} is not UTF-8. Use Git in a terminal for this file.`,
     );
   await safeChangePaths(command.worktreePath, paths);
+  const unstagedDiscard =
+    command.action === "discard" && command.section === "unstaged";
+  const intentToAdd =
+    unstagedDiscard && selection._tag !== "Lines"
+      ? paths.filter((path) => byPath.get(path)?.status === "A")
+      : [];
+  if (command.action === "discard") {
+    if (!unstagedDiscard) requireWholeReplacements(files, touched);
+    await requireNothingInTheWay(git, command.worktreePath, index, {
+      source: unstagedDiscard ? null : base,
+      restored: touched.filter(
+        (path) => !["?", "A", "R"].includes(byPath.get(path)?.status ?? "D"),
+      ),
+      selected: touched,
+    });
+  }
   return {
-    touched: [...paths, ...sources],
-    apply: () =>
-      applyMutation(
+    touched,
+    intentToAdd,
+    apply: async (verify: Verify) => {
+      await applyMutation(
         git,
         index,
         command,
         { snapshot, base },
         { paths, sources },
         verify,
-      ),
+      );
+      if (intentToAdd.length > 0)
+        await runRepositoryGit(
+          git,
+          command.worktreePath,
+          ["update-index", "-z", "--force-remove", "--stdin"],
+          { ...index, input: `${intentToAdd.join("\0")}\0` },
+        );
+    },
   };
 }
 
@@ -221,16 +249,12 @@ async function discardFiles(
       git,
       index,
       directory,
-      ["restore", "--worktree"],
+      ["restore", "--worktree", "--no-recurse-submodules"],
       paths.filter((path) => !created.has(path)),
     );
     return;
   }
-  if (sources.some((path) => unstaged.has(path)))
-    throw changesFailed(
-      "Conflict",
-      "A new file exists at the renamed file's original path. Move it before discarding the rename.",
-    );
+  await requireEditsSaved(git, directory, snapshot.staged, paths);
   const edited = paths.filter((path) => unstaged.has(path));
   await withPatch(
     git,
@@ -251,7 +275,13 @@ async function discardFiles(
     },
     index,
   );
-  const restore = ["restore", `--source=${base}`, "--staged", "--worktree"];
+  const restore = [
+    "restore",
+    `--source=${base}`,
+    "--staged",
+    "--worktree",
+    "--no-recurse-submodules",
+  ];
   await pathspecGit(
     git,
     index,
@@ -274,21 +304,6 @@ function renameSources(
   );
 }
 
-function removeCreatedFiles(directory: string, paths: readonly string[]) {
-  return mapConcurrently(paths, async (path) => {
-    if (!(await succeeded(rm(join(directory, path), { force: true })))) return;
-    for (let folder = dirname(path); folder !== "."; folder = dirname(folder))
-      if (!(await succeeded(rmdir(join(directory, folder))))) return;
-  });
-}
-
-function succeeded(operation: Promise<unknown>) {
-  return operation.then(
-    () => true,
-    () => false,
-  );
-}
-
 async function pathspecGit(
   git: GitCommandRunner,
   index: GitCommandOptions,
@@ -297,11 +312,15 @@ async function pathspecGit(
   paths: readonly string[],
 ) {
   if (paths.length === 0) return;
+  const listed = new Set(paths);
+  const topmost = paths.filter(
+    (path) => !parentFolders(path).some((folder) => listed.has(folder)),
+  );
   await runRepositoryGit(
     git,
     directory,
     [...args, "--pathspec-from-file=-", "--pathspec-file-nul"],
-    { ...index, input: `${paths.join("\0")}\0` },
+    { ...index, input: `${topmost.join("\0")}\0` },
   );
 }
 

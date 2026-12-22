@@ -27,10 +27,12 @@ import {
 } from "#server/adapters/local-git/git-commands.ts";
 import {
   mapConcurrently,
+  removeEmptyFolders,
   worktreeIdentities,
 } from "#server/features/repository-changes/git/change-files.ts";
 import { withChangeIndex } from "#server/features/repository-changes/git/change-index.ts";
 import {
+  putBack,
   restoreDiscarded,
   snapshotChanges,
 } from "#server/features/repository-changes/git/discard-snapshot.ts";
@@ -83,19 +85,19 @@ export function applyChanges(
   undoable: boolean,
 ) {
   const directory = command.worktreePath;
-  return withChangeIndex(git, directory, async (indexFile) => {
+  let recover = async () => {};
+  const mutate = async (indexFile: string) => {
     const current = await verifyChanges(git, command);
     const unchanged = () => verifyChangedFiles(directory, current.files);
-    const { touched, apply } = await planChanges(
+    const { touched, intentToAdd, apply } = await planChanges(
       git,
       { indexFile },
       command,
       current,
-      unchanged,
       await lfs.installed(),
     );
     if (!undoable) {
-      await apply();
+      await apply(unchanged);
       if (command.action !== "discard") await unchanged();
       return null;
     }
@@ -107,12 +109,22 @@ export function applyChanges(
         conflicted: conflictedPaths(current.snapshot),
       });
     const before = await capture();
-    await apply();
-    return { before, after: await capture() };
-  });
+    await apply(async () => {
+      await unchanged();
+      recover = async () => {
+        for (const path of touched) await removeEmptyFolders(directory, path);
+        await putBack(git, directory, before, capture);
+      };
+    });
+    return { before, after: await capture(), intentToAdd };
+  };
+  return withChangeIndex(git, directory, mutate, () => recover());
 }
 
-async function requireDiscardable(directory: string, paths: readonly string[]) {
+export async function requireDiscardable(
+  directory: string,
+  paths: readonly string[],
+) {
   const nested = await mapConcurrently(paths, (path) =>
     lstat(join(directory, path)).then(
       (info) => info.isDirectory(),
@@ -122,7 +134,7 @@ async function requireDiscardable(directory: string, paths: readonly string[]) {
   if (paths.length > 0 && nested.every(Boolean))
     throw changesFailed(
       "Unsupported",
-      `${paths[0]} is another repository. Discard its changes there.`,
+      `${paths[0]} is another repository. Handle its changes there.`,
     );
 }
 
@@ -205,10 +217,9 @@ async function stageEverything(
       selection: { _tag: "All" },
     },
     current,
-    unchanged,
     lfsInstalled,
   );
-  await apply();
+  await apply(unchanged);
   await unchanged();
 }
 

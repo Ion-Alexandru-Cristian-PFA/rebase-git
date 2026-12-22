@@ -1,5 +1,13 @@
-import { lstat, readFile, readlink, realpath } from "node:fs/promises";
+import {
+  lstat,
+  readFile,
+  readlink,
+  realpath,
+  rm,
+  rmdir,
+} from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isMissingPath } from "#server/error-inspection.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
   diffByteLimit,
@@ -22,11 +30,7 @@ export function safeChangePaths(directory: string, paths: readonly string[]) {
         folders.get(folder) ??
         realpath(folder).catch((error) => {
           const parent = dirname(folder);
-          if (
-            (error as NodeJS.ErrnoException).code !== "ENOENT" ||
-            parent === folder
-          )
-            throw error;
+          if (!isMissingPath(error) || parent === folder) throw error;
           return real(parent);
         });
       folders.set(folder, known);
@@ -135,6 +139,35 @@ export function argumentGroups(paths: readonly string[]) {
     length += path.length + 1;
   }
   return groups;
+}
+
+export function removeCreatedFiles(
+  directory: string,
+  paths: readonly string[],
+) {
+  return changeIo(async () => {
+    const files = paths.filter((path) => !path.endsWith("/"));
+    const failures = await mapConcurrently(files, (path) =>
+      rm(join(directory, path), { force: true }).then(
+        () => removeEmptyFolders(directory, path),
+        (error: Error) => error,
+      ),
+    );
+    const failure = failures.find((error) => error !== undefined);
+    if (failure !== undefined) throw failure;
+  });
+}
+
+export async function removeEmptyFolders(directory: string, path: string) {
+  for (let folder = dirname(path); folder !== "."; folder = dirname(folder))
+    if (!(await succeeded(rmdir(join(directory, folder))))) return;
+}
+
+function succeeded(operation: Promise<unknown>) {
+  return operation.then(
+    () => true,
+    () => false,
+  );
 }
 
 export async function mapConcurrently<Item, Value>(

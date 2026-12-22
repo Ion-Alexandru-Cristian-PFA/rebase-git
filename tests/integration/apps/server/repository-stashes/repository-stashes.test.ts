@@ -1,4 +1,11 @@
-import { mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -280,6 +287,76 @@ describe("repository stashes", () => {
     await expect(
       git(worktreePath, "stash", "show", "--name-only"),
     ).resolves.toBe([...paths].sort().join("\n"));
+  });
+
+  it("stashes a file marked with git add --intent-to-add so that it pops back", async () => {
+    const worktreePath = await fixture();
+    await edit(worktreePath, "new.txt", "new\n");
+    await git(worktreePath, "add", "--intent-to-add", "new.txt");
+
+    await save(worktreePath, "unstaged", ["new.txt"]);
+
+    await expect(git(worktreePath, "status", "--porcelain")).resolves.toBe("");
+    await git(worktreePath, "stash", "pop", "--quiet");
+    await expect(readFile(join(worktreePath, "new.txt"), "utf8")).resolves.toBe(
+      "new\n",
+    );
+  });
+
+  it("refuses to stash a deleted file over the folder that replaced it", async () => {
+    const worktreePath = await fixture();
+    await rm(join(worktreePath, "a.txt"));
+    await mkdir(join(worktreePath, "a.txt"));
+    await edit(worktreePath, "a.txt/inside.txt", "only copy\n");
+
+    await expect(
+      save(worktreePath, "unstaged", ["a.txt"]),
+    ).rejects.toMatchObject({ reason: "Conflict" });
+
+    await expect(names(worktreePath)).resolves.toEqual([]);
+    await expect(
+      readFile(join(worktreePath, "a.txt", "inside.txt"), "utf8"),
+    ).resolves.toBe("only copy\n");
+  });
+
+  it.each([
+    { kind: "deletion", paths: ["a.txt"], change: ["rm", "--quiet", "a.txt"] },
+    {
+      kind: "rename",
+      paths: ["moved.txt"],
+      change: ["mv", "a.txt", "moved.txt"],
+    },
+  ])(
+    "refuses to stash a staged $kind over an ignored file at the original path",
+    async ({ paths, change }) => {
+      const worktreePath = await fixture();
+      await git(worktreePath, ...change);
+      await edit(worktreePath, ".git/info/exclude", "a.txt\n");
+      await edit(worktreePath, "a.txt", "only copy\n");
+
+      await expect(save(worktreePath, "staged", paths)).rejects.toMatchObject({
+        reason: "Conflict",
+        detail: expect.stringContaining("a.txt"),
+      });
+
+      await expect(names(worktreePath)).resolves.toEqual([]);
+      await expect(readFile(join(worktreePath, "a.txt"), "utf8")).resolves.toBe(
+        "only copy\n",
+      );
+    },
+  );
+
+  it("refuses to stash only a nested repository", async () => {
+    const worktreePath = await fixture();
+    await createRepository(join(worktreePath, "nested"), {
+      commits: ["nested"],
+    });
+
+    await expect(
+      save(worktreePath, "unstaged", ["nested/"]),
+    ).rejects.toMatchObject({ reason: "Unsupported" });
+
+    await expect(names(worktreePath)).resolves.toEqual([]);
   });
 
   it("keeps the stash when the discard fails after removing files", async () => {

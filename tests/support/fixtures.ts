@@ -311,6 +311,7 @@ export function discardedChanges(after = "d"): DiscardedChanges {
   return {
     before: { index: "b".repeat(40), worktree: "c".repeat(40) },
     after: { index: "b".repeat(40), worktree: after.repeat(40) },
+    intentToAdd: [],
   };
 }
 

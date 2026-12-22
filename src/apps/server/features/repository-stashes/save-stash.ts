@@ -11,6 +11,7 @@ import {
   isGitFailed,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
+import { requireEditsSaved } from "#server/features/repository-changes/git/blocking-files.ts";
 import {
   applyPatchFile,
   withPatch,
@@ -18,6 +19,7 @@ import {
 import { readChanges } from "#server/features/repository-changes/git/read-changes.ts";
 import {
   applyChanges,
+  requireDiscardable,
   verifyChangedFiles,
 } from "#server/features/repository-changes/repository-changes.ts";
 import type { GitLfs } from "#server/features/repository-lfs/git-lfs.ts";
@@ -54,6 +56,10 @@ export async function saveStash(
   const head = snapshot.head;
   if (head === null) throw stashRejected("Unborn");
   const files = selectedFiles(snapshot[command.section], command.paths);
+  if (command.section === "staged")
+    await requireEditsSaved(git, directory, snapshot.staged, command.paths);
+  else if (files.every((file) => file.status !== "D"))
+    await requireDiscardable(directory, command.paths);
   const target =
     command.into === null
       ? {
