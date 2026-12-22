@@ -76,6 +76,7 @@ async function readFileLog(
       {
         globalArguments: ["--no-replace-objects"],
         maxOutputBytes: 64 * 1_048_576,
+        timeoutMilliseconds: 120_000,
       },
     );
   } catch (error) {

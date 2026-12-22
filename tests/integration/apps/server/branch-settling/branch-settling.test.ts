@@ -332,7 +332,7 @@ async function settlingFixture(
       settle: (input: Parameters<typeof settling.settle>[0]) =>
         settling.settle(input),
     },
-    fetch: () => pull.fetch({ repositoryId }),
+    fetch: () => pull.fetch({ repositoryId, branch: "main" }),
     fetchStatus: () => pull.fetchStatus({ repositoryId }),
     branches: async () =>
       (await refs.read({ repositoryId })).branches

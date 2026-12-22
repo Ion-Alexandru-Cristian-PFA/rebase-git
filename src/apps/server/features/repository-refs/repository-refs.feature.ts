@@ -16,6 +16,7 @@ import {
   isGitFailed,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
+import { acquireBranchTracking } from "#server/features/repository-refs/git/branch-tracking.ts";
 import { branchWriteFailed } from "#server/features/repository-refs/git/branches/branch-failures.ts";
 import {
   readLocalBranch,
@@ -55,20 +56,21 @@ const tagPolicy: RepositoryWritePolicy = {
   duringOperation: "proceed",
 };
 
-export function repositoryRefsFeature(
+export function acquireRepositoryRefsFeature(
   dependencies: RepositoryDependencies & {
     readonly events: EnvironmentEventPublisher;
     readonly changes: RepositoryChangePublisher;
   },
-): EnvironmentFeature {
+) {
   const { access, git, changes } = dependencies;
+  const tracking = acquireBranchTracking(dependencies);
   const { command, query, repository } = repositoryRoutes(dependencies);
   const branches = RepositoryBranchesApi;
-  return {
+  const feature: EnvironmentFeature = {
     routes: [
       repository(RepositoryRefsApi.read, async (_, entry) => {
         await changes.watch(entry);
-        return readRepositoryRefs(git, entry);
+        return readRepositoryRefs(git, entry, tracking);
       }),
       command(
         RepositoryRefsApi.checkout,
@@ -118,6 +120,7 @@ export function repositoryRefsFeature(
       ),
     ],
   };
+  return { feature, close: tracking.close };
 }
 
 async function createBranch(

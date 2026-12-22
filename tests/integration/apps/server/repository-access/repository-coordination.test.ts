@@ -111,7 +111,7 @@ it("checks out while a fetch is still transferring", async () => {
   const repositoryId = (await environment.remember(directory)).id;
   const fetching = environment
     .routes(RepositoryPullApi)
-    .fetch({ repositoryId })
+    .fetch({ repositoryId, branch: "main" })
     .catch(() => {});
   await fetchEntered.promise;
 

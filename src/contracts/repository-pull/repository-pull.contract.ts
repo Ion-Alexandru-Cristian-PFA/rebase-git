@@ -115,7 +115,7 @@ export const RepositoryPullApi = {
     success: RepositoryFetchStatus,
   }),
   fetch: repositoryCommand("repositories/fetch", {
-    request: RepositoryTarget,
+    request: z.object({ repositoryId: RepositoryId, branch: RefName }),
     success: RepositoryFetchStatus,
     failure: FetchFailed,
   }),

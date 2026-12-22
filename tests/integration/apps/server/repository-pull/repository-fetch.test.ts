@@ -34,6 +34,25 @@ describe("repository fetch with real Git", () => {
     expect(recovered).not.toHaveProperty("failure");
   });
 
+  it("fetches the remote a branch tracks when the current branch tracks another", async () => {
+    const f = await fixture();
+    const upstream = join(f.root, "upstream.git");
+    await cloneRepository(f.remote, upstream, "--bare");
+    await git(f.local, "remote", "add", "upstream", upstream);
+    await git(f.local, "fetch", "upstream");
+    await git(f.local, "branch", "--track", "fix", "upstream/main");
+    await fastImport(
+      upstream,
+      `commit refs/heads/main\n${committer}data 4\nnext\nfrom refs/heads/main^0\n\n`,
+    );
+
+    await f.fetch("fix");
+
+    expect(await git(f.local, "rev-parse", "upstream/main")).toBe(
+      await git(upstream, "rev-parse", "main"),
+    );
+  });
+
   it("keeps deleted remote branches when the repository turns pruning off", async () => {
     const f = await fixture();
     await git(f.remote, "branch", "temporary", "main");
@@ -96,7 +115,7 @@ async function fixture() {
     root,
     remote,
     local,
-    fetch: () => routes.fetch({ repositoryId }),
+    fetch: (branch = "main") => routes.fetch({ repositoryId, branch }),
     status: () => routes.fetchStatus({ repositoryId }),
     savePrune: (value: boolean | null) =>
       environment.routes(FetchPruneApi).saveRepository({ repositoryId, value }),

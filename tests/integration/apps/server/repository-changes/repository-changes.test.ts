@@ -490,6 +490,23 @@ describe("working changes through Git", () => {
     expect((await f.diff("staged")).before).toBe("latest\n");
     expect((await f.diff("staged")).after).toBe("one\ntwo\nthree\n");
   });
+  it("prefills the amend message without the signature check Git is set to print", async () => {
+    const f = await fixture();
+    const commit = (await f.git("cat-file", "commit", "HEAD")).stdout;
+    const signed = join(f.directory, ".git", "signed-commit");
+    await writeFile(
+      signed,
+      commit.replace(
+        /^committer .*$/m,
+        "$&\ngpgsig -----BEGIN SSH SIGNATURE-----\n AAAA\n -----END SSH SIGNATURE-----",
+      ),
+    );
+    const { stdout } = await f.git("hash-object", "-t", "commit", "-w", signed);
+    await f.git("update-ref", "HEAD", stdout.trim());
+    await f.git("config", "log.showSignature", "true");
+
+    expect((await f.read(true)).message).toBe("Initial");
+  });
   it("commits every change, untracked files included, when nothing is staged", async () => {
     const f = await fixture();
     await writeFile(join(f.directory, "file.txt"), "edited\n");

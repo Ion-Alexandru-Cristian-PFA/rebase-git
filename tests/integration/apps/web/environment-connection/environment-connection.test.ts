@@ -113,7 +113,7 @@ describe("browser Environment connection", () => {
 
     const fetching = requests(
       RepositoryPullApi.fetch,
-      { repositoryId: id },
+      { repositoryId: id, branch: "main" },
       { progress: ({ percent }) => fetched.push(percent) },
     );
     await expect.poll(() => fetched.at(-1)).toBeGreaterThan(0);

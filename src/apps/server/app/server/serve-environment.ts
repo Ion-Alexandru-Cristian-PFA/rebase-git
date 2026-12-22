@@ -79,7 +79,7 @@ import { acquireRepositoryPullFeature } from "#server/features/repository-pull/r
 import { repositoryPushFeature } from "#server/features/repository-push/repository-push.ts";
 import { repositoryReflogFeature } from "#server/features/repository-reflog/repository-reflog.ts";
 import { acquireRepositoryChangePublisher } from "#server/features/repository-refs/repository-change-publisher.ts";
-import { repositoryRefsFeature } from "#server/features/repository-refs/repository-refs.feature.ts";
+import { acquireRepositoryRefsFeature } from "#server/features/repository-refs/repository-refs.feature.ts";
 import { repositoryStashesFeature } from "#server/features/repository-stashes/repository-stashes.ts";
 import { repositoryWorktreesFeature } from "#server/features/repository-worktrees/repository-worktrees.ts";
 import { signatureVerificationFeature } from "#server/features/signature-verification/signature-verification.ts";
@@ -314,7 +314,7 @@ export function environmentFeatures(
     authorAvatarsFeature({ ...dependencies, sourceControl }),
     repositoryPushFeature(dependencies),
     repositoryReflogFeature(dependencies),
-    repositoryRefsFeature(dependencies),
+    scope.use(acquireRepositoryRefsFeature(dependencies)).feature,
     branchSettlingFeature(dependencies),
     repositoryStashesFeature(dependencies),
     repositoryWorktreesFeature(dependencies),

@@ -12,9 +12,17 @@ import {
   isGitObjectId,
 } from "#server/features/repository-history/git/history-layout.ts";
 import { readShallowHistoryOids } from "#server/features/repository-history/git/shallow-repository-history.ts";
+import type { RefFields } from "#server/features/repository-refs/git/parse-for-each-ref.ts";
+import {
+  listRefs,
+  shownRefs,
+} from "#server/features/repository-refs/git/read-repository-refs.ts";
 
-const maximumRefsOutputBytes = 16 * 1_048_576;
-const maximumStashRootsBytes = 16 * 1_024;
+const maximumRefs = Object.values(shownRefs).reduce(
+  (total, { limit }) => total + limit,
+  0,
+);
+const maximumStashRoots = 1_000;
 const maximumReflogRoots = 10_000;
 const maximumRoots = 40_512;
 const maximumReflogRootsBytes = 1_048_576;
@@ -33,23 +41,11 @@ export async function readHistoryTips(
   readLayout: HistoryLayoutRead,
 ): Promise<RepositoryHistoryTips> {
   const layout = readLayout(repositoryPath);
-  const refs = runRepositoryGit(
-    git,
-    repositoryPath,
-    [
-      "for-each-ref",
-      `--format=${refFormat}`,
-      "refs/heads",
-      "refs/remotes",
-      "refs/tags",
-      "refs/stash",
-    ],
-    { maxOutputBytes: maximumRefsOutputBytes },
-  );
+  const refs = listHistoryRefs(git, repositoryPath);
   const [
     { objectFormat },
     shallowOids,
-    refsOutput,
+    refFields,
     stashOutput,
     worktreesOutput,
     reflogOutput,
@@ -59,14 +55,15 @@ export async function readHistoryTips(
       readShallowHistoryOids(shallowFile, objectFormat),
     ),
     refs,
-    refs.then((output) =>
-      hasStash(output)
-        ? runRepositoryGit(
-            git,
-            repositoryPath,
-            ["reflog", "show", "--format=%H", "refs/stash"],
-            { maxOutputBytes: maximumStashRootsBytes },
-          )
+    refs.then((fields) =>
+      fields.some(([name]) => name === "refs/stash")
+        ? runRepositoryGit(git, repositoryPath, [
+            "reflog",
+            "show",
+            "--format=%H",
+            `--max-count=${maximumStashRoots}`,
+            "refs/stash",
+          ])
         : "",
     ),
     runRepositoryGit(git, repositoryPath, [
@@ -87,17 +84,18 @@ export async function readHistoryTips(
       { maxOutputBytes: maximumReflogRootsBytes },
     ).catch(() => ""),
   ]);
-  const refTargets = parseSnapshotRefs(refsOutput, objectFormat);
+  const refTargets = parseSnapshotRefs(refFields, objectFormat);
   const worktreeHeads = parseWorktreeHeads(worktreesOutput, objectFormat);
-  const refRoots = new Set([
-    ...refTargets.map((target) => target.oid),
-    ...worktreeHeads,
-    ...parseOids(stashOutput, objectFormat),
-  ]);
-  const reflogRoots = parseOids(reflogOutput, objectFormat)
-    .filter((oid) => !refRoots.has(oid))
-    .slice(0, Math.max(0, maximumRoots - refRoots.size));
-  const rootOids = [...refRoots, ...reflogRoots].sort();
+  const rootOids = [
+    ...new Set([
+      ...worktreeHeads,
+      ...refTargets.map((target) => target.oid),
+      ...parseOids(stashOutput, objectFormat),
+      ...parseOids(reflogOutput, objectFormat),
+    ]),
+  ]
+    .slice(0, maximumRoots)
+    .sort();
   const targets = [
     ...refTargets,
     ...worktreeHeads.map((oid, index) => ({
@@ -119,21 +117,39 @@ export async function readHistoryTips(
   };
 }
 
+async function listHistoryRefs(git: GitCommandRunner, directory: string) {
+  const all = await listRefs(git, directory, refFormat, {
+    limit: maximumRefs,
+    patterns: ["refs/heads", "refs/remotes", "refs/tags", "refs/stash"],
+    sort: [],
+  });
+  if (!all.truncated) return all.fields;
+  const shown = await Promise.all(
+    [
+      ...Object.values(shownRefs),
+      { limit: 1, patterns: ["refs/stash"], sort: [] },
+    ].map((namespace) => listRefs(git, directory, refFormat, namespace)),
+  );
+  return shown.flatMap(({ fields }) => fields);
+}
+
 function compareRefNames(left: string, right: string) {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
 function parseSnapshotRefs(
-  output: string,
+  fields: readonly RefFields[],
   objectFormat: GitObjectFormat,
 ): RepositoryHistoryRefTarget[] {
   const refs: RepositoryHistoryRefTarget[] = [];
-  for (const line of output.split("\n")) {
-    if (line.length === 0) {
-      continue;
-    }
-    const [name, oid, objectType, peeledOid, peeledType, symbolicTarget] =
-      line.split("\0");
+  for (const [
+    name,
+    oid,
+    objectType,
+    peeledOid,
+    peeledType,
+    symbolicTarget,
+  ] of fields) {
     if (name === undefined || symbolicTarget !== "") {
       continue;
     }
@@ -159,13 +175,6 @@ function parseSnapshotRefs(
     }
   }
   return refs;
-}
-
-function hasStash(refsOutput: string) {
-  return (
-    refsOutput.startsWith("refs/stash\0") ||
-    refsOutput.includes("\nrefs/stash\0")
-  );
 }
 
 function parseWorktreeHeads(output: string, objectFormat: GitObjectFormat) {

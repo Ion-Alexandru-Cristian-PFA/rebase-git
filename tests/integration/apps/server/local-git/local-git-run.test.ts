@@ -2,7 +2,15 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
-import { afterAll, afterEach, beforeAll, expect, it, vi } from "vite-plus/test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 import { createLocalGitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
 import { createRepository, gitWaitingForever } from "#tests-support/git.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
@@ -51,6 +59,33 @@ it("stops Git and everything it started when the deadline passes", async () => {
       timeoutMilliseconds: 1_000,
     }),
   ).rejects.toMatchObject({ reason: "Timeout" });
+});
+
+it("restarts the deadline whenever Git reports progress", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  let reported = Promise.withResolvers<void>();
+  const steps = async function* () {
+    for (const step of ["1", "2", "3"]) {
+      reported = Promise.withResolvers();
+      yield step;
+      await reported.promise;
+      vi.advanceTimersByTime(600);
+    }
+  };
+
+  const output = await git.run({
+    arguments: ["-c", "alias.report=!cat >&2", "report"],
+    directory,
+    input: steps(),
+    progress: () => reported.resolve(),
+    timeoutMilliseconds: 1_000,
+    timeoutRestartsOnProgress: true,
+  });
+
+  expect(output.exitCode).toBe(0);
 });
 
 it("reports a run stopped from Diagnostics", async () => {

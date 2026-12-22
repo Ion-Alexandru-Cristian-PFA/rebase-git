@@ -30,8 +30,8 @@ export const RepositoryWorktree = z.object({
 export type RepositoryWorktree = z.infer<typeof RepositoryWorktree>;
 
 export const BranchUpstream = z.object({
-  ahead: z.int().nonnegative(),
-  behind: z.int().nonnegative(),
+  ahead: z.int().nonnegative().exactOptional(),
+  behind: z.int().nonnegative().exactOptional(),
   gone: z.boolean(),
   name: RefName,
 });
