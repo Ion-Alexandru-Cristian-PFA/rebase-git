@@ -253,6 +253,7 @@ export async function createRebaseRepository(parent = tmpdir()) {
         "topic one",
         ":1",
         files({ "one.txt": "one\n" }),
+        { author: "Ada <ada@example.test> 1600000000 +0300" },
       ) +
       commit(
         "refs/heads/topic",
@@ -265,6 +266,7 @@ export async function createRebaseRepository(parent = tmpdir()) {
         "shared change",
         undefined,
         files({ "shared.txt": "changed\n" }),
+        { author: "Grace <grace@example.test> 1500000000 -0700" },
       ) +
       commit("refs/heads/side", "side", ":1", files({ "side.txt": "side\n" })) +
       commit(
@@ -459,11 +461,20 @@ function commit(
   message: string,
   from: string | null | undefined,
   changes: string,
-  { mark, merge }: { readonly mark?: string; readonly merge?: string } = {},
+  {
+    author,
+    mark,
+    merge,
+  }: {
+    readonly author?: string;
+    readonly mark?: string;
+    readonly merge?: string;
+  } = {},
 ) {
   return [
     `commit ${ref}\n`,
     from === null ? "mark :1\n" : mark === undefined ? "" : `mark ${mark}\n`,
+    author === undefined ? "" : `author ${author}\n`,
     "committer Rebase test <rebase@example.test> 1700000000 +0000\n",
     `data ${Buffer.byteLength(message)}\n${message}\n`,
     from === null || from === undefined ? "" : `from ${from}\n`,

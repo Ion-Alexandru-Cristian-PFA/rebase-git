@@ -49,7 +49,13 @@ async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
       action,
     });
   const log = () =>
-    git(directory, "log", "--format=%s|%an", "topic~0", "--not", "main~2");
+    git(
+      directory,
+      "log",
+      "--date=raw",
+      "--format=%s|%an|%ae|%ad",
+      "main~2..topic",
+    );
   return { directory, tip, step, start, execute, log };
 }
 
@@ -84,7 +90,10 @@ describe("Rebase with an edited plan", () => {
       ).outcome,
     ).toBe("Rebased");
     expect(await f.log()).toBe(
-      "One and file|Rebase test\n#12 Shared change, reworded|Rebase test",
+      [
+        "One and file|Ada|ada@example.test|1600000000 +0300",
+        "#12 Shared change, reworded|Grace|grace@example.test|1500000000 -0700",
+      ].join("\n"),
     );
     expect(await git(f.directory, "log", "-1", "--format=%b", "topic")).toBe(
       "Folded together",
@@ -123,7 +132,9 @@ describe("Rebase with an edited plan", () => {
       f.step("file", "fixup"),
       f.step("one", "drop"),
     ]);
-    expect(await f.log()).toBe("shared change|Rebase test");
+    expect(await f.log()).toBe(
+      "shared change|Grace|grace@example.test|1500000000 -0700",
+    );
     expect(
       await git(f.directory, "ls-files", "one.txt", "file.txt", "shared.txt"),
     ).toBe("file.txt\nshared.txt");
