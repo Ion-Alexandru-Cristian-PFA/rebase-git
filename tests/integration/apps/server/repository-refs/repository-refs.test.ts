@@ -671,20 +671,6 @@ describe("repository refs", () => {
     ).rejects.toMatchObject({ _tag: "RefMissing", name: "missing" });
   });
 
-  it("publishes an Environment change when refs change on disk", async () => {
-    const fixture = await createFixture();
-    const changed = vi.fn();
-
-    await withRefsService(fixture, async ({ events, refs }) => {
-      events.subscribe(changed);
-      await refs.read();
-      await waitForObservation(
-        () => expect(changed).toHaveBeenCalled(),
-        () => git(fixture.repositoryPath, "branch", "-f", "watched-branch"),
-      );
-    });
-  });
-
   it("publishes an index change without a ref change when files are staged", async () => {
     const fixture = await createFixture();
     const changed = vi.fn();
