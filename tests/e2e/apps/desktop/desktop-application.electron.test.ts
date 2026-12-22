@@ -177,7 +177,8 @@ for (const order of ["CLI first", "simultaneous"] as const) {
       const desktop = await connectedWindow(application);
       await expect(page.getByRole("row", { name: /^initial,/ })).toBeVisible();
       const origin = await desktop.evaluate(
-        async () => (await window.rebaseHost?.getEnvironmentAccess())?.origin,
+        async () =>
+          (await window.rebaseHost?.getEnvironmentAccess("open"))?.origin,
       );
       expect(origin).toBe(new URL(url).origin);
       const status = await cli(env, home, "status");
@@ -258,7 +259,7 @@ function environmentCredential(window: Page) {
       (
         await (
           globalThis as { readonly rebaseHost?: DesktopHostBridge }
-        ).rebaseHost?.getEnvironmentAccess()
+        ).rebaseHost?.getEnvironmentAccess("open")
       )?.credential,
   );
 }

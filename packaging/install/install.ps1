@@ -112,13 +112,17 @@ if (Test-Path -LiteralPath $launcher) {
 }
 if ($previous -and $previous -ne $version) {
   Get-ChildItem -LiteralPath $versions -Directory |
-    Where-Object { $_.Name -match $versionPattern -and $_.Name -notin @($previous, $version) } |
+    Where-Object { $_.Name -like ".*" -or ($_.Name -match $versionPattern -and $_.Name -notin @($previous, $version)) } |
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 }
 Write-Host "Installed Rebase $version. Run rebase to open it."
 
-$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-if (-not (($userPath -split ";") -contains $binDir)) {
-  [Environment]::SetEnvironmentVariable("Path", ((@($userPath, $binDir) | Where-Object { $_ }) -join ";"), "User")
+$userEnvironment = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Environment")
+$userPath = $userEnvironment.GetValue("Path", $null, "DoNotExpandEnvironmentNames")
+$userPathKind = if ($null -eq $userPath) { "ExpandString" } else { $userEnvironment.GetValueKind("Path") }
+$expandedUserPath = if ($userPathKind -eq "ExpandString") { [Environment]::ExpandEnvironmentVariables($userPath) } else { $userPath }
+if (($expandedUserPath -split ";") -notcontains $binDir) {
+  $userEnvironment.SetValue("Path", ((@($userPath, $binDir) | Where-Object { $_ }) -join ";"), $userPathKind)
+  [Environment]::SetEnvironmentVariable("REBASE_PATH_CHANGED", $null, "User")
   Write-Host "Added $binDir to your PATH. Open a new terminal to run rebase."
 }

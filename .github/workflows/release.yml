@@ -18,7 +18,7 @@ on:
           - stable
           - nightly
       version:
-        description: Release version, such as 0.0.2 or v0.1.0
+        description: Release version, such as 0.0.2 or v0.1.0. Defaults to the patch after the latest stable release
         required: false
         type: string
 
@@ -131,11 +131,16 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
-          base_version=$(jq -r .version package.json)
-          if [[ ! "$base_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "package.json version must use MAJOR.MINOR.PATCH without a prerelease suffix." >&2
-            exit 1
-          fi
+          version_after_latest_stable() {
+            local latest
+            latest=$(git tag --sort=-version:refname "$@" |
+              awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print substr($0, 2); found = 1 }')
+            if [[ -z "$latest" ]]; then
+              echo "No stable release tag exists." >&2
+              return 1
+            fi
+            echo "${latest%.*}.$(( ${latest##*.} + 1 ))"
+          }
 
           if [[ "$EVENT_NAME" != "push" && "$GITHUB_REF" != "refs/heads/main" ]]; then
             echo "Releases must run from main. Current ref: $GITHUB_REF" >&2
@@ -145,7 +150,12 @@ jobs:
           if [[ "$CHANNEL" == "nightly" ]]; then
             created_at=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
             run_date="${created_at%%T*}"
-            version="$base_version-nightly.${run_date//-/}.$RUN_NUMBER"
+            suffix="nightly.${run_date//-/}.$RUN_NUMBER"
+            published=$(git tag --points-at "$RELEASE_SHA" --list "v*-$suffix")
+            version="${published#v}"
+            if [[ -z "$version" ]]; then
+              version="$(version_after_latest_stable --merged "$RELEASE_SHA")-$suffix"
+            fi
             name="Rebase Nightly $version (${RELEASE_SHA:0:12})"
             prerelease="true"
           elif [[ "$CHANNEL" == "stable" ]]; then
@@ -153,7 +163,7 @@ jobs:
               version="${REF_NAME#v}"
             else
               version="${DISPATCH_VERSION#v}"
-              version="${version:-$base_version}"
+              version="${version:-$(version_after_latest_stable --no-contains "$RELEASE_SHA")}"
             fi
             if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "Stable release version must use MAJOR.MINOR.PATCH: $version" >&2
@@ -228,7 +238,6 @@ jobs:
             runner: macos-latest
             platform: mac
             arch: x64
-            skip-tests: true
           - name: Linux x64
             runner: ubuntu-latest
             platform: linux
@@ -259,6 +268,15 @@ jobs:
 
       - uses: ./.github/actions/setup-workspace
 
+      - name: Build desktop application
+        shell: bash
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          pnpm install --frozen-lockfile --cpu=current "--cpu=$TARGET_ARCH"
+          pnpm exec install-electron
+          pnpm build:desktop-package
+
       - name: Package desktop application
         uses: ./.github/actions/package-desktop
         with:
@@ -275,7 +293,9 @@ jobs:
           CSC_LINK: ${{ matrix.platform == 'mac' && secrets.MACOS_CERTIFICATE || matrix.platform == 'win' && env.HAS_WINDOWS_CERT == 'true' && secrets.WINDOWS_CERTIFICATE || '' }}
 
       - name: Smoke-test packaged application
-        if: ${{ runner.os != 'Linux' && !matrix.skip-tests }}
+        if: runner.os != 'Linux'
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
         run: pnpm test:release-smoke:built
 
       - name: Smoke-test packaged application under Xvfb
@@ -531,55 +551,4 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: pnpm dlx wrangler@4.149.0 pages deploy src/apps/site/dist --project-name=rebase-git --branch=main
-
-  finalize:
-    name: Finalize stable release version
-    needs: [prepare, publish-github]
-    if: ${{ !failure() && !cancelled() && needs.prepare.outputs.channel == 'stable' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - name: Check out main
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: main
-          fetch-depth: 0
-          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
-
-      - id: next
-        name: Set next package version
-        env:
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-        shell: bash
-        run: |
-          next_version="${RELEASE_VERSION%.*}.$(( ${RELEASE_VERSION##*.} + 1 ))"
-          jq --arg version "$next_version" '.version = $version' package.json > package.next.json
-          mv package.next.json package.json
-          echo "version=$next_version" >> "$GITHUB_OUTPUT"
-
-      - name: Commit package version
-        env:
-          NEXT_VERSION: ${{ steps.next.outputs.version }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-        shell: bash
-        run: |
-          if git diff --quiet -- package.json; then
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json
-          git commit -m "chore(release): start $NEXT_VERSION after $RELEASE_TAG"
-          for attempt in 1 2 3; do
-            if git push origin HEAD:main; then
-              exit 0
-            fi
-            if [[ "$attempt" == "3" ]]; then
-              exit 1
-            fi
-            git fetch origin main
-            git rebase origin/main
-          done
+        run: pnpm exec wrangler pages deploy src/apps/site/dist --project-name=rebase-git --branch=main

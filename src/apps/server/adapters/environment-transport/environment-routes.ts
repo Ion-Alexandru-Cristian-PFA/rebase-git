@@ -94,10 +94,26 @@ export function combineEnvironmentFeatures(
 
 export function createRunningRequests() {
   const running = new Set<Promise<unknown>>();
+  let admitting = true;
+  const admit = () => {
+    if (!admitting) throw new DOMException("Rebase is stopping.", "AbortError");
+  };
   return {
     track: ({ routes }: EnvironmentFeature): EnvironmentFeature => ({
       routes: routes.map((handler): RouteHandler => {
-        if (handler.route.stream) return handler;
+        if (handler.route.stream) {
+          const { route, handle } = handler as Extract<
+            RouteHandler,
+            { route: EnvironmentStreamRoute }
+          >;
+          return {
+            route,
+            handle: (input, context) => {
+              admit();
+              return handle(input, context);
+            },
+          };
+        }
         const { route, handle } = handler as Extract<
           RouteHandler,
           { route: EnvironmentRoute }
@@ -105,6 +121,7 @@ export function createRunningRequests() {
         return {
           route,
           handle: (input, context) => {
+            admit();
             const request = handle(input, context);
             const settle = () => running.delete(request);
             running.add(request);
@@ -114,6 +131,10 @@ export function createRunningRequests() {
         };
       }),
     }),
+    busy: () => running.size > 0,
+    stopAdmitting: () => {
+      admitting = false;
+    },
     settled: async () => {
       while (running.size > 0) await Promise.allSettled(running);
     },

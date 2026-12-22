@@ -169,7 +169,9 @@ async function writeLauncher(home: string, versions: string, version: string) {
 
 async function removeVersionsExcept(versions: string, kept: readonly string[]) {
   for (const entry of await readdir(versions).catch(() => [])) {
-    if (kept.includes(entry) || valid(entry) !== entry) continue;
+    const interrupted = entry.startsWith(".");
+    if (kept.includes(entry) || (valid(entry) !== entry && !interrupted))
+      continue;
     await rm(join(versions, entry), { force: true, recursive: true }).catch(
       () => undefined,
     );

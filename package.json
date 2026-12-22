@@ -95,8 +95,8 @@
     "diff": "9.0.0",
     "drizzle-kit": "1.0.0-rc.5-5935859",
     "drizzle-orm": "1.0.0-rc.5-5935859",
-    "electron": "43.8.8",
-    "electron-builder": "26.17.0",
+    "electron": "43.10.1",
+    "electron-builder": "26.18.0",
     "electron-updater": "6.8.9",
     "esbuild": "0.28.2",
     "idb-keyval": "6.3.0",
@@ -115,6 +115,7 @@
     "vitest": "catalog:",
     "vitest-browser-react": "2.3.0",
     "wait-on": "9.5.1",
+    "wrangler": "4.149.0",
     "ws": "8.23.0",
     "zod": "4.6.7"
   },

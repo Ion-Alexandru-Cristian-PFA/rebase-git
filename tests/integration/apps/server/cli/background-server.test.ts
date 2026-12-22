@@ -1,14 +1,30 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { createServer as createHttpServer } from "node:http";
+import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { environmentShutdownPath } from "#contracts/environment-authorization/environment-authorization.contract.ts";
+import {
+  environmentShutdownPath,
+  type LocalPairingRequest,
+} from "#contracts/environment-authorization/environment-authorization.contract.ts";
+import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
+import { TerminalsApi } from "#contracts/terminal/terminal.contract.ts";
 import { readRuntimeMarker } from "#server/app/runtime/runtime-marker.ts";
 import { startEnvironmentServer } from "#server/app/server/serve-environment.ts";
+import { openServer } from "#server/cli/background-server.ts";
+import { createRepository } from "#tests-support/git.ts";
 import { exchangePairing } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
+import { connectEnvironment } from "#web/platform/environment/environment-connection.ts";
 
 const cliPath = resolve("src/apps/server/cli.ts");
 const homes = new Set<string>();
@@ -105,6 +121,116 @@ describe("rebase", () => {
     expect((await runCli(home, [])).code).toBe(0);
   });
 
+  it.each(["desktop", "browser"] as const)(
+    "replaces an older server for the %s only once its terminals are closed",
+    async (client) => {
+      const home = await realpath(
+        await mkdtemp(join(tmpdir(), "rebase outdated ")),
+      );
+      homes.add(home);
+      const path = markerPath(home);
+      const open = () => openAs(home, client);
+      const { origin, pairingUrl } = await open();
+      const marker = JSON.parse(await readFile(path, "utf8"));
+      await writeFile(path, JSON.stringify({ ...marker, version: "0.0.1" }));
+      const connection = await connectEnvironment(
+        origin,
+        await exchangePairing(origin, pairingUrl, "Client"),
+        { changed: () => {} },
+      );
+      const worktreePath = join(home, "repository");
+      await createRepository(worktreePath);
+      const { id: repositoryId } = await connection.requests(
+        RepositoryCatalogApi.remember,
+        { path: worktreePath },
+      );
+      const worktree = { repositoryId, worktreePath };
+      const { id } = await connection.requests(TerminalsApi.open, {
+        ...worktree,
+        cols: 80,
+        rows: 24,
+      });
+
+      expect(await open()).toMatchObject({ outdatedVersion: "0.0.1" });
+      expect((await readRuntimeMarker(path))?.pid).toBe(marker.pid);
+
+      await connection.requests(TerminalsApi.close, { ...worktree, id });
+      connection.close();
+      await expect
+        .poll(async () => (await open()).outdatedVersion)
+        .toBeUndefined();
+      expect(await readRuntimeMarker(path)).toMatchObject({
+        port: marker.port,
+        version: marker.version,
+      });
+    },
+  );
+
+  it.each(["desktop", "browser"] as const)(
+    "reuses a newer server for the %s",
+    async (client) => {
+      const home = await mkdtemp(join(tmpdir(), "rebase newer "));
+      homes.add(home);
+      await openAs(home, client);
+      const path = markerPath(home);
+      const marker = JSON.parse(await readFile(path, "utf8"));
+      await writeFile(path, JSON.stringify({ ...marker, version: "999.0.0" }));
+
+      expect(await openAs(home, client)).not.toHaveProperty("outdatedVersion");
+
+      expect((await readRuntimeMarker(path))?.pid).toBe(marker.pid);
+    },
+  );
+
+  it.each(["is gone", "was replaced", "was replaced on its port"])(
+    "opens when another client stopped the older server first and it %s",
+    async (outcome) => {
+      const home = await mkdtemp(join(tmpdir(), "rebase race "));
+      homes.add(home);
+      const path = markerPath(home);
+      let replacement: number | undefined;
+      const older = createHttpServer(async (request, response) => {
+        if (request.method === "HEAD") {
+          response.end();
+          return;
+        }
+        older.close();
+        await rm(path);
+        if (outcome !== "is gone") {
+          await runCli(home, []);
+          replacement = (await readRuntimeMarker(path))?.pid;
+        }
+        if (outcome === "was replaced on its port")
+          response.writeHead(401).end();
+        else request.socket.destroy();
+      });
+      await new Promise<void>((listening) => {
+        older.listen(0, "127.0.0.1", listening);
+      });
+      const { port } = older.address() as AddressInfo;
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(
+        path,
+        JSON.stringify({
+          controlToken: "token",
+          host: "127.0.0.1",
+          origin: `http://127.0.0.1:${port}`,
+          pid: process.pid,
+          port,
+          startedAt: new Date().toISOString(),
+          version: "0.0.1",
+        }),
+      );
+
+      const { origin, pairingUrl } = await openAs(home, "browser");
+
+      await exchangePairing(origin, pairingUrl, "CLI");
+      const running = await readRuntimeMarker(path);
+      expect(running?.pid).not.toBe(process.pid);
+      if (replacement !== undefined) expect(running?.pid).toBe(replacement);
+    },
+  );
+
   it("pairs simultaneous clients after a crash even when the stale PID is reused", async () => {
     const home = await mkdtemp(join(tmpdir(), "rebase crash "));
     homes.add(home);
@@ -167,6 +293,22 @@ describe("rebase", () => {
     }
   });
 });
+
+function markerPath(home: string) {
+  return join(home, ".rebase", "runtime", "runtime.json");
+}
+
+function openAs(home: string, client: LocalPairingRequest["client"]) {
+  return openServer(
+    home,
+    async () => ({
+      command: process.execPath,
+      arguments: [cliPath],
+      env: { HOME: home, USERPROFILE: home },
+    }),
+    { client },
+  );
+}
 
 function pairingUrl(stdout: string) {
   const url = stdout.match(

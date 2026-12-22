@@ -93,6 +93,43 @@ describe("local Environment session", () => {
     session.stop();
   });
 
+  it("reconnects with the access of a restarted server and keeps the old one when none is offered", async () => {
+    const [initial, second, third] = [
+      createConnection(),
+      createConnection(),
+      createConnection(),
+    ];
+    const gateway = createGateway(initial, second, third);
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const session = createSession({ gateway });
+    session.start();
+    await expectState(session.getSnapshot, "Connected");
+
+    gateway.authorize.mockResolvedValueOnce({
+      type: "bearer",
+      value: "restarted-credential",
+    });
+    initial.disconnect.resolve();
+    await expectState(session.getSnapshot, "Reconnecting");
+    vi.runOnlyPendingTimers();
+    await expectState(session.getSnapshot, "Connected");
+    expect(gateway.authorize).toHaveBeenLastCalledWith("reconnect");
+
+    gateway.authorize.mockRejectedValueOnce({ _tag: "EnvironmentUnavailable" });
+    second.disconnect.resolve();
+    await expectState(session.getSnapshot, "Reconnecting");
+    vi.runOnlyPendingTimers();
+    await expectState(session.getSnapshot, "Connected");
+    expect(
+      gateway.connect.mock.calls.map(([credential]) => credential),
+    ).toEqual([
+      { type: "bearer", value: "device-credential" },
+      { type: "bearer", value: "restarted-credential" },
+      { type: "bearer", value: "restarted-credential" },
+    ]);
+    session.stop();
+  });
+
   it("stops on a protocol mismatch without starting a retry loop", async () => {
     const gateway = createGateway();
     gateway.connect.mockRejectedValue({

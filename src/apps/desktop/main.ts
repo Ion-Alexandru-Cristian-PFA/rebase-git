@@ -3,13 +3,17 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
-import type { DesktopEnvironmentAccess } from "#contracts/desktop-host/desktop-host.contract.ts";
+import type {
+  DesktopEnvironmentAccess,
+  EnvironmentAccessPurpose,
+} from "#contracts/desktop-host/desktop-host.contract.ts";
 import {
   type DesktopUpdateSnapshot,
   ReleaseChannel,
 } from "#contracts/desktop-updates/desktop-updates.contract.ts";
 import {
   connectDesktop,
+  createAccessRenewal,
   type DesktopRenderer,
 } from "#desktop/app/desktop-application.ts";
 import { installDesktopRuntime } from "#desktop/app/desktop-runtime.ts";
@@ -47,7 +51,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => app.exit(0));
 }
 
-void start().catch(reportStartupFailure);
+if (app.requestSingleInstanceLock()) void start().catch(reportStartupFailure);
+else app.quit();
 
 async function start() {
   await app.whenReady();
@@ -76,10 +81,18 @@ async function start() {
     (connecting ??= connectDesktop(launch).finally(() => {
       connecting = undefined;
     }));
-  const activate = () => openWindow(connect(), renderer, trusted, appUpdates);
+  const activate = () => openWindow(connect, renderer, trusted, appUpdates);
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0)
       void activate().catch(reportStartupFailure);
+  });
+  app.on("second-instance", () => {
+    const [window] = BrowserWindow.getAllWindows();
+    if (window === undefined) void activate().catch(reportStartupFailure);
+    else {
+      if (window.isMinimized()) window.restore();
+      window.focus();
+    }
   });
   await activate();
   if (appUpdates) void (await updater()).start();
@@ -111,11 +124,13 @@ async function createUpdater() {
 }
 
 async function openWindow(
-  access: Promise<DesktopEnvironmentAccess>,
+  connect: () => Promise<DesktopEnvironmentAccess>,
   renderer: DesktopRenderer,
   trusted: TrustedIpcHandler,
   appUpdates: boolean,
 ) {
+  let access = connect();
+  const renew = createAccessRenewal(connect);
   const window = new BrowserWindow({
     backgroundColor: "#000000",
     height: 800,
@@ -133,7 +148,11 @@ async function openWindow(
 
   window.webContents.ipc.handle(
     desktopApplicationIpc.getEnvironmentAccess,
-    trusted(() => access),
+    trusted(async (_event, purpose: EnvironmentAccessPurpose) => {
+      const renewed = await renew(await access, purpose);
+      access = Promise.resolve(renewed);
+      return renewed;
+    }),
   );
   preventUntrustedNavigation(window, renderer);
   let licenseLinks: Promise<ReadonlySet<string>> | undefined;
@@ -213,7 +232,19 @@ function registerApplicationUpdaterIpc(
   );
   ipcMain.handle(
     applicationUpdaterIpc.install,
-    trusted(async () => (await updater()).installUpdate()),
+    trusted(async () => {
+      const ready = await updater();
+      const startsBeforeQuit =
+        process.platform === "linux" &&
+        ready.getSnapshot().status._tag === "Ready";
+      if (startsBeforeQuit) app.releaseSingleInstanceLock();
+      try {
+        ready.installUpdate();
+      } finally {
+        if (startsBeforeQuit && ready.getSnapshot().status._tag === "Error")
+          app.requestSingleInstanceLock();
+      }
+    }),
   );
   ipcMain.handle(
     applicationUpdaterIpc.selectReleaseChannel,

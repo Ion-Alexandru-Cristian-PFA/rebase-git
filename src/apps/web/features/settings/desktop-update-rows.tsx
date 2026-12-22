@@ -196,7 +196,7 @@ function updateDescription(
     case "UpToDate":
       return "This is the latest version on the selected channel.";
     case "Error":
-      return `The update check failed. ${snapshot.status.message}`;
+      return `The update failed. ${snapshot.status.message}`;
     case "Unavailable":
       return "Updates are unavailable for this installation.";
     case "Idle":

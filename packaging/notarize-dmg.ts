@@ -36,5 +36,7 @@ function submit(path: string) {
     process.env.APPLE_APP_SPECIFIC_PASSWORD ?? "",
     "--team-id",
     process.env.APPLE_TEAM_ID ?? "",
-  ]);
+  ]).catch(({ code, stderr, stdout }) => {
+    throw new Error(`notarytool failed with ${code}: ${stderr}${stdout}`);
+  });
 }

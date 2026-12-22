@@ -1,8 +1,20 @@
-import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { loginShellPath } from "#desktop/app/desktop-application.ts";
+import {
+  createAccessRenewal,
+  loginShellPath,
+} from "#desktop/app/desktop-application.ts";
 import { installDesktopRuntime } from "#desktop/app/desktop-runtime.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 
@@ -14,6 +26,47 @@ afterEach(async () => {
     [...directories].map((directory) => removeTemporaryDirectory(directory)),
   );
   directories.clear();
+});
+
+describe("desktop access", () => {
+  it("restarts a crashed server by itself and a stopped one only when the window opens", async () => {
+    const home = await mkdtemp(join(tmpdir(), "rebase access "));
+    directories.add(home);
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("USERPROFILE", home);
+    const access = { origin: "http://localhost:1", credential: "old" };
+    const restarted = { origin: "http://localhost:2", credential: "new" };
+    const connect = vi.fn(async () => restarted);
+    const renew = createAccessRenewal(connect);
+
+    await expect(renew(access, "reconnect")).rejects.toThrow("stopped");
+    expect(connect).not.toHaveBeenCalled();
+    await expect(renew(access, "open")).resolves.toBe(restarted);
+
+    const crashed = spawn(process.execPath, ["--version"]);
+    await once(crashed, "exit");
+    const runtime = join(home, ".rebase", "runtime");
+    await mkdir(runtime, { recursive: true });
+    await writeFile(
+      join(runtime, "runtime.json"),
+      JSON.stringify({
+        controlToken: "token",
+        host: "127.0.0.1",
+        origin: "http://127.0.0.1:1",
+        pid: crashed.pid,
+        port: 1,
+        startedAt: new Date().toISOString(),
+        version: "1.0.0",
+      }),
+    );
+    connect.mockImplementationOnce(async () => {
+      await rm(join(runtime, "runtime.json"));
+      throw new Error("The port is taken.");
+    });
+    await expect(renew(access, "reconnect")).rejects.toThrow("port");
+    await expect(renew(access, "reconnect")).resolves.toBe(restarted);
+    await expect(renew(access, "reconnect")).rejects.toThrow("stopped");
+  });
 });
 
 describe.skipIf(process.platform === "win32")("login shell PATH", () => {

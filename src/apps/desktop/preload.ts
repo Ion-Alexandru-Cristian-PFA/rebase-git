@@ -1,5 +1,8 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { DesktopHostBridge } from "#contracts/desktop-host/desktop-host.contract.ts";
+import type {
+  DesktopHostBridge,
+  EnvironmentAccessPurpose,
+} from "#contracts/desktop-host/desktop-host.contract.ts";
 import type {
   DesktopUpdateSnapshot,
   DesktopUpdates,
@@ -12,8 +15,8 @@ import {
 } from "#desktop/ipc-channels.ts";
 
 const host = Object.freeze({
-  getEnvironmentAccess: () =>
-    ipcRenderer.invoke(desktopApplicationIpc.getEnvironmentAccess),
+  getEnvironmentAccess: (purpose: EnvironmentAccessPurpose) =>
+    ipcRenderer.invoke(desktopApplicationIpc.getEnvironmentAccess, purpose),
   revealRepository: (path: string) =>
     ipcRenderer.invoke(repositoryFilesystemIpc.revealRepository, path),
   updates: process.argv.includes("--rebase-app-updates")

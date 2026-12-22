@@ -156,6 +156,14 @@ export function serveEnvironment(
           ? {}
           : { browserAssetsRoot: options.browserAssetsRoot }),
         control: {
+          stopAdmittingWhenIdle: () => {
+            const busy =
+              dependencies.terminals.busy() ||
+              requests.busy() ||
+              dependencies.activity.running().size > 0;
+            if (!busy) requests.stopAdmitting();
+            return !busy;
+          },
           token: controlToken,
           ...(options.requestShutdown === undefined
             ? {}

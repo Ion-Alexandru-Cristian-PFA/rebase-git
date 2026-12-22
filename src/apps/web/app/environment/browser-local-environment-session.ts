@@ -41,10 +41,10 @@ export function createBrowserLocalEnvironmentSession(
     invalidation: lifetime.invalidation,
     onConnect: (credential) => lifetime.onConnect?.({ origin, credential }),
     gateway: {
-      authorize: async (): Promise<EnvironmentCredential> => {
+      authorize: async (purpose): Promise<EnvironmentCredential> => {
         if (host !== undefined) {
           const access = await host
-            .getEnvironmentAccess()
+            .getEnvironmentAccess(purpose)
             .catch(() => Promise.reject(unavailable));
           origin = access.origin;
           return { type: "bearer", value: access.credential };

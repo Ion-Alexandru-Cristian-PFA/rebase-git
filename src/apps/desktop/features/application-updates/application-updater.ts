@@ -124,7 +124,7 @@ export function createApplicationUpdater(
     }
   });
   updater.on("error", (value) => {
-    if (isUpdateActive(snapshot.status)) {
+    if (isUpdateActive(snapshot.status) || snapshot.status._tag === "Ready") {
       publishStatus({ _tag: "Error", message: errorMessage(value) });
     }
   });

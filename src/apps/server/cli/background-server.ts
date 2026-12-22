@@ -2,13 +2,16 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { watch } from "node:fs";
 import { mkdir, open } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { lt } from "semver";
 import {
   EnvironmentLocalPairing,
+  environmentIdleShutdownPath,
   environmentLocalPairingPath,
   environmentShutdownPath,
   type LocalPairingRequest,
 } from "#contracts/environment-authorization/environment-authorization.contract.ts";
 import { environmentProtocol } from "#contracts/environment-connection/environment-rpc.contract.ts";
+import { productVersion } from "#server/app/runtime/product-version.ts";
 import {
   type RuntimeMarker,
   readRuntimeMarker,
@@ -18,6 +21,7 @@ import { environmentPaths } from "#server/persistence/storage/environment-paths.
 export interface ServerReady {
   readonly origin: string;
   readonly pairingUrl: string;
+  readonly outdatedVersion?: string;
 }
 
 export type StopResult =
@@ -55,15 +59,26 @@ export async function findRunningServer(home: string) {
   return (await answers(controlOrigin(marker))) ? marker : undefined;
 }
 
+export async function serverCrashed(home: string) {
+  const marker = await readRuntimeMarker(markerPath(home));
+  return marker !== undefined && !isProcessAlive(marker.pid);
+}
+
 export async function openServer(
   home: string,
   launch: () => Promise<ServerLaunch>,
   request: LocalPairingRequest,
   address: ServerAddress = {},
 ): Promise<ServerReady> {
+  const found = await findRunningServer(home);
+  const running =
+    found && isOutdated(found) ? await stopIdleServer(home, found) : found;
   const marker =
-    (await findRunningServer(home)) ??
-    (await startServer(home, await launch(), address));
+    running ??
+    (await startServer(home, await launch(), {
+      ...(found && { host: found.host, port: found.port }),
+      ...address,
+    }));
   if (
     (address.host !== undefined && address.host !== marker.host) ||
     (address.port !== undefined && address.port !== marker.port)
@@ -80,7 +95,15 @@ export async function openServer(
   assertAccepted(marker, response);
   const { pairingUrl } = EnvironmentLocalPairing.parse(await response.json());
   const origin = browserOrigin(marker);
-  return { origin, pairingUrl: pairingUrl.replace(marker.origin, origin) };
+  return {
+    origin,
+    pairingUrl: pairingUrl.replace(marker.origin, origin),
+    ...(isOutdated(marker) && { outdatedVersion: marker.version }),
+  };
+}
+
+function isOutdated(marker: RuntimeMarker) {
+  return lt(marker.version, productVersion());
 }
 
 function requireCompatible(marker: RuntimeMarker) {
@@ -147,6 +170,24 @@ export async function stopServer(
   const response = await controlRequest(marker, environmentShutdownPath);
   if (response.status === 404) return { state: "desktop", marker };
   assertAccepted(marker, response);
+  await untilStopped(home, marker);
+  return { state: "stopped", marker };
+}
+
+async function stopIdleServer(home: string, marker: RuntimeMarker) {
+  const response = await controlRequest(
+    marker,
+    environmentIdleShutdownPath,
+  ).catch(() => undefined);
+  if (response === undefined || response.status === 401) {
+    const running = await findRunningServer(home);
+    if (running !== undefined) return running;
+  } else if (!response.ok) return marker;
+  await untilStopped(home, marker);
+  return undefined;
+}
+
+async function untilStopped(home: string, marker: RuntimeMarker) {
   const stopped = await untilMarker(home, stopDeadlineMilliseconds, async () =>
     (await readRuntimeMarker(markerPath(home)))?.pid !== marker.pid ||
     !isProcessAlive(marker.pid)
@@ -155,7 +196,6 @@ export async function stopServer(
   );
   if (stopped === undefined)
     throw new Error(`Rebase (PID ${marker.pid}) did not stop in time.`);
-  return { state: "stopped", marker };
 }
 
 function controlOrigin(marker: RuntimeMarker) {

@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { finished } from "node:stream";
 import {
   type EnvironmentAccessFailure,
   EnvironmentBrowserSession,
@@ -6,6 +7,7 @@ import {
   EnvironmentPairingExchanged,
   ExchangeEnvironmentPairing,
   environmentBrowserSessionPath,
+  environmentIdleShutdownPath,
   environmentLocalPairingPath,
   environmentPairingExchangePath,
   environmentShutdownPath,
@@ -37,6 +39,7 @@ export interface EnvironmentControl {
   readonly pairingOrigin?: string;
   readonly token: string;
   readonly shutdown?: () => void;
+  readonly stopAdmittingWhenIdle: () => boolean;
 }
 
 interface EnvironmentHttpOptions {
@@ -76,7 +79,8 @@ async function respondToEnvironmentRequest(
   if (
     control &&
     (request.url === environmentLocalPairingPath ||
-      request.url === environmentShutdownPath)
+      request.url === environmentShutdownPath ||
+      request.url === environmentIdleShutdownPath)
   ) {
     await respondToControlRequest(request, response, authorization, control);
     return;
@@ -122,12 +126,19 @@ async function respondToControlRequest(
     return;
   }
   validateControlRequest(request, control.token);
-  if (request.url === environmentShutdownPath) {
+  if (request.url !== environmentLocalPairingPath) {
     if (control.shutdown === undefined) {
       response.writeHead(404).end();
       return;
     }
-    response.once("finish", control.shutdown);
+    if (
+      request.url === environmentIdleShutdownPath &&
+      !control.stopAdmittingWhenIdle()
+    ) {
+      response.writeHead(409).end();
+      return;
+    }
+    finished(response, control.shutdown);
     response.writeHead(202).end();
     return;
   }

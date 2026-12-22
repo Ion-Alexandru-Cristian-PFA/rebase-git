@@ -117,6 +117,7 @@ export const environmentPairingExchangePath =
   "/api/authorization/pairings/exchange";
 export const environmentLocalPairingPath = "/api/environment/local-pairing";
 export const environmentShutdownPath = "/api/environment/shutdown";
+export const environmentIdleShutdownPath = "/api/environment/shutdown-if-idle";
 
 export const EnvironmentLocalPairing = z.object({ pairingUrl: z.string() });
 export type EnvironmentLocalPairing = z.infer<typeof EnvironmentLocalPairing>;

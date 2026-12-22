@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAbsolute, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
+import { contentSecurityPolicy } from "#contracts/content-security-policy/content-security-policy.ts";
 import { expectedRequestOrigin } from "#server/adapters/environment-transport/environment-request-authorization.ts";
 import { isFileSystemError, isMissingPath } from "#server/error-inspection.ts";
 
@@ -128,7 +129,7 @@ function browserAssetHeaders(
 ) {
   return {
     "cache-control": cache ? "public, max-age=31536000, immutable" : "no-store",
-    "content-security-policy": `default-src 'self'; base-uri 'none'; connect-src 'self' ${webSocketOrigin}; form-action 'none'; frame-ancestors 'none'; img-src 'self' data:; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'`,
+    "content-security-policy": `${contentSecurityPolicy(webSocketOrigin)}; frame-ancestors 'none'`,
     "content-type": contentTypes[extension] ?? "application/octet-stream",
     "x-content-type-options": "nosniff",
   };
