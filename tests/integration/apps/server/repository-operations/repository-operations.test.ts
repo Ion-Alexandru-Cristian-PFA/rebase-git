@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { chmod, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
   type OperationAction,
   RepositoryOperationsApi,
@@ -12,9 +12,6 @@ import { createDivergedRepository, startConflict } from "#tests-support/git.ts";
 import { interruptGit, openTestEnvironment } from "#tests-support/server.ts";
 
 const exec = promisify(execFile);
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
 
 async function fixture() {
   let wrap: ((runner: GitCommandRunner) => GitCommandRunner) | undefined;

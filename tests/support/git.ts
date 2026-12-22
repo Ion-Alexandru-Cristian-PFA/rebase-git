@@ -82,8 +82,6 @@ export async function createDivergedRepository(parent = tmpdir()) {
   await createRepository(directory, { commits: [] });
   await git("config", "user.name", "Test");
   await git("config", "user.email", "test@example.com");
-  await git("config", "commit.gpgsign", "false");
-  await git("config", "rerere.enabled", "false");
   await fastImport(
     directory,
     commit("refs/heads/main", "base", null, files({ "file.txt": "base\n" })) +
@@ -242,7 +240,6 @@ export async function createRebaseRepository(parent = tmpdir()) {
   await createRepository(directory, { commits: [] });
   await git(directory, "config", "user.name", "Rebase test");
   await git(directory, "config", "user.email", "rebase@example.test");
-  await git(directory, "config", "commit.gpgsign", "false");
   await fastImport(
     directory,
     commit(
@@ -332,7 +329,6 @@ export async function createCherryPickRepository(parent = tmpdir()) {
   await createRepository(directory, { commits: [] });
   await git(directory, "config", "user.name", "Rebase test");
   await git(directory, "config", "user.email", "rebase@example.test");
-  await git(directory, "config", "commit.gpgsign", "false");
   await fastImport(
     directory,
     commit(

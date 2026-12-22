@@ -49,7 +49,6 @@ it.each([{ linked: false }, { linked: true }])(
     await createRepository(directory, { commits: [] });
     await git("config", "user.name", "Test");
     await git("config", "user.email", "test@example.test");
-    await git("config", "commit.gpgsign", "false");
     await writeFile(join(directory, "file.txt"), "initial\n");
     await git("add", ".");
     await git("commit", "-m", "Initial");
@@ -146,7 +145,6 @@ it("reads changes while a commit holds the worktree", async () => {
   await createRepository(directory, { commits: [] });
   await git("config", "user.name", "Test");
   await git("config", "user.email", "test@example.test");
-  await git("config", "commit.gpgsign", "false");
   await writeFile(join(directory, "file.txt"), "initial\n");
   await git("add", ".");
   await git("commit", "-m", "Initial");

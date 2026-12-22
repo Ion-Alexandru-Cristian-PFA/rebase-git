@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
   type PlanStep,
   RepositoryOperationsApi,
@@ -117,16 +117,12 @@ describe("Rebase with an edited plan", () => {
 
   it("drops a commit and folds a fixup into the commit below it, whatever sequence editor the environment names", async () => {
     const f = await fixture();
-    process.env.GIT_SEQUENCE_EDITOR = "true";
-    try {
-      await f.start([
-        f.step("shared", "pick"),
-        f.step("file", "fixup"),
-        f.step("one", "drop"),
-      ]);
-    } finally {
-      delete process.env.GIT_SEQUENCE_EDITOR;
-    }
+    vi.stubEnv("GIT_SEQUENCE_EDITOR", "true");
+    await f.start([
+      f.step("shared", "pick"),
+      f.step("file", "fixup"),
+      f.step("one", "drop"),
+    ]);
     expect(await f.log()).toBe("shared change|Rebase test");
     expect(
       await git(f.directory, "ls-files", "one.txt", "file.txt", "shared.txt"),

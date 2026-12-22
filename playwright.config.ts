@@ -1,5 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
+process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+process.env.GIT_CONFIG_NOSYSTEM = "1";
+
 export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   outputDir: "tests/.artifacts/playwright",

@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import {
   afterAll,
-  afterEach,
   beforeAll,
   expect,
   it,
@@ -21,10 +20,6 @@ let directory = "";
 beforeAll(async () => {
   directory = await mkdtemp(join(tmpdir(), "rebase-run-"));
   await createRepository(directory);
-});
-
-afterEach(() => {
-  vi.unstubAllEnvs();
 });
 
 afterAll(async () => {

@@ -6,10 +6,12 @@ const conditionTimeout = { poll: { timeout: 10_000 } };
 const testProject = (
   name: "integration" | "unit",
   test: {
+    env?: Record<string, string>;
     exclude?: string[];
     expect?: typeof conditionTimeout;
     hookTimeout?: number;
     testTimeout?: number;
+    unstubEnvs?: boolean;
   } = {},
 ) => ({
   extends: true as const,
@@ -62,10 +64,12 @@ export default defineConfig({
     projects: [
       testProject("unit", { expect: conditionTimeout, testTimeout: 30_000 }),
       testProject("integration", {
+        env: { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
         exclude: ["tests/integration/**/*.browser.test.ts"],
         expect: conditionTimeout,
         hookTimeout: 30_000,
         testTimeout: 30_000,
+        unstubEnvs: true,
       }),
       browserProject(
         "integration-browser",
