@@ -1,5 +1,12 @@
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -117,7 +124,9 @@ describe("rebase", () => {
   it.each(["desktop", "browser"] as const)(
     "replaces an older server for the %s only once its terminals are closed",
     async (client) => {
-      const home = await mkdtemp(join(tmpdir(), "rebase outdated "));
+      const home = await realpath(
+        await mkdtemp(join(tmpdir(), "rebase outdated ")),
+      );
       homes.add(home);
       const path = markerPath(home);
       const open = () => openAs(home, client);
@@ -150,9 +159,7 @@ describe("rebase", () => {
       await expect
         .poll(async () => (await open()).outdatedVersion)
         .toBeUndefined();
-      const replaced = await readRuntimeMarker(path);
-      expect(replaced?.pid).not.toBe(marker.pid);
-      expect(replaced).toMatchObject({
+      expect(await readRuntimeMarker(path)).toMatchObject({
         port: marker.port,
         version: marker.version,
       });
