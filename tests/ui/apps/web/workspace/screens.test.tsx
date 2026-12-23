@@ -94,7 +94,7 @@ describe("screens", () => {
     await details.getByRole("button", { name: /^Close/ }).click();
 
     await expect.element(details).not.toBeInTheDocument();
-    await expect.element(graph).toBeVisible();
+    await expect.element(graph).toHaveFocus();
     await expect
       .element(page.getByRole("button", { name: "Open tab" }))
       .toBeVisible();

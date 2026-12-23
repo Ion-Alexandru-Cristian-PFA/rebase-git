@@ -3,8 +3,7 @@ import { Button } from "#web/components/ui/button.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import {
   activeHead,
-  useActiveHead,
-  useScopedRepositoryRefs,
+  useRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
 import { usePush } from "#web/features/remote-sync/push.tsx";
 import { resolvePushTarget } from "#web/features/remote-sync/push-target.ts";
@@ -15,21 +14,21 @@ import {
   CommitSubject,
   useCommitForm,
 } from "#web/features/working-changes/components/commit-editor.tsx";
-import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
+import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
 
 export function CommitRow({
   view,
   writable,
 }: {
-  readonly view: CommitEditorView;
+  readonly view: CommitEditorView & Pick<WorkingChangesView, "scope">;
   readonly writable: boolean;
 }) {
   const form = useCommitForm(view, writable);
   const { draft, editDraft } = form;
   const [describing, setDescribing] = useState(false);
-  const branch = useActiveHead()?.branch;
-  const scope = useRepositoryScope();
-  const { refs, read } = useScopedRepositoryRefs();
+  const { repositoryId, worktreePath } = view.scope;
+  const { refs, read } = useRepositoryRefs(repositoryId);
+  const branch = refs && activeHead(refs, worktreePath)?.branch;
   const errorToast = useErrorToast();
   const pull = usePull();
   const push = usePush((name) => void pull.pull(name));
@@ -37,11 +36,9 @@ export function CommitRow({
   const disabled = view.loading || view.busy;
   const commitAndPush = async () => {
     const committed = await view.commit();
-    if (committed === undefined || committed === null || scope === undefined)
-      return;
+    if (committed === undefined || committed === null) return;
     const fresh = await read();
-    const head =
-      fresh === undefined ? undefined : activeHead(fresh, scope.worktreePath);
+    const head = fresh && activeHead(fresh, worktreePath);
     const target = resolvePushTarget(fresh, branch);
     if (
       head?.branch === branch &&

@@ -105,6 +105,27 @@ describe("changes screen", () => {
     expect(f.pushed).not.toHaveBeenCalled();
   });
 
+  it("still pushes when another repository is opened during the commit", async () => {
+    const commit = Promise.withResolvers<void>();
+    const f = await fixture({ commitGate: commit.promise });
+
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
+    await page.getByRole("button", { name: "Commit and push" }).click();
+    await expect.poll(() => f.committed).toHaveBeenCalled();
+    await f.openRepository("other-repository");
+    commit.resolve();
+
+    await expect
+      .poll(() => f.pushed)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          repositoryId,
+          worktreePath: mainPath,
+          branch: "topic",
+        }),
+      );
+  });
+
   it("does not push when the commit fails", async () => {
     const f = await fixture({ commitFails: true });
 
@@ -119,6 +140,7 @@ describe("changes screen", () => {
 async function fixture({
   commitFails = false,
   branchAfterCommit = "topic",
+  commitGate = Promise.resolve(),
 } = {}) {
   const mutated = vi.fn<(command: MutateChanges) => void>();
   const committed = vi.fn<(message: string) => void>();
@@ -127,7 +149,9 @@ async function fixture({
   let refs = remoteSyncRefs("topic", { ahead: 0 });
   const requests = fakeRequests(
     idleOperation,
-    respond(RepositoryRefsApi.read, async () => refs),
+    respond(RepositoryRefsApi.read, async (query) =>
+      query.repositoryId === repositoryId ? refs : remoteSyncRefs("elsewhere"),
+    ),
     respond(RepositoryPullApi.fetchStatus, async () => fetchStatus()),
     respond(RepositoryChangesApi.read, () => changes),
     respond(RepositoryChangesApi.diff, () =>
@@ -142,12 +166,18 @@ async function fixture({
       mutated(command);
       return { changes, diff: null, discarded: null };
     }),
-    respond(RepositoryChangesApi.commit, (command) => {
+    respond(RepositoryChangesApi.commit, async (command) => {
       committed(command.message);
+      await commitGate;
       if (commitFails)
         throw rejected(changesFailed("Conflict", "The hook said no."));
+      const next = remoteSyncRefs(branchAfterCommit, { ahead: 1 });
       refs = {
-        ...remoteSyncRefs(branchAfterCommit, { ahead: 1 }),
+        ...next,
+        branches: next.branches.map((branch) => ({
+          ...branch,
+          target: committedOid,
+        })),
         worktrees: [
           {
             path: mainPath,
@@ -163,21 +193,31 @@ async function fixture({
       return remoteBranchUpdated(command.destination);
     }),
   );
-  await render(
+  const draftKey = crypto.randomUUID();
+  const screen = (selected: string) => (
     <div style={{ height: 700, width: 1100 }}>
-      <RepositoryScopeProvider scope={repositoryScope()}>
+      <RepositoryScopeProvider
+        scope={repositoryScope({ repositoryId: selected })}
+      >
         <WorkingChanges
           target={{
             repositoryId,
             worktreePath: mainPath,
-            draftKey: crypto.randomUUID(),
-            active: true,
+            draftKey,
+            active: selected === repositoryId,
           }}
           writable
         />
       </RepositoryScopeProvider>
-    </div>,
-    { environment: { requests } },
+    </div>
   );
-  return { mutated, committed, pushed };
+  const view = await render(screen(repositoryId), {
+    environment: { requests },
+  });
+  return {
+    mutated,
+    committed,
+    pushed,
+    openRepository: (selected: string) => view.rerender(screen(selected)),
+  };
 }
