@@ -86,13 +86,12 @@ function FileHistory({
 }) {
   const feature = usePanelFeature();
   const head = useActiveHead();
-  const branch = head?.branch ?? head?.commit.slice(0, 8);
   const active = feature?.active !== false;
   const target = {
     repositoryId: scope.repositoryId,
     worktreePath: scope.worktreePath,
   };
-  const [chosenOid, setChosenOid] = useState<string>();
+  const [chosen, setChosen] = useState<FileHistoryEntry>();
   const [paging, setPaging] = useState({
     head: head?.commit,
     from: openedFrom,
@@ -101,13 +100,14 @@ function FileHistory({
   if (paging.head !== head?.commit)
     setPaging({
       head: head?.commit,
-      from: chosenOid ?? paging.from,
+      from: chosen?.oid ?? paging.from,
       count: 1,
     });
-  const pageInput = (skip: number) => ({
+  const changes = head === undefined ? "refs" : "none";
+  const pageInput = (skip: number, revision = head?.commit) => ({
     ...target,
     path,
-    ...(head === undefined ? {} : { head: head.commit }),
+    ...(revision === undefined ? {} : { head: revision }),
     skip,
     limit: fileHistoryPage,
   });
@@ -117,18 +117,18 @@ function FileHistory({
       ...pageInput(0),
       ...(paging.from === undefined ? {} : { from: paging.from }),
     },
-    { changes: "refs", enabled: active, keepPrevious: true },
+    { changes, enabled: active, keepPrevious: true },
   );
   const firstCount = first.data?.entries.length ?? 0;
+  const root = first.data?.root ?? undefined;
+  const branch = root === undefined ? head?.branch : undefined;
+  const source = branch ?? (root ?? head?.commit)?.slice(0, 8);
   const rest = useEnvironmentQueries(
     FileHistoryApi.read,
     Array.from({ length: paging.count - 1 }, (_, page) =>
-      pageInput(firstCount + page * fileHistoryPage),
+      pageInput(firstCount + page * fileHistoryPage, root),
     ),
-    {
-      changes: head === undefined ? "refs" : "none",
-      enabled: active && !first.isPlaceholderData,
-    },
+    { changes, enabled: active && !first.isPlaceholderData },
   );
   const pages = [first, ...rest];
   const { entries, complete } = joinPages(pages);
@@ -137,14 +137,14 @@ function FileHistory({
   const history = pages.find((page) => page.isError) ?? first;
   if (
     !loading &&
-    chosenOid !== undefined &&
-    !entries.some(({ oid }) => oid === chosenOid)
+    chosen !== undefined &&
+    !entries.some(({ oid }) => oid === chosen.oid)
   )
-    setChosenOid(undefined);
+    setChosen(undefined);
   const entry =
-    entries.find(
-      (candidate) => candidate.oid === (chosenOid ?? first.data?.start),
-    ) ?? entries[0];
+    entries.find(({ oid }) => oid === (chosen?.oid ?? first.data?.start)) ??
+    chosen ??
+    entries[0];
   const diff = useDiffRead(
     CommitInspectionApi.inspectDiff,
     entry === undefined
@@ -175,7 +175,7 @@ function FileHistory({
   const errorToast = useErrorToast();
   const blame = useBlameAction();
   const select = (next: FileHistoryEntry) => {
-    setChosenOid(next.oid);
+    setChosen(next);
     onSelectCommit?.(next.oid);
   };
   const loadMore = () => {
@@ -206,7 +206,7 @@ function FileHistory({
         <p className="truncate text-body text-muted-foreground">
           {path.slice(0, path.length - name.length)}
         </p>
-        {branch === undefined || history?.data === undefined ? null : (
+        {source === undefined || history?.data === undefined ? null : (
           <div className="mt-2 flex items-center gap-2 text-body text-muted-foreground">
             <span>
               {entries.length === 0
@@ -215,8 +215,8 @@ function FileHistory({
             </span>
             <CommitRefPill
               label={{
-                name: branch,
-                type: head?.branch === undefined ? "commit" : "branch",
+                name: source,
+                type: branch === undefined ? "commit" : "branch",
               }}
             />
           </div>

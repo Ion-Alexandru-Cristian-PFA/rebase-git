@@ -7,6 +7,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useLayoutEffect,
   useRef,
 } from "react";
 import type { FileHistoryEntry } from "#contracts/file-history/file-history.contract.ts";
@@ -65,8 +66,14 @@ export function HistoryList({
     estimateSize: () => rowHeight,
     rangeExtractor: withActive,
     overscan: 8,
-    initialOffset: () => Math.max(0, activeIndex - 3) * rowHeight,
   });
+  const revealActive = useEffectEvent(() =>
+    rows.scrollToIndex(activeIndex, { align: "center" }),
+  );
+  const listed = activeIndex >= 0;
+  useLayoutEffect(() => {
+    if (listed) revealActive();
+  }, [listed]);
   const items = rows.getVirtualItems();
   const lastShown = rows.range?.endIndex ?? -1;
   const loadMore = useEffectEvent(onLoadMore);

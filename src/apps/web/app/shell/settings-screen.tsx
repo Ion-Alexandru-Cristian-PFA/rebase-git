@@ -1,6 +1,14 @@
-import { Component, type ReactNode, Suspense } from "react";
+import { Component, lazy, type ReactNode, Suspense } from "react";
 import { Button } from "#web/components/ui/button.tsx";
+import { useCatalogRepository } from "#web/features/repository-catalog/use-repository-catalog.ts";
+import { useRepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
+
+const RepositorySettingsPage = lazy(() =>
+  import("#web/features/repository-settings/repository-settings-page.tsx").then(
+    (module) => ({ default: module.RepositorySettingsPage }),
+  ),
+);
 
 interface SettingsScreenProps {
   readonly close: () => void;
@@ -46,5 +54,43 @@ function SettingsUnavailable({ close }: { readonly close: () => void }) {
         {connected ? "Reload" : "Close"}
       </Button>
     </main>
+  );
+}
+
+export function RepositorySettingsView({
+  repositoryId,
+  reveal,
+  onClose,
+  onRemoved,
+}: {
+  readonly repositoryId: string;
+  readonly reveal: ((path: string) => Promise<void>) | undefined;
+  readonly onClose: () => void;
+  readonly onRemoved: () => void;
+}) {
+  const { environmentId } = useEnvironment();
+  const repository = useCatalogRepository(repositoryId);
+  const history = useRepositoryHistory(
+    environmentId === undefined || repository === undefined
+      ? undefined
+      : {
+          environmentId,
+          repositoryId: repository.id,
+          logicalRepositoryId: repository.logicalRepositoryId ?? repository.id,
+        },
+  );
+  return (
+    <SettingsScreen
+      key={JSON.stringify([environmentId, repositoryId])}
+      close={onClose}
+    >
+      <RepositorySettingsPage
+        repositoryId={repositoryId}
+        history={history}
+        reveal={reveal}
+        onClose={onClose}
+        onRemoved={onRemoved}
+      />
+    </SettingsScreen>
   );
 }

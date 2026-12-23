@@ -484,6 +484,7 @@ export function fileHistorySlice(
   return {
     entries: history.slice(skip, end),
     start: history[start]?.oid ?? null,
+    root: null,
     complete: history.length <= end,
   };
 }

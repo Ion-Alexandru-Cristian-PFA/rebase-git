@@ -530,9 +530,10 @@ describe("working changes", () => {
     expect(background("src/x.ts")).not.toBe(background(path));
   });
   it("says which side of a partly staged file is open and selects only that side", async () => {
-    await fixture([], { staged: [changedFile(path)] });
-    const row = (side: string) =>
-      page.getByRole("button", { name: `${side} ${path}`, exact: true });
+    const other = "src/write-status.ts";
+    await fixture([other], { staged: [changedFile(path)] });
+    const row = (side: string, file = path) =>
+      page.getByRole("button", { name: `${side} ${file}`, exact: true });
     const diff = page.getByRole("region", { name: "File diff" });
 
     await row("Unstaged").click();
@@ -547,6 +548,15 @@ describe("working changes", () => {
     await expect.element(row("Staged")).toHaveAttribute("aria-current", "true");
     await expect.element(row("Staged")).toHaveAttribute("aria-pressed", "true");
     await expect.element(row("Unstaged")).not.toHaveAttribute("aria-current");
+    await expect
+      .element(row("Unstaged"))
+      .toHaveAttribute("aria-pressed", "false");
+
+    await row("Unstaged", other).click({ modifiers: ["Shift"] });
+
+    await expect
+      .element(row("Unstaged", other))
+      .toHaveAttribute("aria-pressed", "true");
     await expect
       .element(row("Unstaged"))
       .toHaveAttribute("aria-pressed", "false");

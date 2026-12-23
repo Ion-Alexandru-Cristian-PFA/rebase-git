@@ -13,6 +13,7 @@ import {
   type GitCommandRunner,
   isGitFailed,
   runRepositoryGit,
+  runRepositoryGitOutput,
 } from "#server/adapters/local-git/git-commands.ts";
 
 const recordSeparator = "\x1e";
@@ -35,17 +36,23 @@ export async function readFileHistory(
   { worktreePath, path, head, from, skip, limit }: ReadFileHistory,
 ) {
   if (head !== undefined && /^0+$/.test(head))
-    return { entries: [], start: null, complete: true };
+    return { entries: [], start: null, root: null, complete: true };
+  const current = head ?? "HEAD";
+  const root =
+    from === undefined || (await contains(git, worktreePath, current, from))
+      ? null
+      : from;
   const newer = new Set(
-    from === undefined
+    from === undefined || root !== null
       ? []
       : parseFileHistory(
           await readFileLog(
             git,
             worktreePath,
-            `${from}..${head ?? "HEAD"}`,
+            `${from}..${current}`,
             path,
             maximumFileHistory,
+            ["--raw"],
           ),
         ).map(({ oid }) => oid),
   );
@@ -54,7 +61,7 @@ export async function readFileHistory(
     skip + (Math.floor(newer.size / limit) + 1) * limit,
   );
   const entries = parseFileHistory(
-    await readFileLog(git, worktreePath, head ?? "HEAD", path, end),
+    await readFileLog(git, worktreePath, root ?? current, path, end),
   );
   return {
     entries: entries.slice(skip, end),
@@ -62,8 +69,24 @@ export async function readFileHistory(
       from === undefined
         ? null
         : (entries.find(({ oid }) => !newer.has(oid))?.oid ?? null),
+    root,
     complete: entries.length <= end,
   };
+}
+
+async function contains(
+  git: GitCommandRunner,
+  worktreePath: string,
+  head: string,
+  oid: string,
+) {
+  const { exitCode } = await runRepositoryGitOutput(
+    git,
+    worktreePath,
+    ["merge-base", "--is-ancestor", oid, head],
+    { exitCodes: [0, 1] },
+  );
+  return exitCode === 0;
 }
 
 async function readFileLog(
@@ -72,6 +95,7 @@ async function readFileLog(
   revision: string,
   path: string,
   limit: number,
+  details = ["--raw", "--numstat"],
 ) {
   try {
     return await runRepositoryGit(
@@ -82,8 +106,7 @@ async function readFileLog(
         "--follow",
         "-M",
         "-z",
-        "--raw",
-        "--numstat",
+        ...details,
         "--diff-merges=first-parent",
         "--no-show-signature",
         "--no-ext-diff",

@@ -277,7 +277,7 @@ describe("file history", () => {
     ).toContain("Change 249");
   });
   it("keeps showing the history while a moved HEAD is read and the picked commit after it", async () => {
-    const { screen, skips, openHistory, moveHead } = await fixture();
+    const { screen, diffs, skips, openHistory, moveHead } = await fixture();
     await openHistory("src/long.ts");
     const list = screen.getByRole("listbox", { name: "Commits" });
     await list.getByRole("option", { name: /Change 0/ }).click();
@@ -289,6 +289,7 @@ describe("file history", () => {
     await userEvent.keyboard("{ArrowUp>49/}");
     const picked = list.getByRole("option", { selected: true });
     const pickedText = picked.element().textContent;
+    const pickedOid = picked.element().getAttribute("data-oid");
 
     const release = moveHead();
     await expect.poll(() => skips).toContain("moved 0");
@@ -297,6 +298,7 @@ describe("file history", () => {
     await expect
       .element(screen.getByText("Loading history…"))
       .not.toBeInTheDocument();
+    expect(diffs.mock.calls.at(-1)?.[0].oid).toBe(pickedOid);
     release();
     await expect
       .element(screen.getByText("200+ commits in"))
@@ -305,5 +307,6 @@ describe("file history", () => {
       "moved 0",
     ]);
     expect(picked.element().textContent).toBe(pickedText);
+    await expect.element(picked).toBeInViewport();
   });
 });

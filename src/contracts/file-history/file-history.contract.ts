@@ -42,6 +42,7 @@ export type FileHistoryEntry = z.infer<typeof FileHistoryEntry>;
 export const FileHistory = z.object({
   entries: z.array(FileHistoryEntry).max(maximumFileHistory).readonly(),
   start: ObjectId.nullable(),
+  root: ObjectId.nullable(),
   complete: z.boolean(),
 });
 export type FileHistory = z.infer<typeof FileHistory>;

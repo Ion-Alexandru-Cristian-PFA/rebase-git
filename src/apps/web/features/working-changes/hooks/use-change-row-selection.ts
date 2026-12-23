@@ -35,7 +35,8 @@ export function useCheckedFiles(changes: RepositoryChanges | undefined) {
         [section]: new Set(kept.map(({ path }) => path)),
       }));
   }
-  return { checked, setChecked };
+  const anchors = useRef<Partial<Record<ChangeSection, string>>>({});
+  return { checked, setChecked, anchors };
 }
 
 export type CheckedFiles = ReturnType<typeof useCheckedFiles>;
@@ -43,9 +44,8 @@ export type CheckedFiles = ReturnType<typeof useCheckedFiles>;
 export function useChangeRowSelection(
   { selection, select }: Pick<WorkingChangesView, "selection" | "select">,
   section: ChangeSection,
-  { checked: checkedPaths, setChecked }: CheckedFiles,
+  { checked: checkedPaths, setChecked, anchors }: CheckedFiles,
 ) {
-  const anchor = useRef<string | null>(null);
   const checked = checkedPaths[section];
   const viewed = viewedChange(selection);
   const folder =
@@ -57,7 +57,7 @@ export function useChangeRowSelection(
       ? row.key === folder
       : viewed?.section === section && viewed.path === row.key;
   const selectFolder = (row: Row) => {
-    anchor.current = row.key;
+    anchors.current = { [section]: row.key };
     setChecked(nothingChecked);
     select({ section, folder: row.key });
   };
@@ -67,7 +67,9 @@ export function useChangeRowSelection(
     rows: readonly Row[],
     index: number,
   ) => {
-    const start = rows.findIndex((entry) => entry.key === anchor.current);
+    const start = rows.findIndex(
+      (entry) => entry.key === anchors.current[section],
+    );
     const paths =
       modifiers.shiftKey && start >= 0
         ? rows
@@ -84,7 +86,7 @@ export function useChangeRowSelection(
       }
       return { ...selected, [section]: next };
     });
-    if (!modifiers.shiftKey) anchor.current = row.key;
+    if (!modifiers.shiftKey) anchors.current[section] = row.key;
   };
   return {
     checked,
@@ -103,14 +105,14 @@ export function useChangeRowSelection(
       if (row.file === undefined) return selectFolder(row);
       if (modifiers.metaKey || modifiers.ctrlKey || modifiers.shiftKey)
         return extend(row, modifiers, rows, index);
-      anchor.current = row.key;
+      anchors.current = { [section]: row.key };
       setChecked({ ...nothingChecked, [section]: new Set(row.paths) });
       select({ section, path: row.key });
     },
     menuOpened: (row: Row) => {
       if (row.file === undefined) return selectFolder(row);
       if (row.paths.every((path) => checked.has(path))) return;
-      anchor.current = row.key;
+      anchors.current[section] = row.key;
       setChecked((selected) => ({
         ...selected,
         [section]: new Set(row.paths),

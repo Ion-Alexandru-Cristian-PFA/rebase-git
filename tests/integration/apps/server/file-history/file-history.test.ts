@@ -85,24 +85,27 @@ describe("file history", () => {
     expect(first).toEqual({
       entries: all.entries.slice(0, 2),
       start: null,
+      root: null,
       complete: false,
     });
     expect(last).toEqual({
       entries: all.entries.slice(2),
       start: null,
+      root: null,
       complete: true,
     });
     expect(pinned).toEqual({
       entries: all.entries.slice(1),
       start: null,
+      root: null,
       complete: true,
     });
     expect(
       await history.read("moved/new name.txt", 0, 100, "0".repeat(40)),
-    ).toEqual({ entries: [], start: null, complete: true });
+    ).toEqual({ entries: [], start: null, root: null, complete: true });
   });
 
-  it("reads down to the commit it is opened from, or the newest older one that changed the file", async () => {
+  it("reads down to the commit it is opened from, or the newest older one that changed the file, also outside HEAD", async () => {
     const path = await temporaryRepository();
     const change = (ref: string, file: string, message: string) =>
       commit(ref, message, undefined, files({ [file]: message }));
@@ -121,7 +124,7 @@ describe("file history", () => {
     const history = await historyClient(path);
     const openedFrom = async (revision: string) => {
       const from = await git(path, "rev-parse", revision);
-      const { entries, start, complete } = await history.read(
+      const { entries, start, root, complete } = await history.read(
         "a.txt",
         0,
         2,
@@ -131,6 +134,7 @@ describe("file history", () => {
       return {
         subjects: entries.map(({ subject }) => subject),
         start: entries.find(({ oid }) => oid === start)?.subject,
+        outside: root === from,
         complete,
       };
     };
@@ -138,15 +142,22 @@ describe("file history", () => {
     expect(await openedFrom("work")).toEqual({
       subjects: ["a5", "a4"],
       start: "a5",
+      outside: false,
       complete: false,
     });
     expect(await openedFrom("work~2")).toEqual({
       subjects: ["a5", "a4", "a3", "a2"],
       start: "a3",
+      outside: false,
       complete: false,
     });
     expect(await openedFrom("work~3")).toMatchObject({ start: "a2" });
-    expect(await openedFrom("side")).toMatchObject({ start: "a2" });
+    expect(await openedFrom("side")).toEqual({
+      subjects: ["side", "a2"],
+      start: "side",
+      outside: true,
+      complete: false,
+    });
   });
 });
 

@@ -170,8 +170,8 @@ export function RestoreConfirmation({
       }
     >
       <p>
-        Your edits will be lost and replaced with the version from commit{" "}
-        {from?.slice(0, 8)}. Staged changes stay.
+        Restores from commit {from?.slice(0, 8)}. Your edits will be lost.
+        Staged changes stay.
       </p>
     </ConfirmNotice>
   );
