@@ -13,6 +13,7 @@ export const dataDirectoryInUse =
   "The Rebase data directory is already in use. Run rebase status to see the running server.";
 
 const RuntimeMarker = z.object({
+  foreground: z.boolean().optional(),
   controlPort: z.int().min(1).max(65535).optional(),
   controlToken: z.string(),
   host: z.string(),

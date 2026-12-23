@@ -46,7 +46,7 @@ interface EnvironmentHttpOptions {
   readonly authorization: EnvironmentAuthorization;
   readonly browserAssetsRoot?: string;
   readonly control?: EnvironmentControl;
-  readonly reportDefect?: (where: string, error: unknown) => void;
+  readonly reportFailure?: (where: string, error: unknown) => void;
 }
 
 export function createEnvironmentHttpHandler(options: EnvironmentHttpOptions) {
@@ -58,7 +58,7 @@ export function createEnvironmentHttpHandler(options: EnvironmentHttpOptions) {
           writeAccessFailure(response, failure);
           return;
         }
-        options.reportDefect?.("HTTP", error);
+        options.reportFailure?.("HTTP", error);
         if (!response.headersSent) response.writeHead(500).end();
       },
     );

@@ -119,7 +119,7 @@ test("shares live history and a running terminal between Electron and the CLI br
     const desktop = await connectedWindow(application);
     await openRepository(desktop, "my repo șț");
     await expect(desktop.getByRole("row", { name: /^initial,/ })).toBeVisible();
-    const opened = pairingUrl(await cli(env, repository));
+    const opened = pairingUrl(await cli(env, repository, "open"));
     expect((await page.goto(opened))?.status()).toBe(200);
     await expect(page.getByRole("status")).toHaveText("Available");
     await page.goto(pairingUrl(await cli(env, repository, ".")));

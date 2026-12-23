@@ -4,6 +4,10 @@ import type {
   DiagnosticsError,
   DiagnosticsPeriod,
 } from "#contracts/diagnostics/diagnostics.contract.ts";
+import type {
+  DiagnosticsLog,
+  ReportedError,
+} from "#server/features/diagnostics/foreground-log.ts";
 
 export interface GitRunStart {
   readonly directory: string;
@@ -36,8 +40,6 @@ export interface RunningGit {
   readonly startedAt: number;
   readonly stop: () => void;
 }
-
-export type ReportedError = Omit<DiagnosticsError, "count" | "lastSeen">;
 
 export interface DiagnosticsActivity {
   readonly gitStarted: (run: GitRunStart) => GitRunHandle;
@@ -94,7 +96,9 @@ const maximumErrors = 50;
 const maximumDetail = 8_192;
 const slowestCount = 10;
 
-export function createDiagnosticsActivity(): DiagnosticsActivity {
+export function createDiagnosticsActivity(
+  log?: DiagnosticsLog,
+): DiagnosticsActivity {
   const now = Date.now;
   const running = new Map<number, RunningGit>();
   const gitRuns: FinishedRun[] = [];
@@ -106,12 +110,14 @@ export function createDiagnosticsActivity(): DiagnosticsActivity {
     const key = `${error.kind}\u0000${error.title}\u0000${error.where}`;
     const previous = errors.get(key);
     errors.delete(key);
-    errors.set(key, {
+    const recorded = {
       ...error,
       detail: error.detail.slice(0, maximumDetail),
       count: (previous?.count ?? 0) + 1,
       lastSeen: now(),
-    });
+    };
+    errors.set(key, recorded);
+    log?.error(recorded);
     if (errors.size > maximumErrors) {
       const oldest = errors.keys().next().value;
       if (oldest !== undefined) errors.delete(oldest);
@@ -182,6 +188,7 @@ export function createDiagnosticsActivity(): DiagnosticsActivity {
   };
 
   function remember(records: FinishedRun[], record: FinishedRun) {
+    log?.trace?.(record.name, record.duration, record.repositoryId);
     records.push(record);
     if (records.length >= 2 * maximumRecords)
       records.splice(0, records.length - maximumRecords);

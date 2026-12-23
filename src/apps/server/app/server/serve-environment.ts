@@ -48,6 +48,7 @@ import {
   recordGitActivity,
   reportDefect,
 } from "#server/features/diagnostics/diagnostics-recording.ts";
+import type { DiagnosticsLog } from "#server/features/diagnostics/foreground-log.ts";
 import {
   acquireProcessMonitor,
   processMonitorPath,
@@ -106,6 +107,7 @@ import { createRepositoryCoordination } from "#server/repository/repository-coor
 export interface EnvironmentServerOptions {
   readonly browserAssetsRoot?: string;
   readonly home: string;
+  readonly foreground?: DiagnosticsLog;
   readonly host?: string;
   readonly port?: number;
   readonly requestShutdown?: () => void;
@@ -127,7 +129,9 @@ export async function startEnvironmentServer(
     const paths = environmentPaths(join(options.home, ".rebase"));
     scope.use(await acquireServerLock(paths.runtimeDirectory));
     await rm(paths.runtimeMarker, { force: true });
-    const dependencies = scope.use(await acquireEnvironment(options.home, git));
+    const dependencies = scope.use(
+      await acquireEnvironment(options.home, git, options.foreground),
+    );
     const { close, ...server } = await serveEnvironment(dependencies, options);
     scope.defer(close);
     return server;
@@ -158,6 +162,7 @@ export function serveEnvironment(
         control: {
           stopAdmittingWhenIdle: () => {
             const busy =
+              options.foreground !== undefined ||
               dependencies.terminals.busy() ||
               requests.busy() ||
               dependencies.activity.running().size > 0;
@@ -176,8 +181,11 @@ export function serveEnvironment(
         port: useAutomaticPort
           ? (environment.automaticPort ?? 0)
           : options.port,
-        reportDefect: (where, error) =>
-          reportDefect(dependencies.activity, { procedure: where }, error),
+        reportFailure: (where, error, repositoryId) => {
+          if (error instanceof Error)
+            reportDefect(dependencies.activity, where, error, repositoryId);
+          else options.foreground?.rejected(where, error, repositoryId);
+        },
       }),
     );
 
@@ -185,9 +193,10 @@ export function serveEnvironment(
       await claimAutomaticPort(dependencies.context, listener.port);
     }
 
-    await dependencies.publishRuntimeMarker(
-      runtimeMarker(listener, controlToken),
-    );
+    await dependencies.publishRuntimeMarker({
+      ...runtimeMarker(listener, controlToken),
+      ...(options.foreground && { foreground: true }),
+    });
     return {
       environmentId: environment.id,
       origin: listener.origin,
@@ -198,9 +207,13 @@ export function serveEnvironment(
   });
 }
 
-export function acquireEnvironment(home: string, runner: GitCommandRunner) {
+export function acquireEnvironment(
+  home: string,
+  runner: GitCommandRunner,
+  log?: DiagnosticsLog,
+) {
   return acquireScoped(async (scope) => {
-    const activity = createDiagnosticsActivity();
+    const activity = createDiagnosticsActivity(log);
     const lfs = createGitLfs(
       recordGitActivity(requestScopedGit(runner), activity),
     );

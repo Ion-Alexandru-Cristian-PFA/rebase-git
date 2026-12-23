@@ -28,6 +28,10 @@ export type StopResult =
   | { readonly state: "not-running" }
   | { readonly state: "stopped" | "desktop"; readonly marker: RuntimeMarker };
 
+type UpdateStopResult =
+  | StopResult
+  | { readonly state: "foreground"; readonly marker: RuntimeMarker };
+
 export interface ServerAddress {
   readonly host?: string;
   readonly port?: number;
@@ -160,13 +164,21 @@ export async function startServer(
   }
 }
 
+export function stopServer(home: string): Promise<StopResult>;
+export function stopServer(
+  home: string,
+  reason: "update",
+): Promise<UpdateStopResult>;
 export async function stopServer(
   home: string,
   reason: "stop" | "update" = "stop",
-): Promise<StopResult> {
+): Promise<UpdateStopResult> {
   const marker = await findRunningServer(home);
   if (marker === undefined) return { state: "not-running" };
-  if (reason === "update") requireCompatible(marker);
+  if (reason === "update") {
+    if (marker.foreground) return { state: "foreground", marker };
+    requireCompatible(marker);
+  }
   const response = await controlRequest(marker, environmentShutdownPath);
   if (response.status === 404) return { state: "desktop", marker };
   assertAccepted(marker, response);

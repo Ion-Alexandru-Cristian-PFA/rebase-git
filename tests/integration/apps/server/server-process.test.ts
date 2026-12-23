@@ -74,7 +74,10 @@ it("keeps fingerprinted assets in memory and reads the entry point again", async
 });
 
 describe("rebase serve", () => {
-  it.each(["SIGINT", "SIGTERM"] as const)(
+  const signals: NodeJS.Signals[] = ["SIGINT", "SIGTERM"];
+  if (process.platform !== "win32") signals.push("SIGHUP");
+
+  it.each(signals)(
     "starts a ready loopback server and stops on %s",
     async (signal) => {
       const directory = await createTemporaryDirectory();
@@ -352,7 +355,11 @@ function startCli(
   homeDirectory: string,
   environment: NodeJS.ProcessEnv = {},
 ) {
-  const server = startEnvironmentServer(homeDirectory, arguments_, environment);
+  const server = startEnvironmentServer(
+    homeDirectory,
+    ["serve", ...arguments_],
+    environment,
+  );
   children.add(server.child);
   return {
     ...server,

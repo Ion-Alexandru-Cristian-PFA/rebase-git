@@ -13,6 +13,10 @@ import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { gt, valid } from "semver";
 import {
+  ReleaseChannel,
+  releaseChannels,
+} from "#contracts/desktop-updates/desktop-updates.contract.ts";
+import {
   browserOrigin,
   type ServerLaunch,
   startServer,
@@ -22,6 +26,7 @@ import { errorMessage, isFileSystemError } from "#server/error-inspection.ts";
 import {
   installedVersionDirectory,
   latestVersion,
+  releaseChannelOf,
   releasesUrl,
 } from "#server/features/cli-updates/cli-updates.ts";
 
@@ -36,8 +41,12 @@ export function releaseArchiveName(version: string) {
 export async function updateInstallation(
   home: string,
   currentVersion: string,
-  requestedVersion: string | undefined,
+  requested: { readonly channel?: string; readonly version?: string },
 ) {
+  if (requested.channel !== undefined && requested.version !== undefined)
+    throw new Error("Use either --channel or --version, not both.");
+  const currentChannel = releaseChannelOf(currentVersion);
+  const channel = parseChannel(requested.channel ?? currentChannel);
   const versions = join(home, ".rebase", "runtime", "versions");
   const current = await installedVersionDirectory(versions);
   if (current === undefined) {
@@ -46,13 +55,14 @@ export async function updateInstallation(
     );
   }
   const version =
-    requestedVersion?.replace(/^v/, "") ??
-    (await latestVersion(currentVersion));
+    requested.version?.replace(/^v/, "") ?? (await latestVersion(channel));
   if (valid(version) !== version)
     throw new Error(`${version} is not a Rebase release version.`);
+  const allowsOlder =
+    requested.version !== undefined || channel !== currentChannel;
   if (
     version === currentVersion ||
-    (requestedVersion === undefined && !gt(version, currentVersion))
+    (!allowsOlder && !gt(version, currentVersion))
   ) {
     process.stdout.write(`Rebase ${currentVersion} is up to date.\n`);
     return;
@@ -69,11 +79,22 @@ export async function updateInstallation(
     stopServer(home, "update"),
   );
   if (stopped !== undefined)
-    await removeVersionsExcept(versions, [basename(current), version]);
+    await removeVersionsExcept(versions, [
+      basename(current),
+      version,
+      ...(stopped.state === "foreground" ? [stopped.marker.version] : []),
+    ]);
   process.stdout.write(`Updated Rebase to ${version}.\n`);
   if (stopped?.state === "desktop") {
     process.stdout.write(
       "The Rebase desktop app keeps running its own copy of the server.\n",
+    );
+    return;
+  }
+  if (stopped?.state === "foreground") {
+    if (stopped.marker.version === version) return;
+    process.stdout.write(
+      `Rebase ${stopped.marker.version} is still running in the foreground (PID ${stopped.marker.pid}). Press Ctrl+C there and run rebase again to use ${version}.\n`,
     );
     return;
   }
@@ -83,6 +104,14 @@ export async function updateInstallation(
   );
   if (restarted !== undefined)
     process.stdout.write(`Restarted Rebase at ${browserOrigin(restarted)}\n`);
+}
+
+function parseChannel(value: string) {
+  const channel = ReleaseChannel.safeParse(value);
+  if (channel.success) return channel.data;
+  throw new Error(
+    `--channel must be ${releaseChannels.join(" or ")}. Found "${value}".`,
+  );
 }
 
 async function warnOnFailure<A>(warning: string, action: () => Promise<A>) {
