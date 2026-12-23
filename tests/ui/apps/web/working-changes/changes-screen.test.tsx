@@ -23,6 +23,10 @@ import {
 } from "#contracts/repository-push/repository-push.contract.ts";
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
+  RepositoryStashesApi,
+  type SaveStash,
+} from "#contracts/repository-stashes/repository-stashes.contract.ts";
+import {
   fakeRequests,
   idleOperation,
   rejected,
@@ -76,6 +80,33 @@ describe("changes screen", () => {
         );
     },
   );
+
+  it("stages and stashes from the header only the files the filter shows", async () => {
+    const f = await fixture({ otherPaths: ["src/other.ts"] });
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const filter = page.getByRole("textbox", { name: "Filter changed files" });
+    await expect.element(button("Stage all")).toBeEnabled();
+
+    await filter.fill("nothing");
+    await expect.element(button("Stage 0 shown")).toBeDisabled();
+    await expect.element(button("Stash 0 shown")).toBeDisabled();
+
+    await filter.fill("NOTES");
+    await button("Stage 1 shown").click();
+    await expect
+      .poll(() => f.mutated)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "stage",
+          selection: { _tag: "Files", paths: [path] },
+        }),
+      );
+    await button("Stash 1 shown").click();
+    await expect
+      .poll(() => f.stashed)
+      .toHaveBeenCalledWith(expect.objectContaining({ paths: [path] }));
+  });
 
   it("commits and then pushes the branch", async () => {
     const f = await fixture();
@@ -178,14 +209,18 @@ async function fixture({
   commitGate = Promise.resolve(),
   remoteMoved = false,
   opened = true,
+  otherPaths = [] as readonly string[],
 } = {}) {
   const mutated = vi.fn<(command: MutateChanges) => void>();
+  const stashed = vi.fn<(command: SaveStash) => void>();
   const committed = vi.fn<(message: string) => void>();
   const pushed = vi.fn<(command: PushBranch) => void>();
   const pulled = vi.fn<(command: PullBranch) => void>();
   const fetched =
     vi.fn<(command: RouteInput<typeof RepositoryPullApi.fetch>) => void>();
-  const changes = repositoryChanges({ unstaged: [changedFile(path)] });
+  const changes = repositoryChanges({
+    unstaged: [path, ...otherPaths].map((path) => changedFile(path)),
+  });
   let refs = remoteSyncRefs("topic", { ahead: 0 });
   const requests = fakeRequests(
     idleOperation,
@@ -213,6 +248,10 @@ async function fixture({
     respond(RepositoryChangesApi.mutate, (command) => {
       mutated(command);
       return { changes, diff: null, discarded: null };
+    }),
+    respond(RepositoryStashesApi.save, (command) => {
+      stashed(command);
+      return { oid: committedOid };
     }),
     respond(RepositoryChangesApi.commit, async (command) => {
       committed(command.message);
@@ -275,6 +314,7 @@ async function fixture({
   });
   return {
     mutated,
+    stashed,
     committed,
     pushed,
     pulled,

@@ -105,9 +105,8 @@ export function ChangeFileSection({
   );
   const { checked } = rowSelection;
   const matches = fileFilter(filter);
-  const selected = files
-    .filter((file) => checked.has(file.path) && matches(file.path))
-    .map((file) => file.path);
+  const shown = files.map((file) => file.path).filter(matches);
+  const selected = shown.filter((path) => checked.has(path));
   const disabled = !writable || busy || loading;
   const label = section === "unstaged" ? "Unstaged" : "Staged";
   const action = section === "unstaged" ? "stage" : "unstage";
@@ -175,21 +174,27 @@ export function ChangeFileSection({
   };
   const allAction: Action = {
     id: `${action}-all`,
-    label: `${actionLabel} all`,
+    label: filter
+      ? `${actionLabel} ${shown.length} shown`
+      : `${actionLabel} all`,
     enabled:
       !disabled &&
-      files.length > 0 &&
-      (action === "unstage" ||
-        !largeFiles.blocked(files.map((file) => file.path))),
-    run: () => act(action, section, { _tag: "All" }),
+      shown.length > 0 &&
+      (action === "unstage" || !largeFiles.blocked(shown)),
+    run: () =>
+      act(
+        action,
+        section,
+        filter ? { _tag: "Files", paths: shown } : { _tag: "All" },
+      ),
   };
   const stashAll = newStashAction(
-    changes === undefined || disabled || view.scope.amend || files.length === 0
+    changes === undefined || disabled || view.scope.amend || shown.length === 0
       ? undefined
       : {
           revision: changes.revision,
           section,
-          paths: files.map((file) => file.path),
+          paths: shown,
         },
     stashCommands,
   );
@@ -217,16 +222,16 @@ export function ChangeFileSection({
       headerMenu={[allAction]}
       headerActions={
         newUi && files.length > 0 ? (
-          <>
+          <div className="ml-auto flex shrink-0 gap-0.5">
             {section === "unstaged" ? (
               <Button
-                aria-label="Stash unstaged files"
+                aria-label={filter ? undefined : "Stash unstaged files"}
                 size="xs"
                 variant="ghost"
                 disabled={!stashAll.enabled}
                 onClick={stashAll.run}
               >
-                Stash
+                {filter ? `Stash ${shown.length} shown` : "Stash"}
               </Button>
             ) : null}
             <Button
@@ -237,7 +242,7 @@ export function ChangeFileSection({
             >
               {allAction.label}
             </Button>
-          </>
+          </div>
         ) : null
       }
       notice={
