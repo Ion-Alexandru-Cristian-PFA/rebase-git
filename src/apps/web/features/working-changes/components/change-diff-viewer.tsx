@@ -17,6 +17,7 @@ import {
   createChangeDiffModel,
 } from "#web/features/file-diff/diff-model.ts";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
+import { changeSectionLabels } from "#web/features/working-changes/components/change-file-section.tsx";
 import { viewedChange } from "#web/features/working-changes/hooks/use-change-selection.ts";
 import type {
   ChangeAction,
@@ -261,7 +262,10 @@ export default function ChangeDiffViewer({
       ) : previousPath !== null && contentUnchanged(diff) ? (
         <>
           <div className="shrink-0 break-all border-border border-b px-3 py-2 font-mono text-meta">
-            {previousPath} → {diff.path}
+            {previousPath} → {diff.path}{" "}
+            <span className="font-sans text-muted-foreground">
+              {changeSectionLabels[section]}
+            </span>
           </div>
           <p className="p-4 text-body text-muted-foreground">
             Content unchanged.
@@ -271,6 +275,7 @@ export default function ChangeDiffViewer({
         <DiffContent
           diff={diff}
           metadata={metadata}
+          pathNote={changeSectionLabels[section]}
           preferences={view.preferences}
           expandContext={view.diff.expanded}
           loadWhole={view.diff.loadWhole}

@@ -33,7 +33,10 @@ import {
   useStashCommands,
   useStashMenu,
 } from "#web/features/stashes/stashes.ts";
-import { useChangeRowSelection } from "#web/features/working-changes/hooks/use-change-row-selection.ts";
+import {
+  type CheckedFiles,
+  useChangeRowSelection,
+} from "#web/features/working-changes/hooks/use-change-row-selection.ts";
 import type {
   ChangeAction,
   WorkingChangesView,
@@ -62,6 +65,11 @@ export const changeSectionLooks: Record<ChangeSection, SectionLook> = {
   },
 };
 
+export const changeSectionLabels: Record<ChangeSection, string> = {
+  unstaged: "Unstaged",
+  staged: "Staged",
+};
+
 export function ChangeCount({
   section,
   count,
@@ -82,12 +90,14 @@ export function ChangeCount({
 export function ChangeFileSection({
   view,
   section,
+  checkedFiles,
   filter,
   writable,
   act,
 }: {
   readonly view: ChangeFileSectionView;
   readonly section: ChangeSection;
+  readonly checkedFiles: CheckedFiles;
   readonly filter: string;
   readonly writable: boolean;
   readonly act: ChangeAction;
@@ -98,17 +108,13 @@ export function ChangeFileSection({
     () => new Map(files.map((file) => [file.path, file])),
     [files],
   );
-  const rowSelection = useChangeRowSelection(
-    view,
-    section,
-    changes === undefined ? undefined : byPath,
-  );
+  const rowSelection = useChangeRowSelection(view, section, checkedFiles);
   const { checked } = rowSelection;
   const matches = fileFilter(filter);
   const shown = files.map((file) => file.path).filter(matches);
   const selected = shown.filter((path) => checked.has(path));
   const disabled = !writable || busy || loading;
-  const label = section === "unstaged" ? "Unstaged" : "Staged";
+  const label = changeSectionLabels[section];
   const action = section === "unstaged" ? "stage" : "unstage";
   const actionLabel = section === "unstaged" ? "Stage" : "Unstage";
   const ActionIcon = section === "unstaged" ? IconPlus : IconMinus;

@@ -12,6 +12,7 @@ import {
 import { DiffDisplayControls } from "#web/features/file-diff/diff-display-controls.tsx";
 import { createChangeDiffModel } from "#web/features/file-diff/diff-model.ts";
 import { LineCounts } from "#web/features/file-diff/file-row-name.tsx";
+import { changeSectionLabels } from "#web/features/working-changes/components/change-file-section.tsx";
 import {
   type FolderSelection,
   inFolder,
@@ -118,6 +119,7 @@ function FolderFile({
         <DiffContent
           diff={diff.value}
           metadata={metadata}
+          pathNote={changeSectionLabels[section]}
           preferences={view.preferences}
           expandContext={false}
         />

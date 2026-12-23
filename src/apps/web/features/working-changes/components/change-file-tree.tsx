@@ -8,6 +8,7 @@ import {
   ConflictFileSection,
   type ConflictFileSectionView,
 } from "#web/features/working-changes/conflicts/conflict-file-section.tsx";
+import { useCheckedFiles } from "#web/features/working-changes/hooks/use-change-row-selection.ts";
 import type {
   ChangeAction,
   WorkingChangesView,
@@ -30,6 +31,7 @@ export function ChangeFileTree({
 }) {
   const { preferences } = view;
   const [filter, setFilter] = useState("");
+  const checkedFiles = useCheckedFiles(view.changes);
   const list = useRef<HTMLElement>(null);
   return (
     <section
@@ -58,6 +60,7 @@ export function ChangeFileTree({
           <ChangeFileSection
             view={view}
             section="unstaged"
+            checkedFiles={checkedFiles}
             filter={filter}
             writable={writable}
             act={act}
@@ -67,6 +70,7 @@ export function ChangeFileTree({
           <ChangeFileSection
             view={view}
             section="staged"
+            checkedFiles={checkedFiles}
             filter={filter}
             writable={writable}
             act={act}

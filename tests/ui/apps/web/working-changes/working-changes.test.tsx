@@ -529,6 +529,28 @@ describe("working changes", () => {
     await expect.poll(() => background(path)).toBe(background("src/y.ts"));
     expect(background("src/x.ts")).not.toBe(background(path));
   });
+  it("says which side of a partly staged file is open and selects only that side", async () => {
+    await fixture([], { staged: [changedFile(path)] });
+    const row = (side: string) =>
+      page.getByRole("button", { name: `${side} ${path}`, exact: true });
+    const diff = page.getByRole("region", { name: "File diff" });
+
+    await row("Unstaged").click();
+    await expect
+      .element(diff.getByText("Unstaged", { exact: true }))
+      .toBeVisible();
+    await row("Staged").click();
+
+    await expect
+      .element(diff.getByText("Staged", { exact: true }))
+      .toBeVisible();
+    await expect.element(row("Staged")).toHaveAttribute("aria-current", "true");
+    await expect.element(row("Staged")).toHaveAttribute("aria-pressed", "true");
+    await expect.element(row("Unstaged")).not.toHaveAttribute("aria-current");
+    await expect
+      .element(row("Unstaged"))
+      .toHaveAttribute("aria-pressed", "false");
+  });
   it("discards only selected files matching the filter", async () => {
     const f = await fixture(["src/write-status.ts"]);
     const row = page.getByRole("button", {

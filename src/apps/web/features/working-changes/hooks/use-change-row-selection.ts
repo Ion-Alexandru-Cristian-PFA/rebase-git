@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type {
   ChangedFile,
   ChangeSection,
+  RepositoryChanges,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { ChangeTreeRow } from "#web/features/file-diff/file-tree.ts";
 import { viewedChange } from "#web/features/working-changes/hooks/use-change-selection.ts";
@@ -15,17 +16,37 @@ interface Modifiers {
   readonly shiftKey: boolean;
 }
 
+type CheckedPaths = Readonly<Record<ChangeSection, ReadonlySet<string>>>;
+
+const nothingChecked: CheckedPaths = {
+  unstaged: new Set(),
+  staged: new Set(),
+};
+
+export function useCheckedFiles(changes: RepositoryChanges | undefined) {
+  const [checked, setChecked] = useState(nothingChecked);
+  for (const section of ["unstaged", "staged"] as const) {
+    const paths = checked[section];
+    if (changes === undefined || paths.size === 0) continue;
+    const kept = changes[section].filter(({ path }) => paths.has(path));
+    if (kept.length < paths.size)
+      setChecked((current) => ({
+        ...current,
+        [section]: new Set(kept.map(({ path }) => path)),
+      }));
+  }
+  return { checked, setChecked };
+}
+
+export type CheckedFiles = ReturnType<typeof useCheckedFiles>;
+
 export function useChangeRowSelection(
   { selection, select }: Pick<WorkingChangesView, "selection" | "select">,
   section: ChangeSection,
-  listed: ReadonlyMap<string, ChangedFile> | undefined,
+  { checked: checkedPaths, setChecked }: CheckedFiles,
 ) {
   const anchor = useRef<string | null>(null);
-  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
-  if (listed !== undefined) {
-    const kept = [...checked].filter((path) => listed.has(path));
-    if (kept.length < checked.size) setChecked(new Set(kept));
-  }
+  const checked = checkedPaths[section];
   const viewed = viewedChange(selection);
   const folder =
     selection !== null && "folder" in selection && selection.section === section
@@ -37,7 +58,7 @@ export function useChangeRowSelection(
       : viewed?.section === section && viewed.path === row.key;
   const selectFolder = (row: Row) => {
     anchor.current = row.key;
-    setChecked(new Set());
+    setChecked(nothingChecked);
     select({ section, folder: row.key });
   };
   const extend = (
@@ -54,14 +75,14 @@ export function useChangeRowSelection(
             .flatMap((entry) => (entry.file ? entry.paths : []))
         : row.paths;
     setChecked((selected) => {
-      const next = modifiers.shiftKey ? new Set<string>() : new Set(selected);
+      const next = new Set(modifiers.shiftKey ? [] : selected[section]);
       const remove =
         !modifiers.shiftKey && paths.every((path) => next.has(path));
       for (const path of paths) {
         if (remove) next.delete(path);
         else next.add(path);
       }
-      return next;
+      return { ...selected, [section]: next };
     });
     if (!modifiers.shiftKey) anchor.current = row.key;
   };
@@ -83,14 +104,17 @@ export function useChangeRowSelection(
       if (modifiers.metaKey || modifiers.ctrlKey || modifiers.shiftKey)
         return extend(row, modifiers, rows, index);
       anchor.current = row.key;
-      setChecked(new Set(row.paths));
+      setChecked({ ...nothingChecked, [section]: new Set(row.paths) });
       select({ section, path: row.key });
     },
     menuOpened: (row: Row) => {
       if (row.file === undefined) return selectFolder(row);
       if (row.paths.every((path) => checked.has(path))) return;
       anchor.current = row.key;
-      setChecked(new Set(row.paths));
+      setChecked((selected) => ({
+        ...selected,
+        [section]: new Set(row.paths),
+      }));
     },
   };
 }
