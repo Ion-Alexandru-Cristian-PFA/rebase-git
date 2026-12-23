@@ -30,6 +30,12 @@ import { RepositoryWorkspace } from "#web/app/workspace/repository-workspace.tsx
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
+vi.mock("#web/features/settings/settings-panel.tsx", () => ({
+  SettingsPanel: () => {
+    throw new Error("Failed to fetch dynamically imported module");
+  },
+}));
+
 describe("application shell", () => {
   beforeEach(() => localStorage.clear());
 
@@ -349,6 +355,32 @@ describe("application shell", () => {
     expect(connected.recordOpened).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the app usable when the settings code cannot be loaded", async () => {
+    const connected = await connectedSession();
+    await renderShell(connected.session);
+    const settings = page.getByRole("button", {
+      name: "Settings",
+      exact: true,
+    });
+    await expect.element(settings).toBeVisible();
+    connected.disconnect();
+
+    await settings.click();
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Settings can't load while the server is offline.");
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .element(page.getByRole("main", { name: "Open project" }))
+      .toBeVisible();
+
+    connected.reconnect();
+    await settings.click();
+    await expect
+      .element(page.getByRole("button", { name: "Reload" }))
+      .toHaveFocus();
+  });
+
   it("filters open projects by name only while the sidebar is expanded", async () => {
     const connected = await connectedSession();
     await render(
@@ -478,6 +510,7 @@ async function connectedSession(
       return () => listeners.delete(listener);
     },
   };
+  const connected = state;
   const publish = (next: typeof state) => {
     state = next;
     for (const listener of listeners) listener();
@@ -486,6 +519,7 @@ async function connectedSession(
     catalogReads,
     disconnect: () =>
       publish({ _tag: "Reconnecting", attempt: 1, environmentId }),
+    reconnect: () => publish(connected),
     recordOpened,
     requirePairing: () => publish({ _tag: "PairingRequired" }),
     session,

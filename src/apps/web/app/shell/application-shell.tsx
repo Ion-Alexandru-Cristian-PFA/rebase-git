@@ -2,7 +2,6 @@ import {
   type JSX,
   lazy,
   type ReactNode,
-  Suspense,
   useEffect,
   useEffectEvent,
   useRef,
@@ -18,6 +17,7 @@ import type {
 import { ApplicationLayout } from "#web/app/shell/application-layout.tsx";
 import { environmentSessionPresentation } from "#web/app/shell/environment-session-presentation.ts";
 import { RepositorySelectionProvider } from "#web/app/shell/repository-selection-provider.tsx";
+import { SettingsScreen } from "#web/app/shell/settings-screen.tsx";
 import {
   type Navigate,
   type Navigation,
@@ -188,7 +188,11 @@ function Shell({
             }
             settings={
               navigation.settingsSection === undefined ? undefined : (
-                <Suspense fallback={null}>
+                <SettingsScreen
+                  close={() =>
+                    navigate({ type: "show-settings", section: undefined })
+                  }
+                >
                   <SettingsPanel
                     closeSettings={() =>
                       navigate({ type: "show-settings", section: undefined })
@@ -200,7 +204,7 @@ function Shell({
                     desktopUpdates={desktopUpdates}
                     productVersion={productVersion}
                   />
-                </Suspense>
+                </SettingsScreen>
               )
             }
           >
@@ -298,16 +302,18 @@ function RepositorySettingsView({
         },
   );
   return (
-    <Suspense fallback={null}>
+    <SettingsScreen
+      key={JSON.stringify([environmentId, repositoryId])}
+      close={onClose}
+    >
       <RepositorySettingsPage
-        key={JSON.stringify([environmentId, repositoryId])}
         repositoryId={repositoryId}
         history={history}
         reveal={reveal}
         onClose={onClose}
         onRemoved={onRemoved}
       />
-    </Suspense>
+    </SettingsScreen>
   );
 }
 
