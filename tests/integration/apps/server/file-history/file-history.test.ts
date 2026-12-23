@@ -164,6 +164,10 @@ describe("file history", () => {
       outside: true,
       complete: false,
     });
+    expect(await openedFrom("work~3", "b.txt")).toMatchObject({
+      start: "b1",
+      outside: true,
+    });
     expect(await openedFrom("side", "b.txt")).toEqual({
       subjects: ["b1"],
       start: "b1",

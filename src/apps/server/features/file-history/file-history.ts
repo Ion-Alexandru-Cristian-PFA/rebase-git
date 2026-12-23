@@ -49,9 +49,14 @@ export async function readFileHistory(
       skip + (Math.floor(newer.size / limit) + 1) * limit,
     );
     const page = await readPage(git, worktreePath, current, skip, end);
-    const start = page.entries.find(({ oid }) => !newer.has(oid))?.oid;
+    const start = page.entries.find(({ oid }) => !newer.has(oid));
     if (from === undefined) return { ...page, start: null, root: null };
-    if (start !== undefined) return { ...page, start, root: null };
+    if (
+      start !== undefined &&
+      (from.path === path ||
+        (start.oid === from.oid && start.path === from.path))
+    )
+      return { ...page, start: start.oid, root: null };
   }
   const root = from ?? current;
   const page = await readPage(git, worktreePath, root, skip, skip + limit);
