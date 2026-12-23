@@ -933,9 +933,9 @@ describe("restoring files from a commit", () => {
       .getByRole("menuitem", { name: "This commit", exact: true })
       .click();
     const confirmation = screen.getByRole("alertdialog", {
-      name: "Replace uncommitted edits in first.bin?",
+      name: "Replace uncommitted edits in src/first.bin?",
     });
-    await expect.element(confirmation).toBeVisible();
+    await expect.element(confirmation).toMatchTextContent(/from commit 0{8}\./);
     await screen.getByRole("button", { name: "Replace and restore" }).click();
     await expect.element(confirmation).not.toBeInTheDocument();
     expect(restores).toEqual([
@@ -946,5 +946,36 @@ describe("restoring files from a commit", () => {
         overwrite: "f".repeat(64),
       }),
     ]);
+  });
+
+  it("drops the question when another commit is selected", async () => {
+    const parentOid = "c".repeat(40);
+    const { screen, grid, overwrites, restores } = await fixture({
+      inspect: ({ oid }) => details(oid, parentOid),
+    });
+    overwrites.push({
+      _tag: "RestoreOverwrites",
+      paths: ["src/first.bin"],
+      count: 1,
+      fingerprint: "f".repeat(64),
+    });
+    await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
+    await screen
+      .getByRole("button", { name: /first.bin/ })
+      .click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Restore" }).click();
+    await screen.getByRole("menuitem", { name: "Before this commit" }).click();
+    const confirmation = screen.getByRole("alertdialog");
+    await expect.element(confirmation).toMatchTextContent(/from commit c{8}\./);
+
+    await grid.getByRole("row", { name: /^Commit 1,/ }).click();
+    await expect.element(confirmation).not.toBeInTheDocument();
+    await grid.getByRole("row", { name: /^Commit 0,/ }).click();
+
+    await expect
+      .element(screen.getByText(`Message ${historyOid(0)}`))
+      .toBeVisible();
+    await expect.element(confirmation).not.toBeInTheDocument();
+    expect(restores).toHaveLength(1);
   });
 });
