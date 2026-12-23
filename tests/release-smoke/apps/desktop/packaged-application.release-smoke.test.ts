@@ -165,6 +165,7 @@ async function createTestEnvironment(testHome: string) {
   environment.BROWSER = "none";
   environment.ZDOTDIR = testHome;
   environment.APPDATA = applicationData;
+  environment.CFFIXED_USER_HOME = testHome;
   environment.HOME = testHome;
   environment.LOCALAPPDATA = localApplicationData;
   environment.USERPROFILE = testHome;

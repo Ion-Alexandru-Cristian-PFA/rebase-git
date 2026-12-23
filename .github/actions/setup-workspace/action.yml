@@ -9,6 +9,10 @@ inputs:
     description: Directory containing the workspace checkout.
     required: false
     default: .
+  rust:
+    description: Install the Rust toolchain that builds the process monitor.
+    required: false
+    default: "true"
 runs:
   using: composite
   steps:
@@ -34,6 +38,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       run: pnpm install --frozen-lockfile
     - name: Cache process monitor build
+      if: inputs.rust == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -41,6 +46,7 @@ runs:
           ${{ inputs.working-directory }}/native/process-monitor/target
         key: process-monitor-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/native/process-monitor/Cargo.lock', inputs.working-directory), format('{0}/rust-toolchain.toml', inputs.working-directory)) }}
     - name: Install Rust toolchain
+      if: inputs.rust == 'true'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       run: rustup toolchain install
