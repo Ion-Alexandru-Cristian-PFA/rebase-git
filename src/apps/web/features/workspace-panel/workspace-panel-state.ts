@@ -139,6 +139,21 @@ function closeTab(
   };
 }
 
+export function commitTabs({ tabs }: WorkspacePanelState) {
+  return tabs.filter((tab) => tab !== "changes");
+}
+
+export function stayOnScreen(
+  previous: WorkspacePanelState,
+  next: WorkspacePanelState,
+): WorkspacePanelState {
+  if (previous.active === "changes" || next.active !== "changes") return next;
+  const closed = commitTabs(previous).indexOf(previous.active ?? "");
+  const remaining = commitTabs(next);
+  const active = remaining[closed] ?? remaining[closed - 1] ?? null;
+  return { ...next, active, open: active !== null };
+}
+
 function setInput(
   state: WorkspacePanelState,
   tab: WorkspacePanelTab,

@@ -55,6 +55,7 @@ export function FileListSection<File extends { readonly path: string }>({
   filter,
   grow,
   headerMenu,
+  headerActions,
   notice,
   footer,
   chosen,
@@ -72,6 +73,7 @@ export function FileListSection<File extends { readonly path: string }>({
   readonly filter: string;
   readonly grow: boolean;
   readonly headerMenu?: readonly Action[];
+  readonly headerActions?: ReactNode;
   readonly notice?: ReactNode;
   readonly footer?: (open: boolean) => ReactNode;
   readonly chosen: (row: ChangeTreeRow<File>) => boolean;
@@ -144,7 +146,7 @@ export function FileListSection<File extends { readonly path: string }>({
       onClick={() => setOpen(!open)}
       onKeyDown={headerMenu === undefined ? undefined : openMenu}
       className={cn(
-        "relative flex h-8 w-full cursor-default items-center gap-2 rounded-control px-1.5 text-left text-body outline-none select-none hover:bg-sidebar-accent/50 focus-visible:ring-1 focus-visible:ring-sidebar-ring",
+        "relative flex h-8 min-w-0 flex-1 cursor-default items-center gap-2 rounded-control px-1.5 text-left text-body outline-none select-none hover:bg-sidebar-accent/50 focus-visible:ring-1 focus-visible:ring-sidebar-ring",
         look.className,
       )}
     >
@@ -167,7 +169,7 @@ export function FileListSection<File extends { readonly path: string }>({
       aria-label={name}
       className={cn("flex min-h-0 flex-col", filled ? "flex-1" : "shrink")}
     >
-      <div className="mx-1 shrink-0">
+      <div className="mx-1 flex shrink-0 items-center gap-0.5">
         {headerMenu === undefined ? (
           header
         ) : (
@@ -178,6 +180,7 @@ export function FileListSection<File extends { readonly path: string }>({
             </ContextMenuContent>
           </ContextMenu>
         )}
+        {headerActions}
       </div>
       {open ? notice : null}
       <div

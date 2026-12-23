@@ -182,3 +182,20 @@ export function useUncommittedChanges(): UncommittedChanges | undefined {
     staged: changes.staged.length,
   };
 }
+
+export function useChangedFileCount() {
+  const scope = useRepositoryScope();
+  const { data, isPlaceholderData } = useWorkingChanges(
+    {
+      repositoryId: scope?.repositoryId ?? "",
+      worktreePath: scope?.worktreePath ?? "",
+      amend: false,
+    },
+    scope !== undefined,
+    "focus",
+  );
+  if (data === undefined || isPlaceholderData) return 0;
+  const paths = new Set(data.unstaged.map(({ path }) => path));
+  for (const { path } of data.staged) paths.add(path);
+  return paths.size;
+}

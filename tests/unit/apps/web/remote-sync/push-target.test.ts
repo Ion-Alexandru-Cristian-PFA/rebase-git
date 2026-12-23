@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 import { repositoryRefs, upstream } from "#tests-support/fixtures.ts";
-import { resolvePushTarget } from "#web/features/remote-sync/push-target.ts";
+import {
+  resolvePushTarget,
+  sameDestination,
+} from "#web/features/remote-sync/push-target.ts";
 
 const remoteTip = "b".repeat(40);
 
@@ -26,6 +29,37 @@ describe("push target", () => {
     });
     expect(
       resolvePushTarget({ ...refs(), remoteProviders: [] }, "topic"),
+    ).toBeUndefined();
+  });
+
+  it("tells apart remotes whose joined names look the same", () => {
+    const remotes = ["team", "team/fork"];
+
+    expect(
+      sameDestination(
+        { branch: "fork/topic", remotes },
+        {
+          branch: "fork/topic",
+          remotes,
+          upstream: {
+            destination: { remote: "team/fork", branch: "topic" },
+            ahead: 0,
+            behind: 0,
+            gone: false,
+          },
+        },
+      ),
+    ).toBe(false);
+  });
+
+  it("offers no target when the branch is missing from a cut-off list", () => {
+    const { truncated, ...rest } = refs();
+
+    expect(
+      resolvePushTarget(
+        { ...rest, truncated: { ...truncated, branches: true } },
+        "beyond",
+      ),
     ).toBeUndefined();
   });
 });

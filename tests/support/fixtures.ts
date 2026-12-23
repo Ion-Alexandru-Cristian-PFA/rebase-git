@@ -137,7 +137,11 @@ export function mainAndTopicWorktrees(): RepositoryWorktree[] {
 
 export function remoteSyncRefs(
   branch: string,
-  tracking?: { readonly ahead?: number; readonly behind?: number },
+  tracking?: {
+    readonly ahead?: number;
+    readonly behind?: number;
+    readonly gone?: boolean;
+  },
 ): RepositoryRefs {
   return repositoryRefs({
     branches: [

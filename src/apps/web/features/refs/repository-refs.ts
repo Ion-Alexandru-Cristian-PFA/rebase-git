@@ -24,6 +24,7 @@ export interface RepositoryRefsRead {
   readonly loading: boolean;
   readonly error: string | null;
   readonly retry: () => void;
+  readonly read: () => Promise<RepositoryRefs | undefined>;
 }
 
 export type RepositoryRefActivation =
@@ -53,6 +54,10 @@ export function useRepositoryRefs(
       query.data === undefined && !query.isError && repositoryId !== undefined,
     error: query.isError ? describeFailure(query.error) : null,
     retry,
+    read: async () => {
+      const { data, isSuccess } = await refetch();
+      return isSuccess ? data : undefined;
+    },
   };
 }
 

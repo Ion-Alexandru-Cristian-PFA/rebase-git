@@ -42,9 +42,9 @@ export function resolvePushTarget(
   if (refs === undefined || branch === undefined) return undefined;
   const remotes = (refs.remoteProviders ?? []).map(({ remote }) => remote);
   if (remotes.length === 0) return undefined;
-  const upstream = refs.branches.find(
-    (candidate) => candidate.name === branch,
-  )?.upstream;
+  const local = refs.branches.find((candidate) => candidate.name === branch);
+  if (local === undefined && refs.truncated.branches) return undefined;
+  const upstream = local?.upstream;
   const destination =
     upstream === undefined ? undefined : splitUpstream(upstream.name, remotes);
   if (upstream === undefined || destination === undefined)
@@ -65,8 +65,22 @@ export function resolvePushTarget(
   };
 }
 
-function publishRemote(remotes: readonly string[]) {
-  return remotes.includes("origin") ? "origin" : remotes[0];
+function pushDestination({
+  branch,
+  remotes,
+  upstream,
+}: PushTarget): PushDestination | undefined {
+  const remote = remotes.includes("origin") ? "origin" : remotes[0];
+  return (
+    upstream?.destination ??
+    (remote === undefined ? undefined : { remote, branch })
+  );
+}
+
+export function sameDestination(left: PushTarget, right: PushTarget) {
+  const from = pushDestination(left);
+  const to = pushDestination(right);
+  return from?.remote === to?.remote && from?.branch === to?.branch;
 }
 
 export function destinationName({ remote, branch }: PushDestination) {
@@ -101,16 +115,12 @@ export function forcePushReview(
 export function fastForwardRequest(
   target: PushTarget,
 ): PushRequest | undefined {
-  const upstream = target.upstream;
-  const remote = publishRemote(target.remotes);
-  const destination =
-    upstream?.destination ??
-    (remote === undefined ? undefined : { remote, branch: target.branch });
+  const destination = pushDestination(target);
   if (destination === undefined) return undefined;
   return {
     branch: target.branch,
     destination,
-    setUpstream: upstream === undefined,
+    setUpstream: target.upstream === undefined,
     mode: { _tag: "FastForward" },
   };
 }

@@ -5,6 +5,7 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "#web/components/ui/resizable.tsx";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 
 const projectSidebarSize = {
   collapsed: "3rem",
@@ -32,6 +33,7 @@ export function ApplicationLayout({
   readonly children: ReactNode;
 }) {
   const { ref: sidebarRef, panel } = useSidebarPanel(onSidebarCollapsedChange);
+  const newUi = useNewUi();
   const settingsOpen = settings !== undefined;
   const repositorySettingsOpen = repositorySettings !== undefined;
   return (
@@ -43,12 +45,17 @@ export function ApplicationLayout({
         <div className={`h-full ${settingsOpen ? "hidden" : ""}`}>
           <ResizablePanelGroup
             className="h-full min-h-0"
+            key={newUi ? "new" : "current"}
             orientation="horizontal"
           >
             <ResizablePanel
               collapsedSize={projectSidebarSize.collapsed}
               collapsible
-              defaultSize={projectSidebarSize.default}
+              defaultSize={
+                newUi
+                  ? projectSidebarSize.collapsed
+                  : projectSidebarSize.default
+              }
               groupResizeBehavior="preserve-pixel-size"
               id="projects"
               maxSize={projectSidebarSize.max}

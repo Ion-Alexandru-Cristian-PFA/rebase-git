@@ -69,6 +69,7 @@ import type { CodeMatchTarget } from "#web/features/commit-inspection/commit-inp
 import type { CompareActions } from "#web/features/comparison/comparison.ts";
 import { RepositoryHistorySearchControls } from "#web/features/history-search/repository-history-search-controls.tsx";
 import type { MergeActions } from "#web/features/merge/merge-actions.ts";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import type { RebaseActions } from "#web/features/rebase/rebase-actions.ts";
 import type { RewriteCommits } from "#web/features/rebase/rewrite-commits.tsx";
 import {
@@ -81,7 +82,11 @@ import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 export interface CommitGraphHandle {
   readonly focusSelection: () => void;
-  readonly navigateToOid: (oid: string) => Promise<void>;
+  readonly navigateToOid: (
+    oid: string,
+    signal?: AbortSignal,
+    follow?: boolean,
+  ) => Promise<void>;
   readonly followOid: (oid: string) => void;
 }
 
@@ -186,7 +191,9 @@ export function CommitGraph({
       void navigateToOid(oid, undefined, true).catch(() => undefined),
     focusSelection,
   }));
-  const uncommitted = useUncommittedChanges();
+  const newUi = useNewUi();
+  const uncommittedChanges = useUncommittedChanges();
+  const uncommitted = newUi ? undefined : uncommittedChanges;
   const head = uncommitted?.head;
   const link =
     head === undefined ? undefined : uncommittedLink(laneRows, start, head);
@@ -287,27 +294,29 @@ export function CommitGraph({
       aria-label="Commit graph"
       className="flex h-full min-h-0 flex-col bg-repository"
     >
-      <CommitGraphToolbar.Frame inset={toolbarInset}>
-        <CommitGraphToolbar.Title repositoryName={repositoryName}>
-          {titleActions}
-        </CommitGraphToolbar.Title>
-        {history === undefined ? null : (
-          <RepositoryHistorySearchControls
-            history={history}
-            snapshot={snapshot}
-            onNavigate={navigateToOid}
-            code={{
-              roots: [...new Set((roots ?? []).map((root) => root.oid))],
-              open: async (oid, match, signal) => {
-                await navigateToOid(oid, signal, true);
-                onOpenCodeMatch(oid, match);
-              },
-            }}
-            offline={connected === false}
-          />
-        )}
-        {toolbarActions}
-      </CommitGraphToolbar.Frame>
+      {newUi ? null : (
+        <CommitGraphToolbar.Frame inset={toolbarInset}>
+          <CommitGraphToolbar.Title repositoryName={repositoryName}>
+            {titleActions}
+          </CommitGraphToolbar.Title>
+          {history === undefined ? null : (
+            <RepositoryHistorySearchControls
+              history={history}
+              snapshot={snapshot}
+              onNavigate={navigateToOid}
+              code={{
+                roots: [...new Set((roots ?? []).map((root) => root.oid))],
+                open: async (oid, match, signal) => {
+                  await navigateToOid(oid, signal, true);
+                  onOpenCodeMatch(oid, match);
+                },
+              }}
+              offline={connected === false}
+            />
+          )}
+          {toolbarActions}
+        </CommitGraphToolbar.Frame>
+      )}
       <GraphRefAppearance
         colors={colors.refs}
         remoteProviders={remoteProviders}

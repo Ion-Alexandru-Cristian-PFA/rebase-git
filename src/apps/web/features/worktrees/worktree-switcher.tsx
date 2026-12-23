@@ -5,6 +5,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "#web/components/ui/popover.tsx";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
 import type { StartPoint } from "#web/features/refs/ref-kinds.ts";
 import {
@@ -21,6 +22,7 @@ import {
 import { useListener } from "#web/lib/listener-bus.ts";
 
 export function WorktreeSwitcher() {
+  const newUi = useNewUi();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<WorktreeDraft>();
   const [hovered, setHovered] = useState(false);
@@ -35,7 +37,7 @@ export function WorktreeSwitcher() {
   };
   const active = worktrees.rows.find((row) => row.active);
   if (worktrees.refs === undefined || active === undefined) return null;
-  const linked = !active.worktree.main;
+  const named = !active.worktree.main || (newUi && worktrees.rows.length > 1);
   return (
     <>
       <Popover
@@ -52,16 +54,20 @@ export function WorktreeSwitcher() {
           onPointerLeave={() => setHovered(false)}
           className="flex h-7 min-w-0 items-center gap-1.5 rounded-control px-1.5 text-body text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 aria-expanded:bg-muted aria-expanded:text-foreground"
         >
-          {linked ? (
+          {named ? (
             <>
-              <span aria-hidden="true">/</span>
+              {newUi ? null : <span aria-hidden="true">/</span>}
               <IconFolder aria-hidden="true" className="size-3.5 shrink-0" />
               <span className="max-w-48 truncate text-foreground">
                 {active.name}
               </span>
             </>
           ) : null}
-          <IconSelector aria-hidden="true" className="size-3.5 shrink-0" />
+          {newUi && !named ? (
+            <IconFolder aria-hidden="true" className="size-4 shrink-0" />
+          ) : (
+            <IconSelector aria-hidden="true" className="size-3.5 shrink-0" />
+          )}
         </PopoverTrigger>
         <PopoverContent
           align="start"

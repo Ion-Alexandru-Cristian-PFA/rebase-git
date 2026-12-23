@@ -13,12 +13,14 @@ import {
   LargeFilesNotice,
   useLargeFiles,
 } from "#web/features/large-files/large-files.tsx";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { NoticeCard } from "#web/features/notifications/notice-card.tsx";
 import { PersistentNotification } from "#web/features/notifications/persistent-notification.tsx";
 import { OperationHeader } from "#web/features/operation-recovery/operation-controls.tsx";
 import type { HunkChoice } from "#web/features/working-changes/components/change-diff-viewer.tsx";
 import { ChangeFileTree } from "#web/features/working-changes/components/change-file-tree.tsx";
 import { CommitEditor } from "#web/features/working-changes/components/commit-editor.tsx";
+import { CommitRow } from "#web/features/working-changes/components/commit-row.tsx";
 import { ConflictViewer } from "#web/features/working-changes/conflicts/conflict-viewer.tsx";
 import { viewedChange } from "#web/features/working-changes/hooks/use-change-selection.ts";
 import {
@@ -49,6 +51,7 @@ export function WorkingChanges({
   readonly target: WorkingChangesTarget;
   readonly writable: boolean;
 }) {
+  const newUi = useNewUi();
   const view = useWorkingChangesView(target);
   const [area, setArea] = useState<"diff" | "files">("diff");
   const changed = useMemo(
@@ -63,6 +66,49 @@ export function WorkingChanges({
   const viewed = viewedChange(selection);
   const file = `${viewed?.section}:${viewed?.path}`;
   const ignoreRule = useChangeIgnoreRule(view, viewed);
+  const diff =
+    selection?.section === "conflicts" ? (
+      <ConflictViewer
+        view={view}
+        scope={{
+          repositoryId: target.repositoryId,
+          worktreePath: target.worktreePath,
+        }}
+        writable={writable}
+      />
+    ) : (
+      <Suspense
+        fallback={
+          <p className="p-4 text-meta text-muted-foreground">
+            Loading diff viewer…
+          </p>
+        }
+      >
+        {selection !== null && "folder" in selection ? (
+          <FolderDiff
+            key={`${selection.section}:${selection.folder}`}
+            view={view}
+            folder={selection}
+          />
+        ) : (
+          <ChangeDiffViewer
+            key={file}
+            view={view}
+            writable={writable}
+            act={view.act}
+            ignoreRule={ignoreRule}
+            hunk={hunk?.file === file ? hunk : null}
+            onHunk={(next, instead) =>
+              setHunk((chosen) =>
+                instead !== undefined && chosen !== instead
+                  ? chosen
+                  : next && { ...next, file },
+              )
+            }
+          />
+        )}
+      </Suspense>
+    );
   return (
     <section
       className="@container/changes flex h-full min-h-0 flex-col"
@@ -102,99 +148,94 @@ export function WorkingChanges({
           onChange={setArea}
         />
       </div>
-      <ResizablePanelGroup
-        orientation="horizontal"
-        className={cn(
-          "min-h-0 flex-1",
-          area === "diff"
-            ? "@max-[35rem]/changes:grid! @max-[35rem]/changes:grid-rows-[minmax(0,1fr)_12.25rem]"
-            : "@max-[35rem]/changes:[&>#change-diff]:hidden!",
-        )}
-      >
-        <ResizablePanel id="change-diff" minSize="16rem">
-          {selection?.section === "conflicts" ? (
-            <ConflictViewer
-              view={view}
-              scope={{
-                repositoryId: target.repositoryId,
-                worktreePath: target.worktreePath,
-              }}
-              writable={writable}
-            />
-          ) : (
-            <Suspense
-              fallback={
-                <p className="p-4 text-meta text-muted-foreground">
-                  Loading diff viewer…
-                </p>
-              }
+      {newUi ? (
+        <ResizablePanelGroup
+          orientation="horizontal"
+          className={cn(
+            "min-h-0 flex-1",
+            area === "diff"
+              ? "@max-[35rem]/changes:[&>#change-files]:hidden!"
+              : "@max-[35rem]/changes:[&>#change-diff]:hidden!",
+          )}
+        >
+          <ResizablePanel
+            id="change-files"
+            defaultSize="18rem"
+            groupResizeBehavior="preserve-pixel-size"
+            minSize="14rem"
+            maxSize="30rem"
+          >
+            <ChangeFileTree view={view} writable={writable} act={view.act} />
+          </ResizablePanel>
+          <ResizableHandle
+            aria-label="Resize changed-file tree"
+            className="@max-[35rem]/changes:hidden"
+          />
+          <ResizablePanel id="change-diff" minSize="16rem">
+            <div className="flex h-full min-h-0 flex-col">
+              <div className="min-h-0 flex-1">{diff}</div>
+              <CommitRow view={view} writable={writable} />
+            </div>
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      ) : (
+        <ResizablePanelGroup
+          orientation="horizontal"
+          className={cn(
+            "min-h-0 flex-1",
+            area === "diff"
+              ? "@max-[35rem]/changes:grid! @max-[35rem]/changes:grid-rows-[minmax(0,1fr)_12.25rem]"
+              : "@max-[35rem]/changes:[&>#change-diff]:hidden!",
+          )}
+        >
+          <ResizablePanel id="change-diff" minSize="16rem">
+            {diff}
+          </ResizablePanel>
+          <ResizableHandle
+            aria-label="Resize changed-file tree"
+            className="@max-[35rem]/changes:hidden"
+          />
+          <ResizablePanel
+            id="change-tree"
+            defaultSize="18rem"
+            groupResizeBehavior="preserve-pixel-size"
+            minSize="18rem"
+            maxSize="26rem"
+          >
+            <ResizablePanelGroup
+              orientation="vertical"
+              className={cn(
+                "border-border @min-[35rem]/changes:border-l",
+                area === "diff" &&
+                  "@max-[35rem]/changes:[&>#change-files]:hidden!",
+              )}
             >
-              {selection !== null && "folder" in selection ? (
-                <FolderDiff
-                  key={`${selection.section}:${selection.folder}`}
-                  view={view}
-                  folder={selection}
-                />
-              ) : (
-                <ChangeDiffViewer
-                  key={file}
+              <ResizablePanel id="change-files" minSize="10rem">
+                <ChangeFileTree
                   view={view}
                   writable={writable}
                   act={view.act}
-                  ignoreRule={ignoreRule}
-                  hunk={hunk?.file === file ? hunk : null}
-                  onHunk={(next, instead) =>
-                    setHunk((chosen) =>
-                      instead !== undefined && chosen !== instead
-                        ? chosen
-                        : next && { ...next, file },
-                    )
-                  }
                 />
-              )}
-            </Suspense>
-          )}
-        </ResizablePanel>
-        <ResizableHandle
-          aria-label="Resize changed-file tree"
-          className="@max-[35rem]/changes:hidden"
-        />
-        <ResizablePanel
-          id="change-tree"
-          defaultSize="18rem"
-          groupResizeBehavior="preserve-pixel-size"
-          minSize="18rem"
-          maxSize="26rem"
-        >
-          <ResizablePanelGroup
-            orientation="vertical"
-            className={cn(
-              "border-border @min-[35rem]/changes:border-l",
-              area === "diff" &&
-                "@max-[35rem]/changes:[&>#change-files]:hidden!",
-            )}
-          >
-            <ResizablePanel id="change-files" minSize="10rem">
-              <ChangeFileTree view={view} writable={writable} act={view.act} />
-            </ResizablePanel>
-            <ResizableHandle
-              aria-label="Resize commit editor"
-              className={
-                area === "diff" ? "@max-[35rem]/changes:hidden" : undefined
-              }
-            />
-            <ResizablePanel
-              id="change-composer"
-              defaultSize="12.25rem"
-              groupResizeBehavior="preserve-pixel-size"
-              minSize="12.25rem"
-              maxSize="60%"
-            >
-              <CommitEditor view={view} writable={writable} />
-            </ResizablePanel>
-          </ResizablePanelGroup>
-        </ResizablePanel>
-      </ResizablePanelGroup>
+              </ResizablePanel>
+              <ResizableHandle
+                aria-label="Resize commit editor"
+                className={
+                  area === "diff" ? "@max-[35rem]/changes:hidden" : undefined
+                }
+              />
+              <ResizablePanel
+                id="change-composer"
+                defaultSize="12.25rem"
+                groupResizeBehavior="preserve-pixel-size"
+                minSize="12.25rem"
+                maxSize="60%"
+              >
+                <CommitEditor view={view} writable={writable} />
+              </ResizablePanel>
+            </ResizablePanelGroup>
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      )}
     </section>
   );
 }

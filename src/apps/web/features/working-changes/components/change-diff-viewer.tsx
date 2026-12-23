@@ -1,4 +1,8 @@
-import type { Hunk, SelectedLineRange } from "@pierre/diffs";
+import type {
+  DiffLineAnnotation,
+  Hunk,
+  SelectedLineRange,
+} from "@pierre/diffs";
 import { IconCheck, IconChevronDown, IconChevronUp } from "@tabler/icons-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { IgnoreRule } from "#contracts/repository-changes/repository-changes.contract.ts";
@@ -12,6 +16,7 @@ import {
   contentUnchanged,
   createChangeDiffModel,
 } from "#web/features/file-diff/diff-model.ts";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { viewedChange } from "#web/features/working-changes/hooks/use-change-selection.ts";
 import type {
   ChangeAction,
@@ -69,9 +74,24 @@ export default function ChangeDiffViewer({
     () =>
       (lineActions ? metadata?.hunks : undefined)?.flatMap((content) => {
         const range = hunkRange(content);
-        return range ? [{ range, lines: hunkLines(content) }] : [];
+        return range
+          ? [{ range, lines: hunkLines(content), anchor: hunkAnchor(content) }]
+          : [];
       }) ?? [],
     [lineActions, metadata],
+  );
+  const newUi = useNewUi();
+  const anchors = useMemo(
+    () =>
+      newUi
+        ? hunks.map(
+            ({ anchor }, metadata): DiffLineAnnotation<number> => ({
+              ...anchor,
+              metadata,
+            }),
+          )
+        : [],
+    [hunks, newUi],
   );
   const revision = diff?.revision;
   const current =
@@ -254,6 +274,26 @@ export default function ChangeDiffViewer({
           preferences={view.preferences}
           expandContext={view.diff.expanded}
           loadWhole={view.diff.loadWhole}
+          hunkAnnotations={
+            anchors.length === 0
+              ? undefined
+              : {
+                  anchors,
+                  render: (index) => (
+                    <HunkActions
+                      number={index + 1}
+                      label={label}
+                      disabled={disabled}
+                      onDiscard={() =>
+                        actOnLines("discard", hunks[index]?.lines ?? [])
+                      }
+                      onAct={() =>
+                        actOnLines(action, hunks[index]?.lines ?? [])
+                      }
+                    />
+                  ),
+                }
+          }
           {...(lineActions
             ? { selection: { range: selected, onChange: selectLines } }
             : {})}
@@ -269,6 +309,52 @@ export default function ChangeDiffViewer({
       )}
     </section>
   );
+}
+
+function HunkActions({
+  number,
+  label,
+  disabled,
+  onDiscard,
+  onAct,
+}: {
+  readonly number: number;
+  readonly label: string;
+  readonly disabled: boolean;
+  readonly onDiscard: () => void;
+  readonly onAct: () => void;
+}) {
+  return (
+    <div className="flex justify-end gap-1.5 bg-repository px-3 py-1 font-sans">
+      <Button
+        aria-label={`Discard hunk ${number}`}
+        size="xs"
+        variant="outline"
+        disabled={disabled}
+        onClick={onDiscard}
+      >
+        Discard
+      </Button>
+      <Button
+        aria-label={`${label} hunk ${number}`}
+        size="xs"
+        variant="outline"
+        disabled={disabled}
+        onClick={onAct}
+      >
+        {label}
+      </Button>
+    </div>
+  );
+}
+
+function hunkAnchor({ hunkContent: [first] }: Pick<Hunk, "hunkContent">) {
+  return first?.type === "context"
+    ? {
+        side: "additions" as const,
+        lineNumber: first.additionLineIndex + first.lines,
+      }
+    : { side: "additions" as const, lineNumber: 0 };
 }
 
 function hunkRows(hunk: Pick<Hunk, "hunkContent">) {

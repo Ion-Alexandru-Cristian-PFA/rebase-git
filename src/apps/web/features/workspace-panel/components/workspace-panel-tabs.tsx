@@ -12,6 +12,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "#web/components/ui/tabs.tsx";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { WorkspacePanelLauncher } from "#web/features/workspace-panel/components/workspace-panel-launcher.tsx";
 import {
   launchablePanels,
@@ -24,7 +25,10 @@ import type {
 } from "#web/features/workspace-panel/workspace-panel-model.ts";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 import { PanelSessionTarget } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
-import { tabKind } from "#web/features/workspace-panel/workspace-panel-state.ts";
+import {
+  commitTabs,
+  tabKind,
+} from "#web/features/workspace-panel/workspace-panel-state.ts";
 import { cn } from "#web/lib/utils.ts";
 
 export interface WorkspacePanelTabsProps {
@@ -32,6 +36,7 @@ export interface WorkspacePanelTabsProps {
   readonly contents?: Partial<Record<WorkspacePanelKind, ReactNode>>;
   readonly uncommitted?: boolean;
   readonly lockedTab?: WorkspacePanelTab | undefined;
+  readonly shown?: WorkspacePanelTab | null;
 }
 
 export function WorkspacePanelTabs({
@@ -39,9 +44,12 @@ export function WorkspacePanelTabs({
   contents,
   uncommitted,
   lockedTab,
+  shown,
 }: WorkspacePanelTabsProps) {
   const panel = useWorkspacePanel();
-  const { active, tabs } = panel.state;
+  const newUi = useNewUi();
+  const active = shown === undefined ? panel.state.active : shown;
+  const tabs = newUi ? commitTabs(panel.state) : panel.state.tabs;
   const { tabListRef, settleFocus } = panel;
   const { viewport, content, edges, measure, scroll } = useHorizontalScroll();
   const labels = tabLabels(panel.state);
@@ -64,7 +72,12 @@ export function WorkspacePanelTabs({
       }}
       className="flex h-full min-h-0 flex-col bg-background text-foreground"
     >
-      <div className="flex h-12 shrink-0 items-center gap-1 border-border border-b pr-26 pl-2">
+      <div
+        className={cn(
+          "flex shrink-0 items-center gap-1 border-border border-b pl-2",
+          newUi ? "h-8 pr-2" : "h-12 pr-26",
+        )}
+      >
         <div className="relative h-full min-w-0 flex-1">
           <section
             ref={viewport}
@@ -86,6 +99,7 @@ export function WorkspacePanelTabs({
                       <PanelTab
                         key={tab}
                         tab={tab}
+                        active={tab === active}
                         locked={tab === lockedTab}
                         label={labels.get(tab) ?? tab}
                       />
@@ -139,15 +153,16 @@ export function WorkspacePanelTabs({
 function PanelTab({
   tab,
   label,
+  active,
   locked,
 }: {
   readonly tab: WorkspacePanelTab;
+  readonly active: boolean;
   readonly label: string;
   readonly locked: boolean;
 }) {
   const panel = useWorkspacePanel();
   const feature = workspacePanelDefinitions[tabKind(tab)];
-  const active = panel.state.active === tab;
   const extension = label.lastIndexOf(".");
   return (
     <div

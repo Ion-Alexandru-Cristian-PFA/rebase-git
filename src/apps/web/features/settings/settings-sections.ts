@@ -1,6 +1,7 @@
 import {
   IconActivity,
   IconDatabase,
+  IconFlask,
   IconGitBranch,
   IconLicense,
   IconSettings,
@@ -9,6 +10,7 @@ import {
 import type { ComponentType } from "react";
 import type { DesktopUpdates } from "#contracts/desktop-updates/desktop-updates.contract.ts";
 import { DiagnosticsSettings } from "#web/features/diagnostics/diagnostics-settings.tsx";
+import { ExperimentalSettings } from "#web/features/new-ui/new-ui.tsx";
 import { GeneralSettings } from "#web/features/settings/general-settings.tsx";
 import { HistoryStorageSettings } from "#web/features/settings/history-storage-settings.tsx";
 import { LicensesSettings } from "#web/features/settings/licenses-settings.tsx";
@@ -18,6 +20,7 @@ export type SettingsSectionId =
   | "general"
   | "source-control"
   | "history-storage"
+  | "experimental"
   | "licenses"
   | "diagnostics";
 
@@ -53,6 +56,12 @@ export const settingsSections: readonly SettingsSectionDefinition[] = [
     label: "History storage",
     icon: IconDatabase,
     Content: HistoryStorageSettings,
+  },
+  {
+    id: "experimental",
+    label: "Experimental",
+    icon: IconFlask,
+    Content: ExperimentalSettings,
   },
   {
     id: "licenses",
