@@ -217,7 +217,8 @@ export function ChangeFileSection({
           : row.paths;
         return rowActions(paths, paths);
       }}
-      chosen={rowSelection.chosen}
+      chosen={rowSelection.pressed}
+      current={rowSelection.current}
       folder={rowSelection.folder}
       headerMenu={[allAction]}
       headerActions={

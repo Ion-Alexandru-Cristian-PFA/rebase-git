@@ -59,6 +59,7 @@ export function FileListSection<File extends { readonly path: string }>({
   notice,
   footer,
   chosen,
+  current,
   folder,
   menu,
   onMenuClose,
@@ -77,6 +78,7 @@ export function FileListSection<File extends { readonly path: string }>({
   readonly notice?: ReactNode;
   readonly footer?: (open: boolean) => ReactNode;
   readonly chosen: (row: ChangeTreeRow<File>) => boolean;
+  readonly current?: ((row: ChangeTreeRow<File>) => boolean) | undefined;
   readonly folder?: string | undefined;
   readonly menu?: ((row: ChangeTreeRow<File>) => readonly Action[]) | undefined;
   readonly onMenuClose?: (() => void) | undefined;
@@ -210,7 +212,10 @@ export function FileListSection<File extends { readonly path: string }>({
                   chosen(row)
                     ? "bg-sidebar-accent text-sidebar-accent-foreground"
                     : "text-sidebar-foreground hover:bg-sidebar-accent/75 hover:text-sidebar-accent-foreground",
-                  inside(row.key) && "rounded-none bg-sidebar-accent/35",
+                  current?.(row) &&
+                    "before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-primary",
+                  inside(row.key) && "rounded-none",
+                  inside(row.key) && !chosen(row) && "bg-sidebar-accent/35",
                   row.key === folder && below && "rounded-b-none",
                   inside(row.key) && !below && "rounded-b-control",
                 )}

@@ -43,6 +43,7 @@ export function ConflictFileSection({
       tree={view.preferences.tree}
       filter={filter}
       chosen={(row) => chosen(row.key)}
+      current={(row) => chosen(row.key)}
     >
       {(row, { collapsed, toggle }) => {
         const conflict = row.file;

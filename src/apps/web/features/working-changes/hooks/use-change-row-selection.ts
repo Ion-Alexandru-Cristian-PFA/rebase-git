@@ -69,11 +69,10 @@ export function useChangeRowSelection(
     checked,
     folder,
     current,
-    chosen: (row: Row) => checked.has(row.key) || current(row),
     pressed: (row: Row) =>
       row.file === undefined
-        ? row.key === folder
-        : row.paths.every((path) => checked.has(path)),
+        ? row.key === folder && checked.size === 0
+        : checked.has(row.key),
     click: (
       row: Row,
       modifiers: Modifiers,
