@@ -20,7 +20,8 @@ import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-c
 import { TerminalsApi } from "#contracts/terminal/terminal.contract.ts";
 import { readRuntimeMarker } from "#server/app/runtime/runtime-marker.ts";
 import { startEnvironmentServer } from "#server/app/server/serve-environment.ts";
-import { openServer } from "#server/cli/background-server.ts";
+import { openServer, stopServer } from "#server/cli/background-server.ts";
+import { startEnvironmentServer as startCli } from "#tests-support/environment-server.ts";
 import { createRepository } from "#tests-support/git.ts";
 import { exchangePairing } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
@@ -38,6 +39,42 @@ afterEach(async () => {
 });
 
 describe("rebase", () => {
+  it("keeps the default server attached and reports Git and request failures in its terminal", async () => {
+    const home = await mkdtemp(join(tmpdir(), "rebase foreground "));
+    homes.add(home);
+    const server = startCli(home);
+    try {
+      const url = await server.waitForPairingUrl();
+      expect((await readRuntimeMarker(markerPath(home)))?.pid).toBe(
+        server.child.pid,
+      );
+      const origin = new URL(url).origin;
+      const connection = await connectEnvironment(
+        origin,
+        await exchangePairing(origin, url, "CLI"),
+        { changed: () => {} },
+      );
+      try {
+        await expect(
+          connection.requests(RepositoryCatalogApi.remember, { path: home }),
+        ).rejects.toMatchObject({ _tag: "Rejected" });
+        await expect.poll(server.stderr).toContain("git rev-parse");
+        await expect.poll(server.stderr).toContain("repositories/remember");
+        expect(server.stderr()).not.toContain(new URL(url).hash);
+      } finally {
+        connection.close();
+      }
+      expect(await stopServer(home, "update")).toMatchObject({
+        state: "foreground",
+      });
+      expect(processId((await runCli(home, ["status"])).stdout)).toBe(
+        server.child.pid,
+      );
+    } finally {
+      await server.stop();
+    }
+  });
+
   it("starts one background server, reuses it for new pairings and stops it", async () => {
     const home = await mkdtemp(join(tmpdir(), "rebase cli șț "));
     homes.add(home);
@@ -46,7 +83,7 @@ describe("rebase", () => {
       stdout: "Rebase is not running.\n",
     });
 
-    const started = await runCli(home, []);
+    const started = await runCli(home, ["open"]);
     expect(started.code).toBe(0);
     const startedPairing = pairingUrl(started.stdout);
     const status = await runCli(home, ["status"]);
@@ -108,17 +145,17 @@ describe("rebase", () => {
   it("refuses a live incompatible server until an explicit stop", async () => {
     const home = await mkdtemp(join(tmpdir(), "rebase versions "));
     homes.add(home);
-    const started = await runCli(home, []);
+    const started = await runCli(home, ["open"]);
     expect(started.code, started.stderr).toBe(0);
     const path = join(home, ".rebase", "runtime", "runtime.json");
     const marker = JSON.parse(await readFile(path, "utf8"));
     await writeFile(path, JSON.stringify({ ...marker, protocol: 999 }));
-    const blocked = await runCli(home, []);
+    const blocked = await runCli(home, ["open"]);
     expect(blocked.code).toBe(1);
     expect(blocked.stderr).toContain("rebase stop");
     expect(processId((await runCli(home, ["status"])).stdout)).toBe(marker.pid);
     expect((await runCli(home, ["stop"])).code).toBe(0);
-    expect((await runCli(home, [])).code).toBe(0);
+    expect((await runCli(home, ["open"])).code).toBe(0);
   });
 
   it.each(["desktop", "browser"] as const)(
@@ -197,7 +234,7 @@ describe("rebase", () => {
         older.close();
         await rm(path);
         if (outcome !== "is gone") {
-          await runCli(home, []);
+          await runCli(home, ["open"]);
           replacement = (await readRuntimeMarker(path))?.pid;
         }
         if (outcome === "was replaced on its port")
@@ -234,7 +271,7 @@ describe("rebase", () => {
   it("pairs simultaneous clients after a crash even when the stale PID is reused", async () => {
     const home = await mkdtemp(join(tmpdir(), "rebase crash "));
     homes.add(home);
-    const started = await runCli(home, []);
+    const started = await runCli(home, ["open"]);
     const origin = new URL(pairingUrl(started.stdout)).origin;
     const pid = processId((await runCli(home, ["status"])).stdout);
     process.kill(pid, "SIGKILL");
@@ -244,7 +281,10 @@ describe("rebase", () => {
     const path = join(home, ".rebase", "runtime", "runtime.json");
     const marker = JSON.parse(await readFile(path, "utf8"));
     await writeFile(path, JSON.stringify({ ...marker, pid: process.pid }));
-    const clients = await Promise.all([runCli(home, []), runCli(home, [])]);
+    const clients = await Promise.all([
+      runCli(home, ["open"]),
+      runCli(home, ["open"]),
+    ]);
     const urls = clients.map(({ code, stderr, stdout }) => {
       expect(code, stderr).toBe(0);
       return pairingUrl(stdout);
@@ -262,7 +302,7 @@ describe("rebase", () => {
   it("says how to start again when another program took the saved port", async () => {
     const home = await mkdtemp(join(tmpdir(), "rebase port "));
     homes.add(home);
-    const started = await runCli(home, []);
+    const started = await runCli(home, ["open"]);
     const port = Number(new URL(pairingUrl(started.stdout)).port);
     await runCli(home, ["stop"]);
     const program = createServer();
@@ -270,7 +310,7 @@ describe("rebase", () => {
       program.listen(port, "127.0.0.1", listening);
     });
 
-    const blocked = await runCli(home, []).finally(() => program.close());
+    const blocked = await runCli(home, ["open"]).finally(() => program.close());
 
     expect(blocked.code).toBe(1);
     expect(blocked.stderr).toContain(

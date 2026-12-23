@@ -42,7 +42,7 @@ export interface EnvironmentRouterOptions {
   readonly environmentId: string;
   readonly events: EnvironmentEventPublisher;
   readonly features: EnvironmentFeature;
-  readonly reportDefect?: (where: string, error: unknown) => void;
+  readonly reportFailure?: ReportFailure;
 }
 
 export type EnvironmentRouter = ReturnType<typeof environmentRouter>;
@@ -55,7 +55,7 @@ export function attachEnvironmentSocket(
   server: Server,
   router: EnvironmentRouter,
   authorization: EnvironmentAuthorization,
-  report: ReportDefect,
+  report: ReportFailure,
 ) {
   const handler = new RPCHandler(router);
   const webSocketServer = new WebSocketServer({
@@ -137,7 +137,7 @@ export function environmentRouter(options: EnvironmentRouterOptions) {
   const handlers = [...sessionHandlers(options), ...options.features.routes];
   requireEveryRoute(handlers);
   const procedure = os.$context<ConnectionContext>();
-  const report = options.reportDefect ?? (() => undefined);
+  const report = options.reportFailure ?? (() => undefined);
   return Object.fromEntries(
     handlers.map((handler) => [
       handler.route._tag,
@@ -167,13 +167,17 @@ type StreamHandler = Extract<RouteHandler, { route: EnvironmentStreamRoute }>;
 type ProcedureContext = ConnectionContext & {
   readonly signal: AbortSignal | undefined;
 };
-type ReportDefect = (where: string, error: unknown) => void;
+type ReportFailure = (
+  where: string,
+  error: unknown,
+  repositoryId?: string,
+) => void;
 
 async function serveRequest(
   { route, handle }: RequestHandler,
   input: unknown,
   { signal, ...connection }: ProcedureContext,
-  report: ReportDefect,
+  report: ReportFailure,
 ) {
   const request = parseRequest(route, input);
   const scope = scopeOf(route, request, signal);
@@ -183,7 +187,7 @@ async function serveRequest(
     );
     return encode(route, value, report);
   } catch (error) {
-    throw wireFailure(route, error, signal, report);
+    throw wireFailure(route, error, scope, report);
   }
 }
 
@@ -191,26 +195,27 @@ async function* serveStream(
   { route, handle }: StreamHandler,
   events: AsyncIterator<unknown>,
   { signal, ...connection }: ProcedureContext,
-  report: ReportDefect,
+  report: ReportFailure,
 ) {
   const first = await events.next();
   if (first.done) return;
   const request = parseRequest(route, first.value);
   const scope = scopeOf(route, request, signal);
-  const values = inRequest(scope, () =>
-    handle(request, { ...connection, signal: scope.signal })[
-      Symbol.asyncIterator
-    ](),
-  );
-  let credit = streamWindow;
+  let values: AsyncIterator<unknown> | undefined;
   try {
+    values = inRequest(scope, () =>
+      handle(request, { ...connection, signal: scope.signal })[
+        Symbol.asyncIterator
+      ](),
+    );
+    let credit = streamWindow;
     while (true) {
       while (credit === 0) {
         if ((await events.next()).done) return;
         credit += 1;
       }
       const next = await untilAborted(
-        inRequest(scope, () => values.next()),
+        inRequest(scope, values.next.bind(values)),
         scope.signal,
       );
       if (next.done) return;
@@ -218,9 +223,9 @@ async function* serveStream(
       yield encode(route, next.value, report);
     }
   } catch (error) {
-    throw wireFailure(route, error, signal, report);
+    throw wireFailure(route, error, scope, report);
   } finally {
-    void values.return?.();
+    void values?.return?.();
   }
 }
 
@@ -264,7 +269,7 @@ function parseRequest(route: AnyEnvironmentRoute, input: unknown) {
 function encode(
   route: AnyEnvironmentRoute,
   value: unknown,
-  report: ReportDefect,
+  report: ReportFailure,
 ) {
   if (route.success instanceof z.ZodVoid) return undefined;
   const encoded = route.success.safeParse(value);
@@ -276,16 +281,16 @@ function encode(
 function wireFailure(
   route: AnyEnvironmentRoute,
   error: unknown,
-  signal: AbortSignal | undefined,
-  report: ReportDefect,
+  scope: RequestScope,
+  report: ReportFailure,
 ) {
   if (error instanceof ORPCError) return error;
+  if (!scope.signal.aborted) report(route._tag, error, scope.repositoryId);
   if (!(error instanceof Error)) {
     const failure = route.failure.safeParse(error);
     if (failure.success)
       return new ORPCError("Rejected", { data: failure.data });
   }
-  if (!signal?.aborted) report(route._tag, error);
   return new ORPCError("INTERNAL_SERVER_ERROR");
 }
 

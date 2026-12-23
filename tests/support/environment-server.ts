@@ -15,7 +15,7 @@ export function startEnvironmentServer(
       if (name.toLowerCase() === "path") delete inheritedEnvironment[name];
     }
   }
-  const child = spawn(process.execPath, [cliPath, "serve", ...arguments_], {
+  const child = spawn(process.execPath, [cliPath, ...arguments_], {
     env: {
       ...inheritedEnvironment,
       BROWSER: "none",

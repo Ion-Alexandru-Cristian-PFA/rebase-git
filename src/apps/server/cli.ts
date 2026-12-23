@@ -21,20 +21,25 @@ import {
 import { openDefaultBrowser } from "#server/cli/default-browser.ts";
 import { updateInstallation } from "#server/cli/self-update.ts";
 import { errorMessage } from "#server/error-inspection.ts";
+import { foregroundLog } from "#server/features/diagnostics/foreground-log.ts";
 
 const usage = `Usage: rebase [command] [options]
 
+Run Rebase in this terminal and open the browser. Press Ctrl+C to stop.
+
 Commands:
-  open      Start or reuse the background server and open the browser (default)
-              --no-browser   Print a fresh pairing URL without opening a browser
+  open      Start or reuse a background server and open the browser
   .         Open the current repository in the browser
-  serve     Run the server in the foreground
-  stop      Stop the background server
+  serve     Run in the foreground (default)
+  stop      Stop the CLI server
   status    Show the server URL and PID (exit 1 if stopped)
-  update    Update an install made with install.sh or install.ps1
-              --version <version>
+  update    Update to the latest release on the installed channel
+              --channel <stable|nightly>   Switch channels
+              --version <version>          Install an exact version
 
 Options for open and serve:
+  --no-browser                        Print the pairing URL without opening a browser
+  --log-level <info|trace>            Include request and Git timings with trace (foreground only)
   --host <ip-address|lan|tailscale>   Listen on this address (default: loopback)
   --port <1-65535>                    Listen on this port (default: automatic)
 
@@ -52,7 +57,9 @@ async function runCli(arguments_: string[]) {
     return 0;
   }
 
-  const [command = "open", ...options] = arguments_;
+  const [command = "serve", ...options] = arguments_[0]?.startsWith("-")
+    ? ["serve", ...arguments_]
+    : arguments_;
   try {
     return await runCommand(command, options);
   } catch (error) {
@@ -64,6 +71,7 @@ async function runCli(arguments_: string[]) {
 const listenOptions = {
   host: { type: "string" },
   port: { type: "string" },
+  "no-browser": { type: "boolean" },
 } as const;
 
 async function runCommand(command: string, args: string[]) {
@@ -76,16 +84,21 @@ async function runCommand(command: string, args: string[]) {
       await open(home, {}, false, directory);
       return 0;
     case "open": {
-      const { values } = parseArgs({
-        args,
-        options: { ...listenOptions, "no-browser": { type: "boolean" } },
-      });
+      const { values } = parseArgs({ args, options: listenOptions });
       await open(home, address(values), values["no-browser"] ?? false);
       return 0;
     }
     case "serve": {
-      const { values } = parseArgs({ args, options: listenOptions });
-      await serve(home, address(values));
+      const { values } = parseArgs({
+        args,
+        options: { ...listenOptions, "log-level": { type: "string" } },
+      });
+      await serve(
+        home,
+        address(values),
+        values["no-browser"] ?? false,
+        values["log-level"],
+      );
       return 0;
     }
     case "stop":
@@ -97,9 +110,9 @@ async function runCommand(command: string, args: string[]) {
     case "update": {
       const { values } = parseArgs({
         args,
-        options: { version: { type: "string" } },
+        options: { version: { type: "string" }, channel: { type: "string" } },
       });
-      await updateInstallation(home, productVersion(), values.version);
+      await updateInstallation(home, productVersion(), values);
       return 0;
     }
     default:
@@ -154,11 +167,16 @@ async function open(
     await openDefaultBrowser(ready.pairingUrl, new AbortController().signal);
 }
 
-async function serve(home: string, address: ServerAddress) {
+async function serve(
+  home: string,
+  address: ServerAddress,
+  noBrowser: boolean,
+  logLevel?: string,
+) {
   const running = await findRunningServer(home);
   if (running !== undefined)
     throw new Error(
-      `The data directory is already in use by Rebase (PID ${running.pid}). Run rebase stop before starting another server.`,
+      `The data directory is already in use by Rebase (PID ${running.pid}). Run rebase open to reuse it or rebase stop before starting another server.`,
     );
   const shutdown = new AbortController();
   const stop = () => shutdown.abort();
@@ -169,6 +187,7 @@ async function serve(home: string, address: ServerAddress) {
       browserAssetsRoot: resolveBrowserAssetsRoot(),
       home,
       ...address,
+      ...(!process.send && { foreground: foregroundLog(logLevel) }),
       requestShutdown: stop,
     }).catch(reportStartFailure);
     try {
@@ -187,7 +206,8 @@ async function serve(home: string, address: ServerAddress) {
         pairingUrl: server.createPairingUrl().replace(server.origin, origin),
       };
       writeReady(ready);
-      void openDefaultBrowser(ready.pairingUrl, shutdown.signal);
+      if (!noBrowser)
+        void openDefaultBrowser(ready.pairingUrl, shutdown.signal);
       await aborted(shutdown.signal);
     } finally {
       await server.close();
@@ -235,7 +255,9 @@ async function status(home: string) {
       `Rebase ${running.version} is running.`,
       `URL: ${browserOrigin(running)}`,
       `PID: ${running.pid}`,
-      `Log: ${serverLogPath(home)}`,
+      running.foreground
+        ? "Log: foreground terminal"
+        : `Log: ${serverLogPath(home)}`,
       "",
     ].join("\n"),
   );

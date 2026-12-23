@@ -15,11 +15,6 @@ import type {
 type StreamHandler = Extract<RouteHandler, { route: { stream: true } }>;
 type RequestHandler = Exclude<RouteHandler, StreamHandler>;
 
-interface Request {
-  readonly procedure?: string;
-  readonly repositoryId?: string;
-}
-
 export function recordGitActivity(
   git: GitCommandRunner,
   activity: DiagnosticsActivity,
@@ -78,42 +73,18 @@ export function observeFeatures(
 ): EnvironmentFeature {
   return {
     routes: features.routes.map((handler): RouteHandler => {
-      if (handler.route.stream) {
-        const handle = (handler as StreamHandler).handle;
-        return {
-          route: handler.route,
-          handle: (input, context) => ({
-            async *[Symbol.asyncIterator]() {
-              try {
-                yield* handle(input, context);
-              } catch (error) {
-                if (!context.signal.aborted)
-                  reportDefect(
-                    activity,
-                    requestOf(handler.route._tag, input),
-                    error,
-                  );
-                throw error;
-              }
-            },
-          }),
-        };
-      }
+      if (handler.route.stream) return handler;
       const handle = (handler as RequestHandler).handle;
       return {
         route: handler.route,
         handle: async (input, context) => {
-          const request = requestOf(handler.route._tag, input);
           const startedAt = performance.now();
           try {
             return await handle(input, context);
-          } catch (error) {
-            if (!context.signal.aborted) reportDefect(activity, request, error);
-            throw error;
           } finally {
             activity.requestFinished(
               handler.route._tag,
-              request.repositoryId,
+              currentRequest()?.repositoryId,
               performance.now() - startedAt,
             );
           }
@@ -125,33 +96,19 @@ export function observeFeatures(
 
 export function reportDefect(
   activity: DiagnosticsActivity,
-  request: Request,
-  error: unknown,
+  procedure: string,
+  error: Error,
+  repositoryId?: string,
 ) {
-  if (!(error instanceof Error) || error.name === "AbortError") return;
+  if (error.name === "AbortError") return;
   const detail = error.stack ?? `${error.name}: ${error.message}`;
   activity.reportError({
     kind: "Server",
     title: detail.split("\n")[0]?.trim() || "Unexpected server error",
-    where: request.procedure ?? "Server",
+    where: procedure,
     detail,
-    ...(request.repositoryId === undefined
-      ? {}
-      : { repositoryId: request.repositoryId }),
+    ...(repositoryId === undefined ? {} : { repositoryId }),
   });
-}
-
-function requestOf(procedure: string, input: unknown): Request {
-  const repositoryId =
-    typeof input === "object" &&
-    input !== null &&
-    "repositoryId" in input &&
-    typeof input.repositoryId === "string"
-      ? input.repositoryId
-      : undefined;
-  return repositoryId === undefined
-    ? { procedure }
-    : { procedure, repositoryId };
 }
 
 function failedOutcome(

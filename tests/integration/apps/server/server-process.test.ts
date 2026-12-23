@@ -352,7 +352,11 @@ function startCli(
   homeDirectory: string,
   environment: NodeJS.ProcessEnv = {},
 ) {
-  const server = startEnvironmentServer(homeDirectory, arguments_, environment);
+  const server = startEnvironmentServer(
+    homeDirectory,
+    ["serve", ...arguments_],
+    environment,
+  );
   children.add(server.child);
   return {
     ...server,

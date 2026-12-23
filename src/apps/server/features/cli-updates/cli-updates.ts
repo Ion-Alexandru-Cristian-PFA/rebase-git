@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { gt, valid } from "semver";
 import { z } from "zod";
 import { CliUpdatesApi } from "#contracts/cli-updates/cli-updates.contract.ts";
+import type { ReleaseChannel } from "#contracts/desktop-updates/desktop-updates.contract.ts";
 import { route } from "#server/adapters/environment-transport/environment-routes.ts";
 
 export function cliUpdatesFeature(runtimeDirectory: string, current: string) {
@@ -13,9 +14,10 @@ export function cliUpdatesFeature(runtimeDirectory: string, current: string) {
           !(await installedVersionDirectory(join(runtimeDirectory, "versions")))
         )
           return null;
-        const latest = await latestVersion(current, signal).catch(
-          () => undefined,
-        );
+        const latest = await latestVersion(
+          releaseChannelOf(current),
+          signal,
+        ).catch(() => undefined);
         return latest && gt(latest, current) ? { version: latest } : null;
       }),
     ],
@@ -40,10 +42,17 @@ export function releasesUrl() {
   );
 }
 
-export async function latestVersion(current: string, request?: AbortSignal) {
+export function releaseChannelOf(version: string): ReleaseChannel {
+  return version.includes("-nightly.") ? "nightly" : "stable";
+}
+
+export async function latestVersion(
+  channel: ReleaseChannel,
+  request?: AbortSignal,
+) {
   const timeout = AbortSignal.timeout(30_000);
   const signal = request ? AbortSignal.any([request, timeout]) : timeout;
-  if (current.includes("-nightly.")) {
+  if (channel === "nightly") {
     const api = process.env.REBASE_RELEASE_BASE_URL
       ? `${releasesUrl()}/releases`
       : "https://api.github.com/repos/Ion-Alexandru-Cristian-PFA/rebase-git/releases";

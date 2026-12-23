@@ -26,10 +26,14 @@ const packageMetadata = JSON.parse(await readFile("package.json", "utf8")) as {
   readonly version: string;
 };
 const version = process.env.RELEASE_VERSION ?? packageMetadata.version;
-const stable = inc(version, "patch") ?? "";
-const nightly = `${inc(stable, "patch")}-nightly.20261201.1`;
-const updateVersion = version.includes("-nightly.") ? nightly : stable;
-const brokenVersion = inc(stable, "minor") ?? "";
+const onNightly = version.includes("-nightly.");
+const nextPatch = inc(version, "patch") ?? "";
+const stable = onNightly ? "0.0.1" : nextPatch;
+const nightly = `${onNightly ? inc(nextPatch, "patch") : "0.0.1"}-nightly.20261201.1`;
+const [updateVersion, otherChannel, olderVersion] = onNightly
+  ? [nightly, "stable", stable]
+  : [stable, "nightly", nightly];
+const brokenVersion = inc(nextPatch, "minor") ?? "";
 const archive = await readFile(
   resolve(process.argv[2] ?? "release", releaseArchiveName(version)),
 );
@@ -133,6 +137,21 @@ try {
 
   expectOutput(await rebase(["stop"]), 0, "Stopped Rebase");
   expectOutput(await rebase(["status"]), 1, "Rebase is not running.");
+  await expectUpdateRejected(["--channel", "beta"], "--channel must be");
+  await expectUpdateRejected(
+    ["--channel", otherChannel, "--version", olderVersion],
+    "Use either --channel or --version",
+  );
+  expectOutput(
+    await rebase(["update", "--channel", otherChannel]),
+    0,
+    `Updated Rebase to ${olderVersion}.`,
+  );
+  expect(
+    (await readFile(launcher, "utf8")).includes(olderVersion),
+    true,
+    "launcher points at the other channel",
+  );
   await mkdir(join(versions, `.${version}-interrupted`));
   expectOutput(await install(), 0, `Installed Rebase ${stable}.`);
   expectOutput(
@@ -319,6 +338,12 @@ async function powershell(script: string, variables: NodeJS.ProcessEnv = {}) {
   );
   expectOutput(output, 0, "");
   return output.stdout.trim();
+}
+
+async function expectUpdateRejected(options: readonly string[], text: string) {
+  const { code, stderr } = await rebase(["update", ...options]);
+  expect(code, 1, "rejected update exit code");
+  expect(stderr.includes(text), true, `rejected update message: ${stderr}`);
 }
 
 function processId(output: CommandOutput) {

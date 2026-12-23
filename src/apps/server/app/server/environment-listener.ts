@@ -1,13 +1,12 @@
 import { createServer, type Server } from "node:http";
-import type { EnvironmentEventPublisher } from "#server/adapters/environment-transport/environment-event-publisher.ts";
 import {
   createEnvironmentHttpHandler,
   type EnvironmentControl,
 } from "#server/adapters/environment-transport/environment-http-handler.ts";
 import { formatHostAddress } from "#server/adapters/environment-transport/environment-request-authorization.ts";
-import type { EnvironmentFeature } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   attachEnvironmentSocket,
+  type EnvironmentRouterOptions,
   environmentRouter,
 } from "#server/adapters/environment-transport/environment-socket.ts";
 import { acquireScoped } from "#server/app/server/resource-scope.ts";
@@ -22,16 +21,12 @@ export interface EnvironmentListener {
   readonly server: Server;
 }
 
-interface EnvironmentListenerOptions {
+interface EnvironmentListenerOptions extends EnvironmentRouterOptions {
   readonly authorization: EnvironmentAuthorization;
   readonly browserAssetsRoot?: string;
   readonly control: EnvironmentControl;
-  readonly environmentId: string;
-  readonly events: EnvironmentEventPublisher;
-  readonly features: EnvironmentFeature;
   readonly host?: string;
   readonly port?: number;
-  readonly reportDefect?: (where: string, error: unknown) => void;
 }
 
 const loopbackHost = "127.0.0.1";
@@ -55,7 +50,7 @@ export function acquireEnvironmentListener(
           server,
           environmentRouter(options),
           options.authorization,
-          options.reportDefect ?? (() => undefined),
+          options.reportFailure ?? (() => undefined),
         ),
       );
       await listen(server, host, port);
