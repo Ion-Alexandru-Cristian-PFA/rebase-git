@@ -94,11 +94,12 @@ export function useCommitGraphSelection({
     pending.current = undefined;
     return true;
   };
-  const update = (next: CommitGraphSelection) => {
+  const update = (next: CommitGraphSelection, chosen = false) => {
     const previous = current.current.activeOid;
     current.current = next;
     setSelection(next);
-    if (next.activeOid !== previous) activeChanged.current?.(next.activeOid);
+    if (chosen || next.activeOid !== previous)
+      activeChanged.current?.(next.activeOid);
   };
   const oidsBetween = async (from: number, to: number) => {
     const oids: string[] = [];
@@ -122,7 +123,7 @@ export function useCommitGraphSelection({
     );
     const state = current.current;
     if (mode !== "range") {
-      update(selectCommit(state, oid, index, mode));
+      update(selectCommit(state, oid, index, mode), mode === "replace");
       return;
     }
     const anchorIndex = state.anchorIndex ?? index;

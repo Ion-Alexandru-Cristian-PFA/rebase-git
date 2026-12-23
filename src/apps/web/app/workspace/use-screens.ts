@@ -1,11 +1,13 @@
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { commitInputOid } from "#web/features/commit-inspection/commit-input.ts";
+import { usesNewUi } from "#web/features/new-ui/new-ui.tsx";
 import type {
   WorkspacePanelState,
   WorkspacePanelTab,
 } from "#web/features/workspace-panel/workspace-panel-model.ts";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 import { commitTabs } from "#web/features/workspace-panel/workspace-panel-state.ts";
+import { useWorktreeState } from "#web/platform/query/repository-scope.tsx";
 
 export type Screens = ReturnType<typeof useScreens>;
 
@@ -13,14 +15,31 @@ export function useScreens() {
   const { state, dispatch, store } = useWorkspacePanel();
   const selection = useRef<string | undefined>(undefined);
   const followed = useRef<string | undefined>(undefined);
-  const [lastTab, setLastTab] = useState<WorkspacePanelTab | null>(null);
+  const [lastTab, setLastTab] = useWorktreeState<WorkspacePanelTab>();
   const changes = showsChanges(state);
+  const showSelection = useEffectEvent((shown: typeof store) => {
+    const { tabs, inputs } = shown.getSnapshot();
+    if (
+      usesNewUi() &&
+      selection.current !== undefined &&
+      tabs.includes("commit") &&
+      commitInputOid(inputs?.commit) !== selection.current
+    )
+      shown.dispatch({
+        type: "input",
+        kind: "commit",
+        input: selection.current,
+      });
+  });
+  useEffect(() => {
+    showSelection(store);
+  }, [store]);
   const active = state.open && !changes ? state.active : null;
   if (active !== null && active !== lastTab) setLastTab(active);
   const tabs = commitTabs(state);
   const tab =
     active ??
-    (lastTab !== null && tabs.includes(lastTab)
+    (lastTab !== undefined && tabs.includes(lastTab)
       ? lastTab
       : (tabs.at(-1) ?? null));
 

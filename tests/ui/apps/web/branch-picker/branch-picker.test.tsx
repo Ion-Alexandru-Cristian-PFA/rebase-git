@@ -4,7 +4,10 @@ import {
   type CreateRepositoryBranch,
   RepositoryBranchesApi,
 } from "#contracts/repository-refs/repository-branches.contract.ts";
-import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
+import {
+  type RepositoryRefs,
+  RepositoryRefsApi,
+} from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   fakeRequests,
   idleOperation,
@@ -61,15 +64,33 @@ describe("branch picker", () => {
     await expect.poll(() => f.switched).toHaveBeenCalledWith(topicPath);
     await expect.element(f.search).not.toBeInTheDocument();
   });
+
+  it("offers a fork's branch when the local one follows another remote", async () => {
+    const f = await fixture([
+      { name: "main", remote: "origin" },
+      { name: "main", remote: "fork" },
+    ]);
+    const options = page.getByRole("option");
+
+    await f.search.fill("main");
+
+    await expect.element(options.nth(1)).toMatchTextContent("fork/main");
+    await expect
+      .element(options.filter({ hasText: "origin/main" }))
+      .not.toBeInTheDocument();
+  });
 });
 
-async function fixture() {
+async function fixture(remoteBranches: RepositoryRefs["remoteBranches"] = []) {
   const created = vi.fn<(command: CreateRepositoryBranch) => void>();
   const checkedOut = vi.fn<(branch: string) => void>();
   const switched = vi.fn<(path: string) => void>();
   const requests = fakeRequests(
     idleOperation,
-    respond(RepositoryRefsApi.read, async () => branchScenarioRefs()),
+    respond(RepositoryRefsApi.read, async () => ({
+      ...branchScenarioRefs(),
+      remoteBranches,
+    })),
     respond(RepositoryBranchesApi.create, async (command) => {
       created(command);
       return { name: command.name, target: commitId };

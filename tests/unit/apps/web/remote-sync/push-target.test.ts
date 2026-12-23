@@ -28,6 +28,17 @@ describe("push target", () => {
       resolvePushTarget({ ...refs(), remoteProviders: [] }, "topic"),
     ).toBeUndefined();
   });
+
+  it("offers no target when the branch is missing from a cut-off list", () => {
+    const { truncated, ...rest } = refs();
+
+    expect(
+      resolvePushTarget(
+        { ...rest, truncated: { ...truncated, branches: true } },
+        "beyond",
+      ),
+    ).toBeUndefined();
+  });
 });
 
 function refs() {

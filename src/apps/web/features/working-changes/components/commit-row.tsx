@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Button } from "#web/components/ui/button.tsx";
+import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import {
+  activeHead,
   useActiveHead,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
@@ -13,6 +15,7 @@ import {
   CommitSubject,
   useCommitForm,
 } from "#web/features/working-changes/components/commit-editor.tsx";
+import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 export function CommitRow({
   view,
@@ -25,14 +28,29 @@ export function CommitRow({
   const { draft, editDraft } = form;
   const [describing, setDescribing] = useState(false);
   const branch = useActiveHead()?.branch;
-  const { refs } = useScopedRepositoryRefs();
+  const scope = useRepositoryScope();
+  const { refs, read } = useScopedRepositoryRefs();
+  const errorToast = useErrorToast();
   const pull = usePull();
   const push = usePush((name) => void pull.pull(name));
   const pushTarget = resolvePushTarget(refs, branch);
   const disabled = view.loading || view.busy;
   const commitAndPush = async () => {
-    if ((await view.commit()) && pushTarget !== undefined)
-      push.push(pushTarget);
+    const committed = await view.commit();
+    if (committed === undefined || committed === null || scope === undefined)
+      return;
+    const fresh = await read();
+    const head =
+      fresh === undefined ? undefined : activeHead(fresh, scope.worktreePath);
+    const target = resolvePushTarget(fresh, branch);
+    if (
+      head?.branch === branch &&
+      head?.commit === committed &&
+      target !== undefined
+    )
+      push.push(target, fresh);
+    else
+      errorToast.show("push", "Couldn't confirm the branch after the commit.");
   };
   return (
     <section

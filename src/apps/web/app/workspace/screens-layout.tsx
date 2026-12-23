@@ -3,7 +3,7 @@ import {
   IconPencil,
   type TablerIcon,
 } from "@tabler/icons-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { usePanelRef } from "react-resizable-panels";
 import type { Screens } from "#web/app/workspace/use-screens.ts";
 import {
@@ -13,6 +13,8 @@ import {
 } from "#web/components/ui/resizable.tsx";
 import { TerminalSplit } from "#web/features/terminal/terminal-panel.tsx";
 import type { Terminals } from "#web/features/terminal/use-terminals.ts";
+import { useChangedFileCount } from "#web/features/working-changes/hooks/use-working-changes.ts";
+import { WorkspacePanelLauncher } from "#web/features/workspace-panel/components/workspace-panel-launcher.tsx";
 import {
   WorkspacePanelTabs,
   type WorkspacePanelTabsProps,
@@ -29,7 +31,6 @@ const detailsHeight = createStoredStore("rebase:commit-details:v1", (saved) =>
 
 export function ScreensLayout({
   screens,
-  changedFiles,
   topBar,
   branches,
   graph,
@@ -37,7 +38,6 @@ export function ScreensLayout({
   terminals,
 }: {
   readonly screens: Screens;
-  readonly changedFiles: number;
   readonly topBar: ReactNode;
   readonly branches: ReactNode;
   readonly graph: ReactNode;
@@ -71,7 +71,7 @@ export function ScreensLayout({
           panelRef={sidebar}
         >
           <div className="flex h-full min-h-0 flex-col bg-sidebar">
-            <ScreenList changedFiles={changedFiles} screens={screens} />
+            <ScreenList screens={screens} />
             <div className="min-h-0 flex-1">{branches}</div>
           </div>
         </ResizablePanel>
@@ -136,6 +136,18 @@ function CommitsScreen({
   readonly panel: WorkspacePanelTabsProps;
 }) {
   const details = usePanelRef();
+  const { launcherRef } = useWorkspacePanel();
+  const closed = panel.shown === null;
+  const wasClosed = useRef(closed);
+  useLayoutEffect(() => {
+    if (
+      closed &&
+      !wasClosed.current &&
+      document.activeElement === document.body
+    )
+      launcherRef.current?.focus();
+    wasClosed.current = closed;
+  }, [closed, launcherRef]);
   return (
     <ResizablePanelGroup
       onLayoutChanged={(_, { isUserInteraction }) => {
@@ -146,9 +158,16 @@ function CommitsScreen({
       orientation="vertical"
     >
       <ResizablePanel id="commit-graph" minSize="15%">
-        {graph}
+        <div className="flex h-full flex-col">
+          <div className="min-h-0 flex-1">{graph}</div>
+          {closed ? (
+            <div className="flex h-8 shrink-0 items-center border-border border-t bg-background px-2">
+              <WorkspacePanelLauncher />
+            </div>
+          ) : null}
+        </div>
       </ResizablePanel>
-      {panel.shown === null ? null : (
+      {closed ? null : (
         <>
           <ResizableHandle
             aria-label="Resize details"
@@ -170,13 +189,8 @@ function CommitsScreen({
   );
 }
 
-function ScreenList({
-  screens,
-  changedFiles,
-}: {
-  readonly screens: Screens;
-  readonly changedFiles: number;
-}) {
+function ScreenList({ screens }: { readonly screens: Screens }) {
+  const changedFiles = useChangedFileCount();
   return (
     <nav
       aria-label="Screens"

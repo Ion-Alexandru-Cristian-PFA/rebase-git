@@ -242,7 +242,6 @@ function Workspace({
       {(sync) => (
         <ScreensLayout
           screens={screens}
-          changedFiles={uncommitted?.files ?? 0}
           topBar={
             <TopBar
               graphRef={graphRef}

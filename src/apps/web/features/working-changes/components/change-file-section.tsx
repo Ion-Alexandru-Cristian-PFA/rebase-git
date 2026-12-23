@@ -48,6 +48,7 @@ export type ChangeFileSectionView = Pick<
   | "busy"
   | "loading"
   | "ignore"
+  | "scope"
 >;
 
 export const changeSectionLooks: Record<ChangeSection, SectionLook> = {
@@ -183,7 +184,7 @@ export function ChangeFileSection({
     run: () => act(action, section, { _tag: "All" }),
   };
   const stashAll = newStashAction(
-    changes === undefined || disabled || files.length === 0
+    changes === undefined || disabled || view.scope.amend || files.length === 0
       ? undefined
       : {
           revision: changes.revision,

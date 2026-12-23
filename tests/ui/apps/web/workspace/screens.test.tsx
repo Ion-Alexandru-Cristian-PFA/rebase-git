@@ -84,7 +84,7 @@ describe("screens", () => {
     await expect.element(details).toMatchTextContent("Inspected 1");
   });
 
-  it("stays on Commits when the last details tab closes", async () => {
+  it("stays on Commits when the last details tab closes and reopens the same commit", async () => {
     saveNewUi(true);
     await renderWorkspace();
     await screens.getByRole("button", { name: /^Changes/ }).click();
@@ -95,6 +95,13 @@ describe("screens", () => {
 
     await expect.element(details).not.toBeInTheDocument();
     await expect.element(graph).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Open tab" }))
+      .toBeVisible();
+
+    await graph.getByRole("row", { name: /^Commit 0,/ }).click();
+
+    await expect.element(details).toMatchTextContent("Inspected 0");
   });
 });
 

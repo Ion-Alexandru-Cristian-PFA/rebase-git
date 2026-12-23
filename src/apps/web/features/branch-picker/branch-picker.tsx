@@ -125,9 +125,10 @@ function BranchList({
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const text = query.trim();
   const newName = text.replaceAll(/\s+/g, "-");
+  const needle = newName.toLowerCase();
   const active = activeHead(refs, worktreePath)?.branch;
   const matches = branchChoices(refs, worktreePath, active)
-    .filter(({ id }) => id.toLowerCase().includes(newName.toLowerCase()))
+    .filter(({ id }) => id.toLowerCase().includes(needle))
     .sort(
       (left, right) =>
         Number(right.id === newName) - Number(left.id === newName),
@@ -312,12 +313,16 @@ function branchChoices(
         : { worktree: worktreeName(checkedOut) }),
     }),
   );
-  const names = new Set(local.map(({ id }) => id));
+  const upstreams = new Map(
+    refs.branches.map(({ name, upstream }) => [name, upstream?.name]),
+  );
+  const opensLocal = (id: string, name: string) =>
+    upstreams.has(name) && (upstreams.get(name) ?? id) === id;
   return [
     ...local.filter((choice) => isCurrent(choice, active)),
     ...local.filter((choice) => !isCurrent(choice, active)),
     ...refs.remoteBranches
-      .filter(({ name }) => !names.has(name))
+      .filter(({ name, remote }) => !opensLocal(`${remote}/${name}`, name))
       .map(
         ({ name, remote }): BranchChoice => ({
           id: `${remote}/${name}`,

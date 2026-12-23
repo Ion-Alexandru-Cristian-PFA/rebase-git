@@ -44,6 +44,7 @@ beforeEach(() => saveNewUi(true));
 afterEach(() => saveNewUi(false));
 
 const path = "notes.txt";
+const committedOid = "d".repeat(40);
 const before = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\n";
 const after = before.replace("b\n", "B\n").replace("k\n", "K\n");
 const firstHunk = "@@ -1,5 +1,5 @@\n a\n-b\n+B\n c\n d\n e\n";
@@ -79,8 +80,29 @@ describe("changes screen", () => {
       .fill("Why it changed");
     await page.getByRole("button", { name: "Commit and push" }).click();
 
-    await expect.poll(() => f.pushed).toHaveBeenCalledOnce();
+    await expect
+      .poll(() => f.pushed)
+      .toHaveBeenCalledWith({
+        repositoryId,
+        worktreePath: mainPath,
+        branch: "topic",
+        destination: { remote: "origin", branch: "main" },
+        setUpstream: false,
+        mode: { _tag: "FastForward" },
+      });
     expect(f.committed).toHaveBeenCalledWith("note\n\nWhy it changed");
+  });
+
+  it("does not push when another branch was checked out during the commit", async () => {
+    const f = await fixture({ branchAfterCommit: "other" });
+
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
+    await page.getByRole("button", { name: "Commit and push" }).click();
+
+    await expect
+      .element(page.getByText("Couldn't confirm the branch after the commit."))
+      .toBeVisible();
+    expect(f.pushed).not.toHaveBeenCalled();
   });
 
   it("does not push when the commit fails", async () => {
@@ -94,16 +116,18 @@ describe("changes screen", () => {
   });
 });
 
-async function fixture({ commitFails = false } = {}) {
+async function fixture({
+  commitFails = false,
+  branchAfterCommit = "topic",
+} = {}) {
   const mutated = vi.fn<(command: MutateChanges) => void>();
   const committed = vi.fn<(message: string) => void>();
   const pushed = vi.fn<(command: PushBranch) => void>();
   const changes = repositoryChanges({ unstaged: [changedFile(path)] });
+  let refs = remoteSyncRefs("topic", { ahead: 0 });
   const requests = fakeRequests(
     idleOperation,
-    respond(RepositoryRefsApi.read, async () =>
-      remoteSyncRefs("topic", { ahead: 1 }),
-    ),
+    respond(RepositoryRefsApi.read, async () => refs),
     respond(RepositoryPullApi.fetchStatus, async () => fetchStatus()),
     respond(RepositoryChangesApi.read, () => changes),
     respond(RepositoryChangesApi.diff, () =>
@@ -122,7 +146,17 @@ async function fixture({ commitFails = false } = {}) {
       committed(command.message);
       if (commitFails)
         throw rejected(changesFailed("Conflict", "The hook said no."));
-      return { changes: repositoryChanges(), diff: null };
+      refs = {
+        ...remoteSyncRefs(branchAfterCommit, { ahead: 1 }),
+        worktrees: [
+          {
+            path: mainPath,
+            main: true,
+            head: { branch: branchAfterCommit, commit: committedOid },
+          },
+        ],
+      };
+      return { changes: repositoryChanges({ head: committedOid }), diff: null };
     }),
     respond(RepositoryPushApi.push, (command) => {
       pushed(command);

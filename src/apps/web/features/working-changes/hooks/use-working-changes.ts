@@ -155,7 +155,6 @@ export interface UncommittedChanges {
   readonly head: string | null;
   readonly unstaged: number;
   readonly staged: number;
-  readonly files: number;
 }
 
 export function useUncommittedChanges(): UncommittedChanges | undefined {
@@ -181,10 +180,22 @@ export function useUncommittedChanges(): UncommittedChanges | undefined {
     head: changes.head,
     unstaged: changes.unstaged.length,
     staged: changes.staged.length,
-    files: new Set(
-      [...changes.unstaged, ...changes.staged]
-        .map(({ path }) => path)
-        .concat(conflicted),
-    ).size,
   };
+}
+
+export function useChangedFileCount() {
+  const scope = useRepositoryScope();
+  const { data, isPlaceholderData } = useWorkingChanges(
+    {
+      repositoryId: scope?.repositoryId ?? "",
+      worktreePath: scope?.worktreePath ?? "",
+      amend: false,
+    },
+    scope !== undefined,
+    "focus",
+  );
+  if (data === undefined || isPlaceholderData) return 0;
+  const paths = new Set(data.unstaged.map(({ path }) => path));
+  for (const { path } of data.staged) paths.add(path);
+  return paths.size;
 }

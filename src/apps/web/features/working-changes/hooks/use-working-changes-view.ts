@@ -149,7 +149,7 @@ export function useWorkingChangesView({
   const commit = async () => {
     const current = begin();
     if (current === undefined || (amend.on && amend.head !== current.head))
-      return false;
+      return undefined;
     const result = await actions.commit.run({
       amend: scope.amend,
       ...viewing(selection),
@@ -158,11 +158,11 @@ export function useWorkingChangesView({
     });
     if (result._tag !== "Ok") {
       errorToast.failure("commit", result);
-      return false;
+      return undefined;
     }
     draft.clear();
     setAmend(amendOff);
-    return true;
+    return result.value.changes.head;
   };
 
   return {

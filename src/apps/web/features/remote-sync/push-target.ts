@@ -42,9 +42,9 @@ export function resolvePushTarget(
   if (refs === undefined || branch === undefined) return undefined;
   const remotes = (refs.remoteProviders ?? []).map(({ remote }) => remote);
   if (remotes.length === 0) return undefined;
-  const upstream = refs.branches.find(
-    (candidate) => candidate.name === branch,
-  )?.upstream;
+  const local = refs.branches.find((candidate) => candidate.name === branch);
+  if (local === undefined && refs.truncated.branches) return undefined;
+  const upstream = local?.upstream;
   const destination =
     upstream === undefined ? undefined : splitUpstream(upstream.name, remotes);
   if (upstream === undefined || destination === undefined)

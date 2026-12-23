@@ -1,6 +1,7 @@
 import { IconArrowUp } from "@tabler/icons-react";
 import { useRef, useState } from "react";
 import { RepositoryPushApi } from "#contracts/repository-push/repository-push.contract.ts";
+import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { ToolbarButton } from "#web/components/ui/toolbar-button.tsx";
 import {
   useErrorToast,
@@ -63,14 +64,17 @@ export function usePush(pull: (branch: string) => void) {
     if (!pushing) setReview(null);
   }
 
-  const verify = async (request: PushRequest) => {
+  const verify = async (
+    request: PushRequest,
+    pushed: RepositoryRefs | undefined,
+  ) => {
     const { branch, destination, setUpstream } = request;
     const name = destinationName(destination);
-    const target = refs?.branches.find(
+    const target = pushed?.branches.find(
       (local) => local.name === branch,
     )?.target;
     const previous =
-      refs?.remoteBranches.find(
+      pushed?.remoteBranches.find(
         (remote) =>
           remote.remote === destination.remote &&
           remote.name === destination.branch,
@@ -87,7 +91,7 @@ export function usePush(pull: (branch: string) => void) {
         "Check the remote before pushing again.",
         {
           label: "Verify",
-          run: () => void verify(request),
+          run: () => void verify(request, pushed),
         },
       );
     else if (result.value === target)
@@ -102,7 +106,11 @@ export function usePush(pull: (branch: string) => void) {
       );
   };
 
-  const pushBranch = (request: PushRequest, reviewed: boolean) => {
+  const pushBranch = (
+    request: PushRequest,
+    reviewed: boolean,
+    pushed = refs,
+  ) => {
     if (!command.canRun || running) return;
     largeFiles.current = false;
     title.current = null;
@@ -116,7 +124,7 @@ export function usePush(pull: (branch: string) => void) {
     void command.run(request).then((result) => {
       if (result._tag === "Ok")
         statusToast.success("push", describePushed(request));
-      else if (result._tag === "Cancelled") void verify(request);
+      else if (result._tag === "Cancelled") void verify(request, pushed);
       else if (!request.setUpstream && remoteMoved(rejection(result)))
         errorToast.show("push", describeFailure(result, pushFailureMessages), {
           label: "Pull",
@@ -141,9 +149,9 @@ export function usePush(pull: (branch: string) => void) {
     review,
     reviewTrigger,
     requestForcePush,
-    push: (target: PushTarget) => {
+    push: (target: PushTarget, pushed?: RepositoryRefs) => {
       const request = fastForwardRequest(target);
-      if (request !== undefined) pushBranch(request, false);
+      if (request !== undefined) pushBranch(request, false, pushed);
     },
     confirm: () => {
       if (review !== null) pushBranch(forcePushRequest(review), true);
