@@ -182,7 +182,7 @@ async function serve(
   const stop = () => shutdown.abort();
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
-  process.once("SIGHUP", stop);
+  process.on("SIGHUP", stop);
   if (!process.send) process.stderr.on("error", ignoreClosedTerminal);
   try {
     const server = await startEnvironmentServer({
