@@ -16,6 +16,7 @@ export type PushRequest = CommandInput<typeof RepositoryPushApi.push>;
 
 export interface ForcePushReview {
   readonly branch: string;
+  readonly sourceOid: string;
   readonly destination: PushDestination;
   readonly expectedOid: string;
   readonly removed: number;
@@ -101,11 +102,18 @@ function splitUpstream(
 
 export function forcePushReview(
   target: PushTarget,
+  sourceOid: string | undefined,
 ): ForcePushReview | undefined {
   const upstream = target.upstream;
-  if (upstream?.remoteOid === undefined || upstream.gone) return undefined;
+  if (
+    sourceOid === undefined ||
+    upstream?.remoteOid === undefined ||
+    upstream.gone
+  )
+    return undefined;
   return {
     branch: target.branch,
+    sourceOid,
     destination: upstream.destination,
     expectedOid: upstream.remoteOid,
     removed: upstream.behind,
@@ -130,7 +138,11 @@ export function forcePushRequest(review: ForcePushReview): PushRequest {
     branch: review.branch,
     destination: review.destination,
     setUpstream: false,
-    mode: { _tag: "ForceWithLease", expectedOid: review.expectedOid },
+    mode: {
+      _tag: "ForceWithLease",
+      sourceOid: review.sourceOid,
+      expectedOid: review.expectedOid,
+    },
   };
 }
 
@@ -163,6 +175,8 @@ function describePushRejection({ reason, detail }: PushRejected) {
       return "The remote has commits you don't have.";
     case "LeaseRejected":
       return "The remote branch moved since your last fetch.";
+    case "SourceMoved":
+      return "Your branch changed since you reviewed it. Nothing was pushed.";
     case "HookDeclined":
       return gitMessage(detail, "The remote rejected the push.");
     case "Authentication":

@@ -15,7 +15,11 @@ export type PushDestination = z.infer<typeof PushDestination>;
 
 export const PushMode = z.discriminatedUnion("_tag", [
   z.object({ _tag: z.literal("FastForward") }),
-  z.object({ _tag: z.literal("ForceWithLease"), expectedOid: ObjectId }),
+  z.object({
+    _tag: z.literal("ForceWithLease"),
+    sourceOid: ObjectId,
+    expectedOid: ObjectId,
+  }),
 ]);
 export type PushMode = z.infer<typeof PushMode>;
 
@@ -54,6 +58,7 @@ export const PushRejectedReason = z.enum([
   "TagExists",
   "NonFastForward",
   "LeaseRejected",
+  "SourceMoved",
   "HookDeclined",
   "Authentication",
   "Network",
