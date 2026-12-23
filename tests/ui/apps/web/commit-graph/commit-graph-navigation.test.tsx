@@ -60,6 +60,53 @@ describe("commit graph navigation", () => {
     });
   });
 
+  it("walks through search results with Enter, also outside the shown history", async () => {
+    const commits = [
+      ...history(3),
+      { ...historyCommit("other", [], 9), subject: "Commit other" },
+    ];
+    const reader = historyReader({ commits, status: "ready" });
+    reader.publish({
+      refTargets: [
+        { name: "main", oid: historyOid(0), type: "branch" },
+        { name: "other", oid: "other", type: "branch" },
+      ],
+    });
+    const reveal = vi.fn();
+    const screen = await render(
+      <div style={{ height: 520, width: 900 }}>
+        <CommitGraphFixture
+          reader={reader}
+          repositoryName="Search"
+          roots={[{ name: "main", type: "branch", oid: historyOid(0) }]}
+          historyScope={{ toggleRef: reveal }}
+        />
+      </div>,
+    );
+    const grid = screen.getByRole("grid");
+    const search = screen.getByRole("searchbox");
+    await search.fill("Commit");
+    await expect
+      .element(screen.getByRole("button", { name: /^Commit other/ }))
+      .toBeVisible();
+
+    for (const index of [0, 1, 2]) {
+      await userEvent.keyboard("{Enter}");
+      await expect
+        .element(
+          grid.getByRole("row", { name: new RegExp(`^Commit ${index},`) }),
+        )
+        .toHaveAttribute("aria-selected", "true");
+      await expect.element(search).toHaveFocus();
+    }
+    await userEvent.keyboard("{Enter}");
+
+    await expect
+      .poll(() => reveal)
+      .toHaveBeenCalledWith({ _tag: "LocalBranch", name: "other" });
+    await expect.element(search).toHaveFocus();
+  });
+
   it("jumps between the ends of a far edge by its arrows and by Alt+Arrow", async () => {
     const reader = historyReader({
       commits: [

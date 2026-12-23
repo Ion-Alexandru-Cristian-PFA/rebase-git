@@ -84,15 +84,17 @@ function HistorySearch({
     <RepositoryHistorySearchControls
       history={history}
       snapshot={snapshot}
-      onNavigate={async (oid, signal) => {
+      onNavigate={async (oid, signal, options) => {
         screens.showCommits();
-        await graphRef.current?.navigateToOid(oid, signal);
+        await graphRef.current?.navigateToOid(oid, signal, options);
       }}
       code={{
         roots: [...new Set((roots ?? []).map((root) => root.oid))],
         open: async (oid, match, signal) => {
           screens.showCommits();
-          await graphRef.current?.navigateToOid(oid, signal, true);
+          await graphRef.current?.navigateToOid(oid, signal, {
+            follow: true,
+          });
           onOpenCodeMatch(oid, match);
         },
       }}

@@ -119,6 +119,24 @@ describe("screens", () => {
     await expect.element(details).toMatchTextContent("Inspected 2");
     await expect.element(graph).toHaveFocus();
   });
+
+  it("keeps focus in the search box when Enter leaves Changes and reopens the details", async () => {
+    saveNewUi(true);
+    await renderWorkspace();
+    await graph.getByRole("row", { name: /^Commit 0,/ }).click();
+    await details.getByRole("button", { name: /^Close/ }).click();
+    await screens.getByRole("button", { name: /^Changes/ }).click();
+    const search = page.getByRole("searchbox", { name: "Search history" });
+    await search.fill("Commit 1");
+    await expect
+      .element(page.getByRole("region", { name: "Search matches" }))
+      .toBeVisible();
+
+    await userEvent.keyboard("{Enter}");
+
+    await expect.element(details).toMatchTextContent("Inspected 1");
+    await expect.element(search).toHaveFocus();
+  });
 });
 
 async function renderWorkspace(settings: ReactNode = null) {
