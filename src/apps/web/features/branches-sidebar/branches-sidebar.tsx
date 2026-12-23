@@ -1,6 +1,7 @@
 import {
   type JSX,
   type KeyboardEvent,
+  type MouseEvent,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -370,6 +371,22 @@ export function BranchesSidebar({
     else setRowExpanded(row, !row.expanded);
   };
 
+  const firstClickedRow = useRef<string>(undefined);
+  const holdDoubleClick = (event: MouseEvent<HTMLElement>) => {
+    const rowId =
+      event.target instanceof Element
+        ? event.target.closest("[role=treeitem]")?.id
+        : undefined;
+    if (event.detail < 2) firstClickedRow.current = rowId;
+    else if (rowId !== firstClickedRow.current) event.stopPropagation();
+  };
+  const openFirstClickedRow = () => {
+    const row = rows.find(
+      ({ id }) => rowElementId(id) === firstClickedRow.current,
+    );
+    if (row?.kind === "ref") activateRow(row);
+  };
+
   const handleTreeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!isTreeKey(event)) return;
     const activeRow = rows.find((row) => row.id === activeRowId);
@@ -519,7 +536,6 @@ export function BranchesSidebar({
           merge.inspect(row.target);
           rebase.inspect(row.target);
         }}
-        onOpen={() => activateRow(row)}
         onToggleHistory={() => onToggleHistoryRef(row.target)}
         pullRequests={
           row.target._tag === "LocalBranch"
@@ -539,6 +555,8 @@ export function BranchesSidebar({
     <nav
       aria-label="Branches"
       className="@container flex h-full min-h-0 flex-col overflow-hidden border-sidebar-border/50 border-r bg-sidebar text-sidebar-foreground"
+      onClickCapture={holdDoubleClick}
+      onDoubleClick={openFirstClickedRow}
     >
       <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-3 py-2 @min-[19rem]:h-12 @min-[19rem]:flex-nowrap">
         <h2 className="sr-only">Branches</h2>

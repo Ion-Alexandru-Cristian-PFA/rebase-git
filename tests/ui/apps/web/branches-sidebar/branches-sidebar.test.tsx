@@ -238,6 +238,46 @@ describe("branches sidebar", () => {
     });
   });
 
+  it("checks out the branch that got the first click when the list moves under a double click", async () => {
+    const { checkouts, screen } = await renderSidebar({
+      refs: {
+        ...refs(),
+        remoteBranches: remoteBranches(30),
+        tags: [{ name: "v1.0.0", object: commitId }],
+      },
+      routes: signedTag(),
+    });
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    await tree.getByRole("treeitem", { name: "origin (30)" }).click();
+    await tree.getByRole("treeitem", { name: "Tags (1)" }).click();
+    await tree.getByRole("treeitem", { name: "v1.0.0" }).click();
+    await userEvent.wheel(tree, { delta: { y: 4_000 } });
+    await expect
+      .element(screen.getByRole("button", { name: "Signature: Verified" }))
+      .toBeInViewport({ ratio: 1 });
+    const pressed = tree.getByRole("treeitem", { name: "remote-27" });
+    await expect.element(pressed).toBeInViewport();
+    const { left, top, height } = pressed.element().getBoundingClientRect();
+    const underPointer = () =>
+      document
+        .elementFromPoint(left + 60, top + height / 2)
+        ?.closest("[role=treeitem]");
+    expect(underPointer()).toBe(pressed.element());
+
+    await pressed.click();
+    await expect.poll(underPointer).not.toBe(pressed.element());
+    const second = { bubbles: true, detail: 2 };
+    underPointer()?.dispatchEvent(new MouseEvent("click", second));
+    underPointer()?.dispatchEvent(new MouseEvent("dblclick", second));
+
+    await expect
+      .poll(() => checkouts.mock.calls)
+      .toEqual([
+        [{ _tag: "RemoteBranch", name: "remote-27", remote: "origin" }],
+      ]);
+    await expect.element(pressed).toHaveAttribute("aria-selected", "true");
+  });
+
   it("opens the name of a new branch or tag between the section headers of a scrolled list", async () => {
     const { screen } = await renderSidebar({
       refs: { ...refs(), remoteBranches: remoteBranches(30) },
