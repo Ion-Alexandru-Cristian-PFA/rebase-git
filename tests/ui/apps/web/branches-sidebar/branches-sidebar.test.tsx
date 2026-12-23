@@ -34,6 +34,7 @@ import {
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import { historyRefKey } from "#web/features/commit-graph/scope/history-scope.ts";
+import { refIntents } from "#web/features/refs/ref-actions.ts";
 import {
   type RepositoryScope,
   RepositoryScopeProvider,
@@ -235,6 +236,47 @@ describe("branches sidebar", () => {
       _tag: "LocalBranch",
       name: "feature",
     });
+  });
+
+  it("opens the name of a new branch or tag between the section headers of a scrolled list", async () => {
+    const { screen } = await renderSidebar({
+      refs: { ...refs(), remoteBranches: remoteBranches(30) },
+    });
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    const header = (name: string) =>
+      tree.getByRole("treeitem", { name }).element().getBoundingClientRect();
+    const origin = tree.getByRole("treeitem", { name: "origin (30)" });
+    await origin.click();
+    const source = tree.getByRole("treeitem", { name: "remote-20" });
+    const shown = (label: RegExp, above: string, below: string | undefined) =>
+      expect
+        .poll(() => {
+          const field = screen
+            .getByRole("textbox", { name: label })
+            .element()
+            .closest("fieldset")
+            ?.getBoundingClientRect();
+          const end =
+            below === undefined
+              ? tree.element().getBoundingClientRect().bottom
+              : header(below).top;
+          return (
+            field !== undefined &&
+            field.top >= header(above).bottom &&
+            field.bottom <= end
+          );
+        })
+        .toBe(true);
+
+    await userEvent.wheel(tree, { delta: { y: 500 } });
+    await source.click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Create branch here…" }).click();
+    await shown(/^New branch from/, "Local (3)", "origin (30)");
+    await userEvent.keyboard("{Escape}");
+
+    await source.click();
+    refIntents.emit({ _tag: "DraftRef", kind: "tag", oid: commitId });
+    await shown(/^New tag at/, "Tags (1)", undefined);
   });
 
   it("fast-forwards a tracked branch that is not checked out from its menu with pointer and keyboard", async () => {
@@ -731,6 +773,14 @@ function refs(): RepositoryRefs {
     tags: [{ name: "v1.0.0" }],
     worktrees: mainAndTopicWorktrees(),
   });
+}
+
+function remoteBranches(count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    name: `remote-${String(index).padStart(2, "0")}`,
+    remote: "origin",
+    target: commitId,
+  }));
 }
 
 function nestedRefs(): RepositoryRefs {
