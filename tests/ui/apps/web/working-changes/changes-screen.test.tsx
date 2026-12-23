@@ -147,6 +147,19 @@ describe("changes screen", () => {
     );
   });
 
+  it("offers Commit and push once its repository is opened", async () => {
+    const f = await fixture({ opened: false });
+    const button = page.getByRole("button", { name: "Commit and push" });
+    await expect
+      .element(page.getByRole("textbox", { name: "Commit subject" }))
+      .toBeVisible();
+    await expect.element(button).not.toBeInTheDocument();
+
+    await f.openRepository(repositoryId);
+
+    await expect.element(button).toBeVisible();
+  });
+
   it("does not push when the commit fails", async () => {
     const f = await fixture({ commitFails: true });
 
@@ -164,6 +177,7 @@ async function fixture({
   upstreamAfterCommit = "origin/main",
   commitGate = Promise.resolve(),
   remoteMoved = false,
+  opened = true,
 } = {}) {
   const mutated = vi.fn<(command: MutateChanges) => void>();
   const committed = vi.fn<(message: string) => void>();
@@ -235,10 +249,14 @@ async function fixture({
     }),
   );
   const draftKey = crypto.randomUUID();
-  const screen = (selected: string) => (
+  const screen = (selected: string | undefined) => (
     <div style={{ height: 700, width: 1100 }}>
       <RepositoryScopeProvider
-        scope={repositoryScope({ repositoryId: selected })}
+        scope={
+          selected === undefined
+            ? undefined
+            : repositoryScope({ repositoryId: selected })
+        }
       >
         <WorkingChanges
           target={{
@@ -252,7 +270,7 @@ async function fixture({
       </RepositoryScopeProvider>
     </div>
   );
-  const view = await render(screen(repositoryId), {
+  const view = await render(screen(opened ? repositoryId : undefined), {
     environment: { requests },
   });
   return {

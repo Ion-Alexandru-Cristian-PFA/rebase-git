@@ -8,10 +8,8 @@ import {
 } from "#web/features/refs/repository-refs.ts";
 import { usePush } from "#web/features/remote-sync/push.tsx";
 import {
-  destinationName,
-  type PushTarget,
-  pushDestination,
   resolvePushTarget,
+  sameDestination,
 } from "#web/features/remote-sync/push-target.ts";
 import { usePull } from "#web/features/remote-sync/use-pull.ts";
 import {
@@ -38,7 +36,9 @@ export function CommitRow({
   const [describing, setDescribing] = useState(false);
   const branch = useActiveHead()?.branch;
   const disabled = view.loading || view.busy;
-  const [scope] = useState(useRepositoryScope());
+  const selected = useRepositoryScope();
+  const [scope, setScope] = useState(selected);
+  if (scope === undefined && selected !== undefined) setScope(selected);
   const { repositoryId, worktreePath } = view.scope;
   return (
     <section
@@ -121,7 +121,7 @@ function CommitAndPush({
       head?.branch === branch &&
       head?.commit === committed &&
       next !== undefined &&
-      destination(next) === destination(target)
+      sameDestination(next, target)
     )
       push.push(next, fresh);
     else
@@ -139,9 +139,4 @@ function CommitAndPush({
       Commit and push
     </Button>
   );
-}
-
-function destination(target: PushTarget) {
-  const pushed = pushDestination(target);
-  return pushed && destinationName(pushed);
 }

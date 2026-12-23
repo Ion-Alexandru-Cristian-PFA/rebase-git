@@ -65,7 +65,7 @@ export function resolvePushTarget(
   };
 }
 
-export function pushDestination({
+function pushDestination({
   branch,
   remotes,
   upstream,
@@ -75,6 +75,12 @@ export function pushDestination({
     upstream?.destination ??
     (remote === undefined ? undefined : { remote, branch })
   );
+}
+
+export function sameDestination(left: PushTarget, right: PushTarget) {
+  const from = pushDestination(left);
+  const to = pushDestination(right);
+  return from?.remote === to?.remote && from?.branch === to?.branch;
 }
 
 export function destinationName({ remote, branch }: PushDestination) {
