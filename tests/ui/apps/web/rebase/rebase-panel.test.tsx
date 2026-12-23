@@ -88,6 +88,21 @@ describe("interactive rebase tab", () => {
     expect(f.closed).toHaveBeenCalled();
   });
 
+  it("reorders a commit by dragging it and leaves the list focused", async () => {
+    const f = await fixture();
+    const plan = f.screen.getByRole("listbox", { name: "Plan" });
+    const options = plan.getByRole("option");
+    await expect.element(options.nth(2)).toMatchTextContent(/wip/);
+
+    await userEvent.dragAndDrop(options.nth(2), options.nth(0));
+
+    await expect.element(options.nth(0)).toMatchTextContent(/wip/);
+    await expect.element(options.nth(2)).toMatchTextContent(/pick.*Add tests/);
+    await expect.element(plan).toHaveFocus();
+    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await expect.element(options.nth(1)).toMatchTextContent(/wip/);
+  });
+
   it("dismisses the menu before the untouched plan even if focus is still on the row", async () => {
     const f = await fixture();
     const row = f.screen.getByRole("option", { name: /wip/ });
