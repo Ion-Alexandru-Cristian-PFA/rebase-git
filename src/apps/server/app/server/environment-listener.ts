@@ -134,7 +134,7 @@ function isServerNotRunning(error: unknown) {
 function listenerErrorMessage(cause: unknown, host: string, port: number) {
   if (isFileSystemError(cause) && port !== 0) {
     const recovery =
-      "Close the program using it, or choose another port with rebase open --port <port>.";
+      "Close the program using it, or choose another port with --port <port>.";
     if (cause.code === "EADDRINUSE")
       return `Port ${port} is already in use on ${host}. ${recovery}`;
     if (cause.code === "EACCES")

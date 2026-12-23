@@ -314,7 +314,7 @@ describe("rebase", () => {
 
     expect(blocked.code).toBe(1);
     expect(blocked.stderr).toContain(
-      `Port ${port} is already in use on 127.0.0.1. Close the program using it, or choose another port with rebase open --port <port>.`,
+      `Port ${port} is already in use on 127.0.0.1. Close the program using it, or choose another port with --port <port>.`,
     );
   });
 

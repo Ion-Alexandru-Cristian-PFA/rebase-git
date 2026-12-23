@@ -74,7 +74,10 @@ it("keeps fingerprinted assets in memory and reads the entry point again", async
 });
 
 describe("rebase serve", () => {
-  it.each(["SIGINT", "SIGTERM"] as const)(
+  const signals: NodeJS.Signals[] = ["SIGINT", "SIGTERM"];
+  if (process.platform !== "win32") signals.push("SIGHUP");
+
+  it.each(signals)(
     "starts a ready loopback server and stops on %s",
     async (signal) => {
       const directory = await createTemporaryDirectory();

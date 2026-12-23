@@ -182,6 +182,8 @@ async function serve(
   const stop = () => shutdown.abort();
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
+  process.once("SIGHUP", stop);
+  if (!process.send) process.stderr.on("error", ignoreClosedTerminal);
   try {
     const server = await startEnvironmentServer({
       browserAssetsRoot: resolveBrowserAssetsRoot(),
@@ -215,7 +217,13 @@ async function serve(
   } finally {
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
+    process.off("SIGHUP", stop);
+    process.stderr.off("error", ignoreClosedTerminal);
   }
+}
+
+function ignoreClosedTerminal(error: NodeJS.ErrnoException) {
+  if (error.code !== "EIO" && error.code !== "EPIPE") throw error;
 }
 
 async function reportStartFailure(error: unknown): Promise<never> {

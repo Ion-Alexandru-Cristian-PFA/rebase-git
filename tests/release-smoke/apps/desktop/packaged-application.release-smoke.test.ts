@@ -82,7 +82,7 @@ packagedTest(
       cwd: application.home,
     });
     expect(stdout).toContain(`Rebase ${version} is running.`);
-    const { stdout: opened } = await execFileAsync(command, args, {
+    const { stdout: opened } = await execFileAsync(command, [...args, "open"], {
       env,
       cwd: application.home,
     });
