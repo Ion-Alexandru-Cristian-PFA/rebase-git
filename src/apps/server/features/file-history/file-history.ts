@@ -1,6 +1,7 @@
 import {
   FileHistoryApi,
   type FileHistoryEntry,
+  maximumFileHistory,
   type ReadFileHistory,
 } from "#contracts/file-history/file-history.contract.ts";
 import {
@@ -31,16 +32,36 @@ export function fileHistoryFeature(
 
 export async function readFileHistory(
   git: GitCommandRunner,
-  { worktreePath, path, head, skip, limit }: ReadFileHistory,
+  { worktreePath, path, head, from, skip, limit }: ReadFileHistory,
 ) {
   if (head !== undefined && /^0+$/.test(head))
-    return { entries: [], complete: true };
-  const end = skip + limit;
+    return { entries: [], start: null, complete: true };
+  const newer = new Set(
+    from === undefined
+      ? []
+      : parseFileHistory(
+          await readFileLog(
+            git,
+            worktreePath,
+            `${from}..${head ?? "HEAD"}`,
+            path,
+            maximumFileHistory,
+          ),
+        ).map(({ oid }) => oid),
+  );
+  const end = Math.min(
+    maximumFileHistory,
+    skip + (Math.floor(newer.size / limit) + 1) * limit,
+  );
   const entries = parseFileHistory(
     await readFileLog(git, worktreePath, head ?? "HEAD", path, end),
   );
   return {
     entries: entries.slice(skip, end),
+    start:
+      from === undefined
+        ? null
+        : (entries.find(({ oid }) => !newer.has(oid))?.oid ?? null),
     complete: entries.length <= end,
   };
 }

@@ -477,10 +477,14 @@ export function fileHistorySlice(
   history: readonly FileHistoryEntry[],
   skip: number,
   limit: number,
+  from?: string,
 ): FileHistory {
+  const start = history.findIndex(({ oid }) => oid === from);
+  const end = skip + (Math.floor(Math.max(0, start) / limit) + 1) * limit;
   return {
-    entries: history.slice(skip, skip + limit),
-    complete: history.length <= skip + limit,
+    entries: history.slice(skip, end),
+    start: history[start]?.oid ?? null,
+    complete: history.length <= end,
   };
 }
 

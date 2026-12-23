@@ -53,14 +53,17 @@ export function FileHistoryPanel({
 }) {
   const feature = usePanelFeature();
   const scope = useRepositoryScope();
-  const path = isFileHistoryInput(feature?.input) ? feature.input.path : null;
-  if (path === null || scope === undefined) return null;
+  const input = isFileHistoryInput(feature?.input) ? feature.input : undefined;
+  const [opening, setOpening] = useState({ input, count: 0 });
+  if (opening.input !== input) setOpening({ input, count: opening.count + 1 });
+  if (input === undefined || scope === undefined) return null;
   return (
     <DiffWorkerPool>
       <FileHistory
-        key={path}
+        key={opening.count}
         scope={scope}
-        path={path}
+        path={input.path}
+        openedFrom={input.from}
         onSelectCommit={onSelectCommit}
         onOpenDetails={onOpenDetails}
       />
@@ -71,11 +74,13 @@ export function FileHistoryPanel({
 function FileHistory({
   scope,
   path,
+  openedFrom,
   onSelectCommit,
   onOpenDetails,
 }: {
   readonly scope: RepositoryScope;
   readonly path: string;
+  readonly openedFrom: string | undefined;
   readonly onSelectCommit: ((oid: string) => void) | undefined;
   readonly onOpenDetails: ((oid: string) => void) | undefined;
 }) {
@@ -87,23 +92,39 @@ function FileHistory({
     repositoryId: scope.repositoryId,
     worktreePath: scope.worktreePath,
   };
-  const [paging, setPaging] = useState({ head: head?.commit, count: 1 });
-  if (paging.head !== head?.commit) setPaging({ head: head?.commit, count: 1 });
-  const pageInput = (page: number) => ({
+  const [chosenOid, setChosenOid] = useState<string>();
+  const [paging, setPaging] = useState({
+    head: head?.commit,
+    from: openedFrom,
+    count: 1,
+  });
+  if (paging.head !== head?.commit)
+    setPaging({
+      head: head?.commit,
+      from: chosenOid ?? paging.from,
+      count: 1,
+    });
+  const pageInput = (skip: number) => ({
     ...target,
     path,
     ...(head === undefined ? {} : { head: head.commit }),
-    skip: page * fileHistoryPage,
+    skip,
     limit: fileHistoryPage,
   });
-  const first = useEnvironmentQuery(FileHistoryApi.read, pageInput(0), {
-    changes: "refs",
-    enabled: active,
-    keepPrevious: true,
-  });
+  const first = useEnvironmentQuery(
+    FileHistoryApi.read,
+    {
+      ...pageInput(0),
+      ...(paging.from === undefined ? {} : { from: paging.from }),
+    },
+    { changes: "refs", enabled: active, keepPrevious: true },
+  );
+  const firstCount = first.data?.entries.length ?? 0;
   const rest = useEnvironmentQueries(
     FileHistoryApi.read,
-    Array.from({ length: paging.count - 1 }, (_, page) => pageInput(page + 1)),
+    Array.from({ length: paging.count - 1 }, (_, page) =>
+      pageInput(firstCount + page * fileHistoryPage),
+    ),
     {
       changes: head === undefined ? "refs" : "none",
       enabled: active && !first.isPlaceholderData,
@@ -114,7 +135,6 @@ function FileHistory({
   const loading =
     first.isPlaceholderData || pages.some((page) => page.data === undefined);
   const history = pages.find((page) => page.isError) ?? first;
-  const [chosenOid, setChosenOid] = useState<string>();
   if (
     !loading &&
     chosenOid !== undefined &&
@@ -122,7 +142,9 @@ function FileHistory({
   )
     setChosenOid(undefined);
   const entry =
-    entries.find((candidate) => candidate.oid === chosenOid) ?? entries[0];
+    entries.find(
+      (candidate) => candidate.oid === (chosenOid ?? first.data?.start),
+    ) ?? entries[0];
   const diff = useDiffRead(
     CommitInspectionApi.inspectDiff,
     entry === undefined
@@ -157,14 +179,8 @@ function FileHistory({
     onSelectCommit?.(next.oid);
   };
   const loadMore = () => {
-    if (!complete && !loading)
-      setPaging((current) => ({
-        ...current,
-        count: Math.min(
-          maximumFileHistory / fileHistoryPage,
-          current.count + 1,
-        ),
-      }));
+    if (!complete && !loading && entries.length < maximumFileHistory)
+      setPaging((current) => ({ ...current, count: current.count + 1 }));
   };
   const actionsFor = (row: FileHistoryEntry): readonly Action[] => [
     {

@@ -65,6 +65,7 @@ export function HistoryList({
     estimateSize: () => rowHeight,
     rangeExtractor: withActive,
     overscan: 8,
+    initialOffset: () => Math.max(0, activeIndex - 3) * rowHeight,
   });
   const items = rows.getVirtualItems();
   const lastShown = rows.range?.endIndex ?? -1;
