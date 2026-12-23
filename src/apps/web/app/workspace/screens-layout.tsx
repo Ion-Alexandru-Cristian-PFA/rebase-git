@@ -136,7 +136,7 @@ function CommitsScreen({
   readonly panel: WorkspacePanelTabsProps;
 }) {
   const details = usePanelRef();
-  const { launcherRef } = useWorkspacePanel();
+  const { launcherRef, settleFocus } = useWorkspacePanel();
   const closed = panel.shown === null;
   const wasClosed = useRef(closed);
   useLayoutEffect(() => {
@@ -148,6 +148,9 @@ function CommitsScreen({
       launcherRef.current?.focus();
     wasClosed.current = closed;
   }, [closed, launcherRef]);
+  useLayoutEffect(() => {
+    if (closed) settleFocus();
+  });
   return (
     <ResizablePanelGroup
       onLayoutChanged={(_, { isUserInteraction }) => {

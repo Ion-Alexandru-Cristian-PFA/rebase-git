@@ -103,6 +103,22 @@ describe("screens", () => {
 
     await expect.element(details).toMatchTextContent("Inspected 0");
   });
+
+  it("keeps moving through the graph when a selection reopens the details", async () => {
+    saveNewUi(true);
+    await renderWorkspace();
+    await graph.getByRole("row", { name: /^Commit 0,/ }).click();
+    await details.getByRole("button", { name: /^Close/ }).click();
+    await expect.element(details).not.toBeInTheDocument();
+    await expect.element(graph).toHaveFocus();
+
+    await userEvent.keyboard("{ArrowDown}");
+    await expect.element(details).toMatchTextContent("Inspected 1");
+    await userEvent.keyboard("{ArrowDown}");
+
+    await expect.element(details).toMatchTextContent("Inspected 2");
+    await expect.element(graph).toHaveFocus();
+  });
 });
 
 async function renderWorkspace(settings: ReactNode = null) {
