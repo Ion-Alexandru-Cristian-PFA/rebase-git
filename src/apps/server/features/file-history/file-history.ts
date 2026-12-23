@@ -1,6 +1,7 @@
 import {
   FileHistoryApi,
   type FileHistoryEntry,
+  type FileRevision,
   maximumFileHistory,
   type ReadFileHistory,
 } from "#contracts/file-history/file-history.contract.ts";
@@ -37,41 +38,59 @@ export async function readFileHistory(
 ) {
   if (head !== undefined && /^0+$/.test(head))
     return { entries: [], start: null, root: null, complete: true };
-  const current = head ?? "HEAD";
-  const root =
-    from === undefined || (await contains(git, worktreePath, current, from))
-      ? null
-      : from;
-  const newer = new Set(
-    from === undefined || root !== null
-      ? []
-      : parseFileHistory(
-          await readFileLog(
-            git,
-            worktreePath,
-            `${from}..${current}`,
-            path,
-            maximumFileHistory,
-            ["--raw"],
-          ),
-        ).map(({ oid }) => oid),
-  );
-  const end = Math.min(
-    maximumFileHistory,
-    skip + (Math.floor(newer.size / limit) + 1) * limit,
-  );
+  const current = { oid: head ?? "HEAD", path };
+  const newer =
+    from === undefined
+      ? new Set<string>()
+      : await changesAfter(git, worktreePath, current, from.oid);
+  if (newer !== undefined) {
+    const end = Math.min(
+      maximumFileHistory,
+      skip + (Math.floor(newer.size / limit) + 1) * limit,
+    );
+    const page = await readPage(git, worktreePath, current, skip, end);
+    const start = page.entries.find(({ oid }) => !newer.has(oid))?.oid;
+    if (from === undefined) return { ...page, start: null, root: null };
+    if (start !== undefined) return { ...page, start, root: null };
+  }
+  const root = from ?? current;
+  const page = await readPage(git, worktreePath, root, skip, skip + limit);
+  return { ...page, start: page.entries[0]?.oid ?? null, root };
+}
+
+async function readPage(
+  git: GitCommandRunner,
+  worktreePath: string,
+  { oid, path }: FileRevision,
+  skip: number,
+  end: number,
+) {
   const entries = parseFileHistory(
-    await readFileLog(git, worktreePath, root ?? current, path, end),
+    await readFileLog(git, worktreePath, oid, path, end),
   );
-  return {
-    entries: entries.slice(skip, end),
-    start:
-      from === undefined
-        ? null
-        : (entries.find(({ oid }) => !newer.has(oid))?.oid ?? null),
-    root,
-    complete: entries.length <= end,
-  };
+  return { entries: entries.slice(skip, end), complete: entries.length <= end };
+}
+
+async function changesAfter(
+  git: GitCommandRunner,
+  worktreePath: string,
+  { oid, path }: FileRevision,
+  from: string,
+) {
+  if (!(await contains(git, worktreePath, oid, from))) return undefined;
+  const newer = parseFileHistory(
+    await readFileLog(
+      git,
+      worktreePath,
+      `${from}..${oid}`,
+      path,
+      maximumFileHistory,
+      ["--raw"],
+    ),
+  );
+  return newer.length < maximumFileHistory
+    ? new Set(newer.map((entry) => entry.oid))
+    : undefined;
 }
 
 async function contains(

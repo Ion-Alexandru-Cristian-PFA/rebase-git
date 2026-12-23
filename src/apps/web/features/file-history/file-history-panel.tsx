@@ -94,20 +94,23 @@ function FileHistory({
   const [chosen, setChosen] = useState<FileHistoryEntry>();
   const [paging, setPaging] = useState({
     head: head?.commit,
-    from: openedFrom,
+    from: openedFrom === undefined ? undefined : { oid: openedFrom, path },
     count: 1,
   });
   if (paging.head !== head?.commit)
     setPaging({
       head: head?.commit,
-      from: chosen?.oid ?? paging.from,
+      from:
+        chosen === undefined
+          ? paging.from
+          : { oid: chosen.oid, path: chosen.path },
       count: 1,
     });
   const changes = head === undefined ? "refs" : "none";
-  const pageInput = (skip: number, revision = head?.commit) => ({
+  const pageInput = (skip: number, revision = { oid: head?.commit, path }) => ({
     ...target,
-    path,
-    ...(revision === undefined ? {} : { head: revision }),
+    path: revision.path,
+    ...(revision.oid === undefined ? {} : { head: revision.oid }),
     skip,
     limit: fileHistoryPage,
   });
@@ -122,7 +125,7 @@ function FileHistory({
   const firstCount = first.data?.entries.length ?? 0;
   const root = first.data?.root ?? undefined;
   const branch = root === undefined ? head?.branch : undefined;
-  const source = branch ?? (root ?? head?.commit)?.slice(0, 8);
+  const source = branch ?? (root?.oid ?? head?.commit)?.slice(0, 8);
   const rest = useEnvironmentQueries(
     FileHistoryApi.read,
     Array.from({ length: paging.count - 1 }, (_, page) =>

@@ -108,7 +108,7 @@ async function fixture() {
           : []),
         ...(histories[path] ?? []),
       ];
-      return fileHistorySlice(history, skip, limit, from);
+      return fileHistorySlice(history, skip, limit, from?.oid);
     }),
     respond(RepositoryRefsApi.read, () =>
       repositoryRefs({

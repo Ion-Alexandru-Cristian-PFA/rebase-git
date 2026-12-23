@@ -2,7 +2,10 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { FileHistoryApi } from "#contracts/file-history/file-history.contract.ts";
+import {
+  FileHistoryApi,
+  type FileRevision,
+} from "#contracts/file-history/file-history.contract.ts";
 import {
   commit,
   createRepository,
@@ -122,8 +125,11 @@ describe("file history", () => {
     );
     const head = await git(path, "rev-parse", "work");
     const history = await historyClient(path);
-    const openedFrom = async (revision: string) => {
-      const from = await git(path, "rev-parse", revision);
+    const openedFrom = async (revision: string, name = "a.txt") => {
+      const from = {
+        oid: await git(path, "rev-parse", revision),
+        path: name,
+      };
       const { entries, start, root, complete } = await history.read(
         "a.txt",
         0,
@@ -134,7 +140,7 @@ describe("file history", () => {
       return {
         subjects: entries.map(({ subject }) => subject),
         start: entries.find(({ oid }) => oid === start)?.subject,
-        outside: root === from,
+        outside: root?.oid === from.oid,
         complete,
       };
     };
@@ -158,6 +164,12 @@ describe("file history", () => {
       outside: true,
       complete: false,
     });
+    expect(await openedFrom("side", "b.txt")).toEqual({
+      subjects: ["b1"],
+      start: "b1",
+      outside: true,
+      complete: true,
+    });
   });
 });
 
@@ -176,7 +188,7 @@ async function historyClient(path: string) {
       skip: number,
       limit: number,
       head?: string,
-      from?: string,
+      from?: FileRevision,
     ) =>
       routes.read({
         repositoryId,
