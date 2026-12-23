@@ -27,6 +27,7 @@ import { pinnedRange } from "#web/lib/pinned-range.ts";
 
 type RenderItem = (item: BranchesSidebarItem) => ReactNode;
 
+export const treeElementId = "branches-tree";
 const overscanRows = 12;
 const listPadding = 8;
 const headerHeight = 32;
@@ -174,6 +175,7 @@ export function DockedTree({
       aria-label="Branches"
       aria-multiselectable="true"
       className={`group/tree flex min-h-0 flex-1 flex-col outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 ${busy ? "cursor-progress opacity-60" : ""}`}
+      id={treeElementId}
       onKeyDown={onKeyDown}
       ref={treeRef}
       role="tree"

@@ -7,11 +7,13 @@ import type {
   RepositoryRefTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type { RepositoryStash } from "#contracts/repository-stashes/repository-stashes.contract.ts";
+import { branchChoices } from "#web/features/branch-picker/branch-picker.tsx";
 import {
   type BranchesSidebarFolderRow,
   buildBranchTree,
   type RowHierarchy,
 } from "#web/features/branches-sidebar/branch-tree.ts";
+import { historyRefKey } from "#web/features/commit-graph/scope/history-scope.ts";
 import type { RefKind } from "#web/features/refs/ref-kinds.ts";
 import { activeHead } from "#web/features/refs/repository-refs.ts";
 
@@ -478,6 +480,29 @@ export function currentRefRowId(
   rows: readonly BranchesSidebarRow[],
 ): string | undefined {
   return rows.find((row) => row.kind === "ref" && row.current)?.id;
+}
+
+export function filterTargetRowId(
+  rows: readonly BranchesSidebarRow[],
+  refs: RepositoryRefs,
+  activeWorktreePath: string,
+  query: string,
+): string | undefined {
+  const name = query.trim();
+  if (name === "") return undefined;
+  const matches = rows.filter((row) => row.kind === "ref");
+  const exact = matches.find((row) => row.name === name);
+  if (exact !== undefined) return exact.id;
+  const rowIds = new Map(
+    matches.map((row) => [historyRefKey(row.target), row.id]),
+  );
+  const active = activeHead(refs, activeWorktreePath)?.branch;
+  const choice = branchChoices(refs, activeWorktreePath, active).find(
+    ({ target }) => rowIds.has(historyRefKey(target)),
+  );
+  return choice === undefined
+    ? matches[0]?.id
+    : rowIds.get(historyRefKey(choice.target));
 }
 
 function draftPosition(rows: readonly BranchesSidebarRow[], sectionId: string) {

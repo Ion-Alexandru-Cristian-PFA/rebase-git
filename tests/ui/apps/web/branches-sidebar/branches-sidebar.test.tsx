@@ -507,6 +507,39 @@ describe("branches sidebar", () => {
       .toEqual([[{ _tag: "LocalBranch", name: "feature" }]]);
   });
 
+  it("marks the branch Enter opens from the filter, exact names first, and stays on the current branch", async () => {
+    const current = refs();
+    const { checkouts, screen } = await renderSidebar({
+      refs: {
+        ...current,
+        branches: [
+          { name: "area/feature-next" },
+          { name: "area/main-next" },
+          ...current.branches,
+        ],
+      },
+    });
+    const filter = screen.getByRole("textbox", { name: "Filter branches" });
+    const marked = async (name: string) => {
+      const row = screen.getByRole("treeitem", { name, exact: true });
+      await expect.element(row).toHaveAttribute("aria-selected", "true");
+      await expect
+        .element(filter)
+        .toHaveAttribute("aria-activedescendant", row.element().id);
+    };
+
+    await filter.fill("main");
+    await marked("main, current branch");
+    await userEvent.keyboard("{Enter}");
+    await filter.fill("feature");
+    await marked("feature");
+    await userEvent.keyboard("{Enter}");
+
+    await expect
+      .poll(() => checkouts.mock.calls)
+      .toEqual([[{ _tag: "LocalBranch", name: "feature" }]]);
+  });
+
   it("leaves an Enter that confirms composed text to the input method", async () => {
     const { checkouts, screen } = await renderSidebar();
     const filter = screen.getByRole("textbox", { name: "Filter branches" });

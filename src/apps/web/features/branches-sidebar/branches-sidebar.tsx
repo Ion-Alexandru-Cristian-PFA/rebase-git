@@ -50,6 +50,7 @@ import {
   buildBranchesSidebarRows,
   currentRefRowId,
   defaultExpandedSections,
+  filterTargetRowId,
   refFolderIds,
   refRowId,
   refSectionId,
@@ -171,7 +172,7 @@ export function BranchesSidebar({
   const [expandedFolders, setExpandedFolders] = useState<
     ReadonlyMap<string, boolean>
   >(() => new Map());
-  const [activeRowId, setActiveRowId] = useState<string>();
+  const [chosenRowId, setChosenRowId] = useState<string>();
   const [branchCard] = useState(createBranchCardHandle);
   const [linking, setLinking] = useState<string>();
   const treeRef = useRef<HTMLDivElement>(null);
@@ -205,6 +206,12 @@ export function BranchesSidebar({
     () => rowsMatching(filterQuery),
     [filterQuery, rowsMatching],
   );
+  const filterTarget = (shown: readonly BranchesSidebarRow[], text: string) =>
+    refs === undefined || chosenRowId !== undefined
+      ? undefined
+      : filterTargetRowId(shown, refs, activeWorktreePath, text);
+  const targetRowId = filterTarget(rows, filterQuery);
+  const activeRowId = chosenRowId ?? targetRowId;
   const focusTree = () => treeRef.current?.focus();
   const reveal = (kind: RefKind, name: string, settled?: boolean) => {
     const sectionId = settled ? settledSectionId : refSectionId(kind);
@@ -216,7 +223,7 @@ export function BranchesSidebar({
       for (const id of refFolderIds(sectionId, name)) next.set(id, true);
       return next;
     });
-    setActiveRowId(refRowId(sectionId, name));
+    setChosenRowId(refRowId(sectionId, name));
     treeRef.current?.focus();
   };
   const refEditing = useRefEditing({
@@ -242,7 +249,7 @@ export function BranchesSidebar({
     edit?.kind === "create" ? refSectionId(edit.ref) : undefined;
   const detailsRowId = rows.find(
     (row) =>
-      row.id === activeRowId && row.kind === "ref" && row.target._tag === "Tag",
+      row.id === chosenRowId && row.kind === "ref" && row.target._tag === "Tag",
   )?.id;
   const items = useMemo(
     () =>
@@ -259,7 +266,7 @@ export function BranchesSidebar({
     const index = rows.findIndex((row) => row.id === activeRowId);
     if (index >= 0) activeIndexRef.current = index;
     else if (activeRowId !== undefined)
-      setActiveRowId(
+      setChosenRowId(
         rows[Math.min(activeIndexRef.current, rows.length - 1)]?.id,
       );
   }, [activeRowId, rows]);
@@ -346,7 +353,7 @@ export function BranchesSidebar({
 
   const moveActive = (rowId: string | undefined) => {
     setSelectedRows(noSelectedRows);
-    setActiveRowId(rowId);
+    setChosenRowId(rowId);
   };
 
   const setRowExpanded = (
@@ -434,18 +441,13 @@ export function BranchesSidebar({
     if (event.key === "ArrowDown") {
       event.preventDefault();
       treeRef.current?.focus();
-      setActiveRowId(
-        (current) => current ?? currentRefRowId(rows) ?? rows[0]?.id,
-      );
+      setChosenRowId(activeRowId ?? currentRefRowId(rows) ?? rows[0]?.id);
       return;
     }
     if (event.key === "Enter") {
       const shown = query === filterQuery ? rows : rowsMatching(query);
-      const row = shown.find((candidate) =>
-        activeRowId === undefined
-          ? query.trim() !== "" && candidate.kind === "ref"
-          : candidate.id === activeRowId,
-      );
+      const rowId = chosenRowId ?? filterTarget(shown, query);
+      const row = shown.find(({ id }) => id === rowId);
       if (row?.kind === "ref") {
         event.preventDefault();
         activateRow(row);
@@ -498,7 +500,7 @@ export function BranchesSidebar({
           active={row.id === activeRowId}
           elementId={rowElementId(row.id)}
           key={row.id}
-          onActivate={() => setActiveRowId(row.id)}
+          onActivate={() => setChosenRowId(row.id)}
           onOpen={() => onOpenStash(row.stash.oid)}
           position={row.position}
           setSize={row.setSize}
@@ -510,7 +512,7 @@ export function BranchesSidebar({
         <SectionRow
           active={row.id === activeRowId}
           key={row.id}
-          onActivate={() => setActiveRowId(row.id)}
+          onActivate={() => setChosenRowId(row.id)}
           onToggle={() => activateRow(row)}
           row={row}
         />
@@ -525,12 +527,12 @@ export function BranchesSidebar({
           const next = selectRefRows(
             rows,
             selectedRows,
-            activeRowId,
+            chosenRowId,
             row.id,
             mode,
           );
           setSelectedRows(next);
-          setActiveRowId(
+          setChosenRowId(
             next.size === 0 || next.has(row.id) ? row.id : [...next].at(-1),
           );
           merge.inspect(row.target);
@@ -569,6 +571,7 @@ export function BranchesSidebar({
           onScopeChange={setScope}
           query={query}
           scope={scope}
+          targetRowId={targetRowId}
         />
         <ScrollTopButton className="[&.invisible]:hidden" region={treeRef} />
         <IconSwitch
