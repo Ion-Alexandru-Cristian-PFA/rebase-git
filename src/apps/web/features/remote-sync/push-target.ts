@@ -65,8 +65,16 @@ export function resolvePushTarget(
   };
 }
 
-function publishRemote(remotes: readonly string[]) {
-  return remotes.includes("origin") ? "origin" : remotes[0];
+export function pushDestination({
+  branch,
+  remotes,
+  upstream,
+}: PushTarget): PushDestination | undefined {
+  const remote = remotes.includes("origin") ? "origin" : remotes[0];
+  return (
+    upstream?.destination ??
+    (remote === undefined ? undefined : { remote, branch })
+  );
 }
 
 export function destinationName({ remote, branch }: PushDestination) {
@@ -101,16 +109,12 @@ export function forcePushReview(
 export function fastForwardRequest(
   target: PushTarget,
 ): PushRequest | undefined {
-  const upstream = target.upstream;
-  const remote = publishRemote(target.remotes);
-  const destination =
-    upstream?.destination ??
-    (remote === undefined ? undefined : { remote, branch: target.branch });
+  const destination = pushDestination(target);
   if (destination === undefined) return undefined;
   return {
     branch: target.branch,
     destination,
-    setUpstream: upstream === undefined,
+    setUpstream: target.upstream === undefined,
     mode: { _tag: "FastForward" },
   };
 }

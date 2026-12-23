@@ -146,7 +146,7 @@ export function SyncButton({
           onClick={pushChanges}
         >
           <IconArrowUp aria-hidden="true" />
-          {tracked ? `Push to ${destination}` : `Publish ${pushTarget.branch}`}
+          {tracked ? `Push to ${destination}` : publishLabel(pushTarget)}
         </DropdownMenuItem>
       )}
       {tracked && pushTarget !== undefined ? (
@@ -252,7 +252,12 @@ function nextStep({
   if (pull.fetchRunning) return { label: "Fetching", Icon: IconRefresh };
   const upstream = target?.upstream;
   if (target !== undefined && (upstream === undefined || upstream.gone))
-    return { label: "Publish", Icon: IconCloudUp, run: pushChanges };
+    return {
+      label: "Publish",
+      Icon: IconCloudUp,
+      describe: publishLabel(target),
+      run: pushChanges,
+    };
   if (upstream !== undefined && upstream.behind > 0)
     return {
       label: "Pull",
@@ -277,6 +282,12 @@ function nextStep({
         run: fetch,
       }
     : { label: "Fetch", Icon: IconRefresh, run: fetch };
+}
+
+function publishLabel({ branch, upstream }: PushTarget) {
+  return upstream === undefined
+    ? `Publish ${branch}`
+    : `Publish ${branch} to ${destinationName(upstream.destination)}`;
 }
 
 function commits(count: number) {

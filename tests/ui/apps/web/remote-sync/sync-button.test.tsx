@@ -60,7 +60,13 @@ describe("sync button", () => {
     {
       state: "unpublished",
       refs: remoteSyncRefs("topic"),
-      name: "Publish",
+      name: "Publish topic",
+      runs: "push",
+    },
+    {
+      state: "tracking a deleted remote branch",
+      refs: remoteSyncRefs("topic", { gone: true }),
+      name: "Publish topic to origin/main",
       runs: "push",
     },
   ])("offers $name when the branch is $state", async ({ refs, name, runs }) => {

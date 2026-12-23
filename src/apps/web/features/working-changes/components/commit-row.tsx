@@ -3,10 +3,16 @@ import { Button } from "#web/components/ui/button.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import {
   activeHead,
-  useRepositoryRefs,
+  useActiveHead,
+  useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
 import { usePush } from "#web/features/remote-sync/push.tsx";
-import { resolvePushTarget } from "#web/features/remote-sync/push-target.ts";
+import {
+  destinationName,
+  type PushTarget,
+  pushDestination,
+  resolvePushTarget,
+} from "#web/features/remote-sync/push-target.ts";
 import { usePull } from "#web/features/remote-sync/use-pull.ts";
 import {
   AmendCheckbox,
@@ -15,6 +21,10 @@ import {
   useCommitForm,
 } from "#web/features/working-changes/components/commit-editor.tsx";
 import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
+import {
+  RepositoryScopeProvider,
+  useRepositoryScope,
+} from "#web/platform/query/repository-scope.tsx";
 
 export function CommitRow({
   view,
@@ -26,29 +36,10 @@ export function CommitRow({
   const form = useCommitForm(view, writable);
   const { draft, editDraft } = form;
   const [describing, setDescribing] = useState(false);
-  const { repositoryId, worktreePath } = view.scope;
-  const { refs, read } = useRepositoryRefs(repositoryId);
-  const branch = refs && activeHead(refs, worktreePath)?.branch;
-  const errorToast = useErrorToast();
-  const pull = usePull();
-  const push = usePush((name) => void pull.pull(name));
-  const pushTarget = resolvePushTarget(refs, branch);
+  const branch = useActiveHead()?.branch;
   const disabled = view.loading || view.busy;
-  const commitAndPush = async () => {
-    const committed = await view.commit();
-    if (committed === undefined || committed === null) return;
-    const fresh = await read();
-    const head = fresh && activeHead(fresh, worktreePath);
-    const target = resolvePushTarget(fresh, branch);
-    if (
-      head?.branch === branch &&
-      head?.commit === committed &&
-      target !== undefined
-    )
-      push.push(target, fresh);
-    else
-      errorToast.show("push", "Couldn't confirm the branch after the commit.");
-  };
+  const [scope] = useState(useRepositoryScope());
+  const { repositoryId, worktreePath } = view.scope;
   return (
     <section
       aria-label="Commit editor"
@@ -67,17 +58,14 @@ export function CommitRow({
         </div>
         <AmendCheckbox form={form} view={view} label="Amend" />
         <div className="ml-auto flex items-center gap-2">
-          {pushTarget === undefined ? null : (
-            <Button
-              variant="outline"
-              disabled={
-                !form.canCommit || view.amend || !push.canRun || push.running
-              }
-              onClick={commitAndPush}
-            >
-              Commit and push
-            </Button>
-          )}
+          <RepositoryScopeProvider
+            scope={scope && { ...scope, repositoryId, worktreePath }}
+          >
+            <CommitAndPush
+              commit={view.commit}
+              disabled={!form.canCommit || view.amend}
+            />
+          </RepositoryScopeProvider>
           <Button
             aria-keyshortcuts="Control+Enter Meta+Enter"
             className="disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
@@ -106,4 +94,54 @@ export function CommitRow({
       ) : null}
     </section>
   );
+}
+
+function CommitAndPush({
+  commit,
+  disabled,
+}: {
+  readonly commit: WorkingChangesView["commit"];
+  readonly disabled: boolean;
+}) {
+  const worktreePath = useRepositoryScope()?.worktreePath ?? "";
+  const { refs, read } = useScopedRepositoryRefs();
+  const errorToast = useErrorToast();
+  const pull = usePull();
+  const push = usePush((name) => void pull.pull(name));
+  const branch = useActiveHead()?.branch;
+  const target = resolvePushTarget(refs, branch);
+  if (target === undefined) return null;
+  const run = async () => {
+    const committed = await commit();
+    if (committed === undefined || committed === null) return;
+    const fresh = await read();
+    const head = fresh && activeHead(fresh, worktreePath);
+    const next = resolvePushTarget(fresh, branch);
+    if (
+      head?.branch === branch &&
+      head?.commit === committed &&
+      next !== undefined &&
+      destination(next) === destination(target)
+    )
+      push.push(next, fresh);
+    else
+      errorToast.show(
+        "push",
+        "Couldn't confirm where to push after the commit.",
+      );
+  };
+  return (
+    <Button
+      variant="outline"
+      disabled={disabled || !push.canRun || push.running}
+      onClick={run}
+    >
+      Commit and push
+    </Button>
+  );
+}
+
+function destination(target: PushTarget) {
+  const pushed = pushDestination(target);
+  return pushed && destinationName(pushed);
 }

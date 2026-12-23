@@ -7,12 +7,16 @@ import {
   vi,
 } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
+import type { RouteInput } from "#contracts/environment-connection/environment-route.contract.ts";
 import {
   changesFailed,
   type MutateChanges,
   RepositoryChangesApi,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
-import { RepositoryPullApi } from "#contracts/repository-pull/repository-pull.contract.ts";
+import {
+  type PullBranch,
+  RepositoryPullApi,
+} from "#contracts/repository-pull/repository-pull.contract.ts";
 import {
   type PushBranch,
   RepositoryPushApi,
@@ -25,6 +29,7 @@ import {
   respond,
 } from "#tests-support/fake-requests.ts";
 import {
+  branchUpToDate,
   changeDiff,
   changedFile,
   fetchStatus,
@@ -34,6 +39,7 @@ import {
   repositoryChanges,
   repositoryId,
   repositoryScope,
+  upstream,
 } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
@@ -93,37 +99,52 @@ describe("changes screen", () => {
     expect(f.committed).toHaveBeenCalledWith("note\n\nWhy it changed");
   });
 
-  it("does not push when another branch was checked out during the commit", async () => {
-    const f = await fixture({ branchAfterCommit: "other" });
+  it.each([
+    { changed: "branch", after: { branchAfterCommit: "other" } },
+    { changed: "upstream", after: { upstreamAfterCommit: "fork/elsewhere" } },
+  ])(
+    "does not push when the $changed changed during the commit",
+    async ({ after }) => {
+      const f = await fixture(after);
 
-    await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
-    await page.getByRole("button", { name: "Commit and push" }).click();
+      await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
+      await page.getByRole("button", { name: "Commit and push" }).click();
 
-    await expect
-      .element(page.getByText("Couldn't confirm the branch after the commit."))
-      .toBeVisible();
-    expect(f.pushed).not.toHaveBeenCalled();
-  });
+      await expect
+        .element(
+          page.getByText("Couldn't confirm where to push after the commit."),
+        )
+        .toBeVisible();
+      expect(f.pushed).not.toHaveBeenCalled();
+    },
+  );
 
-  it("still pushes when another repository is opened during the commit", async () => {
+  it("pushes and pulls its own repository when another one is opened during the commit", async () => {
     const commit = Promise.withResolvers<void>();
-    const f = await fixture({ commitGate: commit.promise });
+    const f = await fixture({ commitGate: commit.promise, remoteMoved: true });
 
     await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
     await page.getByRole("button", { name: "Commit and push" }).click();
     await expect.poll(() => f.committed).toHaveBeenCalled();
     await f.openRepository("other-repository");
     commit.resolve();
+    await page.getByRole("button", { name: "Pull", exact: true }).click();
 
     await expect
-      .poll(() => f.pushed)
-      .toHaveBeenCalledWith(
-        expect.objectContaining({
-          repositoryId,
-          worktreePath: mainPath,
-          branch: "topic",
-        }),
-      );
+      .poll(() => f.pulled)
+      .toHaveBeenCalledWith({
+        repositoryId,
+        worktreePath: mainPath,
+        branch: "topic",
+      });
+    expect(f.fetched).toHaveBeenCalledWith({ repositoryId, branch: "topic" });
+    expect(f.pushed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        repositoryId,
+        worktreePath: mainPath,
+        branch: "topic",
+      }),
+    );
   });
 
   it("does not push when the commit fails", async () => {
@@ -140,11 +161,16 @@ describe("changes screen", () => {
 async function fixture({
   commitFails = false,
   branchAfterCommit = "topic",
+  upstreamAfterCommit = "origin/main",
   commitGate = Promise.resolve(),
+  remoteMoved = false,
 } = {}) {
   const mutated = vi.fn<(command: MutateChanges) => void>();
   const committed = vi.fn<(message: string) => void>();
   const pushed = vi.fn<(command: PushBranch) => void>();
+  const pulled = vi.fn<(command: PullBranch) => void>();
+  const fetched =
+    vi.fn<(command: RouteInput<typeof RepositoryPullApi.fetch>) => void>();
   const changes = repositoryChanges({ unstaged: [changedFile(path)] });
   let refs = remoteSyncRefs("topic", { ahead: 0 });
   const requests = fakeRequests(
@@ -153,6 +179,14 @@ async function fixture({
       query.repositoryId === repositoryId ? refs : remoteSyncRefs("elsewhere"),
     ),
     respond(RepositoryPullApi.fetchStatus, async () => fetchStatus()),
+    respond(RepositoryPullApi.fetch, async (command) => {
+      fetched(command);
+      return fetchStatus();
+    }),
+    respond(RepositoryPullApi.pull, async (command) => {
+      pulled(command);
+      return branchUpToDate;
+    }),
     respond(RepositoryChangesApi.read, () => changes),
     respond(RepositoryChangesApi.diff, () =>
       changeDiff(path, {
@@ -177,6 +211,7 @@ async function fixture({
         branches: next.branches.map((branch) => ({
           ...branch,
           target: committedOid,
+          upstream: upstream(upstreamAfterCommit, { ahead: 1 }),
         })),
         worktrees: [
           {
@@ -190,6 +225,12 @@ async function fixture({
     }),
     respond(RepositoryPushApi.push, (command) => {
       pushed(command);
+      if (remoteMoved)
+        throw rejected({
+          _tag: "PushRejected",
+          reason: "NonFastForward",
+          detail: "",
+        });
       return remoteBranchUpdated(command.destination);
     }),
   );
@@ -218,6 +259,8 @@ async function fixture({
     mutated,
     committed,
     pushed,
+    pulled,
+    fetched,
     openRepository: (selected: string) => view.rerender(screen(selected)),
   };
 }
