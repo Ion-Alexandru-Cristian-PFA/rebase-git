@@ -17,10 +17,33 @@ export function useCommitInspection(connected: boolean) {
     if (hadTab.current && !hasTab) graphRef.current?.focusSelection();
     hadTab.current = hasTab;
   }, [state.tabs]);
+  useEffect(() => {
+    const leaveDetails = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        event.isComposing ||
+        event.defaultPrevented ||
+        store.getSnapshot().active !== "commit" ||
+        !(event.target instanceof Element) ||
+        event.target.closest("[data-workspace-panel-tabs]") === null
+      )
+        return;
+      event.preventDefault();
+      graphRef.current?.focusSelection();
+    };
+    window.addEventListener("keydown", leaveDetails);
+    return () => window.removeEventListener("keydown", leaveDetails);
+  }, [store]);
   return {
     graphRef,
     open: (input: CommitInput) =>
-      dispatch({ type: "open", kind: "commit", input }),
+      dispatch({
+        type: "open",
+        kind: "commit",
+        ...(commitInputOid(store.getSnapshot().inputs?.commit) === input
+          ? {}
+          : { input }),
+      }),
     openMatch: (oid: string, match: CodeMatchTarget) =>
       dispatch({
         type: "open",

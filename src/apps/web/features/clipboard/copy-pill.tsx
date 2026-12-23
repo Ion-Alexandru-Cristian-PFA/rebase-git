@@ -8,12 +8,14 @@ export function CopyPill({
   children,
   className,
   style,
+  tabIndex,
 }: {
   readonly value: string;
   readonly label?: string;
   readonly children: ReactNode;
   readonly className?: string;
   readonly style?: CSSProperties;
+  readonly tabIndex?: number | undefined;
 }) {
   const [feedback, setFeedback] = useState<string>();
   const errorToast = useErrorToast();
@@ -27,6 +29,7 @@ export function CopyPill({
       type="button"
       className={`relative inline-flex shrink-0 items-center ${className ?? ""}`}
       style={style}
+      tabIndex={tabIndex}
       aria-label={`Copy ${label}`}
       onClick={async (event) => {
         event.stopPropagation();

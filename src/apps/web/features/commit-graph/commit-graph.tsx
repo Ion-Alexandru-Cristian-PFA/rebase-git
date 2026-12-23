@@ -41,6 +41,7 @@ import {
 import {
   GraphRefAppearance,
   graphRefLabels,
+  refLabelName,
 } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
 import { HistoryScopeStrip } from "#web/features/commit-graph/components/history-scope-strip.tsx";
 import {
@@ -218,7 +219,10 @@ export function CommitGraph({
     reset,
     compare,
     onOpenDetails,
+    refNames: (oid) => (labelsByOid.get(oid) ?? []).map(refLabelName),
   });
+  const openDetails = (oid: string) =>
+    runAction(commands.actionsFor(oid).find(({ id }) => id === "openDetails"));
   const moving = new Set(
     previewing && menuOid !== undefined ? rebase.moving(menuOid) : [],
   );
@@ -237,6 +241,13 @@ export function CommitGraph({
         null
     )
       return;
+    const { activeOid } = navigation.selection;
+    if (
+      event.key === "Enter" &&
+      !event.nativeEvent.isComposing &&
+      activeOid !== undefined
+    )
+      openDetails(activeOid);
     navigation.onKeyDown(event);
   };
   const handleRowClick = (event: MouseEvent<HTMLElement>) => {
@@ -260,7 +271,7 @@ export function CommitGraph({
   const handleRowDoubleClick = (event: MouseEvent<HTMLElement>) => {
     const oid = eventCommitOid(event);
     if (oid === undefined || eventTargetMatches(event, "button")) return;
-    runAction(commands.actionsFor(oid).find(({ id }) => id === "openDetails"));
+    openDetails(oid);
   };
   const handleRowContextMenu = (event: MouseEvent<HTMLElement>) => {
     const oid = eventCommitOid(event);

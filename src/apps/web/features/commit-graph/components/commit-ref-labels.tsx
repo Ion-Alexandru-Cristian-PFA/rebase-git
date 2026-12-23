@@ -54,8 +54,10 @@ function useGraphRefAppearance() {
 
 export function CommitRefLabels({
   labels,
+  tabIndex,
 }: {
   readonly labels: readonly RepositoryHistoryRefTarget[];
+  readonly tabIndex?: number;
 }) {
   const local = new Set(
     labels
@@ -71,7 +73,11 @@ export function CommitRefLabels({
             !local.has(label.name.slice(label.name.indexOf("/") + 1)),
         )
         .map((label) => (
-          <CommitRefPill key={`${label.type}\0${label.name}`} label={label} />
+          <CommitRefPill
+            key={`${label.type}\0${label.name}`}
+            label={label}
+            tabIndex={tabIndex}
+          />
         ))}
     </span>
   );
@@ -80,14 +86,20 @@ export function CommitRefLabels({
 export function CommitRefPill({
   label,
   onRemove,
+  tabIndex,
 }: {
   readonly label: Pick<RepositoryHistoryRefTarget, "name" | "type">;
   readonly onRemove?: (() => void) | undefined;
+  readonly tabIndex?: number | undefined;
 }) {
   const face = useRefPillFace(label);
   const pill = (
     <span className={refPillClassName} style={face.style}>
-      <CopyPill value={face.name} className={refPillContentClassName}>
+      <CopyPill
+        value={face.name}
+        className={refPillContentClassName}
+        tabIndex={tabIndex}
+      >
         {face.content}
       </CopyPill>
       {onRemove === undefined ? null : (
@@ -130,6 +142,13 @@ const refPillClassName =
 const refPillContentClassName =
   "rounded-control px-1.5 py-0.5 outline-none focus-visible:ring-1 focus-visible:ring-primary";
 
+export function refLabelName({
+  name,
+  type,
+}: Pick<RepositoryHistoryRefTarget, "name" | "type">) {
+  return type === "remote-branch" ? name.slice(name.indexOf("/") + 1) : name;
+}
+
 function useRefPillFace(
   label: Pick<RepositoryHistoryRefTarget, "name" | "type">,
 ) {
@@ -145,8 +164,7 @@ function useRefPillFace(
   const separator =
     label.type === "remote-branch" ? label.name.indexOf("/") : -1;
   const remote = separator > 0 ? label.name.slice(0, separator) : undefined;
-  const name =
-    remote === undefined ? label.name : label.name.slice(separator + 1);
+  const name = refLabelName(label);
   return {
     name,
     style: {

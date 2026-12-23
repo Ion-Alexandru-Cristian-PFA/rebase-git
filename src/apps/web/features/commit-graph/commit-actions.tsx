@@ -45,6 +45,7 @@ interface CommitActionHandlers {
   readonly rewrite: readonly Action[];
   readonly reset: Action | undefined;
   readonly create: readonly Action[];
+  readonly refNames: readonly string[];
   readonly readCommit: (oid: string) => Promise<RepositoryCommit | undefined>;
   readonly writeClipboard: (text: string) => Promise<void>;
   readonly errorToast: ErrorToast;
@@ -60,6 +61,7 @@ export function useCommitActions({
   reset,
   compare,
   onOpenDetails,
+  refNames,
 }: {
   readonly history: Pick<RepositoryHistory, "ask"> | undefined;
   readonly scope: HistoryScopeQuery | undefined;
@@ -70,6 +72,7 @@ export function useCommitActions({
   readonly reset: Pick<ResetActions, "actionFor">;
   readonly compare: CompareActions;
   readonly onOpenDetails: (oid: string) => void;
+  readonly refNames: (oid: string) => readonly string[];
 }) {
   const scope = useRepositoryScope();
   const errorToast = useErrorToast();
@@ -99,6 +102,7 @@ export function useCommitActions({
       rewrite: rewrite.actions(),
       reset: reset.actionFor(oid),
       create: createRefActions(oid, access),
+      refNames: refNames(oid),
       readCommit: async (commit) =>
         (await history?.ask({ _tag: "Commits", oids: [commit] }))?.[0],
       writeClipboard: writeClipboardText,
@@ -209,6 +213,7 @@ function commitActions(
     rewrite,
     reset,
     create,
+    refNames,
     readCommit,
     writeClipboard,
     errorToast,
@@ -250,6 +255,13 @@ function commitActions(
         "Subject",
         async () => (await readCommit(oid))?.subject,
       ),
+      ...[...new Set(refNames)].map((name) => ({
+        id: `copyRef:${name}`,
+        label: name,
+        enabled: true,
+        run: () =>
+          void writeClipboard(name).catch(() => errorToast.show("copy")),
+      })),
     ]),
   ];
 }

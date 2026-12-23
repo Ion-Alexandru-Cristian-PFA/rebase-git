@@ -528,6 +528,35 @@ describe("commit inspection", () => {
       .toHaveAttribute("aria-selected", "true");
   });
 
+  it("enters the details with Enter and returns to the graph with Escape", async () => {
+    const { screen, grid, signatures } = await fixture();
+    signatures.set(historyOid(1), verifiedSignature());
+    await grid.getByRole("row", { name: /^Commit 1,/ }).click();
+
+    await userEvent.keyboard("{Enter}");
+
+    await expect
+      .element(screen.getByRole("tab", { name: "Commit details" }))
+      .toHaveFocus();
+    const signature = screen.getByRole("button", {
+      name: "Signature: Verified",
+    });
+    await signature.click();
+    const popup = screen.getByText("Signed by", { exact: false });
+    await expect.element(popup).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(popup).not.toBeInTheDocument();
+    await expect.element(signature).toHaveFocus();
+
+    await userEvent.keyboard("{Escape}");
+
+    await expect.element(grid).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect
+      .element(grid.getByRole("row", { name: /^Commit 2,/ }))
+      .toHaveAttribute("aria-selected", "true");
+  });
+
   it("opens through the context menu and restores the prior tab and its state", async () => {
     const { screen, grid } = await fixture(
       {},
