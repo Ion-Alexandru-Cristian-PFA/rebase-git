@@ -155,6 +155,7 @@ export interface UncommittedChanges {
   readonly head: string | null;
   readonly unstaged: number;
   readonly staged: number;
+  readonly files: number;
 }
 
 export function useUncommittedChanges(): UncommittedChanges | undefined {
@@ -180,5 +181,10 @@ export function useUncommittedChanges(): UncommittedChanges | undefined {
     head: changes.head,
     unstaged: changes.unstaged.length,
     staged: changes.staged.length,
+    files: new Set(
+      [...changes.unstaged, ...changes.staged]
+        .map(({ path }) => path)
+        .concat(conflicted),
+    ).size,
   };
 }

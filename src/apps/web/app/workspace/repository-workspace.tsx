@@ -1,12 +1,19 @@
 import { type JSX, Suspense } from "react";
+import { ScreensLayout } from "#web/app/workspace/screens-layout.tsx";
+import { TopBar } from "#web/app/workspace/top-bar.tsx";
 import { useCommitInspection } from "#web/app/workspace/use-commit-inspection.ts";
+import { useScreens } from "#web/app/workspace/use-screens.ts";
 import { BranchesSidebar } from "#web/features/branches-sidebar/branches-sidebar.tsx";
 import { useCherryPick } from "#web/features/cherry-pick/cherry-pick-menu.tsx";
 import { CommitGraph } from "#web/features/commit-graph/commit-graph.tsx";
-import { automaticHistoryScope } from "#web/features/commit-graph/scope/history-scope.ts";
+import {
+  automaticHistoryScope,
+  type HistorySelection,
+} from "#web/features/commit-graph/scope/history-scope.ts";
 import { useHistoryScope } from "#web/features/commit-graph/scope/use-history-scope.ts";
 import { useCompareActions } from "#web/features/comparison/comparison.ts";
 import { useMergeActions } from "#web/features/merge/merge-actions.ts";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { OperationRecoveryNotice } from "#web/features/operation-recovery/operation-recovery-toast.tsx";
 import { OperationBadge } from "#web/features/operation-recovery/operation-status.tsx";
 import {
@@ -137,29 +144,139 @@ function Workspace({
     openMatch: openCodeMatch,
     select: selectCommit,
   } = useCommitInspection(scope.connected);
-  return (
+  const newUi = useNewUi();
+  const screens = useScreens();
+  const followCommit = (oid: string) => {
+    if (newUi) screens.keepTab(oid);
+    graphRef.current?.followOid(oid);
+  };
+  const toggleHistoryRef = (target: HistorySelection) => {
+    if (newUi) screens.showCommits();
+    historyScope.toggleRef(target);
+  };
+  const lockedTab = rebase.submittingPlan ? "rebase" : undefined;
+  const branches = (
+    <BranchesSidebar
+      history={history}
+      merge={merge}
+      pullRequests={pullRequests}
+      rebase={rebase}
+      reset={reset}
+      compare={compare}
+      onBranchRenamed={historyScope.renameBranch}
+      onShowReflog={showReflog}
+      onOpenStash={openStash}
+      onToggleHistoryRef={toggleHistoryRef}
+      selectedHistoryRefKeys={resolved?.selectedRefKeys ?? noRefKeys}
+    />
+  );
+  const contents = {
+    history: (
+      <Suspense fallback={null}>
+        <fileHistoryPanel.Content
+          onOpenDetails={openDetails}
+          onSelectCommit={followCommit}
+        />
+      </Suspense>
+    ),
+    blame: (
+      <Suspense fallback={null}>
+        <blamePanel.Content
+          onOpenDetails={openDetails}
+          onSelectCommit={followCommit}
+        />
+      </Suspense>
+    ),
+    reflog: (
+      <Suspense fallback={null}>
+        <reflogPanel.Content
+          reset={reset}
+          onOpenDetails={openDetails}
+          onShowInGraph={async (oid) => {
+            if (newUi) screens.keepTab(oid);
+            await graphRef.current?.navigateToOid(oid);
+          }}
+        />
+      </Suspense>
+    ),
+    compare: (
+      <Suspense fallback={null}>
+        <comparePanel.Content history={history} />
+      </Suspense>
+    ),
+    rebase: (
+      <Suspense fallback={null}>
+        <rebasePanel.Content history={history} onClose={closeRebasePlan} />
+      </Suspense>
+    ),
+  };
+  const graphProps = {
+    ref: graphRef,
+    merge,
+    rebase,
+    reset,
+    compare,
+    cherryPick,
+    rewrite,
+    onOpenDetails: openDetails,
+    onOpenCodeMatch: openCodeMatch,
+    onOpenChanges: () => dispatch({ type: "open", kind: "changes" }),
+    onActiveCommitChange: newUi ? screens.select : selectCommit,
+    remoteProviders: refs?.remoteProviders,
+    historyScope: {
+      identity: {
+        environmentId,
+        repositoryId: scope.logicalRepositoryId,
+      },
+      roots: resolved?.roots,
+      scope: resolved?.scope ?? automaticHistoryScope,
+      selections: resolved?.selections ?? [],
+      toggleRef: historyScope.toggleRef,
+      reset: historyScope.reset,
+    },
+    history,
+    repositoryName: name,
+  };
+  const layout = newUi ? (
+    <RemoteSync>
+      {(sync) => (
+        <ScreensLayout
+          screens={screens}
+          changedFiles={uncommitted?.files ?? 0}
+          topBar={
+            <TopBar
+              graphRef={graphRef}
+              history={history}
+              onOpenCodeMatch={openCodeMatch}
+              pullRequests={pullRequests}
+              repositoryName={name}
+              roots={resolved?.roots}
+              scope={scope}
+              screens={screens}
+              sync={sync}
+              terminals={terminals}
+            />
+          }
+          branches={branches}
+          graph={
+            <CommitGraph
+              {...graphProps}
+              titleActions={null}
+              toolbarActions={null}
+              toolbarInset={false}
+            />
+          }
+          panel={{ contents, lockedTab }}
+          terminals={terminals}
+        />
+      )}
+    </RemoteSync>
+  ) : (
     <>
-      <OperationRecoveryNotice key={worktreePath} repositoryName={name} />
-      <ResetConfirmation reset={reset} />
-      <DropConfirmation drop={rewrite} />
       <RemoteSync>
         {(syncActions) => (
           <WorkspacePanel.Group>
-            <WorkspacePanel.Sidebar>
-              <BranchesSidebar
-                history={history}
-                merge={merge}
-                pullRequests={pullRequests}
-                rebase={rebase}
-                reset={reset}
-                compare={compare}
-                onBranchRenamed={historyScope.renameBranch}
-                onShowReflog={showReflog}
-                onOpenStash={openStash}
-                onToggleHistoryRef={historyScope.toggleRef}
-                selectedHistoryRefKeys={resolved?.selectedRefKeys ?? noRefKeys}
-              />
-            </WorkspacePanel.Sidebar>
+            <WorkspacePanel.Sidebar>{branches}</WorkspacePanel.Sidebar>
             <WorkspacePanel.Main>
               {(visible) => (
                 <TerminalSplit terminals={terminals}>
@@ -168,19 +285,7 @@ function Workspace({
                     className="h-full rounded-none bg-repository"
                   >
                     <CommitGraph
-                      merge={merge}
-                      rebase={rebase}
-                      reset={reset}
-                      compare={compare}
-                      cherryPick={cherryPick}
-                      rewrite={rewrite}
-                      ref={graphRef}
-                      onOpenDetails={openDetails}
-                      onOpenCodeMatch={openCodeMatch}
-                      onOpenChanges={() =>
-                        dispatch({ type: "open", kind: "changes" })
-                      }
-                      onActiveCommitChange={selectCommit}
+                      {...graphProps}
                       titleActions={
                         <>
                           <WorktreeSwitcher />
@@ -190,20 +295,6 @@ function Workspace({
                       }
                       toolbarActions={syncActions}
                       toolbarInset={!panelState.open}
-                      remoteProviders={refs?.remoteProviders}
-                      historyScope={{
-                        identity: {
-                          environmentId,
-                          repositoryId: scope.logicalRepositoryId,
-                        },
-                        roots: resolved?.roots,
-                        scope: resolved?.scope ?? automaticHistoryScope,
-                        selections: resolved?.selections ?? [],
-                        toggleRef: historyScope.toggleRef,
-                        reset: historyScope.reset,
-                      }}
-                      history={history}
-                      repositoryName={name}
                     />
                   </main>
                 </TerminalSplit>
@@ -211,50 +302,9 @@ function Workspace({
             </WorkspacePanel.Main>
             <WorkspacePanel.Pane
               status={panelState.expanded && <OperationBadge />}
-              lockedTab={rebase.submittingPlan ? "rebase" : undefined}
+              lockedTab={lockedTab}
               uncommitted={uncommitted !== undefined}
-              contents={{
-                history: (
-                  <Suspense fallback={null}>
-                    <fileHistoryPanel.Content
-                      onOpenDetails={openDetails}
-                      onSelectCommit={(oid) => graphRef.current?.followOid(oid)}
-                    />
-                  </Suspense>
-                ),
-                blame: (
-                  <Suspense fallback={null}>
-                    <blamePanel.Content
-                      onOpenDetails={openDetails}
-                      onSelectCommit={(oid) => graphRef.current?.followOid(oid)}
-                    />
-                  </Suspense>
-                ),
-                reflog: (
-                  <Suspense fallback={null}>
-                    <reflogPanel.Content
-                      reset={reset}
-                      onOpenDetails={openDetails}
-                      onShowInGraph={async (oid) => {
-                        await graphRef.current?.navigateToOid(oid);
-                      }}
-                    />
-                  </Suspense>
-                ),
-                compare: (
-                  <Suspense fallback={null}>
-                    <comparePanel.Content history={history} />
-                  </Suspense>
-                ),
-                rebase: (
-                  <Suspense fallback={null}>
-                    <rebasePanel.Content
-                      history={history}
-                      onClose={closeRebasePlan}
-                    />
-                  </Suspense>
-                ),
-              }}
+              contents={contents}
             />
           </WorkspacePanel.Group>
         )}
@@ -262,6 +312,14 @@ function Workspace({
       <WorkspacePanel.Controls uncommitted={uncommitted !== undefined}>
         <TerminalToggle terminals={terminals} />
       </WorkspacePanel.Controls>
+    </>
+  );
+  return (
+    <>
+      <OperationRecoveryNotice key={worktreePath} repositoryName={name} />
+      <ResetConfirmation reset={reset} />
+      <DropConfirmation drop={rewrite} />
+      {layout}
     </>
   );
 }

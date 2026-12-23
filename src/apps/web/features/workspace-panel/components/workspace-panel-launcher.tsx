@@ -7,6 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "#web/components/ui/dropdown-menu.tsx";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { launchablePanels } from "#web/features/workspace-panel/workspace-panel-definitions.ts";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 
@@ -14,6 +15,10 @@ export function WorkspacePanelLauncher() {
   const { launcherOpen, setLauncherOpen, launcherRef, dispatch } =
     useWorkspacePanel();
   const openedTab = useRef(false);
+  const newUi = useNewUi();
+  const panels = launchablePanels.filter(
+    ({ kind }) => !newUi || kind !== "changes",
+  );
   return (
     <DropdownMenu open={launcherOpen} onOpenChange={setLauncherOpen}>
       <DropdownMenuTrigger
@@ -42,7 +47,7 @@ export function WorkspacePanelLauncher() {
           );
         }}
       >
-        {launchablePanels.map(({ kind, definition }) => (
+        {panels.map(({ kind, definition }) => (
           <DropdownMenuItem
             key={kind}
             onClick={() => {

@@ -1,3 +1,4 @@
+import { usesNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { workspacePanelDefinitions } from "#web/features/workspace-panel/workspace-panel-definitions.ts";
 import type {
   WorkspacePanelState,
@@ -8,6 +9,7 @@ import {
   isPanelTab,
   readWorkspaceWidths,
   reduceWorkspacePanel,
+  stayOnScreen,
   tabKind,
 } from "#web/features/workspace-panel/workspace-panel-state.ts";
 import { createStoredStore } from "#web/platform/store/stored-store.ts";
@@ -20,8 +22,15 @@ export function createWorkspacePanelStore(key: string): WorkspacePanelStore {
   return {
     getSnapshot: store.getSnapshot,
     subscribe: store.subscribe,
-    dispatch: (action) =>
-      store.set(reduceWorkspacePanel(store.getSnapshot(), action)),
+    dispatch: (action) => {
+      const previous = store.getSnapshot();
+      const next = reduceWorkspacePanel(previous, action);
+      store.set(
+        usesNewUi() && action.type === "close"
+          ? stayOnScreen(previous, next)
+          : next,
+      );
+    },
   };
 }
 

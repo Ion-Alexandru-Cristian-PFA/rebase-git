@@ -10,7 +10,7 @@ import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 const subjectSoftLimit = 50;
 const subjectHardLimit = 72;
 
-type CommitEditorView = Pick<
+export type CommitEditorView = Pick<
   WorkingChangesView,
   | "changes"
   | "draft"
@@ -22,13 +22,7 @@ type CommitEditorView = Pick<
   | "conflicts"
 >;
 
-export function CommitEditor({
-  view,
-  writable,
-}: {
-  readonly view: CommitEditorView;
-  readonly writable: boolean;
-}) {
+export function useCommitForm(view: CommitEditorView, writable: boolean) {
   const { busy, loading, amend, changes } = view;
   const [draft, editDraft] = useDraftText(view.draft);
   const recovery = useWorktreeOperation(usePanelFeature()?.scope);
@@ -52,61 +46,54 @@ export function CommitEditor({
     !blocked &&
     Boolean(draft.subject.trim()) &&
     (amend || count > 0);
-  const subjectLength = draft.subject.length;
-  const showSubjectCount = subjectLength > subjectSoftLimit;
-  const subjectCountId = useId();
-  const onFieldKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (
-      event.nativeEvent.isComposing ||
-      event.key !== "Enter" ||
-      !(event.ctrlKey || event.metaKey)
-    )
-      return;
-    event.preventDefault();
-    if (canCommit) void view.commit();
+  return {
+    draft,
+    editDraft,
+    count,
+    canCommit,
+    canAmend: amend
+      ? writable && !busy
+      : !disabled && changes?.head != null && !blocked,
+    label: busy
+      ? "Working…"
+      : amend
+        ? "Amend commit"
+        : `Commit ${all && count > 1 ? "all " : ""}${count} ${count === 1 ? "file" : "files"}`,
+    onFieldKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+      if (
+        event.nativeEvent.isComposing ||
+        event.key !== "Enter" ||
+        !(event.ctrlKey || event.metaKey)
+      )
+        return;
+      event.preventDefault();
+      if (canCommit) void view.commit();
+    },
   };
+}
+
+type CommitForm = ReturnType<typeof useCommitForm>;
+
+export function CommitEditor({
+  view,
+  writable,
+}: {
+  readonly view: CommitEditorView;
+  readonly writable: boolean;
+}) {
+  const { busy, loading } = view;
+  const form = useCommitForm(view, writable);
+  const { draft, editDraft } = form;
   return (
     <section
       className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto border-border border-t bg-background p-3"
       aria-label="Commit editor"
     >
-      <div className="relative">
-        <Input
-          aria-label="Commit subject"
-          aria-describedby={showSubjectCount ? subjectCountId : undefined}
-          placeholder="Commit message"
-          className={showSubjectCount ? "pr-13" : undefined}
-          value={draft.subject}
-          disabled={loading || busy}
-          maxLength={2000}
-          onKeyDown={onFieldKeyDown}
-          onChange={(event) =>
-            editDraft({ ...draft, subject: event.target.value })
-          }
-        />
-        <span
-          id={subjectCountId}
-          aria-live="polite"
-          aria-atomic="true"
-          className="sr-only"
-        >
-          {showSubjectCount
-            ? `Subject length ${subjectLength} of ${subjectHardLimit} characters`
-            : ""}
-        </span>
-        {showSubjectCount ? (
-          <span
-            aria-hidden="true"
-            className={`pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-meta tabular-nums ${
-              subjectLength > subjectHardLimit
-                ? "text-warning"
-                : "text-muted-foreground"
-            }`}
-          >
-            {subjectLength}/{subjectHardLimit}
-          </span>
-        ) : null}
-      </div>
+      <CommitSubject
+        form={form}
+        disabled={loading || busy}
+        placeholder="Commit message"
+      />
       <textarea
         aria-label="Commit description"
         placeholder="Description"
@@ -114,44 +101,107 @@ export function CommitEditor({
         value={draft.description}
         disabled={loading || busy}
         maxLength={28000}
-        onKeyDown={onFieldKeyDown}
+        onKeyDown={form.onFieldKeyDown}
         onChange={(event) =>
           editDraft({ ...draft, description: event.target.value })
         }
       />
-      <label className="flex items-center gap-2 py-1 text-control text-muted-foreground has-disabled:opacity-50">
-        <span className="relative grid size-4 shrink-0 place-items-center">
-          <input
-            type="checkbox"
-            className="peer size-4 appearance-none rounded-control border border-input bg-field outline-none checked:border-primary checked:bg-primary focus-visible:ring-2 focus-visible:ring-ring/30"
-            checked={amend}
-            disabled={
-              amend
-                ? !writable || busy
-                : disabled || changes?.head == null || blocked
-            }
-            onChange={(event) => view.toggleAmend(event.target.checked)}
-          />
-          <IconCheck
-            aria-hidden="true"
-            className="pointer-events-none absolute size-3 text-primary-foreground opacity-0 peer-checked:opacity-100"
-            stroke={3}
-          />
-        </span>
-        Amend last commit
-      </label>
+      <AmendCheckbox form={form} view={view} label="Amend last commit" />
       <Button
         className="w-full shrink-0 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
         aria-keyshortcuts="Control+Enter Meta+Enter"
-        disabled={!canCommit}
+        disabled={!form.canCommit}
         onClick={view.commit}
       >
-        {busy
-          ? "Working…"
-          : amend
-            ? "Amend commit"
-            : `Commit ${all && count > 1 ? "all " : ""}${count} ${count === 1 ? "file" : "files"}`}
+        {form.label}
       </Button>
     </section>
+  );
+}
+
+export function CommitSubject({
+  form,
+  disabled,
+  placeholder,
+  onFocus,
+}: {
+  readonly form: CommitForm;
+  readonly disabled: boolean;
+  readonly placeholder: string;
+  readonly onFocus?: () => void;
+}) {
+  const { draft, editDraft, onFieldKeyDown } = form;
+  const subjectLength = draft.subject.length;
+  const showSubjectCount = subjectLength > subjectSoftLimit;
+  const subjectCountId = useId();
+  return (
+    <div className="relative">
+      <Input
+        aria-label="Commit subject"
+        aria-describedby={showSubjectCount ? subjectCountId : undefined}
+        placeholder={placeholder}
+        className={showSubjectCount ? "pr-13" : undefined}
+        value={draft.subject}
+        disabled={disabled}
+        maxLength={2000}
+        onFocus={onFocus}
+        onKeyDown={onFieldKeyDown}
+        onChange={(event) =>
+          editDraft({ ...draft, subject: event.target.value })
+        }
+      />
+      <span
+        id={subjectCountId}
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      >
+        {showSubjectCount
+          ? `Subject length ${subjectLength} of ${subjectHardLimit} characters`
+          : ""}
+      </span>
+      {showSubjectCount ? (
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-meta tabular-nums ${
+            subjectLength > subjectHardLimit
+              ? "text-warning"
+              : "text-muted-foreground"
+          }`}
+        >
+          {subjectLength}/{subjectHardLimit}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+export function AmendCheckbox({
+  form,
+  view,
+  label,
+}: {
+  readonly form: CommitForm;
+  readonly view: Pick<CommitEditorView, "amend" | "toggleAmend">;
+  readonly label: string;
+}) {
+  return (
+    <label className="flex shrink-0 items-center gap-2 py-1 text-control text-muted-foreground has-disabled:opacity-50">
+      <span className="relative grid size-4 shrink-0 place-items-center">
+        <input
+          type="checkbox"
+          className="peer size-4 appearance-none rounded-control border border-input bg-field outline-none checked:border-primary checked:bg-primary focus-visible:ring-2 focus-visible:ring-ring/30"
+          checked={view.amend}
+          disabled={!form.canAmend}
+          onChange={(event) => view.toggleAmend(event.target.checked)}
+        />
+        <IconCheck
+          aria-hidden="true"
+          className="pointer-events-none absolute size-3 text-primary-foreground opacity-0 peer-checked:opacity-100"
+          stroke={3}
+        />
+      </span>
+      {label}
+    </label>
   );
 }

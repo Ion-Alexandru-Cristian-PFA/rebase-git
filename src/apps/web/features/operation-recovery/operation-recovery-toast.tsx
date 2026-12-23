@@ -6,6 +6,7 @@ import {
 import { useState } from "react";
 import type { OperationAction } from "#contracts/repository-operations/repository-operations.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { PersistentNotification } from "#web/features/notifications/persistent-notification.tsx";
 import { OperationControls } from "#web/features/operation-recovery/operation-controls.tsx";
 import { operationHeading } from "#web/features/operation-recovery/operation-messages.ts";
@@ -142,10 +143,12 @@ export function OperationRecoveryNotice({
   const scope = useRepositoryScope();
   const recovery = useOperationRecovery(scope, { polling: true });
   const panel = useWorkspacePanel();
+  const newUi = useNewUi();
   if (scope === undefined) return null;
   const headerVisible =
-    panel.state.open &&
-    (panel.state.active === "changes" || panel.state.active === "rebase");
+    newUi ||
+    (panel.state.open &&
+      (panel.state.active === "changes" || panel.state.active === "rebase"));
   if (headerVisible && showsOperationHeader(recovery.state)) return null;
   return (
     <PersistentNotification>

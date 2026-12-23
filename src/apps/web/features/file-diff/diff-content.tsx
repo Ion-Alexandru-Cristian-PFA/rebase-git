@@ -1,4 +1,5 @@
 import {
+  type DiffLineAnnotation,
   type FileDiff as FileDiffInstance,
   type SelectedLineRange,
   VirtualizedFileDiff,
@@ -6,7 +7,7 @@ import {
 } from "@pierre/diffs";
 import { FileDiff, useVirtualizer, Virtualizer } from "@pierre/diffs/react";
 import { IconFileDiff } from "@tabler/icons-react";
-import { type CSSProperties, useRef } from "react";
+import { type CSSProperties, type ReactNode, useRef } from "react";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
 import type { createChangeDiffModel } from "#web/features/file-diff/diff-model.ts";
 import type { DiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
@@ -25,6 +26,11 @@ export const diffVirtualizerConfig = {
 
 export type RevealRange = (range: SelectedLineRange) => boolean;
 
+export interface HunkAnnotations {
+  readonly anchors: DiffLineAnnotation<number>[];
+  readonly render: (hunk: number) => ReactNode;
+}
+
 type Metadata = ReturnType<typeof createChangeDiffModel>["metadata"];
 
 interface DiffContentProps {
@@ -39,6 +45,7 @@ interface DiffContentProps {
     readonly onChange: (range: SelectedLineRange | null) => void;
   };
   readonly onRender?: (reveal: RevealRange) => void;
+  readonly hunkAnnotations?: HunkAnnotations | undefined;
 }
 
 export function DiffContent(props: DiffContentProps) {
@@ -113,6 +120,7 @@ function DiffFile({
   selection,
   focus,
   onRender,
+  hunkAnnotations,
 }: DiffContentProps & { readonly metadata: NonNullable<Metadata> }) {
   const theme = useTheme();
   const virtualizer = useVirtualizer();
@@ -120,7 +128,7 @@ function DiffFile({
   const focused =
     focus === undefined ? null : { ...focus, side: "additions" as const };
   return (
-    <FileDiff
+    <FileDiff<number>
       className="min-h-px"
       style={
         {
@@ -130,6 +138,13 @@ function DiffFile({
         } as CSSProperties
       }
       fileDiff={metadata}
+      {...(hunkAnnotations === undefined
+        ? {}
+        : {
+            lineAnnotations: hunkAnnotations.anchors,
+            renderAnnotation: ({ metadata }) =>
+              hunkAnnotations.render(metadata),
+          })}
       selectedLines={selection?.range ?? focused}
       options={{
         theme: diffThemes,
@@ -170,7 +185,7 @@ function DiffFile({
 
 function revealRange(
   container: HTMLElement,
-  instance: FileDiffInstance<undefined>,
+  instance: FileDiffInstance<number>,
   virtualizer: VirtualizerInstance | undefined,
   range: SelectedLineRange,
 ) {

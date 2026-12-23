@@ -58,6 +58,7 @@ function useFetch() {
     status: status.data,
     ready: status.data !== undefined && scope?.connected === true,
     fetching: status.data?.fetching === true || command.running,
+    running: command.running,
     failed:
       command.failure !== undefined ||
       (status.data?.failure !== undefined && !command.running),
@@ -168,7 +169,9 @@ export function usePull() {
     pull,
     pulling,
     ready: fetch.ready,
+    fetch: (branch = "HEAD") => void fetch.execute(branch),
     fetching: fetch.fetching,
+    fetchRunning: fetch.running,
     fetchFailed: fetch.failed,
     skippedWorktrees: fetch.status?.skippedWorktrees,
   };

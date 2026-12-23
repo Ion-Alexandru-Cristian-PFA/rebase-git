@@ -96,15 +96,7 @@ export function useStashMenu() {
       if (selection !== undefined) void commands.store(selection, into);
     };
     return submenu({ id: "stash", label: "Stash", group: "operation" }, [
-      {
-        id: "stash.new",
-        label: "New stash",
-        enabled,
-        run: () => {
-          if (selection !== undefined && !stashDrafts.emit(selection))
-            store(undefined);
-        },
-      },
+      newStashAction(selection, commands),
       ...stashesForMenu(stashes, branch).map(
         (stash): Action => ({
           id: `stash.${stash.oid}`,
@@ -115,6 +107,21 @@ export function useStashMenu() {
         }),
       ),
     ]);
+  };
+}
+
+export function newStashAction(
+  selection: StashSelection | undefined,
+  commands: Pick<StashCommands, "store" | "writable">,
+): Action {
+  return {
+    id: "stash.new",
+    label: "New stash",
+    enabled: selection !== undefined && commands.writable,
+    run: () => {
+      if (selection !== undefined && !stashDrafts.emit(selection))
+        void commands.store(selection, undefined);
+    },
   };
 }
 

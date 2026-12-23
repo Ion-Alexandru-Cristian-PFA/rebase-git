@@ -27,6 +27,7 @@ import {
 } from "#web/features/file-diff/file-row-name.tsx";
 import type { ChangeTreeRow } from "#web/features/file-diff/file-tree.ts";
 import type { DiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { cn } from "#web/lib/utils.ts";
 
 export function CommitFiles({
@@ -52,6 +53,7 @@ export function CommitFiles({
   readonly onMenuClose?: (() => void) | undefined;
   readonly children: (treeToggle: ReactNode) => ReactNode;
 }) {
+  const newUi = useNewUi();
   const [filter, setFilter] = useState("");
   const [marked, setMarked] = useState<{
     readonly files: readonly CommitFile[];
@@ -166,7 +168,7 @@ export function CommitFiles({
     <div
       className={cn(
         "flex h-full min-h-0 flex-col border-border bg-sidebar pb-1",
-        !narrow && "border-l",
+        !narrow && !newUi && "border-l",
       )}
       ref={list}
     >
@@ -231,6 +233,12 @@ export function CommitFiles({
     </div>
   );
   const diff = children(treeShown ? null : treeToggle);
+  const diffPanel = (
+    <ResizablePanel id="commit-diff" defaultSize="70%" minSize="12rem">
+      {diff}
+    </ResizablePanel>
+  );
+  const treeHandle = <ResizableHandle aria-label="Resize changed-file tree" />;
 
   return (
     <div ref={frame} className="flex min-h-0 flex-1 flex-col">
@@ -251,23 +259,23 @@ export function CommitFiles({
           orientation="horizontal"
           className="min-h-0 flex-1"
         >
-          <ResizablePanel id="commit-diff" defaultSize="70%" minSize="12rem">
-            {diff}
-          </ResizablePanel>
+          {newUi ? null : diffPanel}
           {treeShown ? (
             <>
-              <ResizableHandle aria-label="Resize changed-file tree" />
+              {newUi ? null : treeHandle}
               <ResizablePanel
                 id="commit-files"
-                defaultSize="21rem"
+                defaultSize={newUi ? "18rem" : "21rem"}
                 groupResizeBehavior="preserve-pixel-size"
                 minSize="12.5rem"
                 maxSize="26rem"
               >
                 {fileList}
               </ResizablePanel>
+              {newUi ? treeHandle : null}
             </>
           ) : null}
+          {newUi ? diffPanel : null}
         </ResizablePanelGroup>
       )}
     </div>

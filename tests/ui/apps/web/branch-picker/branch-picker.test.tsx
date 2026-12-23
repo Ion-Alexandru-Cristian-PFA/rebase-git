@@ -1,0 +1,100 @@
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+import {
+  type CreateRepositoryBranch,
+  RepositoryBranchesApi,
+} from "#contracts/repository-refs/repository-branches.contract.ts";
+import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
+import {
+  fakeRequests,
+  idleOperation,
+  respond,
+} from "#tests-support/fake-requests.ts";
+import {
+  branchScenarioRefs,
+  commitId,
+  mainPath,
+  repositoryScope,
+  topicPath,
+} from "#tests-support/fixtures.ts";
+import { render } from "#tests-support/render.tsx";
+import { BranchPicker } from "#web/features/branch-picker/branch-picker.tsx";
+import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
+
+describe("branch picker", () => {
+  it("creates a branch from the typed name and checks it out", async () => {
+    const f = await fixture();
+
+    await f.search.fill("fix login page");
+    await userEvent.keyboard("{Enter}");
+
+    await expect
+      .poll(() => f.created)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "fix-login-page",
+          startPoint: commitId,
+        }),
+      );
+    await expect
+      .poll(() => f.checkedOut)
+      .toHaveBeenCalledWith("fix-login-page");
+  });
+
+  it("explains a name Git would refuse and creates nothing", async () => {
+    const f = await fixture();
+
+    await f.search.fill("fix..login");
+
+    await expect.element(page.getByRole("status")).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(f.search).toBeVisible();
+    expect(f.created).not.toHaveBeenCalled();
+  });
+
+  it("opens the worktree of a branch that is checked out there", async () => {
+    const f = await fixture();
+
+    await f.search.fill("topic");
+    await userEvent.keyboard("{Enter}");
+
+    await expect.poll(() => f.switched).toHaveBeenCalledWith(topicPath);
+    await expect.element(f.search).not.toBeInTheDocument();
+  });
+});
+
+async function fixture() {
+  const created = vi.fn<(command: CreateRepositoryBranch) => void>();
+  const checkedOut = vi.fn<(branch: string) => void>();
+  const switched = vi.fn<(path: string) => void>();
+  const requests = fakeRequests(
+    idleOperation,
+    respond(RepositoryRefsApi.read, async () => branchScenarioRefs()),
+    respond(RepositoryBranchesApi.create, async (command) => {
+      created(command);
+      return { name: command.name, target: commitId };
+    }),
+    respond(RepositoryRefsApi.checkout, ({ target }) => {
+      checkedOut(target.name);
+      return {
+        head: { branch: target.name, commit: commitId },
+        stash: "none" as const,
+        worktreePath: mainPath,
+      };
+    }),
+  );
+  await render(
+    <RepositoryScopeProvider
+      scope={repositoryScope({ switchWorktree: switched })}
+    >
+      <BranchPicker minWidth="16rem" repositoryName="rebase-test" />
+    </RepositoryScopeProvider>,
+    { environment: { requests } },
+  );
+  await page.getByRole("button", { name: "Branch main" }).click();
+  const search = page.getByRole("combobox", {
+    name: "Find or create a branch",
+  });
+  await expect.element(search).toHaveFocus();
+  return { created, checkedOut, switched, search };
+}

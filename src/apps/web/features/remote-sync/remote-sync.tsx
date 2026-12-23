@@ -13,12 +13,8 @@ import {
   DropdownMenuTrigger,
 } from "#web/components/ui/dropdown-menu.tsx";
 import { ToolbarButton } from "#web/components/ui/toolbar-button.tsx";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { useStatusToast } from "#web/features/notifications/notifications.tsx";
-import { useWorktreeOperation } from "#web/features/operation-recovery/use-operation.ts";
-import {
-  useActiveHead,
-  useScopedRepositoryRefs,
-} from "#web/features/refs/repository-refs.ts";
 import {
   type Push,
   PushButton,
@@ -28,10 +24,12 @@ import {
 import {
   destinationName,
   type PushUpstream,
-  resolvePushTarget,
 } from "#web/features/remote-sync/push-target.ts";
+import {
+  SyncButton,
+  useBranchSync,
+} from "#web/features/remote-sync/sync-button.tsx";
 import { type Pull, usePull } from "#web/features/remote-sync/use-pull.ts";
-import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 export function RemoteSync({
   children,
@@ -40,6 +38,7 @@ export function RemoteSync({
 }) {
   const pull = usePull();
   const push = usePush((branch) => void pull.pull(branch));
+  const Sync = useNewUi() ? SyncButton : SyncActions;
   const toast = useStatusToast();
   const skipped = pull.skippedWorktrees?.join("\n");
   const reportSkipped = useEffectEvent((paths: string) =>
@@ -55,7 +54,7 @@ export function RemoteSync({
   return (
     <>
       <PushNotice push={push} />
-      {children(<SyncActions pull={pull} push={push} />)}
+      {children(<Sync pull={pull} push={push} />)}
     </>
   );
 }
@@ -70,30 +69,20 @@ function SyncActions({
   readonly pull: Pull;
   readonly push: Push;
 }) {
-  const scope = useRepositoryScope();
-  const { refs } = useScopedRepositoryRefs();
-  const recovery = useWorktreeOperation(scope);
-  const recoveryBusy =
-    recovery !== null &&
-    (recovery.busy ||
-      recovery.checking ||
-      (recovery.operation !== null && recovery.operation.kind !== "idle"));
-  const activeBranch = useActiveHead()?.branch;
-  const incoming =
-    refs?.branches.find(({ name }) => name === activeBranch)?.upstream
-      ?.behind ?? 0;
-  const pushTarget = resolvePushTarget(refs, activeBranch);
+  const {
+    scope,
+    activeBranch,
+    incoming,
+    pushTarget,
+    recoveryBusy,
+    diverged,
+    ready,
+    pullBranch,
+  } = useBranchSync(pull, push);
   const upstream = pushTarget?.upstream;
-  const diverged =
-    upstream && !upstream.gone && upstream.ahead > 0 && upstream.behind > 0;
-  const ready = pull.canRun && pull.ready && !recoveryBusy && !pull.pulling;
-  const pullBranch = () => {
-    if (push.review !== null && !push.running) push.cancel();
-    if (activeBranch !== undefined) void pull.pull(activeBranch);
-  };
   return (
     <>
-      {pushTarget && diverged ? (
+      {pushTarget && upstream && diverged ? (
         <DivergedMenu
           ref={push.reviewTrigger}
           upstream={upstream}

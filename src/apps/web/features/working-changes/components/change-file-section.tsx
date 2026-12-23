@@ -27,7 +27,12 @@ import {
   UnlockConfirmation,
   useLargeFiles,
 } from "#web/features/large-files/large-files.tsx";
-import { useStashMenu } from "#web/features/stashes/stashes.ts";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
+import {
+  newStashAction,
+  useStashCommands,
+  useStashMenu,
+} from "#web/features/stashes/stashes.ts";
 import { useChangeRowSelection } from "#web/features/working-changes/hooks/use-change-row-selection.ts";
 import type {
   ChangeAction,
@@ -107,7 +112,9 @@ export function ChangeFileSection({
   const action = section === "unstaged" ? "stage" : "unstage";
   const actionLabel = section === "unstaged" ? "Stage" : "Unstage";
   const ActionIcon = section === "unstaged" ? IconPlus : IconMinus;
+  const newUi = useNewUi();
   const stashMenu = useStashMenu();
+  const stashCommands = useStashCommands();
   const fileHistory = useFileHistoryAction();
   const blame = useBlameAction();
   const statusOf = (path: string) => byPath.get(path)?.status;
@@ -165,6 +172,26 @@ export function ChangeFileSection({
       },
     ];
   };
+  const allAction: Action = {
+    id: `${action}-all`,
+    label: `${actionLabel} all`,
+    enabled:
+      !disabled &&
+      files.length > 0 &&
+      (action === "unstage" ||
+        !largeFiles.blocked(files.map((file) => file.path))),
+    run: () => act(action, section, { _tag: "All" }),
+  };
+  const stashAll = newStashAction(
+    changes === undefined || disabled || files.length === 0
+      ? undefined
+      : {
+          revision: changes.revision,
+          section,
+          paths: files.map((file) => file.path),
+        },
+    stashCommands,
+  );
   return (
     <FileListSection
       name={`${label} files`}
@@ -186,18 +213,32 @@ export function ChangeFileSection({
       }}
       chosen={rowSelection.chosen}
       folder={rowSelection.folder}
-      headerMenu={[
-        {
-          id: `${action}-all`,
-          label: `${actionLabel} all`,
-          enabled:
-            !disabled &&
-            files.length > 0 &&
-            (action === "unstage" ||
-              !largeFiles.blocked(files.map((file) => file.path))),
-          run: () => act(action, section, { _tag: "All" }),
-        },
-      ]}
+      headerMenu={[allAction]}
+      headerActions={
+        newUi && files.length > 0 ? (
+          <>
+            {section === "unstaged" ? (
+              <Button
+                aria-label="Stash unstaged files"
+                size="xs"
+                variant="ghost"
+                disabled={!stashAll.enabled}
+                onClick={stashAll.run}
+              >
+                Stash
+              </Button>
+            ) : null}
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={!allAction.enabled}
+              onClick={allAction.run}
+            >
+              {allAction.label}
+            </Button>
+          </>
+        ) : null
+      }
       notice={
         section === "staged" && changes?.renamesLimited ? (
           <p
