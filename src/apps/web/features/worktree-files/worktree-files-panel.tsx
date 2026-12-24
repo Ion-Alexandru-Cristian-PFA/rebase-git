@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
+import type { RepositoryChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   maximumFileBytes,
   type WorktreeFile,
@@ -16,22 +17,22 @@ import {
 } from "#contracts/worktree-files/worktree-files.contract.ts";
 import { QueryStatus } from "#web/components/ui/query-status.tsx";
 import {
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-} from "#web/components/ui/resizable.tsx";
-import {
   diffSurfaceCSS,
   diffThemes,
 } from "#web/features/file-diff/diff-content.tsx";
 import { DiffWorkerPool } from "#web/features/file-diff/diff-worker-pool.tsx";
+import { ListSplit } from "#web/features/file-diff/list-split.tsx";
 import { useTheme } from "#web/features/theme/theme.ts";
 import { useWorkingChanges } from "#web/features/working-changes/hooks/use-working-changes.ts";
 import {
   IgnoreRuleLine,
   useIgnoreRule,
 } from "#web/features/working-changes/ignore-paths.tsx";
-import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
+import { committedFile } from "#web/features/working-changes/show-change.ts";
+import {
+  usePanelFeature,
+  useShownFile,
+} from "#web/features/workspace-panel/api.ts";
 import {
   SearchBar,
   type SearchKind,
@@ -97,33 +98,12 @@ function WorktreeFiles({
   const searchingText = kind === "text" && query.trim() !== "";
   const failedSearch = kind === "text" ? text : names;
   return (
-    <section aria-label="Files" className="flex h-full min-h-0 flex-col">
-      <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-        <ResizablePanel id="files-view" defaultSize="70%" minSize="12rem">
-          {open === null ? (
-            <div className="flex h-full items-center justify-center text-muted-foreground">
-              <IconFiles aria-hidden="true" className="size-8 opacity-50" />
-            </div>
-          ) : (
-            <FileView
-              key={open.path}
-              scope={scope}
-              file={open}
-              active={active}
-              revision={changes?.revision}
-              onOpen={(path, line) => setOpen({ path, line })}
-            />
-          )}
-        </ResizablePanel>
-        <ResizableHandle aria-label="Resize file tree" />
-        <ResizablePanel
-          id="files-tree"
-          defaultSize="21rem"
-          groupResizeBehavior="preserve-pixel-size"
-          minSize="12.5rem"
-          maxSize="26rem"
-        >
-          <div className="flex h-full min-h-0 flex-col border-border border-l bg-sidebar pb-1">
+    <section aria-label="Working tree" className="flex h-full min-h-0 flex-col">
+      <ListSplit
+        id="worktree-files"
+        handle="Resize file tree"
+        list={
+          <div className="flex h-full min-h-0 flex-col bg-sidebar pb-1">
             <SearchBar
               value={query}
               kind={kind}
@@ -169,8 +149,23 @@ function WorktreeFiles({
               )
             ) : null}
           </div>
-        </ResizablePanel>
-      </ResizablePanelGroup>
+        }
+      >
+        {open === null ? (
+          <div className="flex h-full items-center justify-center text-muted-foreground">
+            <IconFiles aria-hidden="true" className="size-8 opacity-50" />
+          </div>
+        ) : (
+          <FileView
+            key={open.path}
+            scope={scope}
+            file={open}
+            active={active}
+            changes={changes}
+            onOpen={(path, line) => setOpen({ path, line })}
+          />
+        )}
+      </ListSplit>
     </section>
   );
 }
@@ -179,13 +174,13 @@ function FileView({
   scope,
   file,
   active,
-  revision,
+  changes,
   onOpen,
 }: {
   readonly scope: WorktreeScope;
   readonly file: OpenFile;
   readonly active: boolean;
-  readonly revision: string | undefined;
+  readonly changes: RepositoryChanges | undefined;
   readonly onOpen: (path: string, line: number) => void;
 }) {
   const read = useEnvironmentQuery(
@@ -195,7 +190,10 @@ function FileView({
   );
   const ignoreRule = useIgnoreRule(
     active ? { ...scope, path: file.path, includeTracked: false } : skipToken,
-    revision,
+    changes?.revision,
+  );
+  useShownFile(
+    ignoreRule === null ? committedFile(changes, file.path) : undefined,
   );
   const name = file.path.slice(file.path.lastIndexOf("/") + 1);
   return (

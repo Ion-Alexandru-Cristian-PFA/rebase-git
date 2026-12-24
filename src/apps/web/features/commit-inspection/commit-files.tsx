@@ -12,11 +12,6 @@ import type { CommitFile } from "#contracts/commit-inspection/commit-inspection.
 import type { Action } from "#web/components/ui/action-menu.tsx";
 import { IconToggles } from "#web/components/ui/icon-switch.tsx";
 import {
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-} from "#web/components/ui/resizable.tsx";
-import {
   FileListSection,
   RowLead,
 } from "#web/features/file-diff/file-list-section.tsx";
@@ -30,7 +25,7 @@ import {
 } from "#web/features/file-diff/file-row-name.tsx";
 import type { ChangeTreeRow } from "#web/features/file-diff/file-tree.ts";
 import type { DiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
-import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
+import { ListSplit } from "#web/features/file-diff/list-split.tsx";
 import { cn } from "#web/lib/utils.ts";
 
 export function CommitFiles({
@@ -56,7 +51,6 @@ export function CommitFiles({
   readonly onMenuClose?: (() => void) | undefined;
   readonly children: (treeToggle: ReactNode) => ReactNode;
 }) {
-  const newUi = useNewUi();
   const [filter, setFilter] = useState("");
   const [marked, setMarked] = useState<{
     readonly files: readonly CommitFile[];
@@ -190,10 +184,7 @@ export function CommitFiles({
   const fileList = (
     <section
       aria-label="Files"
-      className={cn(
-        "flex h-full min-h-0 flex-col border-border bg-sidebar pb-1",
-        !narrow && !newUi && "border-l",
-      )}
+      className="flex h-full min-h-0 flex-col bg-sidebar pb-1"
       ref={list}
       onKeyDown={clearFilterOnEscape(filter, setFilter)}
     >
@@ -259,12 +250,6 @@ export function CommitFiles({
     </section>
   );
   const diff = children(treeShown ? null : treeToggle);
-  const diffPanel = (
-    <ResizablePanel id="commit-diff" defaultSize="70%" minSize="12rem">
-      {diff}
-    </ResizablePanel>
-  );
-  const treeHandle = <ResizableHandle aria-label="Resize changed-file tree" />;
 
   return (
     <div ref={frame} className="flex min-h-0 flex-1 flex-col">
@@ -281,28 +266,13 @@ export function CommitFiles({
           {treeShown ? fileList : null}
         </>
       ) : (
-        <ResizablePanelGroup
-          orientation="horizontal"
-          className="min-h-0 flex-1"
+        <ListSplit
+          id="commit-files"
+          handle="Resize changed-file tree"
+          list={treeShown ? fileList : null}
         >
-          {newUi ? null : diffPanel}
-          {treeShown ? (
-            <>
-              {newUi ? null : treeHandle}
-              <ResizablePanel
-                id="commit-files"
-                defaultSize={newUi ? "18rem" : "21rem"}
-                groupResizeBehavior="preserve-pixel-size"
-                minSize="12.5rem"
-                maxSize="26rem"
-              >
-                {fileList}
-              </ResizablePanel>
-              {newUi ? treeHandle : null}
-            </>
-          ) : null}
-          {newUi ? diffPanel : null}
-        </ResizablePanelGroup>
+          {diff}
+        </ListSplit>
       )}
     </div>
   );
