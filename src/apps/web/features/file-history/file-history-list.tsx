@@ -14,6 +14,8 @@ import type { FileHistoryEntry } from "#contracts/file-history/file-history.cont
 import {
   type Action,
   ActionMenuItems,
+  keyAction,
+  runAction,
 } from "#web/components/ui/action-menu.tsx";
 import {
   ContextMenu,
@@ -34,6 +36,7 @@ export function HistoryList({
   complete,
   loading,
   onSelect,
+  onOpenDetails,
   onLoadMore,
   actionsFor,
   onMenuClose,
@@ -43,6 +46,7 @@ export function HistoryList({
   readonly complete: boolean;
   readonly loading: boolean;
   readonly onSelect: (entry: FileHistoryEntry) => void;
+  readonly onOpenDetails: ((oid: string) => void) | undefined;
   readonly onLoadMore: () => void;
   readonly actionsFor: (entry: FileHistoryEntry) => readonly Action[];
   readonly onMenuClose: () => void;
@@ -92,23 +96,23 @@ export function HistoryList({
     if (isContextMenuKey(event))
       openContextMenuAt(document.getElementById(rowId(active.oid)));
     else if (target !== undefined) moveTo(target);
-    else return;
+    else if (!runAction(keyAction(actionsFor(active), event))) return;
     event.preventDefault();
   };
-  const selectRow = (event: MouseEvent<HTMLElement>) => {
-    event.currentTarget.focus({ preventScroll: true });
+  const rowAt = (event: MouseEvent<HTMLElement>) => {
     const oid = (event.target as Element)
       .closest("[data-oid]")
       ?.getAttribute("data-oid");
-    const row = entries.find((candidate) => candidate.oid === oid);
-    if (row === undefined) {
-      if (event.type === "contextmenu") event.stopPropagation();
-      return;
-    }
-    if (row !== active) onSelect(row);
+    return entries.find((candidate) => candidate.oid === oid);
+  };
+  const selectRow = (event: MouseEvent<HTMLElement>) => {
+    event.currentTarget.focus({ preventScroll: true });
+    const row = rowAt(event);
+    if (row !== undefined) onSelect(row);
+    else if (event.type === "contextmenu") event.stopPropagation();
   };
   return (
-    <div className="flex h-full min-h-0 flex-col border-border border-l bg-sidebar pb-1">
+    <div className="flex h-full min-h-0 flex-col bg-sidebar pb-1">
       <div className="mx-1 mt-1 flex h-8 shrink-0 items-center gap-2 px-1.5 text-body text-sidebar-foreground">
         <IconGitCommit aria-hidden="true" className="size-3.5 shrink-0" />
         <span className="min-w-0 truncate">
@@ -134,6 +138,10 @@ export function HistoryList({
               className="min-h-0 flex-1 overflow-y-auto px-1 outline-none focus-visible:ring-1 focus-visible:ring-sidebar-ring focus-visible:ring-inset"
               onClick={selectRow}
               onContextMenuCapture={selectRow}
+              onDoubleClick={(event) => {
+                const row = rowAt(event);
+                if (row !== undefined) onOpenDetails?.(row.oid);
+              }}
               onKeyDown={onKeyDown}
               role="listbox"
               tabIndex={0}
@@ -199,8 +207,9 @@ function HistoryRow({
     >
       <span className="truncate leading-tight">{entry.subject}</span>
       <span className="flex min-w-0 items-center gap-1.5 text-meta leading-tight text-muted-foreground">
-        <span className="shrink-0">{entry.oid.slice(0, 8)}</span>
+        <span className="min-w-0 truncate">{entry.author}</span>
         <span className="shrink-0">{dateLabel(entry.authoredAt)}</span>
+        <span className="shrink-0">{entry.oid.slice(0, 8)}</span>
         <StatusHint entry={entry} />
         {entry.status === "D" ? null : (
           <LineCounts className="ml-auto shrink-0" lines={entry.lines} />

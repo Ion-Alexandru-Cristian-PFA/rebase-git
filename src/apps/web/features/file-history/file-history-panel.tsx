@@ -11,11 +11,6 @@ import {
 } from "#contracts/file-history/file-history.contract.ts";
 import type { Action } from "#web/components/ui/action-menu.tsx";
 import { QueryStatus } from "#web/components/ui/query-status.tsx";
-import {
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-} from "#web/components/ui/resizable.tsx";
 import { copyCommitMenu } from "#web/features/clipboard/copy-commit-menu.ts";
 import { CommitRefPill } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
 import {
@@ -26,11 +21,16 @@ import { useBlameAction } from "#web/features/file-blame/file-blame.ts";
 import { DiffWorkerPool } from "#web/features/file-diff/diff-worker-pool.tsx";
 import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
 import { useDiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
+import { ListSplit } from "#web/features/file-diff/list-split.tsx";
 import { isFileHistoryInput } from "#web/features/file-history/file-history.ts";
 import { HistoryList } from "#web/features/file-history/file-history-list.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
-import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
+import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
+import {
+  usePanelFeature,
+  useShownFile,
+} from "#web/features/workspace-panel/api.ts";
 import {
   useEnvironmentQueries,
   useEnvironmentQuery,
@@ -175,6 +175,13 @@ function FileHistory({
         },
     scope.connected && scope.writable,
   );
+  useShownFile(
+    entry && {
+      path: entry.path,
+      revision: entry.oid,
+      deleted: entry.status === "D",
+    },
+  );
   const errorToast = useErrorToast();
   const blame = useBlameAction();
   const select = (next: FileHistoryEntry) => {
@@ -189,6 +196,7 @@ function FileHistory({
     {
       id: "openDetails",
       label: "Open details",
+      keys: shortcutKeys("openDetails"),
       enabled: onOpenDetails !== undefined,
       run: () => onOpenDetails?.(row.oid),
     },
@@ -197,32 +205,21 @@ function FileHistory({
     copyCommitMenu(row, errorToast),
   ];
   const latest = entries[0];
-  const name = path.slice(path.lastIndexOf("/") + 1);
   return (
     <section aria-label="File history" className="flex h-full min-h-0 flex-col">
-      <header className="shrink-0 border-border border-b px-4 pt-3 pb-3">
+      <header className="flex h-9 shrink-0 items-center gap-2 border-border border-b px-3">
         <h2
-          className={`truncate font-semibold text-heading ${latest?.status === "D" ? "text-destructive line-through" : ""}`}
+          className={`min-w-0 flex-1 truncate text-left text-meta [direction:rtl] ${latest?.status === "D" ? "text-destructive line-through" : "text-muted-foreground"}`}
         >
-          {name}
+          <bdi>{path}</bdi>
         </h2>
-        <p className="truncate text-body text-muted-foreground">
-          {path.slice(0, path.length - name.length)}
-        </p>
-        {source === undefined || history?.data === undefined ? null : (
-          <div className="mt-2 flex items-center gap-2 text-body text-muted-foreground">
-            <span>
-              {entries.length === 0
-                ? "No commits on"
-                : `${entries.length.toLocaleString()}${complete ? "" : "+"} ${entries.length === 1 ? "commit" : "commits"} in`}
-            </span>
-            <CommitRefPill
-              label={{
-                name: source,
-                type: branch === undefined ? "commit" : "branch",
-              }}
-            />
-          </div>
+        {source === undefined ? null : (
+          <CommitRefPill
+            label={{
+              name: source,
+              type: branch === undefined ? "commit" : "branch",
+            }}
+          />
         )}
       </header>
       {history === undefined ||
@@ -233,49 +230,43 @@ function FileHistory({
           loading="Loading history…"
           onRetry={() => void history?.refetch()}
         />
-      ) : entry === undefined ? null : (
-        <ResizablePanelGroup
-          orientation="horizontal"
-          className="min-h-0 flex-1"
-        >
-          <ResizablePanel id="history-diff" defaultSize="70%" minSize="12rem">
-            <Suspense
-              fallback={
-                <p className="p-4 text-body text-muted-foreground">
-                  Loading diff viewer…
-                </p>
-              }
-            >
-              <CommitDiff
-                key={entry.oid}
-                file={commitFile(entry)}
-                diff={diff}
-                preview={false}
-                preferences={preferences}
-                choosePreferences={choosePreferences}
-              />
-            </Suspense>
-          </ResizablePanel>
-          <ResizableHandle aria-label="Resize commit list" />
-          <ResizablePanel
-            id="history-commits"
-            defaultSize="21rem"
-            groupResizeBehavior="preserve-pixel-size"
-            minSize="12.5rem"
-            maxSize="26rem"
-          >
+      ) : entry === undefined ? (
+        <p className="p-4 text-body text-muted-foreground">No commits.</p>
+      ) : (
+        <ListSplit
+          id="file-history"
+          handle="Resize commit list"
+          list={
             <HistoryList
               entries={entries}
               active={entry}
               complete={complete}
               loading={loading}
               onSelect={select}
+              onOpenDetails={onOpenDetails}
               onLoadMore={loadMore}
               actionsFor={actionsFor}
               onMenuClose={restore.endPreview}
             />
-          </ResizablePanel>
-        </ResizablePanelGroup>
+          }
+        >
+          <Suspense
+            fallback={
+              <p className="p-4 text-body text-muted-foreground">
+                Loading diff viewer…
+              </p>
+            }
+          >
+            <CommitDiff
+              key={entry.oid}
+              file={commitFile(entry)}
+              diff={diff}
+              preview={false}
+              preferences={preferences}
+              choosePreferences={choosePreferences}
+            />
+          </Suspense>
+        </ListSplit>
       )}
       <RestoreConfirmation restore={restore} />
     </section>
