@@ -207,6 +207,25 @@ export function useRefActivation({
         onlyHere: true,
       },
     );
+  const offerPull = (name: string, upstream: string, behind: number) =>
+    statusToast.warning(
+      "pull",
+      `${name} is ${behind === 1 ? "1 commit" : `${behind.toLocaleString()} commits`} behind ${upstream}`,
+      undefined,
+      refs?.branches.find((branch) => branch.name === name)?.upstream ===
+        undefined
+        ? undefined
+        : {
+            label: "Pull",
+            run: () =>
+              void refIntents.emit({
+                _tag: "RunRefAction",
+                target: { _tag: "LocalBranch", name },
+                id: "pull",
+              }),
+            onlyHere: true,
+          },
+    );
   const offline = (target: RevisionTarget) =>
     !checkout.canRun &&
     scope !== undefined &&
@@ -228,10 +247,10 @@ export function useRefActivation({
       const { worktreePath } = scope;
       const name = revisionName(target);
       checkingOutIn.current = worktreePath;
-      void run({ target: activation.target })
+      void run({ target })
         .then((result) => {
           if (result._tag === "Ok") {
-            const { head, left, stash } = result.value;
+            const { behind, head, left, stash } = result.value;
             const detached = head.branch === undefined;
             if (typeof stash === "object")
               statusToast.warning(
@@ -244,6 +263,12 @@ export function useRefActivation({
               statusToast.success("checkout", `HEAD detached at ${name}`);
             else statusToast.close("checkout");
             if (left !== undefined) offerBranch(left);
+            else if (
+              behind !== undefined &&
+              target._tag === "RemoteBranch" &&
+              typeof stash !== "object"
+            )
+              offerPull(target.name, refTargetName(target), behind);
             return;
           }
           const failure = rejection(result);

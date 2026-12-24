@@ -151,6 +151,7 @@ export const RepositoryCheckedOut = z.object({
   left: z
     .object({ oid: ObjectId, commits: z.int().positive() })
     .exactOptional(),
+  behind: z.int().positive().exactOptional(),
   worktreePath: RepositoryPath,
 });
 export type RepositoryCheckedOut = z.infer<typeof RepositoryCheckedOut>;

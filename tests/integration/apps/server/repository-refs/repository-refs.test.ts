@@ -740,6 +740,36 @@ describe("repository refs", () => {
     );
   });
 
+  it("says how far the local branch it opens for a remote one is behind and leaves it where it was", async () => {
+    const fixture = await createFixture();
+    const { repositoryPath } = fixture;
+    const before = await git(repositoryPath, "rev-parse", "main");
+    await git(repositoryPath, "branch", "--force", "late", "main");
+    await git(
+      repositoryPath,
+      "update-ref",
+      "refs/remotes/origin/late",
+      "feature",
+    );
+
+    const checkedOut = await withRefsService(
+      fixture,
+      ({ refs, repositoryId }) =>
+        refs.checkout({
+          repositoryId,
+          target: { _tag: "RemoteBranch", name: "late", remote: "origin" },
+          worktreePath: repositoryPath,
+        }),
+    );
+
+    expect(checkedOut).toMatchObject({
+      head: { branch: "late", commit: before },
+      behind: Number(
+        await git(repositoryPath, "rev-list", "--count", "main..feature"),
+      ),
+    });
+  });
+
   it("detaches on a remote branch when the local branch tracks a local one of the same name", async () => {
     const fixture = await createFixture();
     await git(fixture.repositoryPath, "branch", "--no-track", "origin/feature");
