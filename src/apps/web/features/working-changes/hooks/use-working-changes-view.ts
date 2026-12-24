@@ -232,6 +232,7 @@ export function useWorkingChangesView({
     },
     draft: draft.text,
     busy,
+    committing: actions.commit.running,
     loading,
     discardNotice: discardUndo.notice,
     amendNotice: draft.notice && {

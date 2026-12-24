@@ -6,7 +6,7 @@ import {
   it,
   vi,
 } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import type { RouteInput } from "#contracts/environment-connection/environment-route.contract.ts";
 import {
   changesFailed,
@@ -106,6 +106,24 @@ describe("changes screen", () => {
     await expect
       .poll(() => f.stashed)
       .toHaveBeenCalledWith(expect.objectContaining({ paths: [path] }));
+  });
+
+  it("goes from the subject to the description, which closes when left empty or committed", async () => {
+    await fixture();
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    const description = page.getByRole("textbox", {
+      name: "Commit description",
+    });
+    await subject.click();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(description).toHaveFocus();
+    await page.getByRole("textbox", { name: "Filter changed files" }).click();
+    await expect.element(description).not.toBeInTheDocument();
+
+    await subject.fill("note");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await expect.element(subject).toHaveValue("");
+    await expect.element(description).not.toBeInTheDocument();
   });
 
   it("commits and then pushes the branch", async () => {

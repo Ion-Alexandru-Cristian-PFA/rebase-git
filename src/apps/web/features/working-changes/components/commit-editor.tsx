@@ -17,6 +17,7 @@ export type CommitEditorView = Pick<
   | "amend"
   | "toggleAmend"
   | "busy"
+  | "committing"
   | "loading"
   | "commit"
   | "conflicts"
@@ -54,7 +55,8 @@ export function useCommitForm(view: CommitEditorView, writable: boolean) {
     canAmend: amend
       ? writable && !busy
       : !disabled && changes?.head != null && !blocked,
-    label: busy
+    fieldsDisabled: loading || view.committing,
+    label: view.committing
       ? "Working…"
       : amend
         ? "Amend commit"
@@ -81,7 +83,6 @@ export function CommitEditor({
   readonly view: CommitEditorView;
   readonly writable: boolean;
 }) {
-  const { busy, loading } = view;
   const form = useCommitForm(view, writable);
   const { draft, editDraft } = form;
   return (
@@ -89,17 +90,13 @@ export function CommitEditor({
       className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto border-border border-t bg-background p-3"
       aria-label="Commit editor"
     >
-      <CommitSubject
-        form={form}
-        disabled={loading || busy}
-        placeholder="Commit message"
-      />
+      <CommitSubject form={form} placeholder="Commit message" />
       <textarea
         aria-label="Commit description"
         placeholder="Description"
         className="min-h-12 w-full flex-1 resize-none rounded-control border border-input bg-field px-[calc(--spacing(3)-1px)] py-1.5 text-control text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
         value={draft.description}
-        disabled={loading || busy}
+        disabled={form.fieldsDisabled}
         maxLength={28000}
         onKeyDown={form.onFieldKeyDown}
         onChange={(event) =>
@@ -121,12 +118,10 @@ export function CommitEditor({
 
 export function CommitSubject({
   form,
-  disabled,
   placeholder,
   onFocus,
 }: {
   readonly form: CommitForm;
-  readonly disabled: boolean;
   readonly placeholder: string;
   readonly onFocus?: () => void;
 }) {
@@ -142,7 +137,7 @@ export function CommitSubject({
         placeholder={placeholder}
         className={showSubjectCount ? "pr-13" : undefined}
         value={draft.subject}
-        disabled={disabled}
+        disabled={form.fieldsDisabled}
         maxLength={2000}
         onFocus={onFocus}
         onKeyDown={onFieldKeyDown}

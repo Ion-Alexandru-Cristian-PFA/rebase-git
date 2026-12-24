@@ -1400,13 +1400,20 @@ describe("working changes", () => {
     });
     await stage.click();
     await expect.element(stage).toBeDisabled();
+    const commit = page.getByRole("button", { name: "Commit 1 file" });
+    await expect.element(commit).toBeDisabled();
+    await expect
+      .element(page.getByRole("textbox", { name: "Commit subject" }))
+      .toBeEnabled();
+    release();
+    await expect.element(commit).toBeEnabled();
+
+    const committed = f.holdWrites();
+    await commit.click();
     await expect
       .element(page.getByRole("button", { name: "Working…", exact: true }))
       .toBeDisabled();
-    release();
-    await expect
-      .element(page.getByRole("button", { name: "Commit 1 file", exact: true }))
-      .toBeEnabled();
+    committed();
   });
   it("restores a draft typed just before the panel closed", async () => {
     const f = await fixture();
