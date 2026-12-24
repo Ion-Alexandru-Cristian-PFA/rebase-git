@@ -97,6 +97,7 @@ import {
   refActions,
   selectedRefActions,
 } from "#web/features/refs/ref-actions.ts";
+import { useRefActivation } from "#web/features/refs/ref-activation.ts";
 import { useRefEditing } from "#web/features/refs/ref-editing.ts";
 import { RefEditingStatus } from "#web/features/refs/ref-editing-status.tsx";
 import { refIntents } from "#web/features/refs/ref-intents.ts";
@@ -111,7 +112,6 @@ import {
   headLabel,
   headStartPoint,
   refSource,
-  useRefActivation,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
 import { TagDetails } from "#web/features/refs/tag-details.tsx";

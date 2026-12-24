@@ -11,6 +11,7 @@ import {
   type RevisionTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryTagsApi } from "#contracts/repository-refs/repository-tags.contract.ts";
+import { RepositoryStashesApi } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import { SignatureVerificationApi } from "#contracts/signature-verification/signature-verification.contract.ts";
 import { BranchesSidebarFixture } from "#tests-support/branches-sidebar-fixture.tsx";
 import {
@@ -552,9 +553,7 @@ describe("branches sidebar", () => {
       .toHaveAttribute("aria-disabled", "true");
     await userEvent.keyboard("{Escape}");
     pulls.finish();
-    await expect
-      .element(screen.getByText("Pulled feature"))
-      .toBeVisible();
+    await expect.element(screen.getByText("Pulled feature")).toBeVisible();
 
     tree.element().focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
@@ -883,6 +882,51 @@ describe("branches sidebar", () => {
       .toBeVisible();
     await expect
       .element(screen.getByText(/Before checking out feature.*aaaaaaaa/))
+      .toBeVisible();
+  });
+
+  it("brings changes that did not fit the new branch back on the branch they were made on", async () => {
+    const applied = vi.fn();
+    const checkedOut = vi.fn<(branch: string) => void>();
+    const { screen } = await renderSidebar({
+      routes: [
+        respond(RepositoryRefsApi.checkout, async (command) => {
+          const branch = revisionName(command.target);
+          checkedOut(branch);
+          return {
+            head: { branch, commit: commitId },
+            stash:
+              branch === "feature"
+                ? { oid: commitId, outcome: "IndexConflict" as const }
+                : ("none" as const),
+            worktreePath: command.worktreePath,
+          };
+        }),
+        respond(RepositoryStashesApi.apply, async (command) => {
+          applied(command);
+          return { conflicts: 0 };
+        }),
+      ],
+    });
+
+    await screen.getByRole("treeitem", { name: "feature" }).dblClick();
+    await expect
+      .element(screen.getByText("Checked out feature without your changes"))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Bring back on main" }).click();
+
+    await expect
+      .poll(() => applied)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          oid: commitId,
+          restoreIndex: true,
+          drop: true,
+        }),
+      );
+    expect(checkedOut).toHaveBeenLastCalledWith("main");
+    await expect
+      .element(screen.getByText("Your changes are back on main"))
       .toBeVisible();
   });
 

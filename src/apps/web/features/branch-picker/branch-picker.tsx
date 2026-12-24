@@ -29,6 +29,10 @@ import {
   useOperationInProgress,
 } from "#web/features/operation-recovery/use-operation.ts";
 import {
+  type RefActivation,
+  useRefActivation,
+} from "#web/features/refs/ref-activation.ts";
+import {
   refFailureMessages,
   refNameFrom,
   refNameProblem,
@@ -39,10 +43,8 @@ import {
   activeHead,
   headLabel,
   headStartPoint,
-  type RefActivation,
   resolveRefActivation,
   revisionName,
-  useRefActivation,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
 import { RepositoryLabel } from "#web/features/repository-catalog/repository-badge.tsx";
@@ -209,10 +211,9 @@ function BranchList({
       name: newName,
       startPoint: start.oid,
     });
+    errorToast.failure("createBranch", created, refFailureMessages(newName));
     if (created._tag === "Ok")
       activation.select({ _tag: "LocalBranch", name: newName });
-    else
-      errorToast.failure("createBranch", created, refFailureMessages(newName));
   };
   const activate = (index: number) => {
     const choice = choices[index];
