@@ -34,7 +34,10 @@ import {
   useStashCommands,
   useStashList,
 } from "#web/features/stashes/stashes.ts";
-import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
+import {
+  usePanelFeature,
+  useShownFile,
+} from "#web/features/workspace-panel/api.ts";
 import { ageLabel, useNow } from "#web/lib/age-label.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { describeFailure } from "#web/platform/query/request-failure.ts";
@@ -195,6 +198,11 @@ function StashFiles({
   const fileHistory = useFileHistoryAction();
   const [preferences, choosePreferences] = useDiffPreferences();
   const file = contents.files.find((candidate) => candidate.path === selected);
+  useShownFile(
+    file === undefined || file.untracked || file.status === "A"
+      ? undefined
+      : { path: file.previousPath ?? file.path, revision: contents.base },
+  );
   const diff = useDiffRead(
     CommitInspectionApi.inspectDiff,
     scope === undefined || file === undefined

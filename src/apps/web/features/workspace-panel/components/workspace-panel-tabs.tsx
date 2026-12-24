@@ -24,7 +24,10 @@ import {
 } from "#web/components/ui/tabs.tsx";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { ShortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
-import { WorkspacePanelLauncher } from "#web/features/workspace-panel/components/workspace-panel-launcher.tsx";
+import {
+  type PanelLaunch,
+  WorkspacePanelLauncher,
+} from "#web/features/workspace-panel/components/workspace-panel-launcher.tsx";
 import {
   launchablePanels,
   type WorkspacePanelKind,
@@ -49,6 +52,7 @@ export interface WorkspacePanelTabsProps {
   readonly uncommitted?: boolean;
   readonly lockedTab?: WorkspacePanelTab | undefined;
   readonly shown?: WorkspacePanelTab | null;
+  readonly launch?: PanelLaunch;
 }
 
 export function WorkspacePanelTabs({
@@ -57,6 +61,7 @@ export function WorkspacePanelTabs({
   uncommitted,
   lockedTab,
   shown,
+  launch,
 }: WorkspacePanelTabsProps) {
   const panel = useWorkspacePanel();
   const newUi = useNewUi();
@@ -127,7 +132,7 @@ export function WorkspacePanelTabs({
           newUi ? "h-8 pr-2" : "h-12 pr-26",
         )}
       >
-        <div className="relative h-full min-w-0 flex-1">
+        <div className="relative h-full min-w-0">
           <section
             ref={viewport}
             aria-label="Side panel tab bar"
@@ -137,27 +142,24 @@ export function WorkspacePanelTabs({
           >
             <div ref={content} className="flex h-full w-max items-center gap-1">
               {tabs.length > 0 ? (
-                <>
-                  <TabsList
-                    ref={tabListRef}
-                    aria-label="Side panel tabs"
-                    activateOnFocus
-                    className="shrink-0 gap-1"
-                  >
-                    {tabs.map((tab) => (
-                      <PanelTab
-                        key={tab}
-                        tab={tab}
-                        active={tab === active}
-                        locked={tab === lockedTab}
-                        label={labels.get(tab) ?? tab}
-                        close={() => close(tab)}
-                        actions={() => actionsFor(tab)}
-                      />
-                    ))}
-                  </TabsList>
-                  <WorkspacePanelLauncher />
-                </>
+                <TabsList
+                  ref={tabListRef}
+                  aria-label="Side panel tabs"
+                  activateOnFocus
+                  className="shrink-0 gap-1"
+                >
+                  {tabs.map((tab) => (
+                    <PanelTab
+                      key={tab}
+                      tab={tab}
+                      active={tab === active}
+                      locked={tab === lockedTab}
+                      label={labels.get(tab) ?? tab}
+                      close={() => close(tab)}
+                      actions={() => actionsFor(tab)}
+                    />
+                  ))}
+                </TabsList>
               ) : null}
             </div>
           </section>
@@ -178,7 +180,10 @@ export function WorkspacePanelTabs({
             />
           ) : null}
         </div>
-        <div className="max-w-1/2 empty:hidden">{status}</div>
+        {tabs.length > 0 ? (
+          <WorkspacePanelLauncher active={active} launch={launch} />
+        ) : null}
+        <div className="ml-auto max-w-1/2 shrink-0 empty:hidden">{status}</div>
       </div>
       {question === undefined ? null : (
         <Confirmation
@@ -230,12 +235,11 @@ function PanelTab({
   readonly actions: () => readonly Action[];
 }) {
   const feature = workspacePanelDefinitions[tabKind(tab)];
-  const extension = label.lastIndexOf(".");
   return (
     <ContextMenu>
       <ContextMenuTrigger
         className={cn(
-          "group/tab flex h-6 max-w-36 shrink-0 items-center gap-1 rounded-control pl-1.5 text-meta",
+          "group/tab flex h-6 max-w-64 shrink-0 items-center rounded-control pr-1 text-meta",
           active
             ? "bg-accent text-foreground"
             : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
@@ -247,27 +251,10 @@ function PanelTab({
           if (event.button === 1 && !locked) close();
         }}
       >
-        <Button
-          aria-label={`Close ${label} tab`}
-          disabled={locked}
-          size="icon-xs"
-          variant="ghost"
-          className="size-4 text-inherit hover:bg-muted sm:size-4"
-          onClick={close}
-        >
-          <feature.icon
-            aria-hidden="true"
-            className="size-3 group-hover/tab:hidden group-focus-visible/button:hidden"
-          />
-          <IconX
-            aria-hidden="true"
-            className="hidden size-3 group-hover/tab:block group-focus-visible/button:block"
-          />
-        </Button>
         <TabsTrigger
           value={tab}
           aria-label={label}
-          className="h-full min-w-0 rounded-control pr-2 text-inherit focus-visible:ring-0"
+          className="h-full min-w-0 gap-1.5 rounded-control pr-1 pl-2 text-inherit focus-visible:ring-0"
           onKeyDown={(event) => {
             if (event.key === "Delete" && !locked) {
               event.preventDefault();
@@ -275,20 +262,49 @@ function PanelTab({
             }
           }}
         >
-          {extension > 0 ? (
-            <span className="flex min-w-0">
-              <span className="truncate">{label.slice(0, extension)}</span>
-              <span className="shrink-0">{label.slice(extension)}</span>
-            </span>
-          ) : (
-            <span className="truncate">{label}</span>
-          )}
+          <feature.icon aria-hidden="true" className="size-3 shrink-0" />
+          <TabName name={label} />
         </TabsTrigger>
+        <Button
+          aria-label={`Close ${label} tab`}
+          disabled={locked}
+          size="icon-xs"
+          tabIndex={-1}
+          variant="ghost"
+          className={cn(
+            "size-4 shrink-0 text-inherit hover:bg-muted sm:size-4 [@media(hover:none)]:opacity-100",
+            !active && "opacity-0 group-hover/tab:opacity-100",
+          )}
+          onClick={close}
+        >
+          <IconX aria-hidden="true" className="size-3" />
+        </Button>
       </ContextMenuTrigger>
       <ContextMenuContent className="w-44">
         <ActionMenuItems actions={actions} />
       </ContextMenuContent>
     </ContextMenu>
+  );
+}
+
+function TabName({ name }: { readonly name: string }) {
+  const arrow = name.indexOf("→");
+  const end = arrow < 0 ? name.lastIndexOf(".") : arrow;
+  const part = "overflow-hidden text-ellipsis whitespace-pre";
+  return end < 0 ? (
+    <span className="truncate">{name}</span>
+  ) : (
+    <span
+      className={cn(
+        "grid min-w-0",
+        arrow < 0
+          ? "grid-cols-[minmax(0,max-content)_max-content]"
+          : "grid-cols-[repeat(2,minmax(0,max-content))]",
+      )}
+    >
+      <span className={part}>{name.slice(0, end)}</span>
+      <span className={part}>{name.slice(end)}</span>
+    </span>
   );
 }
 
@@ -340,29 +356,19 @@ function WorkspacePanelEmptyState({
 }
 
 function tabLabels(state: WorkspacePanelState) {
-  const instances = state.tabs.map((tab) => ({
-    tab,
-    kind: tabKind(tab),
-    instance: workspacePanelDefinitions[tabKind(tab)].instance?.(
-      state.inputs?.[tab],
-    ),
-  }));
+  const tabs = state.tabs.map((tab) => {
+    const { instance, label } = workspacePanelDefinitions[tabKind(tab)];
+    return { tab, names: instance?.(state.inputs?.[tab])?.names ?? [label] };
+  });
   return new Map(
-    instances.map(({ tab, kind, instance }) => {
-      if (instance === undefined)
-        return [tab, workspacePanelDefinitions[kind].label];
-      const twin = instances.some(
-        (other) =>
-          other.tab !== tab &&
-          other.kind === kind &&
-          other.instance?.title === instance.title,
-      );
-      return [
-        tab,
-        twin && instance.context !== ""
-          ? `${instance.context}/${instance.title}`
-          : instance.title,
-      ];
-    }),
+    tabs.map(({ tab, names }) => [
+      tab,
+      names.find(
+        (name) =>
+          !tabs.some(
+            (other) => other.tab !== tab && other.names.includes(name),
+          ),
+      ) ?? names[0],
+    ]),
   );
 }

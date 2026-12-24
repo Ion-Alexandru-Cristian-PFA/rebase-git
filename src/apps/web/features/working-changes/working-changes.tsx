@@ -40,8 +40,14 @@ import {
   IgnoreConfirmation,
   useChangeIgnoreRule,
 } from "#web/features/working-changes/ignore-paths.tsx";
-import { isShowChangeInput } from "#web/features/working-changes/show-change.ts";
-import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
+import {
+  committedFile,
+  isShowChangeInput,
+} from "#web/features/working-changes/show-change.ts";
+import {
+  usePanelFeature,
+  useShownFile,
+} from "#web/features/workspace-panel/api.ts";
 import { LazyPanel } from "#web/features/workspace-panel/components/lazy-panel.tsx";
 import { focusWasLost, useRefocus } from "#web/lib/focus.ts";
 import { cn } from "#web/lib/utils.ts";
@@ -84,6 +90,7 @@ export function WorkingChanges({
     if (!resolving && focusWasLost()) root.current?.focus();
   }, [resolving]);
   const viewed = viewedChange(selection);
+  useShownFile(viewed ? committedFile(view.changes, viewed.path) : undefined);
   const file = `${viewed?.section}:${viewed?.path}`;
   const ignoreRule = useChangeIgnoreRule(view, viewed);
   const diff =

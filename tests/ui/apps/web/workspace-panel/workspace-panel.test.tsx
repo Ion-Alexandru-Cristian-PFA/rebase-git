@@ -134,7 +134,7 @@ describe("workspace panel", () => {
         </TestWorkspacePanel>
       </div>,
     );
-    const tab = page.getByRole("tab", { name: "Rebase" });
+    const tab = page.getByRole("tab", { name: "Rebase plan" });
     await tab.click();
 
     await userEvent.keyboard("{Delete}");
@@ -143,7 +143,7 @@ describe("workspace panel", () => {
     });
     await question.getByRole("button", { name: "Cancel" }).click();
     await expect.element(tab).toBeVisible();
-    await page.getByRole("button", { name: "Close Rebase tab" }).click();
+    await page.getByRole("button", { name: "Close Rebase plan tab" }).click();
     await question.getByRole("button", { name: "Discard" }).click();
 
     await expect.element(tab).not.toBeInTheDocument();
@@ -182,15 +182,84 @@ describe("workspace panel", () => {
         .elements()
         .map((tab) => tab.getAttribute("aria-label"));
     await page.getByRole("tab", { name: "Reflog" }).click({ button: "middle" });
-    await expect.poll(names).toEqual(["Rebase", "Files", "Changes"]);
+    await expect
+      .poll(names)
+      .toEqual(["Rebase plan", "Working tree", "Changes"]);
 
-    await page.getByRole("tab", { name: "Files" }).click({ button: "right" });
+    await page
+      .getByRole("tab", { name: "Working tree" })
+      .click({ button: "right" });
     await page.getByRole("menuitem", { name: "Close others" }).click();
 
-    await expect.poll(names).toEqual(["Rebase", "Files"]);
+    await expect.poll(names).toEqual(["Rebase plan", "Working tree"]);
     await expect
-      .element(page.getByRole("tab", { name: "Files" }))
+      .element(page.getByRole("tab", { name: "Working tree" }))
       .toHaveAttribute("aria-selected", "true");
+  });
+
+  it("names every tab by what it shows and keeps it when its icon is clicked", async () => {
+    const scope = workspacePanelScope();
+    const revision = "a".repeat(40);
+    const inputs = {
+      "history:a/src/x.ts": { _tag: "FileHistory", path: "a/src/x.ts" },
+      "history:b/src/x.ts": { _tag: "FileHistory", path: "b/src/x.ts" },
+      "blame:working:a/y.ts": { _tag: "Blame", path: "a/y.ts", revision: null },
+      [`blame:${revision}:a/y.ts`]: { _tag: "Blame", path: "a/y.ts", revision },
+      "compare:LocalBranch/main...LocalBranch/topic": {
+        _tag: "Compare",
+        from: { _tag: "LocalBranch", name: "main" },
+        to: { _tag: "LocalBranch", name: "topic" },
+      },
+    };
+    saveWorkspacePanel(scope, {
+      tabs: Object.keys(inputs),
+      active: "history:a/src/x.ts",
+      open: true,
+      inputs,
+    });
+    await render(
+      <div className="dark" style={{ width: 1400, height: 600 }}>
+        <TestWorkspacePanel scope={scope}>
+          <WorkspacePanel.Group>
+            <WorkspacePanel.Sidebar />
+            <WorkspacePanel.Main>{() => null}</WorkspacePanel.Main>
+            <WorkspacePanel.Pane
+              contents={{ history: null, blame: null, compare: null }}
+            />
+          </WorkspacePanel.Group>
+        </TestWorkspacePanel>
+      </div>,
+    );
+    const names = (read: (tab: Element) => string | null) =>
+      page.getByRole("tab").elements().map(read);
+    const expected = [
+      "History: a/src/x.ts",
+      "History: b/src/x.ts",
+      "Blame: y.ts",
+      "Blame: y.ts at aaaaaaaa",
+      "Compare: main → topic",
+    ];
+    await expect
+      .poll(() => names((tab) => tab.getAttribute("aria-label")))
+      .toEqual(expected);
+    expect(names((tab) => tab.textContent)).toEqual(expected);
+
+    const other = page.getByRole("tab", { name: "History: b/src/x.ts" });
+    await other.click({ position: { x: 12, y: 10 } });
+    await expect.element(other).toHaveAttribute("aria-selected", "true");
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    await expect.element(other).not.toHaveFocus();
+    expect(document.activeElement?.closest("[role=tablist]")).toBeNull();
+    await userEvent.keyboard("{Tab}{ArrowRight}{Delete}");
+
+    await expect
+      .poll(() => names((tab) => tab.getAttribute("aria-label")))
+      .toEqual([
+        "History: a/src/x.ts",
+        "History: b/src/x.ts",
+        "Blame: y.ts",
+        "Compare: main → topic",
+      ]);
   });
 
   it("uses one toggle without remounting the graph", async () => {

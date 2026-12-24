@@ -1,25 +1,92 @@
 import { IconPlus } from "@tabler/icons-react";
 import { useRef } from "react";
+import {
+  type Action,
+  ActionMenuItems,
+} from "#web/components/ui/action-menu.tsx";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "#web/components/ui/dropdown-menu.tsx";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
-import { ShortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
-import { launchablePanels } from "#web/features/workspace-panel/workspace-panel-definitions.ts";
+import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
+import {
+  type WorkspacePanelKind,
+  type WorkspacePanelOpenAction,
+  workspacePanelDefinitions,
+} from "#web/features/workspace-panel/workspace-panel-definitions.ts";
+import type { WorkspacePanelTab } from "#web/features/workspace-panel/workspace-panel-model.ts";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
+import type { ShownFile } from "#web/features/workspace-panel/workspace-panel-session.ts";
+import { useStore } from "#web/platform/store/use-store.ts";
 
-export function WorkspacePanelLauncher() {
-  const { launcherOpen, setLauncherOpen, launcherRef, dispatch } =
+type LaunchAction = Pick<Action, "enabled" | "run"> &
+  Partial<Pick<Action, "label" | "detail" | "reason" | "keys">>;
+
+export type PanelLaunch = () => Partial<
+  Record<WorkspacePanelKind, LaunchAction>
+>;
+
+const order: readonly WorkspacePanelKind[] = [
+  "changes",
+  "commit",
+  "compare",
+  "history",
+  "blame",
+  "files",
+  "reflog",
+];
+
+export function WorkspacePanelLauncher({
+  active,
+  launch,
+}: {
+  readonly active: WorkspacePanelTab | null;
+  readonly launch: PanelLaunch | undefined;
+}) {
+  const { session, launcherOpen, setLauncherOpen, launcherRef, dispatch } =
     useWorkspacePanel();
   const openedTab = useRef(false);
   const newUi = useNewUi();
-  const panels = launchablePanels.filter(
-    ({ kind }) => !newUi || kind !== "changes",
+  const file = useStore(session, ({ files }) =>
+    active === null ? undefined : files[active],
   );
+  const open = (action: WorkspacePanelOpenAction): LaunchAction => ({
+    enabled: true,
+    run: () => dispatch(action),
+  });
+  const actions = (): readonly Action[] => {
+    const launched: ReturnType<PanelLaunch> = {
+      ...(newUi
+        ? {}
+        : {
+            changes: {
+              ...open({ type: "open", kind: "changes" }),
+              keys: shortcutKeys("changes"),
+            },
+          }),
+      ...launch?.(),
+      ...fileActions(file, open),
+      files: open({ type: "open", kind: "files" }),
+      reflog: open({ type: "open", kind: "reflog" }),
+    };
+    return order.flatMap((kind) => {
+      const { icon: Icon, label } = workspacePanelDefinitions[kind];
+      const action = launched[kind];
+      return action === undefined
+        ? []
+        : [
+            {
+              id: kind,
+              label,
+              icon: <Icon aria-hidden="true" className="size-4 shrink-0" />,
+              ...action,
+            },
+          ];
+    });
+  };
   return (
     <DropdownMenu open={launcherOpen} onOpenChange={setLauncherOpen}>
       <DropdownMenuTrigger
@@ -28,15 +95,17 @@ export function WorkspacePanelLauncher() {
             ref={launcherRef}
             aria-label="Open tab"
             variant="ghost"
-            size="icon-xs"
-            className="size-6 text-muted-foreground"
+            size={active === null ? "xs" : "icon-xs"}
+            className="text-muted-foreground"
           />
         }
       >
         <IconPlus aria-hidden="true" className="size-3.5" />
+        {active === null ? "Open tab" : null}
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
+        className="w-max min-w-50 max-w-md"
         finalFocus={() => {
           if (!openedTab.current) return launcherRef.current;
           openedTab.current = false;
@@ -48,21 +117,57 @@ export function WorkspacePanelLauncher() {
           );
         }}
       >
-        {panels.map(({ kind, definition }) => (
-          <DropdownMenuItem
-            key={kind}
-            onClick={() => {
-              openedTab.current = true;
-              setLauncherOpen(false);
-              dispatch({ type: "open", kind });
-            }}
-          >
-            <definition.icon aria-hidden="true" />
-            <span className="flex-1">{definition.label}</span>
-            {kind === "changes" ? <ShortcutKeys name="changes" /> : null}
-          </DropdownMenuItem>
-        ))}
+        <ActionMenuItems
+          actions={actions}
+          onRun={() => {
+            openedTab.current = true;
+            setLauncherOpen(false);
+          }}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+function fileActions(
+  file: ShownFile | undefined,
+  open: (action: WorkspacePanelOpenAction) => LaunchAction,
+): ReturnType<PanelLaunch> {
+  if (file === undefined) {
+    const none = {
+      enabled: false,
+      reason: "Select a file",
+      run: () => undefined,
+    };
+    return { history: none, blame: none };
+  }
+  const { path, revision } = file;
+  const detail = (
+    <span className="block max-w-48 truncate">
+      {path.slice(path.lastIndexOf("/") + 1)}
+    </span>
+  );
+  return {
+    history: {
+      ...open({
+        type: "open",
+        kind: "history",
+        input: {
+          _tag: "FileHistory",
+          path,
+          ...(revision === null ? {} : { from: revision }),
+        },
+      }),
+      detail,
+    },
+    blame: {
+      ...open({
+        type: "open",
+        kind: "blame",
+        input: { _tag: "Blame", path, revision },
+      }),
+      detail,
+      ...(file.deleted ? { enabled: false, reason: "Deleted file" } : {}),
+    },
+  };
 }

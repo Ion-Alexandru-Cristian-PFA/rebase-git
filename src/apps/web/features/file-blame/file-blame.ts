@@ -1,4 +1,5 @@
 import type { Action } from "#web/components/ui/action-menu.tsx";
+import { pathNames } from "#web/features/file-history/file-history.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 
 export interface BlameInput {
@@ -29,11 +30,14 @@ export function blameTab(input: unknown) {
   if (!isBlameInput(input)) return undefined;
   let first = input;
   while (first.from !== undefined) first = first.from;
-  const parts = input.path.split("/");
+  const revision = input.revision?.slice(0, 8);
   return {
     key: `${first.revision ?? "working"}:${first.path}`,
-    title: parts.at(-1) ?? input.path,
-    context: input.revision?.slice(0, 8) ?? parts.at(-2) ?? "",
+    names: pathNames(input.path, (name) =>
+      revision === undefined
+        ? [`Blame: ${name}`]
+        : [`Blame: ${name}`, `Blame: ${name} at ${revision}`],
+    ),
   };
 }
 

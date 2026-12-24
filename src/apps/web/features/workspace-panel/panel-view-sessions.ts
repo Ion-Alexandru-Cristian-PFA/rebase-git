@@ -15,6 +15,7 @@ function createPanelSession(key: string, scope: WorkspacePanelScope) {
     mounted: false,
     targets: {},
     contents: {},
+    files: {},
   });
   return {
     key,

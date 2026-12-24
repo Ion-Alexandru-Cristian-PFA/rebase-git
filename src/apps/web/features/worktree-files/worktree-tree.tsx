@@ -25,7 +25,11 @@ import { fileIcons } from "#web/components/ui/file-icon.tsx";
 import { useBlameAction } from "#web/features/file-blame/file-blame.ts";
 import { useFileHistoryAction } from "#web/features/file-history/file-history.ts";
 import { usePathActions } from "#web/features/file-paths/path-actions.ts";
-import { useShowChangeAction } from "#web/features/working-changes/show-change.ts";
+import {
+  changeStatuses,
+  committedFile,
+  useShowChangeAction,
+} from "#web/features/working-changes/show-change.ts";
 import {
   folderAncestors,
   pathUpdates,
@@ -267,12 +271,8 @@ function useRowActions(
   return (path: string): readonly Action[] => {
     const folder = path.endsWith("/");
     const name = folder ? path.slice(0, -1) : path;
-    const change = [...(changes?.unstaged ?? []), ...(changes?.staged ?? [])]
-      .filter((file) => file.path === name)
-      .map((file) => file.status);
     const committed =
-      !change.includes("?") &&
-      !change.includes("A") &&
+      committedFile(changes, name) !== undefined &&
       !ignored.some(
         (entry) =>
           entry === path || (entry.endsWith("/") && path.startsWith(entry)),
@@ -280,7 +280,9 @@ function useRowActions(
     return [
       ...(folder || !committed ? [] : fileHistory([name])),
       ...(folder || !committed ? [] : blame([name], null)),
-      ...(folder || change.length === 0 ? [] : [showChange(name)]),
+      ...(folder || changeStatuses(changes, name).length === 0
+        ? []
+        : [showChange(name)]),
       ...pathActions([name], true),
     ];
   };

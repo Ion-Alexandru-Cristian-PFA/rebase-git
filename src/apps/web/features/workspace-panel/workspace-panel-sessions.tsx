@@ -30,6 +30,7 @@ import type {
 } from "#web/features/workspace-panel/workspace-panel-model.ts";
 import type {
   PanelViewTarget,
+  ShownFile,
   WorkspacePanelEnvironment,
   WorkspacePanelScope,
 } from "#web/features/workspace-panel/workspace-panel-session.ts";
@@ -95,6 +96,12 @@ function ProjectViews({
   const inputs = useStore(session.store, (panel) => panel.inputs);
   const expanded = useStore(session.store, (panel) => panel.expanded === true);
   const expand = (next: boolean) => session.update({ expandForContent: next });
+  const showFile = (tab: WorkspacePanelTab, file: ShownFile | undefined) => {
+    const files = { ...session.getSnapshot().files };
+    if (file === undefined) delete files[tab];
+    else files[tab] = file;
+    session.update({ files });
+  };
   const view = useStore(session);
   return tabs.map((tab) => (
     <RetainedPanelView key={tab} target={view.targets[tab]}>
@@ -110,6 +117,7 @@ function ProjectViews({
         input={inputs?.[tab]}
         expanded={expanded}
         expand={expand}
+        showFile={(file) => showFile(tab, file)}
         dispatch={session.store.dispatch}
       >
         {view.contents[tab] ?? <PanelContent kind={tabKind(tab)} />}
@@ -125,6 +133,7 @@ function PanelFeatureScope({
   input,
   expanded,
   expand,
+  showFile,
   dispatch,
   children,
 }: {
@@ -134,6 +143,7 @@ function PanelFeatureScope({
   readonly input: unknown;
   readonly expanded: boolean;
   readonly expand: (expanded: boolean) => void;
+  readonly showFile: (file: ShownFile | undefined) => void;
   readonly dispatch: (action: WorkspacePanelAction) => void;
   readonly children: ReactNode;
 }) {
@@ -144,6 +154,7 @@ function PanelFeatureScope({
     input,
     expanded,
     expand,
+    showFile,
     dispatch,
   };
   return (

@@ -97,6 +97,7 @@ export interface CommitGraphHandle {
     options?: NavigateOptions,
   ) => Promise<void>;
   readonly followOid: (oid: string) => void;
+  readonly activeOid: () => string | undefined;
 }
 
 const emptyRefLabels: readonly RepositoryHistoryRefTarget[] = [];
@@ -207,6 +208,7 @@ export function CommitGraph({
         () => undefined,
       ),
     focusSelection,
+    activeOid: () => navigation.selection.activeOid,
   }));
   const newUi = useNewUi();
   const uncommittedChanges = useUncommittedChanges();

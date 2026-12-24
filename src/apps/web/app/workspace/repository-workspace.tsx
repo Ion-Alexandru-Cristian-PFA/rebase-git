@@ -54,6 +54,7 @@ import {
 import { useTerminals } from "#web/features/terminal/use-terminals.ts";
 import { useUncommittedChanges } from "#web/features/working-changes/hooks/use-working-changes.ts";
 import { LazyPanel } from "#web/features/workspace-panel/components/lazy-panel.tsx";
+import type { PanelLaunch } from "#web/features/workspace-panel/components/workspace-panel-launcher.tsx";
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import {
   blamePanel,
@@ -262,6 +263,17 @@ function Workspace({
       </LazyPanel>
     ),
   };
+  const launch: PanelLaunch = () => {
+    const oid = graphRef.current?.activeOid();
+    if (oid === undefined) return {};
+    const comparing = compare.offerFor(oid);
+    return {
+      commit: { enabled: true, run: () => openDetails(oid) },
+      ...(comparing && {
+        compare: { ...comparing, detail: oid.slice(0, 8) },
+      }),
+    };
+  };
   const graphProps = {
     ref: graphRef,
     merge,
@@ -326,7 +338,7 @@ function Workspace({
               toolbarInset={false}
             />
           }
-          panel={{ contents, lockedTab }}
+          panel={{ contents, lockedTab, launch }}
           terminals={terminals}
         />
       )}
@@ -365,6 +377,7 @@ function Workspace({
               lockedTab={lockedTab}
               uncommitted={uncommitted !== undefined}
               contents={contents}
+              launch={launch}
             />
           </WorkspacePanel.Group>
         )}

@@ -304,7 +304,7 @@ function CommitsScreen({
           <div className="min-h-0 flex-1">{graph}</div>
           {closed ? (
             <div className="flex h-8 shrink-0 items-center border-border border-t bg-background px-2">
-              <WorkspacePanelLauncher />
+              <WorkspacePanelLauncher active={null} launch={panel.launch} />
             </div>
           ) : null}
         </div>

@@ -45,6 +45,7 @@ const panelFeature = {
   input: undefined,
   expanded: false,
   expand: () => undefined,
+  showFile: () => undefined,
   dispatch: () => undefined,
 };
 

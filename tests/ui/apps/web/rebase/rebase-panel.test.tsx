@@ -533,6 +533,7 @@ async function fixture(
           input: state.inputs?.rebase,
           expanded: false,
           expand: () => {},
+          showFile: () => undefined,
           dispatch: store.dispatch,
         }}
       >

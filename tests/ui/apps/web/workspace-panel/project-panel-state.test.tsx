@@ -29,7 +29,7 @@ it("restores all open panel tabs after leaving a project and collapsing its pane
   const view = await render(tree("project-a"));
   await page.getByRole("button", { name: "Inspect" }).click();
   await page.getByRole("button", { name: "Open tab" }).click();
-  await page.getByRole("menuitem", { name: "Changes", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Changes/ }).click();
   await expect
     .element(page.getByRole("tab", { name: "Changes" }))
     .toHaveAttribute("aria-selected", "true");

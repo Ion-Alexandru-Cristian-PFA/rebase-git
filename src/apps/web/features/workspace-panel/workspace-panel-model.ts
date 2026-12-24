@@ -9,8 +9,7 @@ import type { ReadableStore } from "#web/platform/store/store.ts";
 
 export interface WorkspacePanelInstance {
   readonly key: string;
-  readonly title: string;
-  readonly context: string;
+  readonly names: readonly [string, ...string[]];
 }
 
 export type WorkspacePanelDefinition = {

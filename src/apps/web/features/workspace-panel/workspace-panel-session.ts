@@ -15,11 +15,18 @@ export interface WorkspacePanelEnvironment {
   readonly writable: boolean;
 }
 
+export interface ShownFile {
+  readonly path: string;
+  readonly revision: string | null;
+  readonly deleted?: boolean;
+}
+
 export interface PanelViewState {
   readonly mounted: boolean;
   readonly expandForContent?: boolean;
   readonly targets: Partial<Record<WorkspacePanelTab, PanelViewTarget>>;
   readonly contents: Partial<Record<WorkspacePanelTab, ReactNode>>;
+  readonly files: Partial<Record<WorkspacePanelTab, ShownFile>>;
 }
 
 export interface PanelViewTarget {

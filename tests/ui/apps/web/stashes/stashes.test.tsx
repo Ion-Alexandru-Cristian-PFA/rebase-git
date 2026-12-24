@@ -74,6 +74,7 @@ describe("stashes", () => {
           input: { _tag: "Stash", oid: limits.oid },
           expanded: false,
           expand: () => undefined,
+          showFile: () => undefined,
           dispatch,
         }}
       >

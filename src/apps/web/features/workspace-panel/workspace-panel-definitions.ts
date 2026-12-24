@@ -55,10 +55,10 @@ export const worktreeFilesPanel = {
       (module) => ({ default: module.WorktreeFilesPanel }),
     ),
   ),
-  label: "Files",
+  label: "Working tree",
   icon: IconFolder,
   launchable: true,
-  description: "Browse the worktree's files",
+  description: "Browse files as they are on disk",
 } satisfies WorkspacePanelDefinition;
 
 export const reflogPanel = {
@@ -82,7 +82,7 @@ export const rebasePanel = {
       default: module.RebasePanel,
     })),
   ),
-  label: "Rebase",
+  label: "Rebase plan",
   icon: IconListDetails,
   launchable: false,
 } satisfies WorkspacePanelDefinition;
@@ -119,7 +119,7 @@ export const fileHistoryPanel = {
       (module) => ({ default: module.FileHistoryPanel }),
     ),
   ),
-  label: "History",
+  label: "File history",
   icon: IconFileTime,
   launchable: false,
 } satisfies WorkspacePanelDefinition;
