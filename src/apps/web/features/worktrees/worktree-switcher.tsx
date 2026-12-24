@@ -1,5 +1,5 @@
 import { IconFolder, IconSelector } from "@tabler/icons-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Popover,
   PopoverContent,
@@ -8,6 +8,7 @@ import {
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
 import type { StartPoint } from "#web/features/refs/ref-kinds.ts";
+import { isUnborn } from "#web/features/refs/repository-refs.ts";
 import {
   type WorktreeDraft,
   worktreeDrafts,
@@ -19,6 +20,7 @@ import {
   type WorktreeRow,
   type Worktrees,
 } from "#web/features/worktrees/worktrees.ts";
+import { useRefocus } from "#web/lib/focus.ts";
 import { useListener } from "#web/lib/listener-bus.ts";
 
 export function WorktreeSwitcher() {
@@ -35,6 +37,8 @@ export function WorktreeSwitcher() {
     setOpen(false);
     setDraft(undefined);
   };
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  useRefocus(worktrees.confirmation.row, () => triggerRef.current?.focus());
   const active = worktrees.rows.find((row) => row.active);
   if (worktrees.refs === undefined || active === undefined) return null;
   const named = !active.worktree.main || (newUi && worktrees.rows.length > 1);
@@ -52,6 +56,7 @@ export function WorktreeSwitcher() {
           aria-label={`Worktree ${active.name}`}
           onPointerEnter={() => setHovered(true)}
           onPointerLeave={() => setHovered(false)}
+          ref={triggerRef}
           className="flex h-7 min-w-0 items-center gap-1.5 rounded-control px-1.5 text-body text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 aria-expanded:bg-muted aria-expanded:text-foreground"
         >
           {named ? (
@@ -131,8 +136,9 @@ function RemoveConfirmation({
   );
 }
 
-function activeStart(row: WorktreeRow): StartPoint {
+function activeStart(row: WorktreeRow): StartPoint | undefined {
   const { head } = row.worktree;
+  if (isUnborn(head.commit)) return undefined;
   return {
     label: head.branch ?? head.commit.slice(0, 7),
     name: "",

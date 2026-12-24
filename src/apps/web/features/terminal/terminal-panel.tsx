@@ -31,6 +31,7 @@ import {
   TabsTrigger,
 } from "#web/components/ui/tabs.tsx";
 import type { Terminals } from "#web/features/terminal/use-terminals.ts";
+import { useRefocus } from "#web/lib/focus.ts";
 import { cn } from "#web/lib/utils.ts";
 
 const TerminalView = lazy(() =>
@@ -108,6 +109,11 @@ export function TerminalSplit({
 
 function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
   const { active, collapsed, focusing, open } = terminals;
+  const count = terminals.terminals.length;
+  useRefocus(count, (previous) => {
+    if (open && count < previous && active !== undefined)
+      terminals.select(active);
+  });
   return (
     <Tabs
       orientation="vertical"

@@ -70,15 +70,13 @@ describe("branches sidebar state", () => {
     const docked = (items: readonly BranchesSidebarItem[]) =>
       items.slice(firstDockedIndex(items)).map((item) => item.id);
 
-    expect(
-      docked(branchesSidebarItems(rows, "branches", undefined, false)),
-    ).toEqual([
+    expect(docked(branchesSidebarItems(rows, "branches", undefined))).toEqual([
       "section:remote:origin",
       "section:remote:upstream",
       "section:tags",
     ]);
     expect(
-      docked(branchesSidebarItems(rows, "tags", undefined, false)).slice(-2),
+      docked(branchesSidebarItems(rows, "tags", undefined)).slice(-2),
     ).toEqual(["section:tags", "ref-draft"]);
 
     const remotes = sidebarRows(
@@ -89,9 +87,7 @@ describe("branches sidebar state", () => {
       "remote",
     );
     expect(
-      firstDockedIndex(
-        branchesSidebarItems(remotes, undefined, undefined, false),
-      ),
+      firstDockedIndex(branchesSidebarItems(remotes, undefined, undefined)),
     ).toBe(0);
   });
 
@@ -112,7 +108,7 @@ describe("branches sidebar state", () => {
       "",
     );
 
-    const items = branchesSidebarItems(rows, undefined, undefined, false);
+    const items = branchesSidebarItems(rows, undefined, undefined);
     const dock = firstDockedIndex(items);
     expect(items.slice(0, dock).map((item) => item.id)).toEqual([
       "section:branches",
@@ -304,14 +300,13 @@ describe("branches sidebar state", () => {
     ).toBe(false);
   });
 
-  it("lists stashes collapsed after tags, filters them by name, and keeps the section while one is named", () => {
+  it("lists stashes collapsed after tags, and filters them by name", () => {
     const reflog = repositoryStash({ oid: "1".repeat(40), name: "Reflog" });
     const wip = repositoryStash({ oid: "2".repeat(40), name: "WIP on main" });
     const ids = (
       query: string,
       scope: "all" | "stashes",
       list = [reflog, wip],
-      drafting = false,
     ) =>
       sidebarRows(
         branchScenarioRefs(),
@@ -320,7 +315,7 @@ describe("branches sidebar state", () => {
         query,
         scope,
         undefined,
-        { list, drafting },
+        list,
       ).map((row) => row.id);
 
     expect(ids("", "all").slice(-1)).toEqual(["section:stashes"]);
@@ -334,6 +329,5 @@ describe("branches sidebar state", () => {
       `stash:${reflog.oid}`,
     ]);
     expect(ids("", "all", [])).not.toContain("section:stashes");
-    expect(ids("", "stashes", [], true)).toEqual(["section:stashes"]);
   });
 });

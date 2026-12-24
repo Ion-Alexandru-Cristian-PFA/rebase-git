@@ -1,4 +1,11 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 export function focusWasLost() {
   const focused = document.activeElement;
@@ -31,4 +38,18 @@ export function useFocusSurroundings(
     if (shown) surroundings.current = element.current?.parentElement ?? null;
     else if (owner && focusWasLost()) surroundings.current?.focus();
   }, [shown, element, owner]);
+}
+
+export function useRefocus<Value>(
+  value: Value,
+  refocus: (previous: Value) => void,
+) {
+  const previous = useRef(value);
+  const restore = useEffectEvent(refocus);
+  useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = value;
+    if (before !== value && document.activeElement === document.body)
+      restore(before);
+  }, [value]);
 }

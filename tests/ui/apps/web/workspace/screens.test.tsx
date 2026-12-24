@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
+import { RepositoryPullApi } from "#contracts/repository-pull/repository-pull.contract.ts";
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   fakeRequests,
@@ -13,10 +14,12 @@ import {
   changeDiff,
   changedFile,
   commitInspection,
+  fetchStatus,
   mainPath,
   repositoryChanges,
   repositoryRefs,
   repositoryScope,
+  upstream,
 } from "#tests-support/fixtures.ts";
 import {
   historyOid,
@@ -151,9 +154,56 @@ describe("screens", () => {
     await expect.element(details).toMatchTextContent("Inspected 1");
     await expect.element(search).toHaveFocus();
   });
+
+  it("keeps the branch picker as wide as the sidebar in the next project", async () => {
+    saveNewUi(true);
+    const first = await renderWorkspace();
+    const start = sidebarWidth();
+    page
+      .getByRole("separator", { name: "Resize branches sidebar" })
+      .element()
+      .focus();
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+    await expect.poll(sidebarWidth).toBeGreaterThan(start);
+    const resized = sidebarWidth();
+    await expect.poll(pickerOverhang).toBeLessThan(12);
+    await first.unmount();
+
+    await renderWorkspace();
+
+    await expect.poll(sidebarWidth).toBeCloseTo(resized, 0);
+    expect(pickerOverhang()).toBeLessThan(12);
+  });
+
+  it("keeps the whole top bar inside a phone-sized window", async () => {
+    saveNewUi(true);
+    await renderWorkspace(null, 340);
+    await expect
+      .element(page.getByRole("button", { name: /^Push/ }).first())
+      .toBeVisible();
+
+    await expect
+      .poll(
+        () =>
+          page
+            .getByRole("button", { name: "Show terminal" })
+            .element()
+            .getBoundingClientRect().right,
+      )
+      .toBeLessThanOrEqual(340);
+  });
 });
 
-async function renderWorkspace(settings: ReactNode = null) {
+function sidebarWidth() {
+  return screens.element().getBoundingClientRect().right;
+}
+
+function pickerOverhang() {
+  const picker = page.getByRole("button", { name: "Branch main" }).element();
+  return Math.abs(picker.getBoundingClientRect().right - sidebarWidth());
+}
+
+async function renderWorkspace(settings: ReactNode = null, width = 1280) {
   const environmentId = crypto.randomUUID();
   const repositoryId = crypto.randomUUID();
   const oid = historyOid(0);
@@ -165,12 +215,21 @@ async function renderWorkspace(settings: ReactNode = null) {
     respond(RepositoryRefsApi.read, async () =>
       repositoryRefs({
         repositoryId,
-        branches: [{ name: "main", target: oid, worktreePath: mainPath }],
+        branches: [
+          {
+            name: "main",
+            target: oid,
+            upstream: upstream("origin/main", { ahead: 2 }),
+            worktreePath: mainPath,
+          },
+        ],
+        remoteProviders: [{ remote: "origin", provider: "git" }],
         worktrees: [
           { head: { branch: "main", commit: oid }, main: true, path: mainPath },
         ],
       }),
     ),
+    respond(RepositoryPullApi.fetchStatus, async () => fetchStatus()),
     respond(RepositoryChangesApi.read, () =>
       repositoryChanges({ head: oid, unstaged: [changedFile("a.txt")] }),
     ),
@@ -183,8 +242,8 @@ async function renderWorkspace(settings: ReactNode = null) {
       }),
     ),
   );
-  await render(
-    <div style={{ height: 720, width: 1280 }}>
+  return render(
+    <div style={{ height: 720, width }}>
       <RepositoryScopeProvider
         scope={repositoryScope({
           repositoryId,

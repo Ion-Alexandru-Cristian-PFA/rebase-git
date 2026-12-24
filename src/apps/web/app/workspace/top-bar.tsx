@@ -1,5 +1,6 @@
 import type { ReactNode, RefObject } from "react";
 import type { RepositoryHistoryRefTarget } from "#contracts/repository-history/repository-history.contract.ts";
+import { branchesWidth } from "#web/app/workspace/screens-layout.tsx";
 import type { Screens } from "#web/app/workspace/use-screens.ts";
 import { BranchPicker } from "#web/features/branch-picker/branch-picker.tsx";
 import type { CommitGraphHandle } from "#web/features/commit-graph/commit-graph.tsx";
@@ -14,7 +15,6 @@ import {
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import { TerminalToggle } from "#web/features/terminal/terminal-panel.tsx";
 import type { Terminals } from "#web/features/terminal/use-terminals.ts";
-import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 import { WorktreeSwitcher } from "#web/features/worktrees/worktree-switcher.tsx";
 import type { RepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import { useStore } from "#web/platform/store/use-store.ts";
@@ -41,15 +41,15 @@ export function TopBar({
   readonly sync: ReactNode;
   readonly terminals: Terminals;
 }) {
-  const { widths } = useWorkspacePanel().state;
+  const width = useStore(branchesWidth);
   const { scope, screens } = search;
   return (
     <header
       tabIndex={-1}
-      className="flex h-12 shrink-0 items-center gap-2 border-border border-b bg-sidebar px-2 outline-none"
+      className="flex min-h-12 shrink-0 items-center gap-2 border-border border-b bg-sidebar px-2 outline-none @max-[44rem]/workspace:flex-wrap @max-[44rem]/workspace:py-1"
     >
       <BranchPicker
-        minWidth={`${widths.sidebar - 1}rem`}
+        minWidth={`${width - 1}rem`}
         repositoryName={repositoryName}
       />
       <WorktreeSwitcher />

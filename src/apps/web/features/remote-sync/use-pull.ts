@@ -107,7 +107,8 @@ export function usePull() {
   const pulling = command.running;
   const { run, canRun } = command;
   const worktreePath = scope?.worktreePath;
-  const checkedOut = JSON.stringify([worktreePath, useActiveHead()?.branch]);
+  const head = useActiveHead();
+  const checkedOut = JSON.stringify([worktreePath, head?.branch]);
   const asked = useRef<string>(undefined);
   useEffect(() => {
     if (asked.current === undefined || asked.current === checkedOut) return;
@@ -185,7 +186,13 @@ export function usePull() {
         "Pulled, but your changes conflict",
         "A copy is saved in Stashes.",
       );
-    else statusToast.success("pull", pulledTitles[result.value.outcome]);
+    else
+      statusToast.success(
+        "pull",
+        head === undefined || branch === head.branch
+          ? pulledTitles[result.value.outcome]
+          : pulledBranchTitle(result.value.outcome, branch),
+      );
   };
 
   return {
@@ -222,6 +229,17 @@ const pulledTitles = {
   Rebased: "Pulled and rebased",
   Merged: "Pulled and merged",
 } as const;
+
+function pulledBranchTitle(outcome: keyof typeof pulledTitles, branch: string) {
+  switch (outcome) {
+    case "UpToDate":
+      return `${branch} is already up to date`;
+    case "FastForwarded":
+      return `Fast-forwarded ${branch}`;
+    default:
+      return pulledTitles[outcome];
+  }
+}
 
 const pullFailureMessages: FailureMessages<
   RouteFailure<typeof RepositoryPullApi.pull>

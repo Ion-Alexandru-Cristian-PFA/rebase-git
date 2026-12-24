@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
+import {
+  type RepositoryRefs,
+  RepositoryRefsApi,
+} from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   type CreateWorktree,
   type RemoveWorktree,
@@ -79,6 +82,9 @@ describe("worktree switcher", () => {
         "b".repeat(64),
       ]),
     );
+    await expect
+      .element(screen.getByRole("button", { name: "Worktree repo" }))
+      .toHaveFocus();
 
     await screen.getByRole("button", { name: "Worktree repo" }).click();
     await screen.getByRole("option", { name: /^fix/ }).click({
@@ -178,36 +184,48 @@ describe("worktree switcher", () => {
       ]),
     );
   });
+
+  it("asks for a first commit before a worktree in an empty repository", async () => {
+    const { screen, created } = await renderSwitcher(
+      undefined,
+      repositoryRefs({
+        worktrees: [
+          {
+            head: { branch: "main", commit: "0".repeat(40) },
+            main: true,
+            path: mainPath,
+          },
+        ],
+      }),
+    );
+
+    await screen.getByRole("button", { name: "Worktree repo" }).click();
+    await screen.getByRole("option", { name: "New worktree…" }).click();
+    await userEvent.keyboard("develop{Enter}");
+
+    await expect
+      .element(
+        screen.getByText("Make a first commit before creating a branch."),
+      )
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Create" }))
+      .toBeDisabled();
+    expect(created).toEqual([]);
+  });
 });
 
-async function renderSwitcher(counted: Promise<void> = Promise.resolve()) {
+async function renderSwitcher(
+  counted: Promise<void> = Promise.resolve(),
+  refs = switcherRefs(),
+) {
   const switched = vi.fn<(path: string) => void>();
   const removed: RemoveWorktree[] = [];
   const unlocked: WorktreeTarget[] = [];
   const created: CreateWorktree[] = [];
   const counting = vi.fn();
   const requests = fakeRequests(
-    respond(RepositoryRefsApi.read, async () =>
-      repositoryRefs({
-        branches: [
-          { name: "main", worktreePath: mainPath },
-          { name: "topic", worktreePath: topicPath },
-          { name: "fix", worktreePath: fixPath },
-        ],
-        remoteBranches: [
-          { remote: "fork", name: "team/beta", target: commitId },
-          { remote: "origin", name: "team/beta", target: remoteCommitId },
-          { remote: "origin", name: "topic", target: remoteCommitId },
-        ],
-        worktrees: [
-          worktree(mainPath, "main"),
-          worktree(topicPath, "topic"),
-          worktree(cleanPath, "clean"),
-          { ...worktree(fixPath, "fix"), locked: "on the drive" },
-          { ...worktree(spikePath, "spike"), missing: true },
-        ],
-      }),
-    ),
+    respond(RepositoryRefsApi.read, async () => refs),
     respond(RepositoryWorktreesApi.status, async () => {
       counting();
       await counted;
@@ -253,4 +271,26 @@ async function renderSwitcher(counted: Promise<void> = Promise.resolve()) {
     { environment: { requests }, queryClient: testChanges().queryClient },
   );
   return { screen, switched, removed, unlocked, created, counting };
+}
+
+function switcherRefs(): RepositoryRefs {
+  return repositoryRefs({
+    branches: [
+      { name: "main", worktreePath: mainPath },
+      { name: "topic", worktreePath: topicPath },
+      { name: "fix", worktreePath: fixPath },
+    ],
+    remoteBranches: [
+      { remote: "fork", name: "team/beta", target: commitId },
+      { remote: "origin", name: "team/beta", target: remoteCommitId },
+      { remote: "origin", name: "topic", target: remoteCommitId },
+    ],
+    worktrees: [
+      worktree(mainPath, "main"),
+      worktree(topicPath, "topic"),
+      worktree(cleanPath, "clean"),
+      { ...worktree(fixPath, "fix"), locked: "on the drive" },
+      { ...worktree(spikePath, "spike"), missing: true },
+    ],
+  });
 }

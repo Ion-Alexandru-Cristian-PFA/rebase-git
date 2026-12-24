@@ -1,6 +1,3 @@
-import { skipToken } from "@tanstack/react-query";
-import { useLayoutEffect, useRef, useState } from "react";
-import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { RepositoryStash } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import {
   type Action,
@@ -11,15 +8,9 @@ import {
   ContextMenuContent,
   ContextMenuTrigger,
 } from "#web/components/ui/context-menu.tsx";
-import { Input } from "#web/components/ui/input.tsx";
 import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
-import type {
-  StashCommands,
-  StashSelection,
-} from "#web/features/stashes/stashes.ts";
+import type { StashCommands } from "#web/features/stashes/stashes.ts";
 import { ageLabel, useNow } from "#web/lib/age-label.ts";
-import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
-import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 export function StashRow({
   stash,
@@ -86,84 +77,6 @@ export function StashRow({
         <ActionMenuItems actions={actions} />
       </ContextMenuContent>
     </ContextMenu>
-  );
-}
-
-export function StashNameField({
-  selection,
-  initialName,
-  commands,
-  onDone,
-}: {
-  readonly selection: StashSelection;
-  readonly initialName: string;
-  readonly commands: StashCommands;
-  readonly onDone: () => void;
-}) {
-  const [name, setName] = useState(initialName);
-  const scope = useRepositoryScope();
-  const revision = useEnvironmentQuery(
-    RepositoryChangesApi.read,
-    scope === undefined
-      ? skipToken
-      : {
-          repositoryId: scope.repositoryId,
-          worktreePath: scope.worktreePath,
-          amend: false,
-        },
-    { changes: "index" },
-  ).data?.revision;
-  const inputRef = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => {
-    inputRef.current?.focus();
-    inputRef.current?.select();
-  }, []);
-  const submit = async () => {
-    const chosen = name.trim();
-    const stored = await commands.store(
-      { ...selection, ...(revision === undefined ? {} : { revision }) },
-      undefined,
-      chosen === "" || chosen === initialName ? undefined : chosen,
-    );
-    if (stored) onDone();
-  };
-  const count = selection.paths.length;
-  return (
-    <fieldset
-      className="flex min-w-0 flex-col gap-1 py-0.5"
-      onBlur={(event) => {
-        if (
-          !commands.saving &&
-          !event.currentTarget.contains(event.relatedTarget)
-        )
-          onDone();
-      }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        onDone();
-      }}
-    >
-      <Input
-        aria-label="Stash name"
-        autoComplete="off"
-        className="h-7 text-control sm:h-7"
-        onChange={(event) => setName(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
-          event.preventDefault();
-          if (!commands.saving) void submit();
-        }}
-        readOnly={commands.saving}
-        ref={inputRef}
-        spellCheck={false}
-        value={name}
-      />
-      <p className="px-1 text-meta text-muted-foreground">
-        {count} {selection.section} {count === 1 ? "file" : "files"}
-      </p>
-    </fieldset>
   );
 }
 

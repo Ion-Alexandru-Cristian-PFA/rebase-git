@@ -28,8 +28,10 @@ import {
   useLargeFiles,
 } from "#web/features/large-files/large-files.tsx";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
+import { StashNameField } from "#web/features/stashes/stash-name-field.tsx";
 import {
   newStashAction,
+  type StashSelection,
   useStashCommands,
   useStashMenu,
 } from "#web/features/stashes/stashes.ts";
@@ -41,6 +43,7 @@ import type {
   ChangeAction,
   WorkingChangesView,
 } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
+import { useWorktreeState } from "#web/platform/query/repository-scope.tsx";
 
 export type ChangeFileSectionView = Pick<
   WorkingChangesView,
@@ -133,7 +136,8 @@ export function ChangeFileSection({
   const actionLabel = section === "unstaged" ? "Stage" : "Unstage";
   const ActionIcon = section === "unstaged" ? IconPlus : IconMinus;
   const newUi = useNewUi();
-  const stashMenu = useStashMenu();
+  const [stashing, setStashing] = useWorktreeState<StashSelection>();
+  const stashMenu = useStashMenu(setStashing);
   const stashCommands = useStashCommands();
   const fileHistory = useFileHistoryAction();
   const blame = useBlameAction();
@@ -221,6 +225,7 @@ export function ChangeFileSection({
           paths: shown,
         },
     stashCommands,
+    setStashing,
   );
   return (
     <FileListSection
@@ -269,16 +274,25 @@ export function ChangeFileSection({
           </div>
         ) : null
       }
-      notice={
-        section === "staged" && changes?.renamesLimited ? (
-          <p
-            role="status"
-            className="shrink-0 px-3 py-1.5 text-meta text-muted-foreground"
-          >
-            Renames not detected: too many changed files.
-          </p>
-        ) : null
-      }
+      notice={(open) => (
+        <>
+          {stashing === undefined ? null : (
+            <StashNameField
+              commands={stashCommands}
+              onDone={() => setStashing(undefined)}
+              selection={stashing}
+            />
+          )}
+          {open && section === "staged" && changes?.renamesLimited ? (
+            <p
+              role="status"
+              className="shrink-0 px-3 py-1.5 text-meta text-muted-foreground"
+            >
+              Renames not detected: too many changed files.
+            </p>
+          ) : null}
+        </>
+      )}
       footer={(open) => (
         <>
           <UnlockConfirmation unlocking={largeFiles.unlocking} />

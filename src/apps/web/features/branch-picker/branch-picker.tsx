@@ -1,5 +1,6 @@
 import {
   IconCheck,
+  IconCircleFilled,
   IconCloud,
   IconFolder,
   IconGitBranch,
@@ -20,13 +21,17 @@ import {
   PopoverTrigger,
 } from "#web/components/ui/popover.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
+import { useOperationInProgress } from "#web/features/operation-recovery/use-operation.ts";
 import {
   refFailureMessages,
   refNameProblem,
+  unbornProblem,
 } from "#web/features/refs/ref-kinds.ts";
 import {
   activeHead,
+  isUnborn,
   type RefActivation,
+  resolveRefActivation,
   useRefActivation,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
@@ -54,11 +59,16 @@ export function BranchPicker({
     head === undefined
       ? ""
       : (head.branch ?? `Detached at ${head.commit.slice(0, 7)}`);
+  const { checkingOut } = activation;
+  const busy = checkingOut !== undefined;
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={(next) => setOpen(next && !busy)}>
       <PopoverTrigger
-        aria-busy={activation.checkingOut}
-        aria-label={`Branch ${current}`}
+        aria-busy={busy}
+        aria-disabled={busy || undefined}
+        aria-label={
+          busy ? `Switching to ${checkingOut.name}` : `Branch ${current}`
+        }
         className="flex h-10 max-w-100 shrink-[99] items-center gap-2.5 overflow-hidden rounded-control px-2.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-60 aria-expanded:bg-accent"
         disabled={refs === undefined}
         style={{ minWidth: `min(${minWidth}, 40%)` }}
@@ -72,13 +82,20 @@ export function BranchPicker({
             {repositoryName}
           </span>
           <span className="truncate text-body leading-4 font-semibold">
-            {current}
+            {checkingOut?.name ?? current}
           </span>
         </span>
-        <IconSelector
-          aria-hidden="true"
-          className="size-3.5 shrink-0 text-muted-foreground"
-        />
+        {busy ? (
+          <IconCircleFilled
+            aria-hidden="true"
+            className="size-2 shrink-0 text-warning"
+          />
+        ) : (
+          <IconSelector
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-muted-foreground"
+          />
+        )}
       </PopoverTrigger>
       <PopoverContent
         align="start"
@@ -121,30 +138,55 @@ function BranchList({
   const id = useId();
   const errorToast = useErrorToast();
   const create = useCommand(RepositoryBranchesApi.create);
+  const blocked = useOperationInProgress();
   const [query, setQuery] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const text = query.trim();
   const newName = text.replaceAll(/\s+/g, "-");
   const needle = newName.toLowerCase();
   const active = activeHead(refs, worktreePath)?.branch;
-  const matches = branchChoices(refs, worktreePath, active)
-    .filter(({ id }) => id.toLowerCase().includes(needle))
+  const branches = branchChoices(refs, worktreePath, active);
+  const remote = refs.remoteBranches.find(
+    ({ name, remote }) => `${remote}/${name}` === newName,
+  );
+  const opensRemote = ({ id, target }: BranchChoice) =>
+    target._tag === "LocalBranch" &&
+    id === remote?.name &&
+    !branches.some((choice) => choice.id === newName);
+  const matches = branches
+    .filter(
+      (choice) =>
+        choice.id.toLowerCase().includes(needle) || opensRemote(choice),
+    )
     .sort(
       (left, right) =>
         Number(right.id === newName) - Number(left.id === newName),
     );
   const choices = matches.slice(0, shownBranches);
-  const exists = refs.branches.some(({ name }) => name === newName);
-  const creatable = text !== "" && !exists && startPoint !== undefined;
+  const exists =
+    remote !== undefined || refs.branches.some(({ name }) => name === newName);
+  const unborn = isUnborn(startPoint);
+  const missing = text !== "" && !exists;
+  const creatable = missing && startPoint !== undefined && !unborn;
   const problem = creatable
     ? refNameProblem("branch", newName, refs.branches)
-    : undefined;
+    : missing && unborn
+      ? unbornProblem
+      : undefined;
+  const canSwitch = ({ target }: BranchChoice) =>
+    !activation.offline(target) &&
+    (blocked === undefined ||
+      resolveRefActivation(refs, worktreePath, target)._tag !== "Checkout");
+  const canCreate =
+    creatable &&
+    problem === undefined &&
+    blocked === undefined &&
+    create.canRun;
   const count = choices.length + (creatable ? 1 : 0);
   const highlighted = Math.min(highlightedIndex, Math.max(count - 1, 0));
   const optionId = (index: number) => `${id}-${index}`;
   const createBranch = async () => {
-    if (startPoint === undefined || problem !== undefined || !create.canRun)
-      return;
+    if (startPoint === undefined || !canCreate) return;
     onClose();
     const created = await create.run({ name: newName, startPoint });
     if (created._tag === "Ok")
@@ -155,10 +197,10 @@ function BranchList({
   const activate = (index: number) => {
     const choice = choices[index];
     if (choice === undefined) {
-      if (creatable) void createBranch();
+      void createBranch();
       return;
     }
-    if (activation.offline(choice.target)) return;
+    if (!canSwitch(choice)) return;
     activation.select(choice.target);
     onClose();
   };
@@ -219,7 +261,7 @@ function BranchList({
             aria-current={isCurrent(choice, active) || undefined}
             aria-selected={index === highlighted}
             className={optionClass(index)}
-            disabled={activation.offline(choice.target)}
+            disabled={!canSwitch(choice)}
             id={optionId(index)}
             key={`${choice.target._tag}:${choice.id}`}
             onClick={() => activate(index)}
@@ -244,7 +286,7 @@ function BranchList({
             }
             aria-selected={choices.length === highlighted}
             className={optionClass(choices.length)}
-            disabled={problem !== undefined || !create.canRun}
+            disabled={!canCreate}
             id={optionId(choices.length)}
             onClick={() => activate(choices.length)}
             role="option"
@@ -270,6 +312,11 @@ function BranchList({
       {create.canRun ? null : (
         <p className="px-2 pb-1 text-meta text-muted-foreground" role="status">
           Reconnect to switch branches.
+        </p>
+      )}
+      {blocked === undefined || !create.canRun ? null : (
+        <p className="px-2 pb-1 text-meta text-muted-foreground" role="status">
+          {blocked}. Finish or abort it to switch branches.
         </p>
       )}
       {matches.length > shownBranches ? (

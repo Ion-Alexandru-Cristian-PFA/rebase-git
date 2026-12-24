@@ -35,7 +35,7 @@ export type RepositoryRefActivation =
 export interface RefActivation {
   readonly select: (target: RepositoryRefTarget) => void;
   readonly offline: (target: RepositoryRefTarget) => boolean;
-  readonly checkingOut: boolean;
+  readonly checkingOut: RepositoryRefTarget | undefined;
 }
 
 export function useRepositoryRefs(
@@ -135,7 +135,7 @@ export function useRefActivation({
   });
   const errorToast = useErrorToast();
   const { run } = checkout;
-  const checkingOut = useRef(false);
+  const checkingOutIn = useRef<string>(undefined);
   const offline = (target: RepositoryRefTarget) =>
     !checkout.canRun &&
     scope !== undefined &&
@@ -146,7 +146,8 @@ export function useRefActivation({
       scope === undefined ||
       refs === undefined ||
       restored ||
-      checkingOut.current ||
+      checkout.running ||
+      checkingOutIn.current === scope.worktreePath ||
       offline(target)
     )
       return;
@@ -154,7 +155,8 @@ export function useRefActivation({
     if (activation._tag === "SwitchWorktree")
       scope.switchWorktree(activation.worktreePath);
     else if (activation._tag === "Checkout") {
-      checkingOut.current = true;
+      const { worktreePath } = scope;
+      checkingOutIn.current = worktreePath;
       void run({ target: activation.target })
         .then((result) => {
           if (result._tag === "Ok") {
@@ -177,11 +179,16 @@ export function useRefActivation({
           });
         })
         .finally(() => {
-          checkingOut.current = false;
+          if (checkingOutIn.current === worktreePath)
+            checkingOutIn.current = undefined;
         });
     }
   };
-  return { select, offline, checkingOut: checkout.running };
+  return {
+    select,
+    offline,
+    checkingOut: checkout.running ? checkout.latest?.input?.target : undefined,
+  };
 }
 
 export function resolveRefActivation(
@@ -221,6 +228,10 @@ export function resolveRefActivation(
 export function activeHead(refs: RepositoryRefs, activeWorktreePath: string) {
   return refs.worktrees.find((worktree) => worktree.path === activeWorktreePath)
     ?.head;
+}
+
+export function isUnborn(commit: string | undefined) {
+  return commit !== undefined && /^0+$/.test(commit);
 }
 
 export function resolveActiveWorktreePath(

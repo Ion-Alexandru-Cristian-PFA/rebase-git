@@ -156,6 +156,7 @@ describe("changes screen", () => {
         }),
       );
     await button("Stash 1 shown").click();
+    await userEvent.keyboard("{Enter}");
     await expect
       .poll(() => f.stashed)
       .toHaveBeenCalledWith(expect.objectContaining({ paths: [path] }));

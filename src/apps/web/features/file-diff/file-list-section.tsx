@@ -77,7 +77,7 @@ export function FileListSection<File extends { readonly path: string }>({
   readonly headerId?: string | undefined;
   readonly headerMenu?: readonly Action[];
   readonly headerActions?: ReactNode;
-  readonly notice?: ReactNode;
+  readonly notice?: (open: boolean) => ReactNode;
   readonly footer?: (open: boolean) => ReactNode;
   readonly chosen: (row: ChangeTreeRow<File>) => boolean;
   readonly current?: ((row: ChangeTreeRow<File>) => boolean) | undefined;
@@ -195,7 +195,7 @@ export function FileListSection<File extends { readonly path: string }>({
         )}
         {headerActions}
       </div>
-      {open ? notice : null}
+      {notice?.(open)}
       <div
         ref={scrollRef}
         className={cn("min-h-0 overflow-auto px-1", filled && "flex-1")}

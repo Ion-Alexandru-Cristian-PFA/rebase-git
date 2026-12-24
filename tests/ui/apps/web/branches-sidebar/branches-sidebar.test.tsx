@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
+import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
 import { RepositoryPullApi } from "#contracts/repository-pull/repository-pull.contract.ts";
 import {
   type CheckoutRepositoryRef,
@@ -25,6 +26,7 @@ import {
   mainAndTopicWorktrees,
   mainPath,
   repositoryId,
+  repositoryOperation,
   repositoryRefs,
   repositoryScope,
   tagAnnotation,
@@ -364,6 +366,9 @@ describe("branches sidebar", () => {
       .toHaveAttribute("aria-disabled", "true");
     await userEvent.keyboard("{Escape}");
     pulls.finish();
+    await expect
+      .element(screen.getByText("Fast-forwarded feature"))
+      .toBeVisible();
 
     tree.element().focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
@@ -748,6 +753,45 @@ describe("branches sidebar", () => {
     await feature.dblClick();
     expect(checkouts).toHaveBeenCalledTimes(2);
   });
+
+  it("says why a double-clicked branch is not checked out during a merge", async () => {
+    const { screen, checkouts } = await renderSidebar({
+      routes: [
+        respond(RepositoryOperationsApi.read, async () =>
+          repositoryOperation({ kind: "merge", phase: "conflicts" }),
+        ),
+      ],
+    });
+    const feature = screen.getByRole("treeitem", { name: "feature" });
+    await feature.click({ button: "right" });
+    await expect
+      .element(screen.getByRole("menuitem", { name: /^Checkout/ }))
+      .toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
+
+    await feature.dblClick();
+
+    await expect.element(screen.getByText("Merge in progress")).toBeVisible();
+    expect(checkouts).not.toHaveBeenCalled();
+  });
+
+  it("shows the rows of the last section opened at the end of a scrolled list", async () => {
+    const { screen } = await renderSidebar({
+      refs: { ...refs(), remoteBranches: remoteBranches(30) },
+    });
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    await tree.getByRole("treeitem", { name: "origin (30)" }).click();
+    await userEvent.wheel(tree, { delta: { y: 4_000 } });
+    await expect
+      .element(tree.getByRole("treeitem", { name: "remote-29" }))
+      .toBeInViewport({ ratio: 1 });
+
+    await tree.getByRole("treeitem", { name: "Tags (1)" }).click();
+
+    await expect
+      .element(tree.getByRole("treeitem", { name: "v1.0.0" }))
+      .toBeInViewport({ ratio: 1 });
+  });
 });
 
 function activeDescendant(tree: Element) {
@@ -833,9 +877,9 @@ async function renderSidebar({
     {
       environment: {
         requests: fakeRequests(
+          ...routes,
           idleOperation,
           respond(RepositoryRefsApi.read, async () => current),
-          ...routes,
           checkout,
         ),
       },

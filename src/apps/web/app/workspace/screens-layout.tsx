@@ -29,6 +29,14 @@ const detailsHeight = createStoredStore("rebase:commit-details:v1", (saved) =>
   typeof saved === "number" && saved >= 15 && saved <= 85 ? saved : 55,
 );
 
+const { initial, min, max } = widthLimits.sidebar;
+
+export const branchesWidth = createStoredStore(
+  "rebase:branches-width:v1",
+  (saved) =>
+    typeof saved === "number" && saved >= min && saved <= max ? saved : initial,
+);
+
 export function ScreensLayout({
   screens,
   topBar,
@@ -44,31 +52,29 @@ export function ScreensLayout({
   readonly panel: WorkspacePanelTabsProps;
   readonly terminals: Terminals;
 }) {
-  const { state, store } = useWorkspacePanel();
-  const sidebar = usePanelRef();
-  const { min, max } = widthLimits.sidebar;
+  const groupRef = useRef<HTMLDivElement>(null);
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="@container/workspace flex h-full min-h-0 flex-col">
       {topBar}
       <ResizablePanelGroup
         className="min-h-0 flex-1"
-        onLayoutChanged={(_, { isUserInteraction }) => {
-          const width = sidebar.current?.getSize().inPixels;
-          if (isUserInteraction && width !== undefined)
-            store.dispatch({
-              type: "resize",
-              widths: { ...state.widths, sidebar: width / rootFontSize() },
-            });
+        elementRef={groupRef}
+        onLayoutChanged={({ branches = 0 }, { isUserInteraction }) => {
+          const group = groupRef.current;
+          if (!isUserInteraction || group === null) return;
+          const width = (branches / 100) * group.offsetWidth;
+          branchesWidth.set(
+            Math.min(max, Math.max(min, width / rootFontSize())),
+          );
         }}
         orientation="horizontal"
       >
         <ResizablePanel
-          defaultSize={`${state.widths.sidebar}rem`}
+          defaultSize={`${branchesWidth.getSnapshot()}rem`}
           groupResizeBehavior="preserve-pixel-size"
           id="branches"
           maxSize={`${max}rem`}
           minSize={`${min}rem`}
-          panelRef={sidebar}
         >
           <div className="flex h-full min-h-0 flex-col bg-sidebar">
             <ScreenList screens={screens} />

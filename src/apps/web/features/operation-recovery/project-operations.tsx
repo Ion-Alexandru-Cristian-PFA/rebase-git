@@ -1,4 +1,8 @@
-import { IconChevronRight, IconFolder } from "@tabler/icons-react";
+import {
+  IconChevronRight,
+  IconFolder,
+  IconPlayerPauseFilled,
+} from "@tabler/icons-react";
 import { useState } from "react";
 import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
 import {
@@ -19,7 +23,7 @@ export function ProjectOperations({
   collapsed = false,
 }: {
   readonly repository: OpenRepository;
-  readonly onOpen: (worktreePath?: string) => void;
+  readonly onOpen: (worktreePath: string) => void;
   readonly collapsed?: boolean;
 }) {
   const { connected } = useEnvironment();
@@ -42,9 +46,8 @@ export function ProjectOperations({
     return null;
   }
   const label = `Paused Git operations in ${name}`;
-  function select(worktreePath?: string) {
-    if (worktreePath)
-      openPanel(worktreePath, { type: "open", kind: "changes" });
+  function select(worktreePath: string) {
+    openPanel(worktreePath, { type: "open", kind: "changes" });
     setOpen(false);
     onOpen(worktreePath);
   }
@@ -61,28 +64,28 @@ export function ProjectOperations({
         }
       }}
     >
+      {collapsed ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-control outline-2 -outline-offset-2 outline-yellow-500 dark:outline-yellow-300"
+        />
+      ) : null}
       <PopoverTrigger
         aria-label={label}
-        className={`absolute rounded-control outline-2 outline-yellow-500 dark:outline-yellow-300 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${collapsed ? "inset-0 -outline-offset-2" : "left-2.5 size-7.5 outline-offset-1"}`}
-      />
+        className={`absolute focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${collapsed ? "-top-1 -right-0.5 grid size-4.5 place-items-center rounded-full bg-yellow-500 text-black dark:bg-yellow-300" : "left-2.5 size-7.5 rounded-control outline-2 outline-offset-1 outline-yellow-500 dark:outline-yellow-300"}`}
+      >
+        {collapsed ? (
+          <IconPlayerPauseFilled aria-hidden="true" className="size-3" />
+        ) : null}
+      </PopoverTrigger>
       <PopoverContent
         align="start"
         aria-label={label}
         className="max-h-80 w-72 max-w-[90vw] overflow-y-auto p-1"
       >
-        {collapsed ? (
-          <button
-            type="button"
-            className="w-full rounded-control px-2 py-1.5 text-left text-body hover:bg-accent"
-            onClick={() => select()}
-          >
-            Open {name}
-          </button>
-        ) : (
-          <p className="truncate px-2 py-1.5 text-meta font-medium text-muted-foreground">
-            {name}
-          </p>
-        )}
+        <p className="truncate px-2 py-1.5 text-meta font-medium text-muted-foreground">
+          {name}
+        </p>
         {operations.map(({ worktreePath, kind, conflicts }) => {
           const folder = worktreeName(worktreePath);
           const duplicate = operations.some(

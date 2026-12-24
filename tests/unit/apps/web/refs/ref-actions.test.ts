@@ -188,6 +188,17 @@ describe("ref actions", () => {
       enabled: false,
       reason: "Diverged",
     });
+    expect(pullAction("feature", { ahead: 0, gone: true })).toMatchObject({
+      enabled: false,
+      reason: "Remote branch deleted",
+    });
+  });
+
+  it("says why a checkout has to wait but still switches to another worktree", () => {
+    const blocked = (name: string) =>
+      reasons(name, true, undefined, "Merge in progress");
+    expect(blocked("feature")).toMatchObject({ checkout: "Merge in progress" });
+    expect(blocked("topic")).toMatchObject({ checkout: undefined });
   });
 
   it("disables every write without repository write access", () => {
@@ -209,6 +220,7 @@ function reasons(
   remoteProviders: RepositoryRefs["remoteProviders"] = [
     { remote: "origin", provider: "git" },
   ],
+  checkoutBlocked?: string,
 ) {
   const repository = { ...refs(), remoteProviders };
   const row = sidebarRows(
@@ -229,15 +241,18 @@ function reasons(
       refActions(
         row,
         repository,
-        { activeWorktreePath: mainPath, writable },
+        { activeWorktreePath: mainPath, writable, checkoutBlocked },
         handlers,
       ),
     ).map((action) => [action.id, action.reason]),
   );
 }
 
-function pullAction(name: string, { ahead }: { readonly ahead: number }) {
-  const tracked = upstream(`origin/${name}`, { ahead, behind: 1 });
+function pullAction(
+  name: string,
+  { ahead, gone = false }: { readonly ahead: number; readonly gone?: boolean },
+) {
+  const tracked = upstream(`origin/${name}`, { ahead, behind: 1, gone });
   const repository = repositoryRefs({
     branches: [
       {
@@ -257,7 +272,11 @@ function pullAction(name: string, { ahead }: { readonly ahead: number }) {
       upstream: tracked,
     },
     repository,
-    { activeWorktreePath: mainPath, writable: true },
+    {
+      activeWorktreePath: mainPath,
+      writable: true,
+      checkoutBlocked: undefined,
+    },
     { ...handlers, pull: { pulling: false, run: () => undefined } },
   ).find((action) => action.id === "pull");
 }

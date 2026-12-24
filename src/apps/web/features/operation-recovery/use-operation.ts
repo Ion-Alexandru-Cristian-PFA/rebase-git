@@ -52,10 +52,17 @@ export function useOperationAction(scope: WorktreeScope | undefined) {
   });
 }
 
+export function useOperationInProgress() {
+  const operation = useOperation(useRepositoryScope()).data;
+  return operation === undefined || operation.kind === "idle"
+    ? undefined
+    : `${operationKindLabel(operation.kind)} in progress`;
+}
+
 export function useOperationStart(busy: string) {
   const head = useActiveHead();
   const toast = useStatusToast();
-  const operation = useOperation(useRepositoryScope()).data;
+  const inProgress = useOperationInProgress();
   const command = useCommand(RepositoryOperationsApi.start, {
     answers: (value, input) => [
       answer(
@@ -83,12 +90,7 @@ export function useOperationStart(busy: string) {
     pending: command.latest?.pending
       ? command.latest.input?.operation
       : undefined,
-    blocked:
-      operation !== undefined && operation.kind !== "idle"
-        ? `${operationKindLabel(operation.kind)} in progress`
-        : command.running
-          ? busy
-          : undefined,
+    blocked: inProgress ?? (command.running ? busy : undefined),
   };
 }
 

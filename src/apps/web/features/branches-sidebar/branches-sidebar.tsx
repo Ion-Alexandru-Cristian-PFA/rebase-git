@@ -57,7 +57,6 @@ import {
   scopeShowing,
   selectRefRows,
   settledSectionId,
-  stashesSectionId,
   toggleSection,
 } from "#web/features/branches-sidebar/branches-sidebar-state.ts";
 import { DockedTree } from "#web/features/branches-sidebar/docked-tree.tsx";
@@ -71,6 +70,7 @@ import { historyRefKey } from "#web/features/commit-graph/scope/history-scope.ts
 import type { CompareActions } from "#web/features/comparison/comparison.ts";
 import type { MergeActions } from "#web/features/merge/merge-actions.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
+import { useOperationInProgress } from "#web/features/operation-recovery/use-operation.ts";
 import type { PullRequests } from "#web/features/pull-requests/pull-requests.tsx";
 import type { RebaseActions } from "#web/features/rebase/rebase-actions.ts";
 import {
@@ -89,7 +89,6 @@ import {
 } from "#web/features/refs/ref-kinds.ts";
 import { RefEditField } from "#web/features/refs/ref-name-field.tsx";
 import {
-  useActiveHead,
   useRefActivation,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
@@ -100,14 +99,10 @@ import type { RepositoryHistory } from "#web/features/repository-history/reposit
 import type { ResetActions } from "#web/features/reset/reset-actions.tsx";
 import {
   StashDropConfirmation,
-  StashNameField,
   StashRow,
 } from "#web/features/stashes/stash-sidebar.tsx";
-import {
-  useStashCommands,
-  useStashDraft,
-  useStashes,
-} from "#web/features/stashes/stashes.ts";
+import { useStashCommands, useStashes } from "#web/features/stashes/stashes.ts";
+import { useRefocus } from "#web/lib/focus.ts";
 import { useListener } from "#web/lib/listener-bus.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import { useCommand } from "#web/platform/query/use-command.ts";
@@ -148,8 +143,8 @@ export function BranchesSidebar({
 }): JSX.Element {
   const activeWorktreePath = useRepositoryScope()?.worktreePath ?? "";
   const repositoryRefs = useScopedRepositoryRefs();
-  const activeBranch = useActiveHead()?.branch;
   const activation = useRefActivation(repositoryRefs);
+  const checkoutBlocked = useOperationInProgress();
   const pull = usePull();
   const tagPush = useTagPush();
   const stashes = useStashes();
@@ -166,9 +161,6 @@ export function BranchesSidebar({
   const [scope, setScope] = useState<BranchesSidebarScope>("all");
   const [expandedSections, setExpandedSections] = useState(
     defaultExpandedSections,
-  );
-  const stashDraft = useStashDraft(() =>
-    setScope((current) => scopeShowing(current, stashesSectionId)),
   );
   const [view, setView] = useBranchesSidebarView();
   const [expandedFolders, setExpandedFolders] = useState<
@@ -191,7 +183,7 @@ export function BranchesSidebar({
             text,
             scope,
             { view, folders: expandedFolders },
-            { list: stashes, drafting: stashDraft.selection !== undefined },
+            stashes,
           ),
     [
       activeWorktreePath,
@@ -199,7 +191,6 @@ export function BranchesSidebar({
       expandedFolders,
       refs,
       scope,
-      stashDraft.selection,
       stashes,
       view,
     ],
@@ -215,6 +206,7 @@ export function BranchesSidebar({
   const targetRowId = filterTarget(rows, filterQuery);
   const activeRowId = chosenRowId ?? targetRowId;
   const focusTree = () => treeRef.current?.focus();
+  useRefocus(stashCommands.dropping.stash, focusTree);
   const reveal = (kind: RefKind, name: string, settled?: boolean) => {
     const sectionId = settled ? settledSectionId : refSectionId(kind);
     setExpandedSections((current) =>
@@ -232,7 +224,10 @@ export function BranchesSidebar({
     refs,
     focusTree,
     reveal,
-    onCreated: (name) => onSelectRef({ _tag: "LocalBranch", name }),
+    onCreated: (name) => {
+      if (checkoutBlocked === undefined)
+        onSelectRef({ _tag: "LocalBranch", name });
+    },
     onRenamed: onBranchRenamed,
   });
   const editing = {
@@ -254,23 +249,19 @@ export function BranchesSidebar({
       row.id === chosenRowId && row.kind === "ref" && row.target._tag === "Tag",
   )?.id;
   const items = useMemo(
-    () =>
-      branchesSidebarItems(
-        rows,
-        draftSectionId,
-        detailsRowId,
-        stashDraft.selection !== undefined,
-      ),
-    [rows, draftSectionId, detailsRowId, stashDraft.selection],
+    () => branchesSidebarItems(rows, draftSectionId, detailsRowId),
+    [rows, draftSectionId, detailsRowId],
   );
   const activeIndexRef = useRef(-1);
   useEffect(() => {
     const index = rows.findIndex((row) => row.id === activeRowId);
     if (index >= 0) activeIndexRef.current = index;
-    else if (activeRowId !== undefined)
+    else if (activeRowId !== undefined) {
       setChosenRowId(
         rows[Math.min(activeIndexRef.current, rows.length - 1)]?.id,
       );
+      if (document.activeElement === document.body) treeRef.current?.focus();
+    }
   }, [activeRowId, rows]);
 
   useEffect(() => {
@@ -288,7 +279,7 @@ export function BranchesSidebar({
       : refActions(
           row,
           refs,
-          { activeWorktreePath, writable: editing.writable },
+          { activeWorktreePath, writable: editing.writable, checkoutBlocked },
           {
             checkout: onSelectRef,
             compare: compare.actionFor,
@@ -374,9 +365,11 @@ export function BranchesSidebar({
   };
 
   const activateRow = (row: BranchesSidebarRow) => {
-    if (row.kind === "ref")
-      runAction(actionsFor(row).find(({ id }) => id === "checkout"));
-    else if (row.kind === "stash") onOpenStash(row.stash.oid);
+    if (row.kind === "ref") {
+      const checkout = actionsFor(row).find(({ id }) => id === "checkout");
+      if (checkout?.reason === undefined) runAction(checkout);
+      else errorToast.show("checkout", checkout.reason);
+    } else if (row.kind === "stash") onOpenStash(row.stash.oid);
     else setRowExpanded(row, !row.expanded);
   };
 
@@ -464,18 +457,6 @@ export function BranchesSidebar({
   };
 
   const renderItem = (item: BranchesSidebarItem) => {
-    if (item.kind === "stash-draft")
-      return stashDraft.selection === undefined ? null : (
-        <StashNameField
-          commands={stashCommands}
-          initialName={`WIP on ${activeBranch ?? "(no branch)"}`}
-          onDone={() => {
-            stashDraft.cancel();
-            focusTree();
-          }}
-          selection={stashDraft.selection}
-        />
-      );
     if (
       item.kind === "draft" ||
       (edit?.kind === "rename" && edit.rowId === item.id)
@@ -588,7 +569,7 @@ export function BranchesSidebar({
       </div>
       <DockedTree
         activeRowId={activeRowId}
-        busy={activation.checkingOut}
+        busy={activation.checkingOut !== undefined}
         editedRowId={edit?.kind === "rename" ? edit.rowId : undefined}
         items={items}
         onKeyDown={handleTreeKeyDown}

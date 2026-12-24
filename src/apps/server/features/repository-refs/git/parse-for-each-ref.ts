@@ -13,7 +13,7 @@ function branchFormat(tracking: string) {
   return [
     "%(refname)",
     "%(objectname)",
-    "%(upstream:short)",
+    "%(upstream:lstrip=2)",
     tracking,
     "%(worktreepath)",
     "%(symref)",

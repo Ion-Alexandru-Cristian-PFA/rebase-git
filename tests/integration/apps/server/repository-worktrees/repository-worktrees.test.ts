@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { WorktreeChanged } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
 import { createLocalGitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
+import { readChanges } from "#server/features/repository-changes/git/read-changes.ts";
 import {
   createWorktree,
   readWorktreeStatus,
@@ -88,6 +89,39 @@ describe("repository worktrees", () => {
       ),
     ).resolves.toEqual({ _tag: "WorktreeRejected", reason: "FolderExists" });
     expect(await git(main, "branch", "--list", "other")).toBe("");
+  });
+
+  it("counts a rename as one file and every file of a new folder, as Changes does", async () => {
+    const { main } = await fixture();
+    await writeFile(join(main, "README.md"), "one\ntwo\nthree\n");
+    await writeFile(join(main, "plan.md"), "steps\n");
+    await git(main, "add", ".");
+    await git(main, "commit", "-m", "add files");
+    await git(main, "config", "status.renames", "copies");
+    await writeFile(join(main, "COPY.md"), "one\ntwo\nthree\n");
+    await git(main, "add", "COPY.md");
+    await git(main, "mv", "README.md", "GUIDE.md");
+    await writeFile(join(main, "plan.md"), "more steps\n");
+    await mkdir(join(main, "new"));
+    await writeFile(join(main, "new", "a.md"), "a\n");
+    await writeFile(join(main, "new", "b.md"), "b\n");
+
+    const { snapshot } = await readChanges(runner, {
+      repositoryId,
+      worktreePath: main,
+      amend: false,
+    });
+
+    expect(await readWorktreeStatus(runner, main)).toEqual({
+      worktrees: [
+        {
+          path: main,
+          unstaged: snapshot.unstaged.length,
+          staged: snapshot.staged.length,
+        },
+      ],
+    });
+    expect([snapshot.unstaged.length, snapshot.staged.length]).toEqual([3, 2]);
   });
 
   it("counts uncommitted changes and deletes them only after the user saw them, never commits on no branch", async () => {

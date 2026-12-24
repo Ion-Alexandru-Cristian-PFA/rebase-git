@@ -251,8 +251,6 @@ describe("terminal panel", () => {
     await expect
       .element(screen.getByRole("tab", { name: "Terminal 2" }))
       .not.toBeInTheDocument();
-
-    await screen.getByRole("tab", { name: "Terminal 1" }).click();
     await expect
       .element(screen.getByRole("textbox", { name: "Terminal input" }))
       .toHaveFocus();

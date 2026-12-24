@@ -55,6 +55,19 @@ describe("repository refs", () => {
     ]);
   });
 
+  it("names the upstream the same when a local branch has the name of a remote one", async () => {
+    const fixture = await createFixture();
+    await git(fixture.repositoryPath, "branch", "--no-track", "origin/main");
+
+    const { branches } = await withRefsService(fixture, ({ refs }) =>
+      refs.read(),
+    );
+
+    expect(
+      branches.find(({ name }) => name === "main")?.upstream,
+    ).toMatchObject({ name: "origin/main" });
+  });
+
   it("reads branches with tracking, worktrees, remotes, and tags", async () => {
     const fixture = await createFixture();
 

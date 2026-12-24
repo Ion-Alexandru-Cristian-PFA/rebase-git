@@ -68,8 +68,8 @@ describe("stashes", () => {
       ]),
     );
 
-    screen.getByRole("tree", { name: "Branches" }).element().focus();
-    await userEvent.keyboard("{Delete}");
+    await row.click({ button: "right" });
+    await screen.getByRole("menuitem", { name: /^Drop/ }).click();
     await screen
       .getByRole("alertdialog", { name: "Drop Try larger limits?" })
       .getByRole("button", { name: "Drop" })
@@ -77,6 +77,10 @@ describe("stashes", () => {
     await vi.waitFor(() =>
       expect(dropped).toEqual([expect.objectContaining({ oid: limits.oid })]),
     );
+    await expect.element(row).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("tree", { name: "Branches" }))
+      .toHaveFocus();
   });
 
   it("stashes the files selected in Changes into a stash or a new named one", async () => {
@@ -129,7 +133,11 @@ describe("stashes", () => {
     await expect.element(name).toHaveValue("WIP on main");
     await expect.element(name).toHaveFocus();
     changeOutside();
-    await userEvent.keyboard("Split reads{Enter}");
+    await userEvent.keyboard("Split reads");
+    await screen.getByRole("textbox", { name: "Filter branches" }).click();
+    await expect.element(name).toHaveValue("Split reads");
+    await name.click();
+    await userEvent.keyboard("{Enter}");
     await expect
       .element(screen.getByText("Couldn't stash the changes"))
       .toBeVisible();
@@ -140,7 +148,8 @@ describe("stashes", () => {
       .element(screen.getByText(/The unstaged edits in a\.ts change lines/))
       .toBeVisible();
     rejectSave(undefined);
-    await userEvent.keyboard("{Enter}");
+    await screen.getByRole("button", { name: "Dismiss notification" }).click();
+    await screen.getByRole("button", { name: "Stash", exact: true }).click();
     await expect.element(name).not.toBeInTheDocument();
     expect(saved.at(-1)).toEqual(
       expect.objectContaining({

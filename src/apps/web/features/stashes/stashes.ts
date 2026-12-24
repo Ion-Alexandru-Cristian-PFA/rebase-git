@@ -15,12 +15,8 @@ import {
 } from "#web/features/notifications/notifications.tsx";
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
-import { listenerBus, useListener } from "#web/lib/listener-bus.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
-import {
-  useRepositoryScope,
-  useWorktreeState,
-} from "#web/platform/query/repository-scope.tsx";
+import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import {
   describeFailure,
   type FailureMessages,
@@ -50,8 +46,6 @@ const stashFailureMessages: FailureMessages<StashFailure> = {
   StashRejected: ({ reason }) => rejectionMessage(reason),
 };
 
-const stashDrafts = listenerBus<StashSelection>();
-
 export function isStashInput(input: unknown): input is StashInput {
   return (
     typeof input === "object" &&
@@ -61,16 +55,6 @@ export function isStashInput(input: unknown): input is StashInput {
     "oid" in input &&
     typeof input.oid === "string"
   );
-}
-
-export function useStashDraft(onDraft: () => void) {
-  const [selection, setSelection] = useWorktreeState<StashSelection>();
-  useListener(stashDrafts, (next) => {
-    setSelection(next);
-    onDraft();
-  });
-  const cancel = () => setSelection(undefined);
-  return { selection, cancel };
 }
 
 export function useStashes() {
@@ -87,7 +71,7 @@ export function useStashes() {
 
 const noStashes: readonly RepositoryStash[] = [];
 
-export function useStashMenu() {
+export function useStashMenu(onNew: (selection: StashSelection) => void) {
   const stashes = useStashes();
   const commands = useStashCommands();
   const branch = useActiveHead()?.branch;
@@ -97,7 +81,7 @@ export function useStashMenu() {
       if (selection !== undefined) void commands.store(selection, into);
     };
     return submenu({ id: "stash", label: "Stash", group: "operation" }, [
-      newStashAction(selection, commands),
+      newStashAction(selection, commands, onNew),
       ...stashesForMenu(stashes, branch).map(
         (stash): Action => ({
           id: `stash.${stash.oid}`,
@@ -113,15 +97,15 @@ export function useStashMenu() {
 
 export function newStashAction(
   selection: StashSelection | undefined,
-  commands: Pick<StashCommands, "store" | "writable">,
+  { writable }: Pick<StashCommands, "writable">,
+  onNew: (selection: StashSelection) => void,
 ): Action {
   return {
     id: "stash.new",
     label: "New stash",
-    enabled: selection !== undefined && commands.writable,
+    enabled: selection !== undefined && writable,
     run: () => {
-      if (selection !== undefined && !stashDrafts.emit(selection))
-        void commands.store(selection, undefined);
+      if (selection !== undefined) onNew(selection);
     },
   };
 }

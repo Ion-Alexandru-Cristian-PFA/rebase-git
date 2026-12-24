@@ -2,6 +2,7 @@ import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import type { RepositoryWorktree } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type { WorktreeChanged } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
 import {
+  fullListing,
   type GitCommandRunner,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
@@ -22,24 +23,39 @@ export async function countChanges(
   directory: string,
   includeIgnored = false,
 ) {
-  const output = await runRepositoryGit(git, directory, [
-    "status",
-    "--porcelain",
-    "-z",
-    "--no-renames",
-    "--untracked-files=normal",
-    ...(includeIgnored ? ["--ignored=matching"] : []),
-  ]);
-  const codes = output
-    .split("\0")
-    .filter((entry) => entry.length > 0)
-    .map((entry) => entry.slice(0, 2));
+  const output = await runRepositoryGit(
+    git,
+    directory,
+    [
+      "-c",
+      "status.renames=true",
+      "status",
+      "--porcelain",
+      "-z",
+      "--find-renames",
+      "--untracked-files=all",
+      ...(includeIgnored ? ["--ignored=matching"] : []),
+    ],
+    fullListing,
+  );
+  const codes = statusCodes(output.split("\0"));
   return {
     unstaged: codes.filter((xy) => xy[1] !== " ").length,
     staged: codes.filter(
       (xy) => xy[0] !== " " && xy[0] !== "?" && !conflicted(xy),
     ).length,
   };
+}
+
+function statusCodes(fields: readonly string[]) {
+  const codes: string[] = [];
+  for (let i = 0; i < fields.length; i++) {
+    const code = fields[i]?.slice(0, 2) ?? "";
+    if (code === "") continue;
+    codes.push(code);
+    if (code.includes("R")) i++;
+  }
+  return codes;
 }
 
 export async function confirmRemoval(
