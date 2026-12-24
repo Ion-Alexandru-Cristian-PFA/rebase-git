@@ -9,7 +9,7 @@ import type {
   RepositoryRefs,
   RepositoryWorktree,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
-import type { Action } from "#web/components/ui/action-menu.tsx";
+import { type Action, submenu } from "#web/components/ui/action-menu.tsx";
 import { Button } from "#web/components/ui/button.tsx";
 import { ScrollTopButton } from "#web/components/ui/scroll-top-button.tsx";
 import { copyCommitMenu } from "#web/features/clipboard/copy-commit-menu.ts";
@@ -18,7 +18,7 @@ import {
   useErrorToast,
 } from "#web/features/notifications/notifications.tsx";
 import { ReflogList } from "#web/features/reflog/reflog-list.tsx";
-import type { ReflogRow } from "#web/features/reflog/reflog-rows.ts";
+import { type ReflogRow, short } from "#web/features/reflog/reflog-rows.ts";
 import { createRefActions } from "#web/features/refs/ref-actions.ts";
 import {
   useActiveHead,
@@ -174,33 +174,58 @@ function otherBranch(
     : "In another worktree";
 }
 
+interface CommitActionContext {
+  readonly scope: RepositoryScope | undefined;
+  readonly blocked: string | undefined;
+  readonly showInGraph: ((oid: string) => void) | undefined;
+  readonly openDetails: ((oid: string) => void) | undefined;
+  readonly reset: ResetActions | undefined;
+  readonly errorToast: ErrorToast;
+}
+
 function reflogActions(
   row: ReflogRow,
-  context: {
-    readonly scope: RepositoryScope | undefined;
-    readonly blocked: string | undefined;
-    readonly showInGraph: ((oid: string) => void) | undefined;
-    readonly openDetails: ((oid: string) => void) | undefined;
-    readonly reset: ResetActions | undefined;
-    readonly errorToast: ErrorToast;
-  },
+  context: CommitActionContext,
+): readonly Action[] {
+  const { previousOid } = row;
+  const actions = commitActions(row, context, ["Enter"]);
+  const [first, ...rest] =
+    previousOid === undefined
+      ? []
+      : commitActions({ oid: previousOid }, context);
+  return previousOid === undefined || first === undefined
+    ? actions
+    : [
+        ...actions,
+        submenu(
+          { id: "previous", label: `Previous commit ${short(previousOid)}` },
+          [first, ...rest],
+        ),
+      ];
+}
+
+function commitActions(
+  commit: { readonly oid: string; readonly subject?: string },
+  context: CommitActionContext,
+  showKeys?: readonly string[],
 ): readonly Action[] {
   const { scope, blocked, showInGraph, openDetails, errorToast } = context;
+  const { oid } = commit;
   const readable = scope?.readable ?? false;
-  const reset = context.reset?.actionFor(row.oid);
+  const reset = context.reset?.actionFor(oid);
   return [
     {
       id: "showInGraph",
       label: "Show in graph",
-      keys: ["Enter"],
+      ...(showKeys === undefined ? {} : { keys: showKeys }),
       enabled: showInGraph !== undefined && readable,
-      run: () => showInGraph?.(row.oid),
+      run: () => showInGraph?.(oid),
     },
     {
       id: "openDetails",
       label: "Open details",
       enabled: openDetails !== undefined && readable,
-      run: () => openDetails?.(row.oid),
+      run: () => openDetails?.(oid),
     },
     ...(reset === undefined
       ? []
@@ -209,11 +234,11 @@ function reflogActions(
             ? reset
             : { ...reset, enabled: false, reason: blocked },
         ]),
-    ...createRefActions(row.oid, {
+    ...createRefActions(oid, {
       connected: scope?.connected ?? false,
       writable: scope?.writable ?? false,
     }).filter((action) => action.id === "branch.createHere"),
-    copyCommitMenu(row, errorToast),
+    copyCommitMenu(commit, errorToast),
   ];
 }
 
