@@ -1,6 +1,6 @@
 import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, normalize } from "node:path";
 import { afterEach, expect, it, onTestFinished } from "vite-plus/test";
 import type { RepositoryChangeKind } from "#contracts/environment-connection/environment-rpc.contract.ts";
 import { createEnvironmentEventPublisher } from "#server/adapters/environment-transport/environment-event-publisher.ts";
@@ -101,7 +101,7 @@ it("watches a repository's new folder after it moved", async () => {
   await changes.watch(before);
   await changes.watch(after);
 
-  expect([...watched]).toEqual([join(after.path, ".git")]);
+  expect([...watched].map(normalize)).toEqual([join(after.path, ".git")]);
 });
 
 interface Published {

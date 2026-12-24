@@ -147,15 +147,10 @@ describe("operations around untracked files", () => {
 
   it("picks a rename that only changes the case", async () => {
     const f = await fixture();
-    await fastImport(
-      f.directory,
-      commit(
-        "refs/heads/renamed",
-        "rename",
-        main,
-        `D next.txt\n${files({ "Next.txt": "next\n" })}`,
-      ),
-    );
+    await git(f.directory, "switch", "-c", "renamed");
+    await git(f.directory, "mv", "next.txt", "Next.txt");
+    await git(f.directory, "commit", "--message", "rename");
+    await git(f.directory, "switch", "main");
 
     await expect(
       f.start(pick([await f.oid("renamed")])),
