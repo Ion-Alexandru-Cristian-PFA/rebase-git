@@ -20,13 +20,21 @@ import {
   repositoryScope,
   worktree,
 } from "#tests-support/fixtures.ts";
-import { historyOid } from "#tests-support/history.ts";
+import {
+  fakeRepositoryHistory,
+  historyCommit,
+  historyOid,
+} from "#tests-support/history.ts";
 import { render } from "#tests-support/render.tsx";
 import {
   saveWorkspacePanel,
   TestWorkspacePanel,
   workspacePanelScope,
 } from "#tests-support/workspace-panel.tsx";
+import {
+  type CompareInput,
+  useCompareActions,
+} from "#web/features/comparison/comparison.ts";
 import { ComparisonCommits } from "#web/features/comparison/comparison-commits.tsx";
 import { ComparisonPanel } from "#web/features/comparison/comparison-panel.tsx";
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
@@ -118,6 +126,27 @@ async function fixture(featureTip = second) {
   return { screen, compares, tips };
 }
 
+function CompareButtons({
+  history,
+  open,
+  target,
+  pair,
+}: {
+  readonly history: Parameters<typeof useCompareActions>[0];
+  readonly open: (input: CompareInput) => void;
+  readonly target: string;
+  readonly pair: readonly string[];
+}) {
+  const compare = useCompareActions(history, open);
+  return [compare.actionFor(target), compare.pairFor(pair)].map((action) =>
+    action === undefined ? null : (
+      <button key={action.id} type="button" onClick={() => action.run?.()}>
+        {action.label}
+      </button>
+    ),
+  );
+}
+
 describe("comparison", () => {
   it("changes either side, swaps them and narrows to one commit", async () => {
     const { screen, compares } = await fixture();
@@ -152,6 +181,60 @@ describe("comparison", () => {
     await expect
       .element(screen.getByRole("button", { name: "First change" }))
       .toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("puts the older of two related commits on the left, also with equal times", async () => {
+    const commits = [0, 1, 2].map((index) =>
+      historyCommit(
+        historyOid(index),
+        index === 2 ? [] : [historyOid(index + 1)],
+      ),
+    );
+    const history = fakeRepositoryHistory({ commits });
+    const opened: CompareInput[] = [];
+    const requests = fakeRequests(
+      respond(RepositoryRefsApi.read, () =>
+        repositoryRefs({
+          branches: [{ name: "main", target: main, worktreePath: mainPath }],
+          worktrees: [
+            {
+              head: { branch: "main", commit: main },
+              main: true,
+              path: mainPath,
+            },
+          ],
+        }),
+      ),
+    );
+    const screen = await render(
+      <RepositoryScopeProvider scope={repositoryScope()}>
+        <CompareButtons
+          history={history}
+          open={(input) => opened.push(input)}
+          target={historyOid(2)}
+          pair={[historyOid(0), historyOid(1)]}
+        />
+      </RepositoryScopeProvider>,
+      { environment: { requests } },
+    );
+
+    await screen.getByRole("button", { name: "Compare with current" }).click();
+    await expect.poll(() => opened).toHaveLength(1);
+    await screen.getByRole("button", { name: "Compare these two" }).click();
+    await expect
+      .poll(() => opened)
+      .toEqual([
+        {
+          _tag: "Compare",
+          from: { _tag: "Commit", oid: historyOid(2) },
+          to: { _tag: "LocalBranch", name: "main" },
+        },
+        {
+          _tag: "Compare",
+          from: { _tag: "Commit", oid: historyOid(1) },
+          to: { _tag: "Commit", oid: historyOid(0) },
+        },
+      ]);
   });
 
   it("reports a failed narrowed comparison instead of showing every change", async () => {

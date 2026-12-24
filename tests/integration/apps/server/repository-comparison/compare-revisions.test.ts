@@ -53,6 +53,24 @@ describe("compare revisions", () => {
     expect(diff).toMatchObject({ before: null, after: "a\n" });
   });
 
+  it("shows how an older commit differs from the branch that contains it", async () => {
+    const path = await createComparisonRepository();
+    onTestFinished(() => removeTemporaryDirectory(path));
+    const compare = await comparisonClient(path);
+    const older = await git(path, "rev-parse", "v1");
+
+    const commit = await compare.revisions(main, {
+      _tag: "Commit",
+      oid: older,
+    });
+    const tag = await compare.revisions(main, { _tag: "Tag", name: "v1" });
+
+    expect(commit.files.map(({ path, status }) => ({ path, status }))).toEqual([
+      { path: "main.txt", status: "D" },
+    ]);
+    expect(tag.files).toEqual(commit.files);
+  });
+
   it("fails with the side's name when a ref is gone", async () => {
     const path = await createComparisonRepository();
     onTestFinished(() => removeTemporaryDirectory(path));

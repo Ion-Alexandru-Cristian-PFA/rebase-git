@@ -92,34 +92,60 @@ export function useCompareActions(
         id: "compare",
         label: "Compare with current",
         enabled: true,
-        run: () =>
-          compare(
+        run: () => {
+          const current: ComparisonSide =
             head.branch === undefined
               ? { _tag: "Commit", oid: head.commit }
-              : { _tag: "LocalBranch", name: head.branch },
-            to,
-          ),
+              : { _tag: "LocalBranch", name: head.branch };
+          if (to._tag !== "Commit" || history === undefined) {
+            compare(current, to);
+            return;
+          }
+          void history
+            .ask({ _tag: "Relation", from: to.oid, to: head.commit })
+            .then(
+              (relation) =>
+                relation?.ahead === 0
+                  ? compare(to, current)
+                  : compare(current, to),
+              () => compare(current, to),
+            );
+        },
       };
     },
     pairFor: (oids) => {
-      if (oids.length !== 2 || history === undefined) return undefined;
+      const [first, second] = oids;
+      if (
+        first === undefined ||
+        second === undefined ||
+        oids.length !== 2 ||
+        history === undefined
+      )
+        return undefined;
       return {
         id: "compareTwo",
         label: "Compare these two",
         enabled: true,
         run: () =>
-          void history.ask({ _tag: "Commits", oids }).then(
-            (commits) => {
-              const [older, newer] = [...commits].sort(
-                (left, right) =>
-                  left.committer.timestampSeconds -
-                  right.committer.timestampSeconds,
+          void Promise.all([
+            history.ask({ _tag: "Commits", oids }),
+            history.ask({ _tag: "Relation", from: first, to: second }),
+          ]).then(
+            ([commits, relation]) => {
+              const committed = (oid: string) =>
+                commits.find((commit) => commit.oid === oid)?.committer
+                  .timestampSeconds ?? 0;
+              const inOrder =
+                relation?.ahead === 0 ||
+                (relation?.behind !== 0 &&
+                  committed(first) <= committed(second));
+              const [older, newer] = inOrder
+                ? [first, second]
+                : [second, first];
+              compare(
+                { _tag: "Commit", oid: older },
+                { _tag: "Commit", oid: newer },
               );
-              if (older !== undefined && newer !== undefined)
-                compare(
-                  { _tag: "Commit", oid: older.oid },
-                  { _tag: "Commit", oid: newer.oid },
-                );
             },
             () => errorToast.show("compare"),
           ),

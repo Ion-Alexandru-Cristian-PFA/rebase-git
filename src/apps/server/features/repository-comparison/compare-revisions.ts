@@ -53,7 +53,9 @@ export async function compareRevisions(
     resolve(git, worktreePath, from),
     resolve(git, worktreePath, to),
   ]);
-  const base = await mergeBase(git, worktreePath, fromOid, toOid);
+  const shared = await mergeBase(git, worktreePath, fromOid, toOid);
+  const fixed = to._tag === "Commit" || to._tag === "Tag";
+  const base = fixed && shared === toOid ? fromOid : shared;
   const [files, commits] = await Promise.all([
     readCommitFiles(git, { repositoryId, worktreePath, oid: toOid }, base),
     listed ? readCommits(git, worktreePath, fromOid, toOid) : [],
