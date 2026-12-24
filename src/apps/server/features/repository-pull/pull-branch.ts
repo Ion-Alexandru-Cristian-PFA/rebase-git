@@ -25,10 +25,6 @@ import {
   type GitLfs,
 } from "#server/features/repository-lfs/git-lfs.ts";
 import {
-  filesOfMerge,
-  requireIgnoredFilesKept,
-} from "#server/features/repository-operations/ignored-files.ts";
-import {
   isGitLocked,
   overwrittenPaths,
   readCommit,
@@ -39,6 +35,10 @@ import {
   mergeSource,
   rebaseOnto,
 } from "#server/features/repository-operations/start-operation.ts";
+import {
+  filesOfMerge,
+  requireUntrackedFilesKept,
+} from "#server/features/repository-operations/untracked-files.ts";
 import { operationBranches } from "#server/features/repository-refs/git/branches/branch-git.ts";
 import { readWorktrees } from "#server/repository/repository-access.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
@@ -287,7 +287,7 @@ async function requireFastForwardSafe(
     base: head,
     source,
   });
-  await requireIgnoredFilesKept(git, directory, files).catch(
+  await requireUntrackedFilesKept(git, directory, files).catch(
     (error: unknown) => {
       const failure = OperationFailure.safeParse(error);
       throw failure.success ? integrationFailure(failure.data) : error;

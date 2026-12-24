@@ -22,11 +22,19 @@ import {
 import {
   autostashConflict,
   operationError,
+  readParents,
   requireLanded,
   runChange,
 } from "#server/features/repository-operations/operation-outcome.ts";
-import { continueStagedSequence } from "#server/features/repository-operations/staged-sequence.ts";
+import {
+  continueStagedSequence,
+  readPausedSequence,
+} from "#server/features/repository-operations/staged-sequence.ts";
 import { startOperation } from "#server/features/repository-operations/start-operation.ts";
+import {
+  filesOfCommits,
+  requireUntrackedFilesKept,
+} from "#server/features/repository-operations/untracked-files.ts";
 import type { RepositoryChangePublisher } from "#server/features/repository-refs/repository-change-publisher.ts";
 import {
   atRebaseEditStop,
@@ -112,11 +120,31 @@ async function recoverRepositoryOperation(
   const state = await coordination.operation(command.worktreePath);
   validateRecoveryAction(state, command);
   if (
-    (state.kind === "cherry-pick" || state.kind === "revert") &&
-    command.action === "continue" &&
-    (await continueStagedSequence(git, command.worktreePath, state.kind))
-  )
-    return await coordination.operation(command.worktreePath);
+    command.action !== "abort" &&
+    (state.kind === "cherry-pick" ||
+      state.kind === "revert" ||
+      state.kind === "rebase")
+  ) {
+    const { worktreePath: directory } = command;
+    const paused = await readPausedSequence(git, directory, state.kind);
+    await requireUntrackedFilesKept(
+      git,
+      directory,
+      await filesOfCommits(git, directory, {
+        commits: await readParents(git, directory, paused.remaining),
+        mainline: paused.mainline,
+        direction: state.kind === "revert" ? "revert" : "apply",
+      }),
+    );
+    if (
+      state.kind !== "rebase" &&
+      command.action === "continue" &&
+      paused.staged
+    ) {
+      await continueStagedSequence(git, directory, state.kind, paused);
+      return await coordination.operation(directory);
+    }
+  }
   const exit = await runChange(git, {
     directory: command.worktreePath,
     arguments:

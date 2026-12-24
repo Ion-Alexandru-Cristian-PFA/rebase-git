@@ -1,9 +1,10 @@
 import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import {
   type GitCommandRunner,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
+import { isMissingPath } from "#server/error-inspection.ts";
 import {
   commitLines,
   exitCodeOf,
@@ -14,36 +15,42 @@ import {
 
 type SequenceKind = "cherry-pick" | "revert";
 
+interface PausedSequence {
+  readonly remaining: readonly string[];
+  readonly mainline: number | null;
+  readonly staged: boolean;
+}
+
+const todoCommit =
+  /^(?:pick|p|revert|reword|r|edit|e|squash|s|fixup|f)\s+(?:-[cC]\s+)?([0-9a-f]+)\b/;
+
 export async function continueStagedSequence(
   git: GitCommandRunner,
   directory: string,
   kind: SequenceKind,
+  { remaining, mainline }: PausedSequence,
 ) {
-  const sequencer = await readStagedSequencer(git, directory);
-  if (sequencer === undefined) return false;
   await runRepositoryGit(git, directory, [kind, "--quit"]);
-  const { remaining, mainline } = sequencer;
-  if (remaining.length === 0) return true;
+  if (remaining.length === 0) return;
   const index = await readIndexTree(git, directory);
   const exit = await runChange(git, {
     directory,
     arguments: [
       kind,
       "--no-commit",
-      ...(mainline === null ? [] : ["-m", mainline]),
+      ...(mainline === null ? [] : ["-m", String(mainline)]),
       "--stdin",
     ],
     input: sequenceInput(remaining, true),
   });
   if (exitCodeOf(exit) !== 0 && (await hasUnmergedPaths(git, directory)))
-    return true;
+    return;
   await requireLanded(
     exit,
     async () => (await readIndexTree(git, directory)) !== index,
   );
   if (kind === "revert")
     await runRepositoryGit(git, directory, ["revert", "--quit"]);
-  return true;
 }
 
 export function sequenceInput(commits: readonly string[], recorded: boolean) {
@@ -51,30 +58,50 @@ export function sequenceInput(commits: readonly string[], recorded: boolean) {
   return commitLines(alone ? [...commits, ...commits] : commits);
 }
 
-async function readStagedSequencer(git: GitCommandRunner, directory: string) {
-  const path = resolve(
+export async function readPausedSequence(
+  git: GitCommandRunner,
+  directory: string,
+  kind: SequenceKind | "rebase",
+): Promise<PausedSequence> {
+  const rebasing = kind === "rebase";
+  const [todo = "", options = ""] = await readGitFiles(
+    git,
     directory,
-    (
-      await runRepositoryGit(git, directory, [
-        "rev-parse",
-        "--git-path",
-        "sequencer",
-      ])
-    ).trim(),
+    rebasing
+      ? ["rebase-merge/git-rebase-todo"]
+      : ["sequencer/todo", "sequencer/opts"],
   );
-  const [options, todo] = await Promise.all([
-    readFile(join(path, "opts"), "utf8"),
-    readFile(join(path, "todo"), "utf8"),
-  ]).catch(() => [null, null] as const);
-  if (options === null || todo === null) return undefined;
-  if (!/no-commit\s*=\s*true/.test(options)) return undefined;
+  const commits = todo
+    .split("\n")
+    .flatMap((line) => todoCommit.exec(line)?.[1] ?? []);
+  const mainline = /mainline\s*=\s*(\d+)/.exec(options)?.[1];
   return {
-    mainline: /mainline\s*=\s*(\d+)/.exec(options)?.[1] ?? null,
-    remaining: todo
-      .split("\n")
-      .flatMap((line) => /^(?:pick|p|revert)\s+(\S+)/.exec(line)?.[1] ?? [])
-      .slice(1),
+    remaining: rebasing ? commits : commits.slice(1),
+    mainline: mainline === undefined ? null : Number(mainline),
+    staged: /no-commit\s*=\s*true/.test(options),
   };
+}
+
+async function readGitFiles(
+  git: GitCommandRunner,
+  directory: string,
+  names: readonly string[],
+) {
+  const paths = await runRepositoryGit(git, directory, [
+    "rev-parse",
+    ...names.flatMap((name) => ["--git-path", name]),
+  ]);
+  return Promise.all(
+    paths
+      .trim()
+      .split("\n")
+      .map((path) =>
+        readFile(resolve(directory, path), "utf8").catch((error: unknown) => {
+          if (isMissingPath(error)) return "";
+          throw error;
+        }),
+      ),
+  );
 }
 
 async function hasUnmergedPaths(git: GitCommandRunner, directory: string) {

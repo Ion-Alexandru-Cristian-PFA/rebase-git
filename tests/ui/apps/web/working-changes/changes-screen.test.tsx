@@ -233,6 +233,10 @@ describe("changes screen", () => {
 
     await page.getByRole("button", { name: "Hide whitespace" }).click();
     await expect.element(stage).not.toBeInTheDocument();
+    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await expect
+      .element(page.getByRole("region", { name: "File diff" }))
+      .toHaveFocus();
     await page.getByRole("button", { name: "Show whitespace" }).click();
 
     await expect.element(stage).toBeVisible();

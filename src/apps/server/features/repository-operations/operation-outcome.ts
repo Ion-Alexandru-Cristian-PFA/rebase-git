@@ -45,6 +45,41 @@ export async function readCommit(
   ).trim();
 }
 
+export type CommitParents = readonly [
+  commit: string,
+  ...parents: readonly string[],
+];
+
+export async function readParents(
+  git: GitCommandRunner,
+  directory: string,
+  commits: readonly string[],
+): Promise<readonly CommitParents[]> {
+  if (commits.length === 0) return [];
+  let output: string;
+  try {
+    output = await runRepositoryGit(
+      git,
+      directory,
+      ["rev-list", "--no-walk=unsorted", "--parents", "--stdin"],
+      { input: commitLines(commits) },
+    );
+  } catch (error) {
+    if (!isGitFailed(error)) throw error;
+    throw operationError(
+      "Incompatible",
+      "A selected commit is not in this repository.",
+    );
+  }
+  return output
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => {
+      const [commit = "", ...parents] = line.split(" ");
+      return [commit, ...parents];
+    });
+}
+
 export function isGitLocked(detail: string) {
   return /\.lock['\s:]|another git process/i.test(detail);
 }

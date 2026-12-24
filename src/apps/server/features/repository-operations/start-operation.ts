@@ -13,16 +13,7 @@ import {
   runRepositoryGit,
   runRepositoryGitOutput,
 } from "#server/adapters/local-git/git-commands.ts";
-import {
-  readParentCounts,
-  startCherryPick,
-} from "#server/features/repository-operations/cherry-pick.ts";
-import {
-  filesOfCommits,
-  filesOfMerge,
-  filesOfRebase,
-  requireIgnoredFilesKept,
-} from "#server/features/repository-operations/ignored-files.ts";
+import { startCherryPick } from "#server/features/repository-operations/cherry-pick.ts";
 import {
   movedFrom,
   readCheckedOut,
@@ -36,6 +27,7 @@ import {
   headMoved,
   operationError,
   readCommit,
+  readParents,
   requireGitSuccess,
   requireLanded,
   runChange,
@@ -44,6 +36,12 @@ import {
 } from "#server/features/repository-operations/operation-outcome.ts";
 import { rebasePlanTodo } from "#server/features/repository-operations/rebase-plan.ts";
 import { sequenceInput } from "#server/features/repository-operations/staged-sequence.ts";
+import {
+  filesOfCommits,
+  filesOfMerge,
+  filesOfRebase,
+  requireUntrackedFilesKept,
+} from "#server/features/repository-operations/untracked-files.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
 
 export async function startOperation(
@@ -158,7 +156,7 @@ export async function mergeSource(
       "NotFastForward",
       `Can't fast-forward to ${revision}.`,
     );
-  await requireIgnoredFilesKept(
+  await requireUntrackedFilesKept(
     git,
     directory,
     await filesOfMerge(git, directory, {
@@ -241,10 +239,16 @@ export async function rebaseOnto(
           `${onto.commit}..${expectedHead}`,
           plan,
         );
-  await requireIgnoredFilesKept(
+  await requireUntrackedFilesKept(
     git,
     directory,
-    await filesOfRebase(git, directory, head, onto.commit),
+    await filesOfRebase(
+      git,
+      directory,
+      head,
+      onto.commit,
+      plan?.filter((step) => step.action !== "drop").map((step) => step.commit),
+    ),
   );
   const exit = await runChange(git, {
     directory,
@@ -303,7 +307,8 @@ async function revertCommits(
       "Incompatible",
       `${foreign.slice(0, 8)} is not in the checked-out branch.`,
     );
-  const parentCounts = await readParentCounts(git, directory, commits);
+  const selected = await readParents(git, directory, commits);
+  const parentCounts = selected.map((parents) => parents.length - 1);
   if (mainline === null && parentCounts.some((count) => count > 1))
     throw operationError(
       "Incompatible",
@@ -323,10 +328,14 @@ async function revertCommits(
       "Incompatible",
       "Commit or unstage the staged changes first.",
     );
-  await requireIgnoredFilesKept(
+  await requireUntrackedFilesKept(
     git,
     directory,
-    await filesOfCommits(git, directory, commits, "revert"),
+    await filesOfCommits(git, directory, {
+      commits: selected,
+      mainline,
+      direction: "revert",
+    }),
   );
   const exit = await uninterruptible(async () => {
     const reverted = await runChange(git, {

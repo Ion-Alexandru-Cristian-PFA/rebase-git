@@ -230,7 +230,7 @@ export default function ChangeDiffViewer({
       return;
     event.preventDefault();
     stepHunk(event.key === "ArrowDown" ? 1 : -1);
-    changedLines.current?.focus({ preventScroll: true });
+    (changedLines.current ?? region.current)?.focus({ preventScroll: true });
   });
   useEffect(() => {
     if (!view.active) return;
@@ -241,8 +241,9 @@ export default function ChangeDiffViewer({
   const empty = changes !== undefined && file === undefined;
   return (
     <section
-      className="flex h-full min-h-0 min-w-0 flex-col bg-background"
+      className="flex h-full min-h-0 min-w-0 flex-col bg-background outline-none"
       aria-label="File diff"
+      tabIndex={-1}
       onKeyDown={(event) => {
         if (event.key !== "Escape" || selected === null) return;
         event.preventDefault();
