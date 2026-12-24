@@ -117,8 +117,16 @@ export function PlanEditor({
         },
       });
   };
+  const discarding =
+    cancelling && question !== undefined && !command.submittingPlan;
   const start = async () => {
-    if (loaded._tag !== "Ready" || status !== undefined || problem) return;
+    if (
+      loaded._tag !== "Ready" ||
+      status !== undefined ||
+      problem ||
+      discarding
+    )
+      return;
     const result = await command.run(head.commit, {
       onto: { ref: target.from ? null : target.ref, commit: loaded.onto },
       stash: (changed ?? 0) > 0,
@@ -221,7 +229,7 @@ export function PlanEditor({
           />
         </section>
       )}
-      {cancelling && question !== undefined && !command.submittingPlan ? (
+      {discarding ? (
         <Confirmation
           title={question}
           action="Discard"

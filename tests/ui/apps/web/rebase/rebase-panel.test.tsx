@@ -145,7 +145,10 @@ describe("interactive rebase tab", () => {
     await expect.element(question).not.toBeInTheDocument();
     expect(f.closed).not.toHaveBeenCalled();
     await cancel.click();
+    await expect.element(question).toBeVisible();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
     await question.getByRole("button", { name: "Discard" }).click();
+    expect(f.started).not.toHaveBeenCalled();
 
     expect(f.closed).toHaveBeenCalledOnce();
   });
