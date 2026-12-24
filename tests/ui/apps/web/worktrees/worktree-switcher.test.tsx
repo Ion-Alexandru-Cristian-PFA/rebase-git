@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import {
   type RepositoryRefs,
@@ -28,6 +28,7 @@ import {
   worktreeReview,
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
+import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { WorktreeSwitcher } from "#web/features/worktrees/worktree-switcher.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
@@ -220,6 +221,30 @@ describe("worktree switcher", () => {
     );
   });
 
+  it("names the main worktree and leaves out a folder named after its branch in the new interface", async () => {
+    saveNewUi(true);
+    onTestFinished(() => saveNewUi(false));
+    const refs = repositoryRefs({
+      worktrees: [
+        worktree(mainPath, "main"),
+        worktree("/trees/feature-x", "feature/x"),
+        worktree("/trees/review", "feature/y"),
+      ],
+    });
+    const shown = async (worktreePath: string) => {
+      const { screen } = await renderSwitcher(undefined, refs, worktreePath);
+      const trigger = screen.getByRole("button", { name: /^Worktree / });
+      await expect.element(trigger).toBeVisible();
+      const { textContent } = trigger.element();
+      await screen.unmount();
+      return textContent;
+    };
+
+    expect(await shown(mainPath)).toBe("Main worktree");
+    expect(await shown("/trees/feature-x")).toBe("Worktree");
+    expect(await shown("/trees/review")).toBe("review");
+  });
+
   it("asks for a first commit before a worktree in an empty repository", async () => {
     const { screen, created } = await renderSwitcher(
       undefined,
@@ -253,6 +278,7 @@ describe("worktree switcher", () => {
 async function renderSwitcher(
   counted: Promise<void> = Promise.resolve(),
   refs = switcherRefs(),
+  worktreePath: string = mainPath,
 ) {
   const switched = vi.fn<(path: string) => void>();
   const removed: RemoveWorktree[] = [];
@@ -299,7 +325,7 @@ async function renderSwitcher(
   );
   const screen = await render(
     <RepositoryScopeProvider
-      scope={repositoryScope({ switchWorktree: switched })}
+      scope={repositoryScope({ switchWorktree: switched, worktreePath })}
     >
       <WorktreeSwitcher />
     </RepositoryScopeProvider>,

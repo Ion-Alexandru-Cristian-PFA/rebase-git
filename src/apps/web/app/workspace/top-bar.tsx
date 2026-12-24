@@ -56,6 +56,13 @@ export function TopBar({
         repositoryName={repositoryName}
       />
       <WorktreeSwitcher />
+      <CurrentPullRequest pullRequests={pullRequests} />
+      <OperationBadge />
+      <div className="flex min-w-32 flex-1 justify-end">
+        {history === undefined ? null : (
+          <HistorySearch {...search} history={history} />
+        )}
+      </div>
       <OperationChip
         onOpen={screens.showChanges}
         scope={{
@@ -65,13 +72,6 @@ export function TopBar({
       >
         {sync}
       </OperationChip>
-      <CurrentPullRequest pullRequests={pullRequests} />
-      <OperationBadge />
-      <div className="flex min-w-32 flex-1 justify-end">
-        {history === undefined ? null : (
-          <HistorySearch {...search} history={history} />
-        )}
-      </div>
       <TerminalToggle terminals={terminals} />
     </header>
   );

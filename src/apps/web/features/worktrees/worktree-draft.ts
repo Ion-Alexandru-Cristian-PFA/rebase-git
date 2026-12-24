@@ -39,7 +39,11 @@ export function worktreeFolderPath(
   branch: string,
 ) {
   const parent = folder.replace(/[\\/]+$/, "");
-  return `${parent}${separator}${branch.replace(/[\\/:*?"<>|]/g, "-")}`;
+  return `${parent}${separator}${worktreeFolderName(branch)}`;
+}
+
+export function worktreeFolderName(branch: string) {
+  return branch.replace(/[\\/:*?"<>|]/g, "-");
 }
 
 function startPointAt({
