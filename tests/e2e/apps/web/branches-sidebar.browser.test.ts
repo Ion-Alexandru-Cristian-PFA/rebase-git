@@ -222,7 +222,7 @@ test("finds a linked rebase after reload and opens its conflicts from another pr
     });
     await recovery.click();
     await page
-      .getByRole("button", { name: /refunds.*Rebase.*1 conflict/ })
+      .getByRole("button", { name: /refunds.*Rebase.*1 file with conflicts/ })
       .click();
     await expect(
       page.getByRole("button", { name: "Conflict file.txt" }),

@@ -187,7 +187,11 @@ function Workspace({
     graphRef.current?.followOid(oid);
   };
   const showTip = (oid: string) => {
-    if (!newUi || screens.screen === "commits") followCommit(oid);
+    if (newUi && screens.screen !== "commits") return;
+    if (newUi) screens.keepTab(oid);
+    void graphRef.current
+      ?.navigateToOid(oid, undefined, { keepFocus: true })
+      .catch(() => undefined);
   };
   const toggleHistoryRef = (target: HistorySelection) => {
     if (newUi) screens.showCommits();
