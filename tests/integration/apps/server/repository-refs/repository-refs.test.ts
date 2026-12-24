@@ -658,6 +658,27 @@ describe("repository refs", () => {
     );
   });
 
+  it("detaches on a remote branch when the local branch tracks a local one of the same name", async () => {
+    const fixture = await createFixture();
+    await git(fixture.repositoryPath, "branch", "--no-track", "origin/feature");
+    await git(
+      fixture.repositoryPath,
+      "branch",
+      "--set-upstream-to=refs/heads/origin/feature",
+      "feature",
+    );
+
+    const { head } = await withRefsService(fixture, ({ refs, repositoryId }) =>
+      refs.checkout({
+        repositoryId,
+        target: { _tag: "RemoteBranch", name: "feature", remote: "origin" },
+        worktreePath: fixture.repositoryPath,
+      }),
+    );
+
+    expect(head.branch).toBeUndefined();
+  });
+
   it("detaches on a remote branch when the local branch tracks another remote", async () => {
     const fixture = await createFixture();
     await git(
