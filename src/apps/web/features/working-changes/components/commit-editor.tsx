@@ -1,113 +1,29 @@
 import { IconCheck } from "@tabler/icons-react";
-import { type KeyboardEvent, useId } from "react";
-import type { RepositoryChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
+import { type ReactNode, useId } from "react";
 import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
-import { useLargeFiles } from "#web/features/large-files/large-files.tsx";
-import { useWorktreeOperation } from "#web/features/operation-recovery/use-operation.ts";
 import {
   activeHead,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
 import { resolvePushTarget } from "#web/features/remote-sync/push-target.ts";
 import {
-  isShortcut,
   ShortcutKeys,
   shortcutAria,
 } from "#web/features/shortcuts/shortcuts.tsx";
 import { CommitProgress } from "#web/features/working-changes/components/commit-output.tsx";
+import { draftFromMessage } from "#web/features/working-changes/hooks/use-commit-draft.ts";
 import {
-  draftFromMessage,
-  useDraftText,
-} from "#web/features/working-changes/hooks/use-commit-draft.ts";
-import {
-  commitSubjectId,
-  type WorkingChangesView,
-} from "#web/features/working-changes/hooks/use-working-changes-view.ts";
-import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
+  type CommitEditorView,
+  type CommitForm,
+  useCommitForm,
+} from "#web/features/working-changes/hooks/use-commit-form.ts";
+import { commitSubjectId } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
+import { cn } from "#web/lib/utils.ts";
 
-const noFiles: RepositoryChanges["unstaged"] = [];
-const subjectSoftLimit = 50;
-const subjectHardLimit = 72;
+const usualSubject = 72;
 const maximumSubject = 2_000;
 export const maximumDescription = 28_000;
-
-export type CommitEditorView = Pick<
-  WorkingChangesView,
-  | "changes"
-  | "draft"
-  | "amend"
-  | "toggleAmend"
-  | "busy"
-  | "committing"
-  | "loading"
-  | "commit"
-  | "conflicts"
-  | "scope"
->;
-
-export function useCommitForm(view: CommitEditorView, writable: boolean) {
-  const { busy, loading, amend, changes } = view;
-  const [draft, editDraft] = useDraftText(view.draft);
-  const recovery = useWorktreeOperation(usePanelFeature()?.scope);
-  const operation = recovery?.operation;
-  const editStop = operation?.kind === "rebase" && operation.phase === "edit";
-  const blocked =
-    recovery !== null &&
-    (recovery.checking ||
-      recovery.busy ||
-      (operation?.kind !== "idle" && !editStop));
-  const continues =
-    operation != null &&
-    (operation.phase === "conflicts" || operation.phase === "ready") &&
-    operation.actions.some(({ action }) => action === "continue");
-  const disabled = !writable || busy || loading;
-  const largeFiles = useLargeFiles(changes?.unstaged ?? noFiles);
-  const staged = changes?.staged.length ?? 0;
-  const all = staged === 0;
-  const conflicted = view.conflicts.rows.length > 0;
-  const count = all
-    ? conflicted
-      ? 0
-      : (changes?.unstaged.length ?? 0)
-    : staged;
-  const needsLfs =
-    all && largeFiles.missing && changes?.unstaged.some(({ lfs }) => lfs);
-  const canCommit =
-    !disabled &&
-    !blocked &&
-    !conflicted &&
-    Boolean(draft.subject.trim()) &&
-    (amend || (count > 0 && !needsLfs));
-  return {
-    draft,
-    editDraft,
-    count,
-    canCommit,
-    preparedMessage:
-      !continues || amend
-        ? null
-        : operation.stagesOnly
-          ? "Continue stages the remaining changes without committing."
-          : "Continue uses the message Git prepared.",
-    canAmend: amend
-      ? writable && !busy
-      : !disabled && changes?.head != null && !blocked,
-    fieldsReadOnly: loading || view.committing !== undefined,
-    label: view.committing
-      ? "Committing…"
-      : amend
-        ? "Amend commit"
-        : `Commit ${all && count > 1 ? "all " : ""}${count} ${count === 1 ? "file" : "files"}`,
-    onFieldKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-      if (event.nativeEvent.isComposing || !isShortcut("submit", event)) return;
-      event.preventDefault();
-      if (canCommit) void view.commit();
-    },
-  };
-}
-
-type CommitForm = ReturnType<typeof useCommitForm>;
 
 export function CommitEditor({
   view,
@@ -143,16 +59,59 @@ export function CommitEditor({
       ) : (
         <CommitProgress {...view.committing} />
       )}
-      <Button
-        className="w-full shrink-0 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
-        aria-keyshortcuts={shortcutAria("submit")}
-        disabled={!form.canCommit}
-        onClick={view.commit}
-      >
-        {form.label}
+      <LeftDraft left={view.leftDraft} />
+      <SubmitButton className="w-full shrink-0" form={form}>
         <ShortcutKeys name="submit" />
-      </Button>
+      </SubmitButton>
     </section>
+  );
+}
+
+export function SubmitButton({
+  form,
+  className,
+  children,
+}: {
+  readonly form: CommitForm;
+  readonly className?: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Button
+      aria-keyshortcuts={shortcutAria("submit")}
+      className={cn(
+        "disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
+        className,
+      )}
+      disabled={!form.canSubmit}
+      onKeyDown={(event) => {
+        if (event.repeat && event.key === "Enter") event.preventDefault();
+      }}
+      onClick={(event) => {
+        if (event.detail <= 1) form.submit();
+      }}
+    >
+      {form.label}
+      {children}
+    </Button>
+  );
+}
+
+export function LeftDraft({
+  left,
+}: {
+  readonly left: CommitEditorView["leftDraft"];
+}) {
+  if (left === undefined) return null;
+  return (
+    <Button
+      className="min-w-0 max-w-full shrink justify-start text-muted-foreground"
+      onClick={left.use}
+      size="xs"
+      variant="ghost"
+    >
+      <span className="truncate">Use draft from {left.on}</span>
+    </Button>
   );
 }
 
@@ -178,7 +137,7 @@ export function CommitSubject({
 }) {
   const { draft, editDraft, onFieldKeyDown } = form;
   const subjectLength = draft.subject.length;
-  const showSubjectCount = subjectLength > subjectSoftLimit;
+  const showSubjectCount = subjectLength > usualSubject;
   const subjectCountId = useId();
   return (
     <div className="relative">
@@ -187,7 +146,7 @@ export function CommitSubject({
         aria-label="Commit subject"
         aria-describedby={showSubjectCount ? subjectCountId : undefined}
         placeholder={placeholder}
-        className={showSubjectCount ? "pr-13" : undefined}
+        className={showSubjectCount ? "pr-11" : undefined}
         value={draft.subject}
         readOnly={form.fieldsReadOnly}
         maxLength={maximumSubject}
@@ -222,19 +181,15 @@ export function CommitSubject({
         className="sr-only"
       >
         {showSubjectCount
-          ? `Subject length ${subjectLength} of ${subjectHardLimit} characters`
+          ? `Subject is ${subjectLength} characters, over the usual ${usualSubject}`
           : ""}
       </span>
       {showSubjectCount ? (
         <span
           aria-hidden="true"
-          className={`pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-meta tabular-nums ${
-            subjectLength > subjectHardLimit
-              ? "text-warning"
-              : "text-muted-foreground"
-          }`}
+          className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-meta text-muted-foreground tabular-nums"
         >
-          {subjectLength}/{subjectHardLimit}
+          {subjectLength}
         </span>
       ) : null}
     </div>
@@ -261,7 +216,7 @@ export function AmendCheckbox({
         <span className="relative grid size-4 shrink-0 place-items-center">
           <input
             type="checkbox"
-            className="peer size-4 appearance-none rounded-control border border-input bg-field outline-none checked:border-primary checked:bg-primary focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="peer size-4 appearance-none rounded-[3px] border border-muted-foreground bg-field outline-none checked:border-primary checked:bg-primary focus-visible:ring-2 focus-visible:ring-ring/30"
             checked={view.amend}
             aria-describedby={pushed ? pushedId : undefined}
             disabled={!form.canAmend}

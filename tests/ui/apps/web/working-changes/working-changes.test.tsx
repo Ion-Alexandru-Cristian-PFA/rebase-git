@@ -1459,7 +1459,7 @@ describe("working changes", () => {
     await button(`Stage ${path}`).click();
     const subject = page.getByRole("textbox", { name: "Commit subject" });
     await subject.fill("Update status");
-    await button("Commit 1 file").click();
+    await button("Commit 1 staged file").click();
     await expect.element(subject).toHaveValue("");
     await expect
       .element(page.getByText("No changes", { exact: true }))
@@ -1542,6 +1542,39 @@ describe("working changes", () => {
       .toHaveValue("");
     expect(f.commits).toHaveLength(1);
   });
+  it("stages everything first when the last staged file was unstaged or a filter hides files", async () => {
+    const f = await fixture(["src/other.ts"], {
+      staged: [changedFile("src/ready.ts")],
+    });
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    const filter = page.getByRole("textbox", { name: "Filter changed files" });
+    await subject.fill("Only this file");
+    await expect.element(button("Commit 1 staged file")).toBeEnabled();
+    f.leaveOnly("src/ready.ts");
+    await button("Unstage src/ready.ts").click();
+    await expect.element(button("Stage 1 file")).toBeEnabled();
+
+    await subject.click();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await expect.element(button("Commit 1 staged file")).toBeEnabled();
+    expect(f.commits).toEqual([]);
+    expect(f.mutations.at(-1)).toMatchObject({
+      action: "stage",
+      selection: { _tag: "All" },
+    });
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await expect.poll(() => f.commits).toHaveLength(1);
+
+    await f.view.unmount();
+    await fixture(["src/other.ts"]);
+    await expect.element(button("Commit all 2 files")).toBeVisible();
+    await filter.fill("other");
+    await expect.element(button("Stage all 2 files")).toBeEnabled();
+    await filter.fill("src");
+    await expect.element(button("Commit all 2 files")).toBeVisible();
+  });
   it("retains the commit draft on failure", async () => {
     const f = await fixture();
     await stageAll();
@@ -1552,7 +1585,7 @@ describe("working changes", () => {
       changesFailed("Conflict", "Commit hook rejected this message."),
     );
     await page
-      .getByRole("button", { name: "Commit 1 file", exact: true })
+      .getByRole("button", { name: "Commit 1 staged file", exact: true })
       .click();
     await expect
       .element(page.getByText("Commit hook rejected this message."))
@@ -1562,7 +1595,7 @@ describe("working changes", () => {
       .toHaveValue("Keep the draft");
     f.rejectCommit();
     await page
-      .getByRole("button", { name: "Commit 1 file", exact: true })
+      .getByRole("button", { name: "Commit 1 staged file", exact: true })
       .click();
     await expect
       .element(page.getByRole("textbox", { name: "Commit subject" }))
@@ -1584,7 +1617,7 @@ describe("working changes", () => {
       f.rejectCommit(repositoryRejected(reason, detail));
 
       await page
-        .getByRole("button", { name: "Commit 1 file", exact: true })
+        .getByRole("button", { name: "Commit 1 staged file", exact: true })
         .click();
       await expect.element(page.getByText(detail)).toBeVisible();
       await page.getByRole("button", { name: "Open settings" }).click();
@@ -1790,7 +1823,7 @@ describe("working changes", () => {
     });
     await stage.click();
     await expect.element(stage).toBeDisabled();
-    const commit = page.getByRole("button", { name: "Commit 1 file" });
+    const commit = page.getByRole("button", { name: "Commit 1 staged file" });
     await expect.element(commit).toBeDisabled();
     await expect
       .element(page.getByRole("textbox", { name: "Commit subject" }))
@@ -1815,6 +1848,33 @@ describe("working changes", () => {
     await expect
       .element(page.getByRole("textbox", { name: "Commit subject" }))
       .toHaveValue("Unsent message");
+  });
+  it("keeps a draft on the branch it was written on and offers it on the next one", async () => {
+    const draftKey = crypto.randomUUID();
+    localStorage.setItem(
+      `rebase:commit-draft:v1:${draftKey}`,
+      JSON.stringify({ subject: "Saved before", description: "Why" }),
+    );
+    const f = await fixture([], { draftKey });
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    const description = page.getByLabelText("Commit description");
+    const offer = page.getByRole("button", { name: "Use draft from main" });
+    await expect.element(subject).toHaveValue("Saved before");
+    await expect.element(offer).not.toBeInTheDocument();
+
+    f.switchBranch("refs/heads/topic");
+    await expect.element(subject).toHaveValue("");
+    await expect.element(offer).toBeVisible();
+    f.switchBranch("refs/heads/main");
+    await expect.element(subject).toHaveValue("Saved before");
+    f.switchBranch("refs/heads/topic");
+    await offer.click();
+
+    await expect.element(subject).toHaveValue("Saved before");
+    await expect.element(description).toHaveValue("Why");
+    await expect.element(subject).toHaveFocus();
+    f.switchBranch("refs/heads/main");
+    await expect.element(subject).toHaveValue("");
   });
   it("moves focus to the next file after staging one from the keyboard", async () => {
     await fixture(["src/second.ts"]);
@@ -1920,15 +1980,15 @@ describe("working changes", () => {
     releaseAgain(changesFailed("Conflict", "The hook said no."));
     await expect.element(subject).toHaveFocus();
   });
-  it("commits with Ctrl+Enter and shows subject length past 50 characters", async () => {
+  it("commits with Ctrl+Enter and shows the subject length only past 72 characters", async () => {
     const f = await fixture();
     const subject = page.getByRole("textbox", { name: "Commit subject" });
-    const longSubject =
-      "Speed up working changes diff clicks and local history search";
+    const usual = "a".repeat(72);
+    const longSubject = "a".repeat(73);
+    await subject.fill(usual);
+    await expect.element(page.getByText("72")).not.toBeInTheDocument();
     await subject.fill(longSubject);
-    await expect
-      .element(page.getByText(`${longSubject.length}/72`, { exact: true }))
-      .toBeVisible();
+    await expect.element(page.getByText("73", { exact: true })).toBeVisible();
     (subject.element() as HTMLInputElement).focus();
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
     await expect.poll(() => f.commits).toHaveLength(1);

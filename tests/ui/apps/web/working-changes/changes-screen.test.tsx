@@ -327,6 +327,10 @@ describe("changes screen", () => {
     await amend.click();
 
     await expect.element(name).not.toBeInTheDocument();
+    for (const hidden of ["Stash all", "Commit 1 file and push"])
+      await expect
+        .element(page.getByRole("button", { name: hidden }))
+        .not.toBeInTheDocument();
     await page
       .getByRole("button", { name: `Unstaged ${path}`, exact: true })
       .click({ button: "right" });
@@ -477,7 +481,7 @@ describe("changes screen", () => {
     await page
       .getByRole("textbox", { name: "Commit description" })
       .fill("Why it changed");
-    await page.getByRole("button", { name: "Commit and push" }).click();
+    await page.getByRole("button", { name: "Commit 1 file and push" }).click();
 
     await expect
       .poll(() => f.pushed)
@@ -496,7 +500,7 @@ describe("changes screen", () => {
     const f = await fixture({ published: false });
 
     await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
-    await page.getByRole("button", { name: "Commit and push" }).click();
+    await page.getByRole("button", { name: "Commit 1 file and push" }).click();
     await page.getByRole("menuitem", { name: "Publish to fork/topic" }).click();
 
     await expect
@@ -519,7 +523,9 @@ describe("changes screen", () => {
       const f = await fixture(after);
 
       await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
-      await page.getByRole("button", { name: "Commit and push" }).click();
+      await page
+        .getByRole("button", { name: "Commit 1 file and push" })
+        .click();
 
       await expect
         .element(
@@ -535,7 +541,7 @@ describe("changes screen", () => {
     const f = await fixture({ commitGate: commit.promise, remoteMoved: true });
 
     await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
-    await page.getByRole("button", { name: "Commit and push" }).click();
+    await page.getByRole("button", { name: "Commit 1 file and push" }).click();
     await expect.poll(() => f.committed).toHaveBeenCalled();
     await f.openRepository("other-repository");
     commit.resolve();
@@ -560,7 +566,7 @@ describe("changes screen", () => {
 
   it("offers Commit and push once its repository is opened", async () => {
     const f = await fixture({ opened: false });
-    const button = page.getByRole("button", { name: "Commit and push" });
+    const button = page.getByRole("button", { name: /^Commit .*and push$/ });
     await expect
       .element(page.getByRole("textbox", { name: "Commit subject" }))
       .toBeVisible();
@@ -580,7 +586,7 @@ describe("changes screen", () => {
       .element(page.getByRole("button", { name: "Pull before pushing" }))
       .toBeDisabled();
     await expect
-      .element(page.getByRole("button", { name: "Commit 1 file" }))
+      .element(page.getByRole("button", { name: "Commit 1 file", exact: true }))
       .toBeEnabled();
   });
 
@@ -590,7 +596,10 @@ describe("changes screen", () => {
       otherPaths: ["src/other.ts"],
     });
     const failure = page.getByRole("dialog", { name: "Couldn't commit" });
-    const commit = page.getByRole("button", { name: "Commit all 2 files" });
+    const commit = page.getByRole("button", {
+      name: "Commit all 2 files",
+      exact: true,
+    });
 
     await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
     await commit.click();
@@ -612,7 +621,10 @@ describe("changes screen", () => {
     });
     const problem = page.getByRole("region", { name: "Commit output" });
     const subject = page.getByRole("textbox", { name: "Commit subject" });
-    const commit = page.getByRole("button", { name: "Commit 1 file" });
+    const commit = page.getByRole("button", {
+      name: "Commit 1 file",
+      exact: true,
+    });
 
     await subject.fill("note");
     await commit.click();
@@ -649,7 +661,9 @@ describe("changes screen", () => {
       });
       const subject = page.getByRole("textbox", { name: "Commit subject" });
       await subject.fill("note");
-      await page.getByRole("button", { name: "Commit and push" }).click();
+      await page
+        .getByRole("button", { name: "Commit 1 file and push" })
+        .click();
       await expect.element(page.getByText("Running 214 tests")).toBeVisible();
 
       await page.getByRole("button", { name: "Cancel" }).click();
@@ -672,7 +686,7 @@ describe("changes screen", () => {
     });
     const subject = page.getByRole("textbox", { name: "Commit subject" });
     await subject.fill("note");
-    await page.getByRole("button", { name: "Commit and push" }).click();
+    await page.getByRole("button", { name: "Commit 1 file and push" }).click();
     await page.getByRole("button", { name: "Cancel" }).click();
     await expect.element(subject).not.toHaveAttribute("readonly");
 
@@ -692,7 +706,9 @@ describe("changes screen", () => {
       const f = await fixture({ checkout });
       const subject = page.getByRole("textbox", { name: "Commit subject" });
       await subject.fill("note");
-      await page.getByRole("button", { name: "Commit 1 file" }).click();
+      await page
+        .getByRole("button", { name: "Commit 1 file", exact: true })
+        .click();
       await expect.element(page.getByText("Committed dddddddd")).toBeVisible();
       await expect.element(subject).toHaveValue("");
 
@@ -715,7 +731,7 @@ describe("changes screen", () => {
       commitFailures: [repositoryRejected("IdentityMissing", "")],
     });
     await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
-    await page.getByRole("button", { name: "Commit and push" }).click();
+    await page.getByRole("button", { name: "Commit 1 file and push" }).click();
     const name = page.getByRole("textbox", { name: "Name", exact: true });
     const save = page.getByRole("button", { name: "Save and commit" });
     await expect.element(name).toHaveFocus();
@@ -767,7 +783,7 @@ describe("changes screen", () => {
   it("says that the commit is saved when its push fails", async () => {
     await fixture({ remoteMoved: true });
     await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
-    await page.getByRole("button", { name: "Commit and push" }).click();
+    await page.getByRole("button", { name: "Commit 1 file and push" }).click();
     await expect
       .element(page.getByText(/Commit dddddddd is saved on topic\./))
       .toBeVisible();
@@ -779,7 +795,7 @@ describe("changes screen", () => {
     });
 
     await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
-    await page.getByRole("button", { name: "Commit and push" }).click();
+    await page.getByRole("button", { name: "Commit 1 file and push" }).click();
 
     await expect.element(page.getByText("The hook said no.")).toBeVisible();
     expect(f.pushed).not.toHaveBeenCalled();
@@ -957,7 +973,10 @@ async function fixture({
           },
         ],
       };
-      changes = repositoryChanges({ head: committedOid });
+      changes = repositoryChanges({
+        head: committedOid,
+        checkout: checkout === head ? committedOid : checkout,
+      });
       return { changes, diff: null };
     }),
     respond(RepositoryPushApi.push, (command) => {

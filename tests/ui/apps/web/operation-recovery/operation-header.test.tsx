@@ -209,7 +209,7 @@ describe("operation header in the Changes tab", () => {
     f.set(editStop());
     f.change("Index");
     await page.getByLabelText("Commit subject").fill("First part");
-    const commit = page.getByRole("button", { name: "Commit 1 file" });
+    const commit = page.getByRole("button", { name: "Commit 1 staged file" });
     await commit.click();
     expect(f.commit).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ amend: false, message: "First part" }),
@@ -234,7 +234,7 @@ describe("operation header in the Changes tab", () => {
     f.stage(["src/part.ts", "src/other.ts"]);
     f.change("Index");
     await expect
-      .element(page.getByRole("button", { name: "Commit 2 files" }))
+      .element(page.getByRole("button", { name: "Commit 2 staged files" }))
       .toBeVisible();
     await expect.element(amend).not.toBeChecked();
   });

@@ -287,9 +287,7 @@ describe("conflicts in the Changes tab", () => {
       .element(page.getByRole("button", { name: "Collapse staged" }))
       .toHaveTextContent("Staged (0)");
     await expect
-      .element(
-        page.getByRole("button", { name: "Commit 0 files", exact: true }),
-      )
+      .element(page.getByRole("button", { name: "Commit", exact: true }))
       .toBeDisabled();
 
     await page
@@ -452,7 +450,7 @@ describe("conflicts in the Changes tab", () => {
       .getByRole("button", { name: `Mark ${conflicted} resolved` })
       .click();
     await page.getByRole("button", { name: "Mark resolved anyway" }).click();
-    const commit = page.getByRole("button", { name: "Commit 1 file" });
+    const commit = page.getByRole("button", { name: "Commit 1 staged file" });
     await expect.element(commit).toBeDisabled();
 
     await page.getByRole("checkbox", { name: "Amend last commit" }).click();

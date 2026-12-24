@@ -378,6 +378,7 @@ export function ChangeFileSection({
         newUi && files.length > 0 ? (
           <div className="ml-auto flex shrink-0 gap-0.5">
             {stashAll !== undefined &&
+            !view.scope.amend &&
             (section === "unstaged" || !bothSides) ? (
               <Button
                 size="xs"

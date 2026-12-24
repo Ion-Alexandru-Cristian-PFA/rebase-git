@@ -9,7 +9,7 @@ import type {
   RepositoryChanges,
   RepositoryChangesApi,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
-import { comparePaths } from "#web/features/file-diff/file-tree.ts";
+import { comparePaths, fileFilter } from "#web/features/file-diff/file-tree.ts";
 import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
 import {
   useErrorToast,
@@ -32,7 +32,10 @@ import {
   useChangeSelection,
   viewedChange,
 } from "#web/features/working-changes/hooks/use-change-selection.ts";
-import { useCommitDraft } from "#web/features/working-changes/hooks/use-commit-draft.ts";
+import {
+  checkedOutBranch,
+  useCommitDraft,
+} from "#web/features/working-changes/hooks/use-commit-draft.ts";
 import { useDiscardUndo } from "#web/features/working-changes/hooks/use-discard-undo.ts";
 import {
   type Amend,
@@ -125,7 +128,12 @@ export function useWorkingChangesView(
     draftKey,
     amend.on ? amend.at?.head : undefined,
     changes,
+    shown.changes?.checkout,
     settled,
+  );
+  const stageFirst = useStageFirst(
+    amend.on ? undefined : changes,
+    fileFilter(filter),
   );
   const endAmend = () => {
     setAmend(amendOff);
@@ -337,6 +345,14 @@ export function useWorkingChangesView(
       } else if (begin() !== undefined) startAmend();
     },
     draft: draft.text,
+    leftDraft: draft.left && {
+      on: draft.left.on,
+      use: () => {
+        draft.left?.use();
+        document.getElementById(commitSubjectId)?.focus();
+      },
+    },
+    stageFirst,
     busy,
     committing: actions.commit.running
       ? { output, cancel: actions.commit.cancel }
@@ -377,6 +393,29 @@ export type WorkingChangesView = ReturnType<typeof useWorkingChangesView>;
 
 type CommitResult = CommandResult<typeof RepositoryChangesApi.commit>;
 
+function useStageFirst(
+  changes: RepositoryChanges | undefined,
+  shows: (path: string) => boolean,
+) {
+  const [seen, setSeen] = useState({ changes, emptied: false });
+  if (changes !== undefined && changes !== seen.changes) {
+    const { changes: before } = seen;
+    const emptied =
+      changes.staged.length === 0 &&
+      changes.unstaged.length > 0 &&
+      (seen.emptied ||
+        (before !== undefined &&
+          before.staged.length > 0 &&
+          before.head === changes.head));
+    setSeen({ changes, emptied });
+  }
+  return (
+    changes !== undefined &&
+    changes.staged.length === 0 &&
+    (seen.emptied || !changes.unstaged.every(({ path }) => shows(path)))
+  );
+}
+
 function rejectedBecause(result: CommitResult) {
   const failure = result._tag === "Ok" ? undefined : rejection(result);
   return failure?._tag === "RepositoryRejected" ? failure.reason : undefined;
@@ -411,9 +450,4 @@ function selectedPaths(
   if (selection._tag === "All")
     return changes[section].map((file) => file.path);
   return selection._tag === "Files" ? selection.paths : [selection.path];
-}
-
-function checkedOutBranch(checkout: string) {
-  const prefix = "refs/heads/";
-  return checkout.startsWith(prefix) ? checkout.slice(prefix.length) : null;
 }
