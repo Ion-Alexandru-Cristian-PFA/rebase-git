@@ -79,6 +79,7 @@ async function fixture(
     staged = [],
     renamesLimited = false,
     amending = false,
+    prepared = null,
     diffs: initialDiffs = {},
     afterWrite,
     rejectDiffs = false,
@@ -93,6 +94,7 @@ async function fixture(
     readonly staged?: RepositoryChanges["staged"];
     readonly renamesLimited?: boolean;
     readonly amending?: boolean;
+    readonly prepared?: string | null;
     readonly diffs?: Readonly<Record<string, ChangeDiff>>;
     readonly afterWrite?: ChangeDiff;
     readonly rejectDiffs?: boolean;
@@ -112,6 +114,7 @@ async function fixture(
     staged,
     renamesLimited,
     amending,
+    prepared,
   });
   const diff = changeDiff(path, {
     revision: "diff-one",
@@ -1432,6 +1435,26 @@ describe("working changes", () => {
       .poll(() => f.undos.map(({ discarded }) => discarded))
       .toEqual([discardedChanges("1")]);
   });
+  it("fills an empty draft with the message Git prepared for a squash", async () => {
+    const f = await fixture([], {
+      prepared: "Squashed commit of the following:\n\ncommit one",
+    });
+    const subject = page.getByLabelText("Commit subject");
+    await expect
+      .element(subject)
+      .toHaveValue("Squashed commit of the following:");
+    await expect
+      .element(page.getByLabelText("Commit description"))
+      .toHaveValue("commit one");
+
+    await subject.fill("Add search");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+
+    await expect
+      .poll(() => f.commits[0]?.message)
+      .toBe("Add search\n\ncommit one");
+  });
+
   it("commits every change when nothing is staged", async () => {
     const f = await fixture(["src/other.ts"]);
     await page

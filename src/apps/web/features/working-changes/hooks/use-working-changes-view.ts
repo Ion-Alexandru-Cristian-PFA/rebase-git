@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import type {
   ChangeSection,
   ChangeSelection,
@@ -30,6 +30,7 @@ import {
   useAmendHead,
   useChangeActions,
   useChangeDiff,
+  useEditStop,
   useStagedOperation,
   useWorkingChanges,
 } from "#web/features/working-changes/hooks/use-working-changes.ts";
@@ -68,6 +69,7 @@ export function useWorkingChangesView({
   requested,
 }: WorkingChangesTarget) {
   const [amend, setAmend] = useState<Amend>(amendOff);
+  const startAmend = useCallback(() => setAmend({ on: true }), []);
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
   const scope: ChangesScope = { repositoryId, worktreePath, amend: amend.on };
@@ -118,12 +120,19 @@ export function useWorkingChangesView({
     }
     endAmend();
   };
+  useStagedOperation({ repositoryId, worktreePath }, endAmend);
+  const editStop = useEditStop(
+    active ? { repositoryId, worktreePath } : undefined,
+    draftKey,
+    settled && !amend.on ? changes : undefined,
+    startAmend,
+  );
   useAmendHead(amend, setAmend, settled ? changes : undefined, (sameCommit) => {
-    if (sameCommit || !draft.edited())
+    const offered = amend.on && amend.at?.head === editStop.offered;
+    if (!offered && (sameCommit || !draft.edited()))
       statusToast.warning("commit", headMovedMessage);
     setAmend(amendOff);
   });
-  useStagedOperation({ repositoryId, worktreePath }, endAmend);
   const loading = changes === undefined || (amend.on && amend.at === undefined);
   const busy = actions.busy || conflicts.busy;
   const rootId = useId();
@@ -219,8 +228,10 @@ export function useWorkingChangesView({
     amend: amend.on,
     toggleAmend: (on: boolean) => {
       if (!on) {
-        if (!busy) void leaveAmend();
-      } else if (begin() !== undefined) setAmend({ on: true });
+        if (busy) return;
+        editStop.decline();
+        void leaveAmend();
+      } else if (begin() !== undefined) startAmend();
     },
     draft: draft.text,
     busy,
