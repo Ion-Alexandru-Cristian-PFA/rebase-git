@@ -206,10 +206,15 @@ function pickerOverhang() {
 async function renderWorkspace(settings: ReactNode = null, width = 1280) {
   const environmentId = crypto.randomUUID();
   const repositoryId = crypto.randomUUID();
-  const oid = historyOid(0);
-  await storeHistory(environmentId, repositoryId, linearHistory(3), [
-    { name: "main", oid, type: "branch" },
-  ]);
+  const oid = historyOid(10);
+  await storeHistory(
+    environmentId,
+    repositoryId,
+    linearHistory(13)
+      .slice(10)
+      .map((commit, index) => ({ ...commit, subject: `Commit ${index}` })),
+    [{ name: "main", oid, type: "branch" }],
+  );
   const requests = fakeRequests(
     idleOperation,
     respond(RepositoryRefsApi.read, async () =>
@@ -238,7 +243,7 @@ async function renderWorkspace(settings: ReactNode = null, width = 1280) {
       commitInspection({
         oid: command.oid,
         files: [changedFile("src/changed.ts")],
-        message: `Inspected ${[0, 1, 2].findIndex((index) => historyOid(index) === command.oid)}`,
+        message: `Inspected ${[10, 11, 12].findIndex((index) => historyOid(index) === command.oid)}`,
       }),
     ),
   );
