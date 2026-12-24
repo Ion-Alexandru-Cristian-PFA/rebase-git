@@ -64,6 +64,7 @@ const errorTitles = {
   undoDiscard: "Couldn't undo the discard",
   ignore: "Couldn't ignore the files",
   commit: "Couldn't commit",
+  undoCommit: "Couldn't undo the commit",
   leaveAmend: "Couldn't turn off Amend",
   stash: "Couldn't stash the changes",
   applyStash: "Couldn't apply the stash",

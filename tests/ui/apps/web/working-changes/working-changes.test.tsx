@@ -1522,7 +1522,7 @@ describe("working changes", () => {
     expect(f.commits).toHaveLength(2);
   });
   it.each([
-    ["IdentityMissing", "Add your name and email to commit."],
+    ["IdentityBlank", "This repository sets a blank name."],
     ["SigningUnavailable", "Can't find the signing key id_ed25519."],
   ] as const)(
     "offers the Git settings when a commit fails with %s",
@@ -1753,7 +1753,7 @@ describe("working changes", () => {
     const committed = f.holdWrites();
     await commit.click();
     await expect
-      .element(page.getByRole("button", { name: "Working…", exact: true }))
+      .element(page.getByRole("button", { name: "Committing…", exact: true }))
       .toBeDisabled();
     committed();
   });

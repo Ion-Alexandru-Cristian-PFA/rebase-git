@@ -9,6 +9,7 @@ import {
   type ViewedChange,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
+import { RepositoryReflogApi } from "#contracts/repository-reflog/repository-reflog.contract.ts";
 import { useDiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
 import { useOperation } from "#web/features/operation-recovery/use-operation.ts";
 import { splitConflicts } from "#web/features/working-changes/conflicts/use-conflicts.ts";
@@ -153,7 +154,10 @@ export function useChangeDiff(
 
 type WrittenScope = ChangesScope & { readonly viewed?: ViewedChange };
 
-export function useChangeActions(target: CommandTarget) {
+export function useChangeActions(
+  target: CommandTarget,
+  onCommitOutput: (line: string) => void,
+) {
   const mutate = useCommand(RepositoryChangesApi.mutate, {
     target,
     changes: "Index",
@@ -161,9 +165,11 @@ export function useChangeActions(target: CommandTarget) {
   });
   const commit = useCommand(RepositoryChangesApi.commit, {
     target,
+    output: onCommitOutput,
     answers: (written, input) =>
       changesAnswers({ ...input, amend: false }, written),
   });
+  const undoCommit = useCommand(RepositoryReflogApi.reset, { target });
   const undoDiscard = useCommand(RepositoryChangesApi.undoDiscard, {
     target,
     changes: "Index",
@@ -183,12 +189,14 @@ export function useChangeActions(target: CommandTarget) {
   return {
     mutate,
     commit,
+    undoCommit,
     undoDiscard,
     leaveAmend,
     ignore,
     busy:
       mutate.running ||
       commit.running ||
+      undoCommit.running ||
       undoDiscard.running ||
       leaveAmend.running ||
       ignore.running,

@@ -1,12 +1,21 @@
-import { IconCheck } from "@tabler/icons-react";
+import { IconCheck, IconCopy, IconX } from "@tabler/icons-react";
 import { type KeyboardEvent, useId } from "react";
 import type { RepositoryChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
-import { Button } from "#web/components/ui/button.tsx";
+import { Button, buttonVariants } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
+import { CopyPill } from "#web/features/clipboard/copy-pill.tsx";
 import { useLargeFiles } from "#web/features/large-files/large-files.tsx";
 import { operationKindLabel } from "#web/features/operation-recovery/operation-messages.ts";
 import { useWorktreeOperation } from "#web/features/operation-recovery/use-operation.ts";
-import { useDraftText } from "#web/features/working-changes/hooks/use-commit-draft.ts";
+import {
+  activeHead,
+  useScopedRepositoryRefs,
+} from "#web/features/refs/repository-refs.ts";
+import { resolvePushTarget } from "#web/features/remote-sync/push-target.ts";
+import {
+  draftFromMessage,
+  useDraftText,
+} from "#web/features/working-changes/hooks/use-commit-draft.ts";
 import {
   commitSubjectId,
   type WorkingChangesView,
@@ -16,6 +25,8 @@ import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 const noFiles: RepositoryChanges["unstaged"] = [];
 const subjectSoftLimit = 50;
 const subjectHardLimit = 72;
+const maximumSubject = 2_000;
+export const maximumDescription = 28_000;
 
 export type CommitEditorView = Pick<
   WorkingChangesView,
@@ -28,6 +39,7 @@ export type CommitEditorView = Pick<
   | "loading"
   | "commit"
   | "conflicts"
+  | "scope"
 >;
 
 export function useCommitForm(view: CommitEditorView, writable: boolean) {
@@ -77,9 +89,9 @@ export function useCommitForm(view: CommitEditorView, writable: boolean) {
     canAmend: amend
       ? writable && !busy
       : !disabled && changes?.head != null && !blocked,
-    fieldsReadOnly: loading || view.committing,
+    fieldsReadOnly: loading || view.committing !== undefined,
     label: view.committing
-      ? "Working…"
+      ? "Committing…"
       : amend
         ? "Amend commit"
         : `Commit ${all && count > 1 ? "all " : ""}${count} ${count === 1 ? "file" : "files"}`,
@@ -121,13 +133,17 @@ export function CommitEditor({
         className="min-h-12 w-full flex-1 resize-none rounded-control border border-input bg-field px-[calc(--spacing(3)-1px)] py-1.5 text-control text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
         value={draft.description}
         readOnly={form.fieldsReadOnly}
-        maxLength={28000}
+        maxLength={maximumDescription}
         onKeyDown={form.onFieldKeyDown}
         onChange={(event) =>
           editDraft({ ...draft, description: event.target.value })
         }
       />
-      <AmendCheckbox form={form} view={view} label="Amend last commit" />
+      {view.committing === undefined ? (
+        <AmendCheckbox form={form} view={view} label="Amend last commit" />
+      ) : (
+        <CommitProgress {...view.committing} />
+      )}
       <Button
         className="w-full shrink-0 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
         aria-keyshortcuts="Control+Enter Meta+Enter"
@@ -174,12 +190,30 @@ export function CommitSubject({
         className={showSubjectCount ? "pr-13" : undefined}
         value={draft.subject}
         readOnly={form.fieldsReadOnly}
-        maxLength={2000}
+        maxLength={maximumSubject}
         onFocus={onFocus}
         onKeyDown={onFieldKeyDown}
         onChange={(event) =>
           editDraft({ ...draft, subject: event.target.value })
         }
+        onPaste={(event) => {
+          const text = event.clipboardData.getData("text/plain").trim();
+          if (form.fieldsReadOnly || !text.includes("\n")) return;
+          event.preventDefault();
+          const { selectionStart, selectionEnd } = event.currentTarget;
+          const pasted = draftFromMessage(text);
+          editDraft({
+            subject: (
+              draft.subject.slice(0, selectionStart ?? 0) +
+              pasted.subject +
+              draft.subject.slice(selectionEnd ?? 0)
+            ).slice(0, maximumSubject),
+            description: [pasted.description, draft.description]
+              .filter(Boolean)
+              .join("\n\n")
+              .slice(0, maximumDescription),
+          });
+        }}
       />
       <span
         id={subjectCountId}
@@ -213,26 +247,113 @@ export function AmendCheckbox({
   label,
 }: {
   readonly form: CommitForm;
-  readonly view: Pick<CommitEditorView, "amend" | "toggleAmend">;
+  readonly view: Pick<
+    CommitEditorView,
+    "amend" | "toggleAmend" | "changes" | "scope"
+  >;
   readonly label: string;
 }) {
+  const pushed = useHeadPushed(view) && view.amend;
+  const pushedId = useId();
   return (
-    <label className="flex shrink-0 items-center gap-2 py-1 text-control text-muted-foreground has-disabled:opacity-50">
-      <span className="relative grid size-4 shrink-0 place-items-center">
-        <input
-          type="checkbox"
-          className="peer size-4 appearance-none rounded-control border border-input bg-field outline-none checked:border-primary checked:bg-primary focus-visible:ring-2 focus-visible:ring-ring/30"
-          checked={view.amend}
-          disabled={!form.canAmend}
-          onChange={(event) => view.toggleAmend(event.target.checked)}
-        />
-        <IconCheck
-          aria-hidden="true"
-          className="pointer-events-none absolute size-3 text-primary-foreground opacity-0 peer-checked:opacity-100"
-          stroke={3}
-        />
-      </span>
-      {label}
-    </label>
+    <div className="flex shrink-0 flex-wrap items-center gap-x-2">
+      <label className="flex shrink-0 items-center gap-2 py-1 text-control text-muted-foreground has-disabled:opacity-50">
+        <span className="relative grid size-4 shrink-0 place-items-center">
+          <input
+            type="checkbox"
+            className="peer size-4 appearance-none rounded-control border border-input bg-field outline-none checked:border-primary checked:bg-primary focus-visible:ring-2 focus-visible:ring-ring/30"
+            checked={view.amend}
+            aria-describedby={pushed ? pushedId : undefined}
+            disabled={!form.canAmend}
+            onChange={(event) => view.toggleAmend(event.target.checked)}
+          />
+          <IconCheck
+            aria-hidden="true"
+            className="pointer-events-none absolute size-3 text-primary-foreground opacity-0 peer-checked:opacity-100"
+            stroke={3}
+          />
+        </span>
+        {label}
+      </label>
+      {pushed ? (
+        <span id={pushedId} className="text-meta text-warning">
+          Already pushed, needs a force push
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function useHeadPushed({
+  scope,
+  changes,
+}: Pick<CommitEditorView, "scope" | "changes">) {
+  const { refs } = useScopedRepositoryRefs();
+  const head = refs && activeHead(refs, scope.worktreePath);
+  const upstream = resolvePushTarget(refs, head?.branch)?.upstream;
+  return (
+    head !== undefined &&
+    head.commit === changes?.head &&
+    upstream !== undefined &&
+    !upstream.gone &&
+    upstream.ahead === 0
+  );
+}
+
+export function CommitProgress({
+  output,
+  cancel,
+}: NonNullable<CommitEditorView["committing"]>) {
+  return (
+    <div className="flex h-7 min-w-0 flex-[1_1_8rem] items-center gap-2">
+      <p
+        role="status"
+        className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground"
+      >
+        {output}
+      </p>
+      <Button size="xs" variant="ghost" onClick={cancel}>
+        Cancel
+      </Button>
+    </div>
+  );
+}
+
+export function CommitFailure({
+  output,
+  dismiss,
+}: NonNullable<WorkingChangesView["failedCommit"]>) {
+  return (
+    <section
+      aria-label="Commit output"
+      className="shrink-0 border-destructive/30 border-t bg-destructive/10 px-3 py-2"
+    >
+      <div className="flex items-center gap-1">
+        <h2 role="alert" className="flex-1 text-control font-medium">
+          Couldn't commit
+        </h2>
+        <CopyPill
+          value={output}
+          label="output"
+          className={buttonVariants({ variant: "ghost", size: "xs" })}
+        >
+          <IconCopy /> Copy
+        </CopyPill>
+        <Button
+          aria-label="Dismiss commit output"
+          size="icon-xs"
+          variant="ghost"
+          onClick={() => {
+            dismiss();
+            document.getElementById(commitSubjectId)?.focus();
+          }}
+        >
+          <IconX />
+        </Button>
+      </div>
+      <pre className="mt-1 max-h-[min(14rem,30cqh)] overflow-auto font-mono text-meta outline-none focus-visible:ring-2 focus-visible:ring-ring/30">
+        {output}
+      </pre>
+    </section>
   );
 }

@@ -9,6 +9,7 @@ import {
 } from "#web/components/ui/resizable.tsx";
 import { CopyPill } from "#web/features/clipboard/copy-pill.tsx";
 import { DiffWorkerPool } from "#web/features/file-diff/diff-worker-pool.tsx";
+import { IdentityDialog } from "#web/features/git-identity/git-identity.tsx";
 import {
   LargeFilesNotice,
   useLargeFiles,
@@ -22,11 +23,15 @@ import {
   ChangeFileTree,
   DiscardUndo,
 } from "#web/features/working-changes/components/change-file-tree.tsx";
-import { CommitEditor } from "#web/features/working-changes/components/commit-editor.tsx";
+import {
+  CommitEditor,
+  CommitFailure,
+} from "#web/features/working-changes/components/commit-editor.tsx";
 import { CommitRow } from "#web/features/working-changes/components/commit-row.tsx";
 import { ConflictViewer } from "#web/features/working-changes/conflicts/conflict-viewer.tsx";
 import { viewedChange } from "#web/features/working-changes/hooks/use-change-selection.ts";
 import {
+  commitSubjectId,
   useWorkingChangesView,
   type WorkingChangesTarget,
   type WorkingChangesView,
@@ -136,6 +141,10 @@ export function WorkingChanges({
       act={view.act}
     />
   );
+  const failure =
+    view.failedCommit === undefined ? null : (
+      <CommitFailure {...view.failedCommit} />
+    );
   return (
     <section
       ref={root}
@@ -166,6 +175,13 @@ export function WorkingChanges({
           </Button>
         </div>
       ) : null}
+      {view.identityAsked === undefined ? null : (
+        <IdentityDialog
+          action="Save and commit"
+          onDone={view.identityAsked}
+          returnFocusTo={commitSubjectId}
+        />
+      )}
       <IgnoreConfirmation ignore={view.ignore} busy={view.busy} />
       <div className="flex shrink-0 border-border border-b px-2 py-1 @min-[35rem]/changes:hidden">
         <IconSwitch
@@ -178,6 +194,7 @@ export function WorkingChanges({
           onChange={setArea}
         />
       </div>
+      {newUi ? null : failure}
       {newUi ? (
         <ResizablePanelGroup
           orientation="horizontal"
@@ -203,7 +220,8 @@ export function WorkingChanges({
           />
           <ResizablePanel id="change-diff" minSize="16rem">
             <div className="flex h-full min-h-0 flex-col">
-              <div className="min-h-0 flex-1">{diff}</div>
+              <div className="min-h-0 flex-1 overflow-hidden">{diff}</div>
+              {failure}
               <CommitRow view={view} writable={writable} />
             </div>
           </ResizablePanel>

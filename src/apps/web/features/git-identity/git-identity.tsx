@@ -5,6 +5,11 @@ import {
   GitIdentityApi,
 } from "#contracts/git-identity/git-identity.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from "#web/components/ui/dialog.tsx";
 import { HiddenText } from "#web/components/ui/hidden-text.tsx";
 import { Input } from "#web/components/ui/input.tsx";
 import {
@@ -148,13 +153,54 @@ export function RepositoryIdentityRow({
   );
 }
 
+export function IdentityDialog({
+  action,
+  onDone,
+  returnFocusTo,
+}: {
+  readonly action: string;
+  readonly onDone: (saved: boolean) => void;
+  readonly returnFocusTo: string;
+}) {
+  const identity = useSetting(
+    GitIdentityApi.read,
+    undefined,
+    GitIdentityApi.save,
+  );
+  if (identity.data === undefined && identity.error === undefined) return null;
+  return (
+    <Dialog open onOpenChange={(open) => !open && onDone(false)}>
+      <DialogContent
+        className="grid max-w-sm gap-4 p-4"
+        finalFocus={() => document.getElementById(returnFocusTo)}
+      >
+        <DialogTitle className="text-heading font-medium">
+          Add your name and email
+        </DialogTitle>
+        <IdentityForm
+          action={action}
+          busy={identity.busy}
+          error={identity.saveError}
+          onSave={async (next) => {
+            const result = await identity.save(next);
+            if (result._tag === "Ok") onDone(true);
+          }}
+          saved={identity.data ?? {}}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function IdentityForm({
+  action,
   saved,
   inherited,
   busy,
   error,
   onSave,
 }: {
+  readonly action?: string;
   readonly saved: GitIdentity;
   readonly inherited?: GitIdentity;
   readonly busy: boolean;
@@ -165,13 +211,16 @@ function IdentityForm({
   const [name, setName] = useState(saved.name ?? "");
   const [email, setEmail] = useState(saved.email ?? "");
   const next = identityOf(name, email);
-  const changed = next.name !== saved.name || next.email !== saved.email;
+  const ready =
+    action === undefined
+      ? next.name !== saved.name || next.email !== saved.email
+      : next.name !== undefined && next.email !== undefined;
   const overridden =
     inherited !== undefined &&
     (saved.name !== undefined || saved.email !== undefined);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (changed && !busy) void onSave(next);
+    if (ready && !busy) void onSave(next);
   };
   return (
     <form className="grid gap-4" onSubmit={submit}>
@@ -212,8 +261,8 @@ function IdentityForm({
               Remove override
             </Button>
           ) : null}
-          <Button disabled={!changed || busy} size="xs" type="submit">
-            Save
+          <Button disabled={!ready || busy} size="xs" type="submit">
+            {action ?? "Save"}
           </Button>
         </div>
       </div>

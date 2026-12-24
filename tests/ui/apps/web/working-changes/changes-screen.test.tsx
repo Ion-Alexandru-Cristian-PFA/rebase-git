@@ -13,6 +13,10 @@ import type {
 } from "#contracts/environment-connection/environment-route.contract.ts";
 import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import {
+  type GitIdentity,
+  GitIdentityApi,
+} from "#contracts/git-identity/git-identity.contract.ts";
+import {
   changesFailed,
   type MutateChanges,
   type ReadChangeDiff,
@@ -31,6 +35,10 @@ import {
   type PushBranch,
   RepositoryPushApi,
 } from "#contracts/repository-push/repository-push.contract.ts";
+import {
+  RepositoryReflogApi,
+  type ResetToCommit,
+} from "#contracts/repository-reflog/repository-reflog.contract.ts";
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   RepositoryStashesApi,
@@ -40,11 +48,13 @@ import {
   fakeRequests,
   rejected,
   respond,
+  unanswered,
 } from "#tests-support/fake-requests.ts";
 import {
   branchUpToDate,
   changeDiff,
   changedFile,
+  commitId,
   discardedChanges,
   fetchStatus,
   mainPath,
@@ -484,7 +494,7 @@ describe("changes screen", () => {
 
   it("drops the failure of a commit once it succeeds", async () => {
     await fixture({
-      commitFailures: [repositoryRejected("IdentityMissing", "")],
+      commitFailures: [repositoryRejected("SigningUnavailable", "")],
       otherPaths: ["src/other.ts"],
     });
     const failure = page.getByRole("dialog", { name: "Couldn't commit" });
@@ -512,6 +522,144 @@ describe("changes screen", () => {
     expect(f.pushed).not.toHaveBeenCalled();
   });
 });
+  it("keeps a hook's output until it is dismissed or the next commit starts", async () => {
+    const output = "✖ lint-staged\n\n  src/a.ts:3  error  Unexpected any";
+    await fixture({
+      commitFailures: [
+        repositoryRejected("GitFailed", output),
+        repositoryRejected("GitFailed", output),
+      ],
+    });
+    const problem = page.getByRole("region", { name: "Commit output" });
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    const commit = page.getByRole("button", { name: "Commit 1 file" });
+
+    await subject.fill("note");
+    await commit.click();
+    await expect.element(problem).toMatchTextContent("Unexpected any");
+    await problem
+      .getByRole("button", { name: "Dismiss commit output" })
+      .click();
+    await expect.element(problem).not.toBeInTheDocument();
+    await expect.element(subject).toHaveFocus();
+
+    await commit.click();
+    await expect.element(problem).toBeVisible();
+    await commit.click();
+    await expect.element(problem).not.toBeInTheDocument();
+    await expect.element(subject).toHaveValue("");
+  });
+
+  it.each([
+    { name: "keeps the message of", landsWhenCancelled: false, left: "note" },
+    { name: "reports", landsWhenCancelled: true, left: "" },
+  ])(
+    "$name a cancelled commit when it landed is $landsWhenCancelled, and pushes nothing",
+    async ({ landsWhenCancelled, left }) => {
+      const f = await fixture({
+        landsWhenCancelled,
+        commitGate: new Promise(() => {}),
+      });
+      const subject = page.getByRole("textbox", { name: "Commit subject" });
+      await subject.fill("note");
+      await page.getByRole("button", { name: "Commit and push" }).click();
+      await expect.element(page.getByText("Running 214 tests")).toBeVisible();
+
+      await page.getByRole("button", { name: "Cancel" }).click();
+
+      await expect.element(subject).not.toHaveAttribute("readonly");
+      await expect.element(subject).toHaveValue(left);
+      await expect
+        .poll(() => page.getByText(/^Committed/).elements().length)
+        .toBe(landsWhenCancelled ? 1 : 0);
+      expect(f.pushed).not.toHaveBeenCalled();
+    },
+  );
+
+  it("undoes the commit it confirms and gives the message back", async () => {
+    const f = await fixture();
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    await subject.fill("note");
+    await page.getByRole("button", { name: "Commit 1 file" }).click();
+    await expect.element(page.getByText("Committed dddddddd")).toBeVisible();
+    await expect.element(subject).toHaveValue("");
+
+    await page.getByRole("button", { name: "Undo" }).click();
+
+    await expect.element(subject).toHaveValue("note");
+    expect(f.reset).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "soft",
+        target: "a".repeat(40),
+        expectedHead: committedOid,
+        expectedCheckout: "refs/heads/main",
+      }),
+    );
+  });
+
+  it("asks for a missing identity, then commits and pushes", async () => {
+    const f = await fixture({
+      commitFailures: [repositoryRejected("IdentityMissing", "")],
+    });
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
+    await page.getByRole("button", { name: "Commit and push" }).click();
+    const name = page.getByRole("textbox", { name: "Name", exact: true });
+    const save = page.getByRole("button", { name: "Save and commit" });
+    await expect.element(name).toHaveFocus();
+    await expect.element(save).toBeDisabled();
+
+    await name.fill("Robin Vale");
+    await save.click();
+
+    await expect.poll(() => f.pushed).toHaveBeenCalled();
+    expect(f.identitySaved).toHaveBeenCalledWith({
+      name: "Robin Vale",
+      email: "robin@example.test",
+    });
+    expect(f.committed).toHaveBeenCalledTimes(2);
+  });
+
+  it("splits a pasted message into subject and description", async () => {
+    await fixture();
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    const clipboard = new DataTransfer();
+    clipboard.setData(
+      "text/plain",
+      "Fix the rounding\r\n\r\nTotals were off.\r\nSecond line\r\n",
+    );
+    await subject.click();
+    subject.element().dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: clipboard,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await expect.element(subject).toHaveValue("Fix the rounding");
+    await expect
+      .element(page.getByRole("textbox", { name: "Commit description" }))
+      .toHaveValue("Totals were off.\nSecond line");
+  });
+
+  it("says that amending changes a pushed commit", async () => {
+    await fixture({ head: commitId });
+    const amend = page.getByRole("checkbox", { name: "Amend" });
+    const note = page.getByText("Already pushed, needs a force push");
+    await expect.element(amend).toBeEnabled();
+    await expect.element(note).not.toBeInTheDocument();
+    await amend.click();
+    await expect.element(note).toBeVisible();
+  });
+
+  it("says that the commit is saved when its push fails", async () => {
+    await fixture({ remoteMoved: true });
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
+    await page.getByRole("button", { name: "Commit and push" }).click();
+    await expect
+      .element(page.getByText(/Commit dddddddd is saved on topic\./))
+      .toBeVisible();
+  });
+
 
 function StartRevert() {
   const { run } = useOperationStart("Reverting…");
@@ -552,6 +700,8 @@ async function fixture({
   const pushed = vi.fn<(command: PushBranch) => void>();
   const pulled = vi.fn<(command: PullBranch) => void>();
   const fetched =
+  stagedPaths = [] as readonly string[],
+  landsWhenCancelled = false,
     vi.fn<(command: RouteInput<typeof RepositoryPullApi.fetch>) => void>();
   const undone = vi.fn<() => void>();
   const { queryClient, publish } = testChanges();
@@ -560,12 +710,17 @@ async function fixture({
   let changes = repositoryChanges({
     head,
     unstaged: [path, ...otherPaths].map((path) => changedFile(path)),
-    staged: outcome === undefined ? [] : [changedFile("staged.txt")],
+    staged: [
+      ...stagedPaths,
+      ...(outcome === undefined ? [] : ["staged.txt"]),
+    ].map((path) => changedFile(path)),
   });
   let refs = remoteSyncRefs("topic", { ahead: 0, behind });
   const requests = fakeRequests(
     respond(RepositoryOperationsApi.read, () => operation),
     respond(RepositoryRefsApi.read, async (query) =>
+  const reset = vi.fn<(command: ResetToCommit) => void>();
+  const identitySaved = vi.fn<(identity: GitIdentity) => void>();
       query.repositoryId === repositoryId ? refs : remoteSyncRefs("elsewhere"),
     ),
     respond(RepositoryPullApi.fetchStatus, async () => fetchStatus()),
@@ -610,9 +765,33 @@ async function fixture({
       stashed(command);
       return { oid: committedOid };
     }),
-    respond(RepositoryChangesApi.commit, async (command) => {
+    respond(RepositoryReflogApi.reset, (command) => {
+      reset(command);
+      changes = { ...changes, head: command.target, message: "" };
+      return { head: command.target };
+    }),
+    respond(GitIdentityApi.read, () => ({ email: "robin@example.test" })),
+    respond(GitIdentityApi.save, ({ value }) => {
+      identitySaved(value);
+      return value;
+    }),
+    respond(RepositoryChangesApi.commit, async (command, options) => {
       committed(command.message);
-      await commitGate;
+      options.progress?.({ line: "Running 214 tests" });
+      const cancelled = new Promise<void>((resolve) =>
+        options.signal?.addEventListener("abort", () => resolve()),
+      );
+      await Promise.race([commitGate, cancelled]);
+      if (options.signal?.aborted) {
+        if (landsWhenCancelled)
+          changes = {
+            ...changes,
+            revision: "landed",
+            head: committedOid,
+            message: command.message,
+          };
+        throw unanswered;
+      }
       const failure = commitFailures.shift();
       if (failure !== undefined) throw rejected(failure);
       const next = remoteSyncRefs(branchAfterCommit, { ahead: 1 });
@@ -631,7 +810,8 @@ async function fixture({
           },
         ],
       };
-      return { changes: repositoryChanges({ head: committedOid }), diff: null };
+      changes = repositoryChanges({ head: committedOid });
+      return { changes, diff: null };
     }),
     respond(RepositoryPushApi.push, (command) => {
       pushed(command);
@@ -695,3 +875,5 @@ async function fixture({
     openRepository: (selected: string) => view.rerender(screen(selected)),
   };
 }
+    reset,
+    identitySaved,

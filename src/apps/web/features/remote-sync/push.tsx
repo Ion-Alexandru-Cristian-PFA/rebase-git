@@ -34,7 +34,10 @@ import {
   describeFailure,
   rejection,
 } from "#web/platform/query/request-failure.ts";
-import { useCommand } from "#web/platform/query/use-command.ts";
+import {
+  type CommandFailure,
+  useCommand,
+} from "#web/platform/query/use-command.ts";
 
 export type Push = ReturnType<typeof usePush>;
 
@@ -120,8 +123,17 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
     request: PushRequest,
     reviewed: boolean,
     pushed = refs,
+    committed?: string,
   ) => {
     if (!command.canRun || running) return;
+    statusToast.close("commit");
+    const describe = (result: CommandFailure<typeof RepositoryPushApi.push>) =>
+      [
+        describeFailure(result, pushFailureMessages(request.branch)),
+        ...(committed === undefined
+          ? []
+          : [`Commit ${committed.slice(0, 8)} is saved on ${request.branch}.`]),
+      ].join("\n\n");
     largeFiles.current = false;
     title.current = null;
     if (reviewed) setPushing(true);
@@ -139,15 +151,16 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
         pull.fetch(request.branch);
         errorToast.show(
           "push",
-          describeFailure(result, pushFailureMessages(request.branch)),
+          describe(result),
           {
             label: "Pull",
             run: () => void pull.pull(request.branch),
           },
           placeOf?.(request.branch),
         );
-      } else
+      } else if (committed === undefined)
         errorToast.failure("push", result, pushFailureMessages(request.branch));
+      else errorToast.show("push", describe(result));
       if (!reviewed) return;
       setPushing(false);
       setReview(null);
@@ -166,9 +179,9 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
     review,
     reviewTrigger,
     requestForcePush,
-    push: (target: PushTarget, pushed?: RepositoryRefs) => {
+    push: (target: PushTarget, pushed?: RepositoryRefs, committed?: string) => {
       const request = fastForwardRequest(target);
-      if (request !== undefined) pushBranch(request, false, pushed);
+      if (request !== undefined) pushBranch(request, false, pushed, committed);
     },
     confirm: () => {
       if (review !== null) pushBranch(forcePushRequest(review), true);

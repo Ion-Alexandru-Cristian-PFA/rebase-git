@@ -15,7 +15,9 @@ import { usePull } from "#web/features/remote-sync/use-pull.ts";
 import {
   AmendCheckbox,
   type CommitEditorView,
+  CommitProgress,
   CommitSubject,
+  maximumDescription,
   PreparedMessage,
   useCommitForm,
 } from "#web/features/working-changes/components/commit-editor.tsx";
@@ -29,7 +31,7 @@ export function CommitRow({
   view: changesView,
   writable,
 }: {
-  readonly view: CommitEditorView & Pick<WorkingChangesView, "scope">;
+  readonly view: CommitEditorView;
   readonly writable: boolean;
 }) {
   const [describing, setDescribing] = useState(false);
@@ -80,14 +82,18 @@ export function CommitRow({
             className="field-sizing-content max-h-[min(12rem,20cqh)] order-last min-h-14 w-full resize-none rounded-control border border-input bg-field px-[calc(--spacing(3)-1px)] py-1.5 text-control text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
             value={draft.description}
             readOnly={form.fieldsReadOnly}
-            maxLength={28000}
+            maxLength={maximumDescription}
             onKeyDown={form.onFieldKeyDown}
             onChange={(event) =>
               editDraft({ ...draft, description: event.target.value })
             }
           />
         ) : null}
-        <AmendCheckbox form={form} view={view} label="Amend" />
+        {view.committing === undefined ? (
+          <AmendCheckbox form={form} view={view} label="Amend" />
+        ) : (
+          <CommitProgress {...view.committing} />
+        )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <RepositoryScopeProvider
             scope={scope && { ...scope, repositoryId, worktreePath }}
@@ -134,7 +140,7 @@ function CommitAndPush({
     target.upstream.behind > 0;
   const run = async () => {
     const committed = await commit();
-    if (committed === undefined || committed === null) return;
+    if (committed === undefined) return;
     const fresh = await read();
     const head = fresh && activeHead(fresh, worktreePath);
     const next = resolvePushTarget(fresh, branch);
@@ -144,7 +150,7 @@ function CommitAndPush({
       next !== undefined &&
       sameDestination(next, target)
     )
-      push.push(next, fresh);
+      push.push(next, fresh, committed);
     else
       errorToast.show(
         "push",

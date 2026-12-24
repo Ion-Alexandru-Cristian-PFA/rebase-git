@@ -84,8 +84,12 @@ export function useCommitDraft(
     text: { store, fallback },
     message: () => commitMessage(store.getSnapshot() ?? fallback),
     clear: () => {
+      const cleared = store.getSnapshot();
       store.set(null);
       stopAmend();
+      return () => {
+        if (!isEdited(store.getSnapshot())) store.set(cleared);
+      };
     },
   };
 }
