@@ -67,7 +67,9 @@ describe("reset actions", () => {
     await expect
       .element(screen.getByRole("menuitem", { name: "Reset" }))
       .toBeVisible();
-    await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowRight}");
+    await userEvent.keyboard(
+      "{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowRight}",
+    );
     await expect
       .element(screen.getByRole("menuitem", { name: "Keep changes staged" }))
       .toHaveFocus();
