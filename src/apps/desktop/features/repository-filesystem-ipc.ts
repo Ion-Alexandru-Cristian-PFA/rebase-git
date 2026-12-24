@@ -1,4 +1,4 @@
-import { isAbsolute } from "node:path";
+import { isAbsolute, normalize } from "node:path";
 import { ipcMain, shell } from "electron";
 import { repositoryFilesystemIpc } from "#desktop/ipc-channels.ts";
 import type { TrustedIpcHandler } from "#desktop/platform/renderer-trust.ts";
@@ -23,5 +23,5 @@ export function requireAbsoluteRepositoryPath(value: unknown): string {
     );
   }
 
-  return value;
+  return normalize(value);
 }

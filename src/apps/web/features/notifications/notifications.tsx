@@ -77,6 +77,7 @@ const errorTitles = {
   closeProject: "Couldn't close the project",
   clone: "Couldn't clone the repository",
   revealRepository: "Couldn't reveal the repository",
+  showInFolder: "Couldn't show the file in its folder",
   removeRepository: "Couldn't remove the repository",
   saveHistoryOrder: "Couldn't save the history order",
   saveFetchSettings: "Couldn't save automatic fetch",

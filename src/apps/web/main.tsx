@@ -6,6 +6,7 @@ import {
   readDesktopHostBridge,
 } from "#web/app/environment/browser-local-environment-session.ts";
 import { ApplicationShell } from "#web/app/shell/application-shell.tsx";
+import { RepositoryFilesystem } from "#web/features/file-paths/path-actions.ts";
 import { connectRepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import { startTheme } from "#web/features/theme/theme.ts";
 import { createEnvironmentInvalidation } from "#web/platform/query/environment-invalidation.ts";
@@ -41,12 +42,14 @@ createRoot(rootElement).render(
       onSuccess={() => void removeExpiredQueries().catch(() => undefined)}
       persistOptions={queryPersistence}
     >
-      <ApplicationShell
-        desktopUpdates={desktopHost?.updates}
-        productVersion={productVersion}
-        repositoryFilesystem={desktopHost}
-        session={session}
-      />
+      <RepositoryFilesystem value={desktopHost}>
+        <ApplicationShell
+          desktopUpdates={desktopHost?.updates}
+          productVersion={productVersion}
+          repositoryFilesystem={desktopHost}
+          session={session}
+        />
+      </RepositoryFilesystem>
     </PersistQueryClientProvider>
   </StrictMode>,
 );

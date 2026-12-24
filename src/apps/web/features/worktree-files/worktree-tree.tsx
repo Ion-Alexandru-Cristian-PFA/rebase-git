@@ -7,7 +7,6 @@ import { WorktreeFilesApi } from "#contracts/worktree-files/worktree-files.contr
 import {
   type Action,
   ActionMenuItems,
-  submenu,
 } from "#web/components/ui/action-menu.tsx";
 import {
   ContextMenu,
@@ -15,10 +14,9 @@ import {
   ContextMenuTrigger,
 } from "#web/components/ui/context-menu.tsx";
 import { fileIcons } from "#web/components/ui/file-icon.tsx";
-import { writeClipboardText } from "#web/features/clipboard/write-clipboard-text.ts";
 import { useBlameAction } from "#web/features/file-blame/file-blame.ts";
 import { useFileHistoryAction } from "#web/features/file-history/file-history.ts";
-import { useErrorToast } from "#web/features/notifications/notifications.tsx";
+import { usePathActions } from "#web/features/file-paths/path-actions.ts";
 import { useShowChangeAction } from "#web/features/working-changes/show-change.ts";
 import {
   folderAncestors,
@@ -173,7 +171,7 @@ export function WorktreeTree({
     echo.current = false;
   }, [model, selected, revealed, query, paths]);
   const [menuPath, setMenuPath] = useState<string | null>(null);
-  const actions = useRowActions(changes, ignored);
+  const actions = useRowActions(scope.worktreePath, changes, ignored);
   const failed = folders.find(
     ({ error }, index) =>
       error !== null &&
@@ -208,13 +206,14 @@ export function WorktreeTree({
 }
 
 function useRowActions(
+  worktreePath: string,
   changes: RepositoryChanges | undefined,
   ignored: readonly string[],
 ) {
   const fileHistory = useFileHistoryAction();
   const blame = useBlameAction();
   const showChange = useShowChangeAction();
-  const errorToast = useErrorToast();
+  const pathActions = usePathActions(worktreePath);
   return (path: string): readonly Action[] => {
     const folder = path.endsWith("/");
     const name = folder ? path.slice(0, -1) : path;
@@ -232,17 +231,7 @@ function useRowActions(
       ...(folder || !committed ? [] : fileHistory([name])),
       ...(folder || !committed ? [] : blame([name], null)),
       ...(folder || change.length === 0 ? [] : [showChange(name)]),
-      submenu({ id: "copy", label: "Copy", group: "edit" }, [
-        {
-          id: "copyPath",
-          label: "Path",
-          enabled: true,
-          run: () =>
-            void writeClipboardText(name).catch(() =>
-              errorToast.show("copyPath"),
-            ),
-        },
-      ]),
+      ...pathActions([name], true),
     ];
   };
 }
