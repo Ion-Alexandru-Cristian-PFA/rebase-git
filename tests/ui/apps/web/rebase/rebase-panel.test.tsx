@@ -27,11 +27,20 @@ import {
   historyOid,
 } from "#tests-support/history.ts";
 import { render } from "#tests-support/render.tsx";
-import { workspacePanelScope } from "#tests-support/workspace-panel.tsx";
+import {
+  saveWorkspacePanel,
+  TestWorkspacePanel,
+  workspacePanelScope,
+} from "#tests-support/workspace-panel.tsx";
 import { useOperation } from "#web/features/operation-recovery/use-operation.ts";
+import {
+  ReplacePlanConfirmation,
+  useOpenPlan,
+} from "#web/features/rebase/open-plan.tsx";
 import { RebasePanel } from "#web/features/rebase/rebase-panel.tsx";
 import type { RebasePlanTarget } from "#web/features/rebase/rebase-plan.ts";
 import { PanelFeatureContext } from "#web/features/workspace-panel/api.ts";
+import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 import { createWorkspacePanelStore } from "#web/features/workspace-panel/workspace-panel-store.ts";
 import {
   RepositoryScopeProvider,
@@ -129,6 +138,64 @@ describe("interactive rebase tab", () => {
     await userEvent.keyboard("{Escape}");
     await expect.element(row).toMatchTextContent(/^drop/);
     expect(f.closed).not.toHaveBeenCalled();
+  });
+
+  it("asks before another rebase replaces an edited plan", async () => {
+    const scope = workspacePanelScope();
+    const target = (commit: string): RebasePlanTarget => ({
+      ref: null,
+      commit,
+      from: true,
+    });
+    const edited: RebasePlanTarget = {
+      ...target(wip),
+      draft: {
+        head: { branch: "topic", commit: fixup },
+        onto: engine,
+        rows: [{ commit: wip, action: "drop", subject: "wip", merge: false }],
+        edits: {},
+      },
+    };
+    saveWorkspacePanel(scope, {
+      tabs: ["rebase"],
+      active: "rebase",
+      open: true,
+      inputs: { rebase: edited },
+    });
+    function Plans() {
+      const plan = useOpenPlan();
+      const { state } = useWorkspacePanel();
+      return (
+        <>
+          <button type="button" onClick={() => plan.open(target(tests))}>
+            Rebase from tests
+          </button>
+          <output>{JSON.stringify(state.inputs?.rebase)}</output>
+          <ReplacePlanConfirmation plan={plan} />
+        </>
+      );
+    }
+    await render(
+      <RepositoryScopeProvider scope={repositoryScope()}>
+        <TestWorkspacePanel scope={scope}>
+          <Plans />
+        </TestWorkspacePanel>
+      </RepositoryScopeProvider>,
+    );
+    const input = page.getByRole("status");
+    const question = page.getByRole("alertdialog", {
+      name: "Discard this plan?",
+    });
+    const other = page.getByRole("button", { name: "Rebase from tests" });
+    await other.click();
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(input).toHaveTextContent(JSON.stringify(edited));
+    await other.click();
+    await question.getByRole("button", { name: "Discard" }).click();
+    await expect
+      .element(input)
+      .toHaveTextContent(JSON.stringify(target(tests)));
+    await expect.element(question).not.toBeInTheDocument();
   });
 
   it("asks before Cancel drops an edited plan", async () => {

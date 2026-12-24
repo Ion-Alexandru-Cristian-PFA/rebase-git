@@ -23,8 +23,11 @@ import {
   CurrentPullRequest,
   usePullRequests,
 } from "#web/features/pull-requests/pull-requests.tsx";
+import {
+  ReplacePlanConfirmation,
+  useOpenPlan,
+} from "#web/features/rebase/open-plan.tsx";
 import { useRebaseActions } from "#web/features/rebase/rebase-actions.ts";
-import type { RebasePlanTarget } from "#web/features/rebase/rebase-plan.ts";
 import {
   DropConfirmation,
   useRewriteCommits,
@@ -124,9 +127,8 @@ function Workspace({
   const merge = useMergeActions(history);
   const { dispatch, state: panelState } = useWorkspacePanel();
   const terminals = useTerminals(environmentId, scope);
-  const openRebasePlan = (input: RebasePlanTarget) =>
-    dispatch({ type: "open", kind: "rebase", input });
-  const rebase = useRebaseActions(history, openRebasePlan);
+  const rebasePlan = useOpenPlan();
+  const rebase = useRebaseActions(history, rebasePlan.open);
   const cherryPick = useCherryPick(history);
   const rewrite = useRewriteCommits(history);
   const reset = useResetActions();
@@ -340,6 +342,7 @@ function Workspace({
         repositoryName={repositoryName}
       />
       <ResetConfirmation reset={reset} />
+      <ReplacePlanConfirmation plan={rebasePlan} />
       <DropConfirmation drop={rewrite} />
       {layout}
     </>
