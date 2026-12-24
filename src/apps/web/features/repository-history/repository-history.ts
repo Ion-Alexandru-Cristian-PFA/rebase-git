@@ -203,7 +203,7 @@ export function describeHistoryFailure(failure: HistoryFailure) {
     case "Unavailable":
       return "Commit history is unavailable while Rebase reconnects.";
     case "StorageUnavailable":
-      return "This browser can't store commit history.";
+      return "The browser blocked storage for commits. Free up disk space or leave private browsing, then retry.";
     case "Rejected":
       return describeFailure(failure);
   }
