@@ -1591,6 +1591,19 @@ describe("working changes", () => {
     await userEvent.keyboard("{Enter}");
     await expect.element(button("Collapse unstaged")).toHaveFocus();
   });
+  it("keeps focus in Changes after its last hunk is staged beside a hidden file list", async () => {
+    const f = await fixture();
+    f.view.container.style.width = "500px";
+    await page.getByRole("button", { name: "Next hunk" }).click();
+    const stage = page.getByRole("button", { name: "Stage hunk" });
+    stage.element().focus();
+
+    await userEvent.keyboard("{Enter}");
+
+    await expect
+      .element(page.getByRole("region", { name: "Working changes" }))
+      .toHaveFocus();
+  });
   it("keeps focus in the subject while a commit runs and after it fails", async () => {
     const f = await fixture();
     const subject = page.getByRole("textbox", { name: "Commit subject" });

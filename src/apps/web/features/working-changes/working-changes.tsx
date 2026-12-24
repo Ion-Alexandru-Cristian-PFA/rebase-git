@@ -135,6 +135,7 @@ export function WorkingChanges({
   return (
     <section
       ref={root}
+      id={view.rootId}
       tabIndex={-1}
       className="@container-size/changes flex h-full min-h-0 flex-col outline-none"
       aria-label="Working changes"

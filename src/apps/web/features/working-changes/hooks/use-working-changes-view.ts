@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type {
   ChangeSection,
   ChangeSelection,
@@ -133,7 +133,10 @@ export function useWorkingChangesView({
   });
   const loading = changes === undefined || (amend.on && amend.at === undefined);
   const busy = actions.busy || conflicts.busy;
-  const moveLostFocus = useLostFocus(busy);
+  const rootId = useId();
+  const focusAfter = useLostFocus(busy);
+  const moveLostFocus = (candidates: readonly string[]) =>
+    focusAfter([...candidates, rootId]);
   const ignore = useIgnorePaths(actions.ignore, {
     amend: scope.amend,
     ...viewing(selection),
@@ -217,6 +220,7 @@ export function useWorkingChangesView({
   };
 
   return {
+    rootId,
     changes: shown.changes,
     conflicts,
     diff,
