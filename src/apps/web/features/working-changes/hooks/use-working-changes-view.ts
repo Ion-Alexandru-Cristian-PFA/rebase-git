@@ -26,10 +26,10 @@ import { useDiscardUndo } from "#web/features/working-changes/hooks/use-discard-
 import {
   type Amend,
   amendOff,
+  takenFromCommitStore,
   useAmendHead,
   useChangeActions,
   useChangeDiff,
-  useTakenFromCommit,
   useWorkingChanges,
 } from "#web/features/working-changes/hooks/use-working-changes.ts";
 import { useIgnorePaths } from "#web/features/working-changes/ignore-paths.tsx";
@@ -67,11 +67,10 @@ export function useWorkingChangesView({
   active,
   requested,
 }: WorkingChangesTarget) {
-  const takenFromCommit = useTakenFromCommit(draftKey);
+  const takenFromCommit = takenFromCommitStore(draftKey);
   const taken = useStore(takenFromCommit);
   const [chosenAmend, setAmend] = useState<Amend>(amendOff);
-  const amend: Amend =
-    taken === null ? chosenAmend : { on: true, head: taken.head };
+  const amend: Amend = taken === null ? chosenAmend : { on: true, at: taken };
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
   const scope: ChangesScope = { repositoryId, worktreePath, amend: amend.on };
@@ -101,32 +100,38 @@ export function useWorkingChangesView({
   const settled = active && !read.isFetching && !read.isError && !actions.busy;
   const draft = useCommitDraft(
     draftKey,
-    amend.on ? amend.head : undefined,
+    amend.on ? amend.at?.head : undefined,
     changes,
     settled,
   );
+  const stopAmend = () => {
+    takenFromCommit.set(null);
+    setAmend(amendOff);
+  };
+  const takenSoFar = () => {
+    const taken = takenFromCommit.getSnapshot();
+    return taken === null ? {} : { taken };
+  };
   const leaveAmend = async () => {
     if (taken !== null) {
       const result = await actions.leaveAmend.run({
         ...viewing(selection),
-        paths: taken.paths,
+        taken,
       });
       if (result._tag !== "Ok") {
         errorToast.failure("leaveAmend", result);
         return false;
       }
-      takenFromCommit.set(null);
     }
-    setAmend(amendOff);
+    stopAmend();
     return true;
   };
-  useAmendHead(amend, setAmend, settled ? changes : undefined, async () => {
-    const edited = draft.edited();
-    if ((await leaveAmend()) && !edited)
+  useAmendHead(amend, setAmend, settled ? changes : undefined, (sameCommit) => {
+    if (sameCommit || !draft.edited())
       statusToast.warning("commit", headMovedMessage);
+    stopAmend();
   });
-  const loading =
-    changes === undefined || (amend.on && amend.head === undefined);
+  const loading = changes === undefined || (amend.on && amend.at === undefined);
   const busy = actions.busy || conflicts.busy;
   const moveLostFocus = useLostFocus(busy);
   const ignore = useIgnorePaths(actions.ignore, {
@@ -140,10 +145,14 @@ export function useWorkingChangesView({
       const result = await actions.undoDiscard.run({
         amend: scope.amend,
         ...viewing(selection),
+        ...takenSoFar(),
         discarded,
       });
       errorToast.failure("undoDiscard", result);
-      if (result._tag === "Ok") return "Restored";
+      if (result._tag === "Ok") {
+        takenFromCommit.set(result.value.taken);
+        return "Restored";
+      }
       const failure = rejection(result);
       return failure?._tag === "ChangesFailed" && failure.reason !== "Stale"
         ? "Changed"
@@ -161,18 +170,6 @@ export function useWorkingChangesView({
     if (current === undefined) return undefined;
     if (amend.on) setAmend(amend);
     const paths = selectedPaths(current, section, selected);
-    const amended = section === "staged" && amend.on ? current.head : null;
-    if (amended !== null)
-      takenFromCommit.set({
-        head: amended,
-        paths: [
-          ...new Set([
-            ...(taken?.paths ?? []),
-            ...paths,
-            ...renameSources(current.staged, paths),
-          ]),
-        ],
-      });
     const result = await actions.mutate.run({
       amend: scope.amend,
       ...viewing(selection),
@@ -180,21 +177,14 @@ export function useWorkingChangesView({
       action,
       section,
       selection: selected,
+      ...takenSoFar(),
     });
     moveLostFocus(focusNext);
     if (result._tag !== "Ok") {
-      if (amended !== null && result._tag === "Rejected")
-        takenFromCommit.set(taken);
       errorToast.failure(action, result);
       return undefined;
     }
-    if (action === "stage" && selected._tag !== "Lines" && taken !== null) {
-      const staged = new Set(paths);
-      const left = taken.paths.filter((path) => !staged.has(path));
-      takenFromCommit.set(
-        left.length === 0 ? null : { head: taken.head, paths: left },
-      );
-    }
+    takenFromCommit.set(result.value.taken);
     const { discarded } = result.value;
     if (discarded !== null)
       discardUndo.add({
@@ -207,7 +197,7 @@ export function useWorkingChangesView({
 
   const commit = async () => {
     const current = begin();
-    if (current === undefined || (amend.on && amend.head !== current.head))
+    if (current === undefined || (amend.on && amend.at?.head !== current.head))
       return undefined;
     const result = await actions.commit.run({
       amend: scope.amend,
@@ -222,8 +212,7 @@ export function useWorkingChangesView({
     }
     statusToast.close("commit");
     draft.clear();
-    takenFromCommit.set(null);
-    setAmend(amendOff);
+    stopAmend();
     return result.value.changes.head;
   };
 
@@ -275,16 +264,6 @@ export type WorkingChangesView = ReturnType<typeof useWorkingChangesView>;
 function viewing(selection: SelectedChange | null) {
   const viewed = viewedChange(selection);
   return viewed === null ? {} : { viewed };
-}
-
-function renameSources(
-  files: RepositoryChanges["staged"],
-  paths: readonly string[],
-) {
-  const selected = new Set(paths);
-  return files.flatMap(({ path, previousPath }) =>
-    previousPath !== null && selected.has(path) ? [previousPath] : [],
-  );
 }
 
 function selectedPaths(

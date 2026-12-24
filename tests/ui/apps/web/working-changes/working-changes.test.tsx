@@ -31,6 +31,7 @@ import {
   discardedChanges,
   ignoreRule,
   repositoryChanges,
+  takenFromCommit,
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import { WorkingChanges } from "#web/features/working-changes/working-changes.tsx";
@@ -173,12 +174,19 @@ async function fixture(
           command.action === "discard"
             ? discardedChanges(String(mutations.length))
             : null,
+        taken:
+          command.amend && command.section === "staged"
+            ? takenFromCommit(
+                ...(command.taken?.files.map((file) => file.path) ?? []),
+                ...(selection._tag === "Files" ? selection.paths : []),
+              )
+            : (command.taken ?? null),
       };
     }),
     respond(RepositoryChangesApi.undoDiscard, async (command) => {
       undos.push(command);
       await writesHeld;
-      return { changes: snapshot, diff: null };
+      return { changes: snapshot, diff: null, taken: null };
     }),
     respond(RepositoryChangesApi.leaveAmend, async (command) => {
       amendsLeft.push(command);
@@ -1447,45 +1455,76 @@ describe("working changes", () => {
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
   });
   it("keeps Amend on until the files taken out of the last commit are put back", async () => {
-    const source = "src/old-status.ts";
     const options = {
       repositoryId: crypto.randomUUID(),
       draftKey: crypto.randomUUID(),
     };
+    const [first, second] = ["src/first.ts", "src/second.ts"];
     const f = await fixture([], {
       ...options,
-      staged: [changedFile("src/moved.ts", "R", source)],
+      staged: [changedFile(first), changedFile(second)],
     });
     const amend = page.getByRole("checkbox", { name: "Amend last commit" });
     await amend.click();
+    const release = f.holdWrites();
     await page
-      .getByRole("button", { name: "Unstage src/moved.ts", exact: true })
+      .getByRole("button", { name: `Unstage ${first}`, exact: true })
       .click();
     await expect.poll(() => f.mutations).toHaveLength(1);
     await f.view.unmount();
+    release();
 
-    const reopened = await fixture([], options);
+    const reopened = await fixture([], {
+      ...options,
+      staged: [changedFile(second)],
+    });
     await expect.element(amend).toBeChecked();
-    let release = reopened.holdWrites();
+    await page
+      .getByRole("button", { name: `Unstage ${second}`, exact: true })
+      .click();
+    await expect
+      .poll(() => reopened.mutations.map(({ taken }) => taken))
+      .toEqual([takenFromCommit(first)]);
+    const reject = reopened.holdWrites();
     await amend.click();
     await expect.poll(() => reopened.amendsLeft).toHaveLength(1);
-    release(repositoryRejected("Busy", "The Git index is locked."));
+    reject(repositoryRejected("Busy", "The Git index is locked."));
     await expect
       .element(page.getByText("Couldn't turn off Amend"))
       .toBeVisible();
     await expect.element(amend).toBeChecked();
 
-    release = reopened.holdWrites();
-    reopened.advanceHead("Commit from a terminal");
-    reopened.emitChange();
-    await expect.poll(() => reopened.amendsLeft).toHaveLength(2);
-    release();
+    await amend.click();
     await expect.element(amend).not.toBeChecked();
-    expect(reopened.amendsLeft.map(({ paths }) => paths)).toEqual([
-      ["src/moved.ts", source],
-      ["src/moved.ts", source],
+    expect(reopened.amendsLeft.map(({ taken }) => taken)).toEqual([
+      takenFromCommit(first, second),
+      takenFromCommit(first, second),
     ]);
   });
+  it.each(["another commit", "another branch at the same commit"])(
+    "stops Amend on %s without touching what is staged there",
+    async (elsewhere) => {
+      const taken = "src/taken.ts";
+      const f = await fixture([], { staged: [changedFile(taken)] });
+      const amend = page.getByRole("checkbox", { name: "Amend last commit" });
+      await amend.click();
+      await page
+        .getByRole("button", { name: `Unstage ${taken}`, exact: true })
+        .click();
+      await expect.poll(() => f.mutations).toHaveLength(1);
+
+      if (elsewhere === "another commit") {
+        f.advanceHead("Commit from a terminal");
+        f.emitChange();
+      } else f.switchBranch("refs/heads/other");
+
+      await expect.element(amend).not.toBeChecked();
+      await expect
+        .element(page.getByText("Amend stopped because HEAD changed"))
+        .toBeVisible();
+      expect(f.amendsLeft).toEqual([]);
+    },
+  );
   it("lets Amend be turned off after the amend read fails", async () => {
     const f = await fixture();
     f.rejectAmendReads();

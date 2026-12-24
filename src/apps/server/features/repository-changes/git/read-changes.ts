@@ -124,6 +124,7 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
       message: message.trimEnd(),
       revision: fingerprint(
         head ?? "",
+        checkout,
         index,
         status,
         base,
@@ -145,15 +146,18 @@ export async function readComparisonBase(
   scope: ChangesScope,
 ) {
   const directory = scope.worktreePath;
-  const head = (
-    await runRepositoryGit(
-      git,
-      directory,
-      ["rev-parse", "--verify", "--quiet", "HEAD"],
-      { exitCodes: [0, 1] },
-    )
-  ).trim();
-  return comparisonBase(git, directory, head === "" ? null : head, scope.amend);
+  const head = await readHead(git, directory);
+  return comparisonBase(git, directory, head, scope.amend);
+}
+
+export async function readHead(git: GitCommandRunner, directory: string) {
+  const head = await runRepositoryGit(
+    git,
+    directory,
+    ["rev-parse", "--verify", "--quiet", "HEAD"],
+    { exitCodes: [0, 1] },
+  );
+  return head.trim() || null;
 }
 
 export async function readCheckout(git: GitCommandRunner, directory: string) {

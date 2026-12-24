@@ -6,6 +6,7 @@ import {
   type ChangesWritten,
   type CommitChanges,
   changesFailed,
+  type DiscardUndone,
   type IgnorePaths,
   type LeaveAmend,
   type MutateChanges,
@@ -47,6 +48,10 @@ import {
   readChanges,
   readComparisonBase,
 } from "#server/features/repository-changes/git/read-changes.ts";
+import {
+  putBackTaken,
+  trackTaken,
+} from "#server/features/repository-changes/git/taken-from-commit.ts";
 import type { GitLfs } from "#server/features/repository-lfs/git-lfs.ts";
 import { atRebaseEditStop } from "#server/repository/repository-coordination.ts";
 
@@ -69,14 +74,14 @@ export async function mutateRepositoryChanges(
   git: GitCommandRunner,
   lfs: GitLfs,
 ) {
-  const discarded = await applyChanges(
+  const applied = await applyChanges(
     command,
     git,
     lfs,
     command.action === "discard",
   );
   const written = await readWritten(git, command, command.viewed);
-  return { ...written, discarded } satisfies ChangesMutated;
+  return { ...written, ...applied } satisfies ChangesMutated;
 }
 
 export function applyChanges(
@@ -97,10 +102,11 @@ export function applyChanges(
       current,
       await lfs.installed(),
     );
+    const taken = await trackTaken(git, command, indexFile, current, touched);
     if (!undoable) {
       await apply(unchanged);
       if (command.action !== "discard") await unchanged();
-      return null;
+      return { discarded: null, taken: (await taken()).taken };
     }
     if (command.section === "unstaged")
       await requireDiscardable(directory, touched);
@@ -117,11 +123,17 @@ export function applyChanges(
         await putBack(git, directory, before, capture);
       };
     });
+    const after = await capture();
+    const { left, ...applied } = await taken();
     return {
-      checkout: current.snapshot.checkout,
-      before,
-      after: await capture(),
-      intentToAdd,
+      discarded: {
+        checkout: current.snapshot.checkout,
+        before,
+        after,
+        intentToAdd,
+        left,
+      },
+      ...applied,
     };
   };
   return withChangeIndex(git, directory, mutate, () => recover());
@@ -148,44 +160,21 @@ export async function undoRepositoryDiscard(
   command: UndoDiscard,
   git: GitCommandRunner,
 ) {
-  await withChangeIndex(git, command.worktreePath, (indexFile) =>
-    restoreDiscarded(git, command.worktreePath, indexFile, command.discarded),
+  const taken = await withChangeIndex(git, command.worktreePath, (indexFile) =>
+    restoreDiscarded(git, indexFile, command),
   );
-  return readWritten(git, command, command.viewed);
+  const written = await readWritten(git, command, command.viewed);
+  return { ...written, taken } satisfies DiscardUndone;
 }
 
 export async function leaveRepositoryAmend(
   command: LeaveAmend,
   git: GitCommandRunner,
 ) {
-  const scope = { ...command, amend: false };
-  await withChangeIndex(git, command.worktreePath, async (indexFile) => {
-    const current = await readChanges(git, scope);
-    const taken = new Set(command.paths);
-    const paths = current.snapshot.staged
-      .filter(
-        (file) =>
-          file.status !== "U" &&
-          (taken.has(file.path) || taken.has(file.previousPath ?? file.path)),
-      )
-      .map((file) => file.path);
-    if (paths.length === 0) return;
-    const { apply } = await planChanges(
-      git,
-      { indexFile },
-      {
-        ...scope,
-        revision: current.snapshot.revision,
-        action: "unstage",
-        section: "staged",
-        selection: { _tag: "Files", paths },
-      },
-      current,
-      true,
-    );
-    await apply(async () => {});
-  });
-  return readWritten(git, scope, command.viewed);
+  await withChangeIndex(git, command.worktreePath, (indexFile) =>
+    putBackTaken(git, command.worktreePath, indexFile, command.taken),
+  );
+  return readWritten(git, { ...command, amend: false }, command.viewed);
 }
 
 export async function ignoreRepositoryPaths(

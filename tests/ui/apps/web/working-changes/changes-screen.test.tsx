@@ -400,7 +400,7 @@ async function fixture({
     respond(RepositoryChangesApi.mutate, async (command) => {
       mutated(command);
       await writeGate;
-      return { changes, diff: null, discarded: null };
+      return { changes, diff: null, discarded: null, taken: null };
     }),
     respond(RepositoryStashesApi.save, (command) => {
       stashed(command);

@@ -128,7 +128,12 @@ async function fixture({
     respond(RepositoryChangesApi.read, () => changes()),
     respond(RepositoryChangesApi.mutate, (command) => {
       mutations.push(command);
-      return { changes: changes(), diff: null, discarded: null };
+      return {
+        changes: changes(),
+        diff: null,
+        discarded: null,
+        taken: null,
+      };
     }),
     respond(RepositoryConflictsApi.list, () => list()),
     respond(RepositoryConflictsApi.document, ({ path }) => document(path)),

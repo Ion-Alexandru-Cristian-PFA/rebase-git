@@ -8,9 +8,11 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { changesFailed } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
-  fullListing,
+  changesFailed,
+  type IndexEntry,
+} from "#contracts/repository-changes/repository-changes.contract.ts";
+import {
   type GitCommandRunner,
   runRepositoryGit,
   worktreeTimeoutMilliseconds,
@@ -26,26 +28,17 @@ import {
   removeEmptyFolders,
   safeChangePaths,
 } from "#server/features/repository-changes/git/change-files.ts";
+import { changedEntries } from "#server/features/repository-changes/git/index-entries.ts";
 import { worktreeEntry } from "#server/repository/comparison/fingerprint.ts";
 import {
+  blobBytesLimit,
   readBlobSizes,
   readBlobs,
 } from "#server/repository/comparison/read-blobs.ts";
 
-interface TreeEntry {
-  readonly mode: string;
-  readonly oid: string;
-}
+type TreeEntry = NonNullable<IndexEntry>;
 
 type WorktreeEntry = TreeEntry | "missing" | "other";
-
-interface ChangedEntry {
-  readonly path: string;
-  readonly from: TreeEntry | null;
-  readonly to: TreeEntry | null;
-}
-
-const blobBytesLimit = 256 * 1_048_576;
 
 export async function planRestore(
   git: GitCommandRunner,
@@ -53,7 +46,9 @@ export async function planRestore(
   from: string,
   to: string,
 ) {
-  const changed = await changedEntries(git, directory, from, to);
+  const changed = (await changedEntries(git, directory, [from, to]))
+    .map(({ path, from, to }) => ({ path, from: file(from), to: file(to) }))
+    .filter(({ from, to }) => from !== null || to !== null);
   const paths = changed.map((entry) => entry.path);
   const blobs = await readRestoredBlobs(
     git,
@@ -99,6 +94,10 @@ export async function planRestore(
       else await changeIo(() => writeEntry(target, to, content));
     }
   };
+}
+
+function file(entry: IndexEntry | "conflict") {
+  return entry === "conflict" || entry?.mode === "160000" ? null : entry;
 }
 
 async function becomesEmpty(
@@ -192,34 +191,6 @@ export async function readWorktree(
     } else entries.set(path, "other");
   }
   return entries;
-}
-
-async function changedEntries(
-  git: GitCommandRunner,
-  directory: string,
-  from: string,
-  to: string,
-) {
-  const output = await runRepositoryGit(
-    git,
-    directory,
-    ["diff-tree", "-r", "-z", "--no-renames", from, to],
-    fullListing,
-  );
-  const fields = output.split("\0");
-  const changed: ChangedEntry[] = [];
-  for (let index = 0; index + 1 < fields.length; index += 2) {
-    const [fromMode, toMode, fromOid, toOid] = (fields[index] ?? "")
-      .slice(1)
-      .split(" ");
-    const entry = (mode = "", oid = "") =>
-      /^(0+|160000)$/.test(mode) ? null : { mode, oid };
-    const from = entry(fromMode, fromOid);
-    const to = entry(toMode, toOid);
-    if (from !== null || to !== null)
-      changed.push({ path: fields[index + 1] ?? "", from, to });
-  }
-  return changed;
 }
 
 async function unpackEntry(

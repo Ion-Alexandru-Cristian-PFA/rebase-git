@@ -1,12 +1,12 @@
 import { skipToken } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
-import { z } from "zod";
+import { useEffect } from "react";
 import {
   type ChangesScope,
   type ChangesWritten,
   type ReadChangeDiff,
   type RepositoryChanges,
   RepositoryChangesApi,
+  TakenFromCommit,
   type ViewedChange,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { useDiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
@@ -18,7 +18,8 @@ import {
   type CommandTarget,
   useCommand,
 } from "#web/platform/query/use-command.ts";
-import { useStoredStore } from "#web/platform/store/stored-store.ts";
+import type { Store } from "#web/platform/store/store.ts";
+import { createStoredStore } from "#web/platform/store/stored-store.ts";
 
 function changesScope({
   repositoryId,
@@ -63,40 +64,38 @@ export function useWorkingChanges(
 
 export type Amend =
   | { readonly on: false }
-  | { readonly on: true; readonly head?: string | null };
+  | {
+      readonly on: true;
+      readonly at?: Pick<RepositoryChanges, "head" | "checkout">;
+    };
 
 export const amendOff: Amend = { on: false };
 
-const TakenFromCommit = z
-  .object({ head: z.string(), paths: z.array(z.string()).min(1).readonly() })
-  .nullable()
-  .catch(null);
+const takenFromCommit = new Map<string, Store<TakenFromCommit | null>>();
 
-export function useTakenFromCommit(worktreeKey: string) {
-  return useStoredStore(
+export function takenFromCommitStore(worktreeKey: string) {
+  const existing = takenFromCommit.get(worktreeKey);
+  if (existing !== undefined) return existing;
+  const store = createStoredStore(
     `rebase:amend-taken:v1:${worktreeKey}`,
-    TakenFromCommit.parse,
+    TakenFromCommit.nullable().catch(null).parse,
   );
+  takenFromCommit.set(worktreeKey, store);
+  return store;
 }
 
 export function useAmendHead(
   amend: Amend,
   setAmend: (amend: Amend) => void,
   settled: RepositoryChanges | undefined,
-  headMoved: () => void,
+  headMoved: (sameCommit: boolean) => void,
 ) {
-  const stopped = useRef<string>(undefined);
   useEffect(() => {
     if (!amend.on || settled === undefined) return;
-    if (amend.head === undefined) {
-      setAmend({ on: true, head: settled.head });
-    } else if (
-      settled.head !== amend.head &&
-      stopped.current !== settled.revision
-    ) {
-      stopped.current = settled.revision;
-      headMoved();
-    }
+    const { head, checkout } = settled;
+    if (amend.at === undefined) setAmend({ on: true, at: { head, checkout } });
+    else if (head !== amend.at.head || checkout !== amend.at.checkout)
+      headMoved(head === amend.at.head);
   }, [amend, settled, setAmend, headMoved]);
 }
 

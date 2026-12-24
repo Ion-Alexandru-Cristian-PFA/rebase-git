@@ -9,6 +9,7 @@ import {
 
 export const previewByteLimit = 160_000;
 export const diffByteLimit = 4 * 1_048_576;
+export const blobBytesLimit = 256 * 1_048_576;
 
 export interface GitBlob {
   readonly bytes: number;
