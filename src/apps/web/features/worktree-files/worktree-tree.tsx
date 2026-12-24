@@ -1,6 +1,14 @@
 import type { GitStatusEntry } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Ref,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
 import type { RepositoryChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { WorktreeFilesApi } from "#contracts/worktree-files/worktree-files.contract.ts";
@@ -40,7 +48,13 @@ const treeCSS = `
   button[data-type='item'] { border-radius: var(--radius-control, 6px); }
 `;
 
+export interface WorktreeTreeHandle {
+  readonly moveToMatch: (step: 1 | -1) => void;
+  readonly openMatch: () => void;
+}
+
 export function WorktreeTree({
+  ref,
   scope,
   changes,
   matches,
@@ -50,6 +64,7 @@ export function WorktreeTree({
   active,
   onOpen,
 }: {
+  readonly ref: Ref<WorktreeTreeHandle>;
   readonly scope: WorktreeScope;
   readonly changes: RepositoryChanges | undefined;
   readonly matches: readonly string[];
@@ -130,6 +145,41 @@ export function WorktreeTree({
   useEffect(() => {
     model.setSearch(query === "" ? null : query);
   }, [model, query]);
+  const matchingFiles = () =>
+    model.getSearchMatchingPaths().filter((path) => !path.endsWith("/"));
+  const moved = useRef("");
+  const showBestMatch = useEffectEvent(
+    (searched: string, ranked: readonly string[]) => {
+      if (moved.current === searched) return;
+      moved.current = "";
+      if (searched === "") return;
+      const files = new Set(matchingFiles());
+      const best = ranked.find((path) => files.has(path));
+      if (best !== undefined) model.scrollToPath(best, { offset: "nearest" });
+    },
+  );
+  useEffect(() => showBestMatch(query, matches), [query, matches]);
+  useImperativeHandle(ref, () => ({
+    moveToMatch: (step) => {
+      const files = matchingFiles();
+      const from = files.indexOf(model.getFocusedPath() ?? "");
+      const next = files[from < 0 ? 0 : from + step];
+      if (next === undefined) return;
+      moved.current = query;
+      model.scrollToPath(next, { offset: "nearest" });
+    },
+    openMatch: () => {
+      const files = matchingFiles();
+      const focused = model.getFocusedPath();
+      const path = files.find((file) => file === focused) ?? files[0];
+      if (path === undefined) return;
+      echo.current = true;
+      for (const other of model.getSelectedPaths())
+        model.getItem(other)?.deselect();
+      echo.current = false;
+      model.getItem(path)?.select();
+    },
+  }));
   useEffect(
     () =>
       model.subscribe(() => {

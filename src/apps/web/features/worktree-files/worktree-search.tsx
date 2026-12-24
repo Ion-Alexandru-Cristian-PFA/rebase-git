@@ -47,11 +47,15 @@ export function SearchBar({
   kind,
   onValue,
   onKind,
+  onMove,
+  onOpen,
 }: {
   readonly value: string;
   readonly kind: SearchKind;
   readonly onValue: (value: string) => void;
   readonly onKind: (kind: SearchKind) => void;
+  readonly onMove: (step: 1 | -1) => void;
+  readonly onOpen: () => void;
 }) {
   return (
     <div className="flex shrink-0 items-center gap-2 p-2">
@@ -69,6 +73,15 @@ export function SearchBar({
           value={value}
           onChange={(event) => onValue(event.target.value)}
           onClear={() => onValue("")}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || value.trim() === "") return;
+            if (kind === "text") return;
+            if (event.key === "ArrowDown") onMove(1);
+            else if (event.key === "ArrowUp") onMove(-1);
+            else if (event.key === "Enter") onOpen();
+            else return;
+            event.preventDefault();
+          }}
         />
       </div>
       <IconSwitch

@@ -38,7 +38,10 @@ import {
   TextMatches,
   useQueuedSearch,
 } from "#web/features/worktree-files/worktree-search.tsx";
-import { WorktreeTree } from "#web/features/worktree-files/worktree-tree.tsx";
+import {
+  WorktreeTree,
+  type WorktreeTreeHandle,
+} from "#web/features/worktree-files/worktree-tree.tsx";
 import { formatBytes } from "#web/lib/format-bytes.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 
@@ -77,6 +80,7 @@ function WorktreeFiles({
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<SearchKind>("names");
   const [open, setOpen] = useState<OpenFile | null>(null);
+  const tree = useRef<WorktreeTreeHandle>(null);
   const changes = useWorkingChanges({ ...scope, amend: false }, active).data;
   const names = useQueuedSearch(
     WorktreeFilesApi.searchNames,
@@ -125,6 +129,8 @@ function WorktreeFiles({
               kind={kind}
               onValue={setQuery}
               onKind={setKind}
+              onMove={(step) => tree.current?.moveToMatch(step)}
+              onOpen={() => tree.current?.openMatch()}
             />
             <QueryStatus
               className="px-3 pb-2"
@@ -132,6 +138,7 @@ function WorktreeFiles({
               onRetry={failedSearch.retry}
             />
             <WorktreeTree
+              ref={tree}
               scope={scope}
               changes={changes}
               matches={
