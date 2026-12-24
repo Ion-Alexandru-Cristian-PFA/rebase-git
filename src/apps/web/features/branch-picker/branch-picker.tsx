@@ -70,7 +70,7 @@ export function BranchPicker({
         aria-label={
           busy ? `Switching to ${checkingOut.name}` : `Branch ${current}`
         }
-        className="flex h-10 max-w-100 shrink-[99] items-center gap-2.5 overflow-hidden rounded-control px-2.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-60 aria-expanded:bg-accent"
+        className="flex h-10 max-w-[min(25rem,100%-2.5rem)] shrink-[99] items-center gap-2.5 overflow-hidden rounded-control px-2.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-60 aria-expanded:bg-accent"
         disabled={refs === undefined}
         style={{ minWidth: `min(${minWidth}, 40%)` }}
       >

@@ -175,6 +175,30 @@ describe("screens", () => {
     expect(pickerOverhang()).toBeLessThan(12);
   });
 
+  it("hides the branches with the keyboard and keeps them hidden", async () => {
+    saveNewUi(true);
+    const first = await renderWorkspace();
+    const branches = page.getByRole("navigation", { name: "Branches" });
+    await expect.element(branches).toBeVisible();
+
+    await userEvent.keyboard(
+      navigator.platform.startsWith("Mac")
+        ? "{Meta>}b{/Meta}"
+        : "{Control>}b{/Control}",
+    );
+    await expect.element(branches).not.toBeInTheDocument();
+    await first.unmount();
+
+    await renderWorkspace();
+    await expect
+      .element(screens.getByRole("button", { name: /^Changes/ }))
+      .toBeVisible();
+    await expect.element(branches).not.toBeInTheDocument();
+
+    await page.getByRole("button", { name: "Show branches" }).click();
+    await expect.element(branches).toBeVisible();
+  });
+
   it("keeps the whole top bar inside a phone-sized window", async () => {
     saveNewUi(true);
     await renderWorkspace(null, 340);

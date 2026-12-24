@@ -1,5 +1,8 @@
 import { type JSX, Suspense } from "react";
-import { ScreensLayout } from "#web/app/workspace/screens-layout.tsx";
+import {
+  ScreensLayout,
+  useBranchesPanel,
+} from "#web/app/workspace/screens-layout.tsx";
 import { TopBar } from "#web/app/workspace/top-bar.tsx";
 import { useCommitInspection } from "#web/app/workspace/use-commit-inspection.ts";
 import { useScreens } from "#web/app/workspace/use-screens.ts";
@@ -157,6 +160,7 @@ function Workspace({
   } = useCommitInspection(scope.connected);
   const newUi = useNewUi();
   const screens = useScreens();
+  const sidebar = useBranchesPanel();
   const followCommit = (oid: string) => {
     if (newUi) screens.keepTab(oid);
     graphRef.current?.followOid(oid);
@@ -255,6 +259,7 @@ function Workspace({
       {(sync) => (
         <ScreensLayout
           screens={screens}
+          sidebar={sidebar}
           topBar={
             <TopBar
               graphRef={graphRef}
@@ -265,6 +270,7 @@ function Workspace({
               roots={resolved?.roots}
               scope={scope}
               screens={screens}
+              sidebar={sidebar}
               sync={sync}
               terminals={terminals}
             />

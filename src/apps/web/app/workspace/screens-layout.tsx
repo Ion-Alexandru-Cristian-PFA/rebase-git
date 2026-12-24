@@ -1,11 +1,21 @@
 import {
   IconGitCommit,
+  IconLayoutSidebarLeftCollapse,
+  IconLayoutSidebarLeftExpand,
   IconPencil,
   type TablerIcon,
 } from "@tabler/icons-react";
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { usePanelRef } from "react-resizable-panels";
 import type { Screens } from "#web/app/workspace/use-screens.ts";
+import { Button } from "#web/components/ui/button.tsx";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -22,22 +32,106 @@ import {
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 import { PanelSessionTarget } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
 import { widthLimits } from "#web/features/workspace-panel/workspace-panel-state.ts";
+import { rootFontSize } from "#web/lib/root-font-size.ts";
 import { cn } from "#web/lib/utils.ts";
 import { createStoredStore } from "#web/platform/store/stored-store.ts";
+import { useStore } from "#web/platform/store/use-store.ts";
 
 const detailsHeight = createStoredStore("rebase:commit-details:v1", (saved) =>
   typeof saved === "number" && saved >= 15 && saved <= 85 ? saved : 55,
 );
 
 const { initial, min, max } = widthLimits.sidebar;
+const collapsedWidth = 3;
 
-export const branchesWidth = createStoredStore(
-  "rebase:branches-width:v1",
-  (saved) =>
-    typeof saved === "number" && saved >= min && saved <= max ? saved : initial,
+const branchesWidth = createStoredStore("rebase:branches-width:v1", (saved) =>
+  typeof saved === "number" && saved >= min && saved <= max ? saved : initial,
 );
 
+const branchesHidden = createStoredStore(
+  "rebase:branches-hidden:v1",
+  (saved) => saved === true,
+);
+
+export type BranchesPanel = ReturnType<typeof useBranchesPanel>;
+
+export function useBranchesPanel() {
+  const [hidden, setHidden] = useState(branchesHidden.getSnapshot);
+  const width = useStore(branchesWidth);
+  const panelRef = usePanelRef();
+  const content = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const toggle = () => {
+    if (hidden) panelRef.current?.resize(`${width}rem`);
+    else {
+      if (content.current?.contains(document.activeElement))
+        toggleRef.current?.focus();
+      panelRef.current?.collapse();
+    }
+    branchesHidden.set(!hidden);
+  };
+  const onShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (!isBranchesShortcut(event) || !toggleRef.current?.checkVisibility())
+      return;
+    event.preventDefault();
+    toggle();
+  });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => onShortcut(event);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+  return {
+    content,
+    hidden,
+    panelRef,
+    onResize: () => setHidden(panelRef.current?.isCollapsed() ?? false),
+    toggle,
+    toggleRef,
+    width: hidden ? min : width,
+  };
+}
+
+export function BranchesToggle({
+  sidebar,
+}: {
+  readonly sidebar: BranchesPanel;
+}) {
+  const Icon = sidebar.hidden
+    ? IconLayoutSidebarLeftExpand
+    : IconLayoutSidebarLeftCollapse;
+  return (
+    <Button
+      aria-expanded={!sidebar.hidden}
+      aria-label={sidebar.hidden ? "Show branches" : "Hide branches"}
+      className="border-0 bg-transparent shadow-none aria-expanded:bg-transparent"
+      onClick={sidebar.toggle}
+      ref={sidebar.toggleRef}
+      size="icon-sm"
+      variant="ghost"
+    >
+      <Icon aria-hidden="true" />
+    </Button>
+  );
+}
+
+function isBranchesShortcut(event: KeyboardEvent) {
+  const mac = navigator.platform.startsWith("Mac");
+  return (
+    event.code === "KeyB" &&
+    (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    !event.defaultPrevented &&
+    !(
+      event.target instanceof Element &&
+      event.target.closest("[data-terminal-pane]") !== null
+    )
+  );
+}
+
 export function ScreensLayout({
+  sidebar,
   screens,
   topBar,
   branches,
@@ -45,6 +139,7 @@ export function ScreensLayout({
   panel,
   terminals,
 }: {
+  readonly sidebar: BranchesPanel;
   readonly screens: Screens;
   readonly topBar: ReactNode;
   readonly branches: ReactNode;
@@ -62,23 +157,35 @@ export function ScreensLayout({
         onLayoutChanged={({ branches = 0 }, { isUserInteraction }) => {
           const group = groupRef.current;
           if (!isUserInteraction || group === null) return;
-          const width = (branches / 100) * group.offsetWidth;
-          branchesWidth.set(
-            Math.min(max, Math.max(min, width / rootFontSize())),
-          );
+          const width = ((branches / 100) * group.offsetWidth) / rootFontSize();
+          const hidden = sidebar.panelRef.current?.isCollapsed() ?? false;
+          branchesHidden.set(hidden);
+          if (!hidden) branchesWidth.set(Math.min(max, Math.max(min, width)));
         }}
         orientation="horizontal"
       >
         <ResizablePanel
-          defaultSize={`${branchesWidth.getSnapshot()}rem`}
+          collapsedSize={`${collapsedWidth}rem`}
+          collapsible
+          defaultSize={`${branchesHidden.getSnapshot() ? collapsedWidth : branchesWidth.getSnapshot()}rem`}
           groupResizeBehavior="preserve-pixel-size"
           id="branches"
           maxSize={`${max}rem`}
           minSize={`${min}rem`}
+          onResize={sidebar.onResize}
+          panelRef={sidebar.panelRef}
         >
-          <div className="flex h-full min-h-0 flex-col bg-sidebar">
-            <ScreenList screens={screens} />
-            <div className="min-h-0 flex-1">{branches}</div>
+          <div
+            className="flex h-full min-h-0 flex-col border-sidebar-border/50 bg-sidebar data-hidden:border-r"
+            data-hidden={sidebar.hidden || undefined}
+          >
+            <ScreenList collapsed={sidebar.hidden} screens={screens} />
+            <div
+              className={cn("min-h-0 flex-1", sidebar.hidden && "hidden")}
+              ref={sidebar.content}
+            >
+              {branches}
+            </div>
           </div>
         </ResizablePanel>
         <ResizableHandle
@@ -198,7 +305,13 @@ function CommitsScreen({
   );
 }
 
-function ScreenList({ screens }: { readonly screens: Screens }) {
+function ScreenList({
+  collapsed,
+  screens,
+}: {
+  readonly collapsed: boolean;
+  readonly screens: Screens;
+}) {
   const changedFiles = useChangedFileCount();
   return (
     <nav
@@ -206,6 +319,7 @@ function ScreenList({ screens }: { readonly screens: Screens }) {
       className="flex shrink-0 flex-col gap-0.5 border-sidebar-border/50 border-r border-b p-2"
     >
       <ScreenButton
+        collapsed={collapsed}
         current={screens.screen === "changes"}
         Icon={IconPencil}
         label="Changes"
@@ -218,6 +332,7 @@ function ScreenList({ screens }: { readonly screens: Screens }) {
         )}
       </ScreenButton>
       <ScreenButton
+        collapsed={collapsed}
         current={screens.screen === "commits"}
         Icon={IconGitCommit}
         label="Commits"
@@ -228,12 +343,14 @@ function ScreenList({ screens }: { readonly screens: Screens }) {
 }
 
 function ScreenButton({
+  collapsed,
   current,
   Icon,
   label,
   onSelect,
   children,
 }: {
+  readonly collapsed: boolean;
   readonly current: boolean;
   readonly Icon: TablerIcon;
   readonly label: string;
@@ -243,17 +360,18 @@ function ScreenButton({
   return (
     <button
       aria-current={current ? "page" : undefined}
-      className="flex h-8 items-center gap-2.5 rounded-control px-2.5 text-left text-body text-muted-foreground outline-none hover:bg-sidebar-accent/75 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-sidebar-accent-foreground"
+      className={cn(
+        "flex h-8 items-center gap-2.5 rounded-control text-left text-body text-muted-foreground outline-none hover:bg-sidebar-accent/75 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-sidebar-accent-foreground",
+        collapsed ? "justify-center" : "px-2.5",
+      )}
       onClick={onSelect}
       type="button"
     >
       <Icon aria-hidden="true" className="size-4 shrink-0" />
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-      {children}
+      <span className={collapsed ? "sr-only" : "contents"}>
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {children}
+      </span>
     </button>
   );
-}
-
-function rootFontSize() {
-  return Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
 }

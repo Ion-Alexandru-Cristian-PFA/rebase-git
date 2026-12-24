@@ -1,6 +1,9 @@
 import type { ReactNode, RefObject } from "react";
 import type { RepositoryHistoryRefTarget } from "#contracts/repository-history/repository-history.contract.ts";
-import { branchesWidth } from "#web/app/workspace/screens-layout.tsx";
+import {
+  type BranchesPanel,
+  BranchesToggle,
+} from "#web/app/workspace/screens-layout.tsx";
 import type { Screens } from "#web/app/workspace/use-screens.ts";
 import { BranchPicker } from "#web/features/branch-picker/branch-picker.tsx";
 import type { CommitGraphHandle } from "#web/features/commit-graph/commit-graph.tsx";
@@ -31,6 +34,7 @@ export function TopBar({
   history,
   pullRequests,
   repositoryName,
+  sidebar,
   sync,
   terminals,
   ...search
@@ -38,18 +42,19 @@ export function TopBar({
   readonly history: RepositoryHistory | undefined;
   readonly pullRequests: PullRequests;
   readonly repositoryName: string;
+  readonly sidebar: BranchesPanel;
   readonly sync: ReactNode;
   readonly terminals: Terminals;
 }) {
-  const width = useStore(branchesWidth);
   const { scope, screens } = search;
   return (
     <header
       tabIndex={-1}
       className="flex min-h-12 shrink-0 items-center gap-2 border-border border-b bg-sidebar px-2 outline-none @max-[44rem]/workspace:flex-wrap @max-[44rem]/workspace:py-1"
     >
+      <BranchesToggle sidebar={sidebar} />
       <BranchPicker
-        minWidth={`${width - 1}rem`}
+        minWidth={`${sidebar.width - 3.25}rem`}
         repositoryName={repositoryName}
       />
       <WorktreeSwitcher />
