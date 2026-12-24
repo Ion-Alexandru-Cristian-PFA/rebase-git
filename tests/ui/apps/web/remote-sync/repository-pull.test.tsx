@@ -337,15 +337,19 @@ describe("repository pull", () => {
     await expect.element(question).not.toBeInTheDocument();
   });
 
-  it("says a copy of local changes is in Stashes when they conflict with the pull", async () => {
-    await fixture({ pulled: { outcome: "FastForwarded", stashKept: true } });
-    await page.getByRole("button", { name: "Pull" }).click();
+  it("says a copy of local changes is in Stashes when they conflict with the pull and leads to the conflicts", async () => {
+    const f = await fixture({
+      pulled: { outcome: "FastForwarded", stashKept: true },
+    });
+    await page.getByRole("button", { name: "Update topic" }).click();
     await expect
       .element(page.getByText("Pulled, but your changes conflict"))
       .toBeVisible();
     await expect
       .element(page.getByText("A copy is saved in Stashes."))
       .toBeVisible();
+    await page.getByRole("button", { name: "Open changes" }).click();
+    expect(f.shownWorktree).toHaveBeenCalledExactlyOnceWith("/topic");
   });
 
   it("restores a failed pull's stash in its original worktree", async () => {
@@ -485,6 +489,7 @@ async function fixture({
   });
   const requested = vi.fn();
   const applied = vi.fn();
+  const shownWorktree = vi.fn();
   const { queryClient, publish } = testChanges();
   let refs = {
     ...remoteSyncRefs("main", { behind: 0 }),
@@ -508,7 +513,11 @@ async function fixture({
   );
   const tree = (worktreePath: string) => (
     <RepositoryScopeProvider
-      scope={repositoryScope({ repositoryId, worktreePath })}
+      scope={repositoryScope({
+        repositoryId,
+        worktreePath,
+        switchWorktree: shownWorktree,
+      })}
     >
       <RemoteSync>{(actions) => actions}</RemoteSync>
       <PullTopic />
@@ -524,6 +533,7 @@ async function fixture({
     fetch,
     requested,
     applied,
+    shownWorktree,
     moveWorktrees: (worktrees: RepositoryWorktree[]) => {
       refs = { ...refs, worktrees };
       publish([repositoryId], "Refs");

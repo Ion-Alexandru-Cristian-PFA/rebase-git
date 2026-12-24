@@ -14,6 +14,7 @@ import {
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
+import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
@@ -133,6 +134,7 @@ export function useStashCommands() {
   const save = useCommand(RepositoryStashesApi.save);
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
+  const openChanges = useOpenChanges();
   const [dropping, setDropping] = useState<RepositoryStash>();
   const writable = useRepositoryScope()?.writable ?? false;
 
@@ -170,6 +172,7 @@ export function useStashCommands() {
           ? "Applied with conflicts"
           : `Applied with conflicts in ${name}`,
         input.drop ? "The stash was kept." : undefined,
+        openChanges(worktreePath),
       );
   };
 

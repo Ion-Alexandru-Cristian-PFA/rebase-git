@@ -13,6 +13,7 @@ import {
   useOperationAction,
   useWorktreeOperation,
 } from "#web/features/operation-recovery/use-operation.ts";
+import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import type {
   Command,
@@ -68,6 +69,7 @@ export function useOperationRecovery(
   const action = useOperationAction(matched);
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
+  const openChanges = useOpenChanges();
   const finished = lastExecution(action, matched);
   const [retrying, setRetrying] = useState(false);
   const [observed, setObserved] = useState<RepositoryOperation | null>(null);
@@ -91,6 +93,13 @@ export function useOperationRecovery(
     statusToast.close("continue");
     statusToast.close("skip");
     statusToast.close("abort");
+    if (result.value.stashKept)
+      statusToast.warning(
+        choice,
+        "Your uncommitted edits conflict",
+        "A copy is saved in Stashes.",
+        openChanges(),
+      );
   };
   const execute = (choice: OperationAction, revision: string) => {
     if (

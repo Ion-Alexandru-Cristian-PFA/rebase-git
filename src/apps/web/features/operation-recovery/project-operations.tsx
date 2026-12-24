@@ -12,7 +12,7 @@ import {
   PopoverTrigger,
 } from "#web/components/ui/popover.tsx";
 import { operationKindLabel } from "#web/features/operation-recovery/operation-messages.ts";
-import { useOpenWorktreePanel } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
+import { useOpenWorktreePanel } from "#web/features/workspace-panel/api.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";

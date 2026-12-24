@@ -725,6 +725,9 @@ describe("branches sidebar", () => {
     await expect
       .element(screen.getByText(/2 files have conflicts.*aaaaaaaa/))
       .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Open changes" }))
+      .toBeVisible();
   });
 
   it("announces checkout progress and failures and ignores another checkout while one runs", async () => {

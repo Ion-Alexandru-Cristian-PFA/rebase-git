@@ -4,7 +4,6 @@ export type {
 } from "#web/features/workspace-panel/workspace-panel-session.ts";
 
 import {
-  createContext,
   type ReactNode,
   Suspense,
   useContext,
@@ -12,7 +11,10 @@ import {
   useLayoutEffect,
   useState,
 } from "react";
-import { PanelFeatureContext } from "#web/features/workspace-panel/api.ts";
+import {
+  PanelFeatureContext,
+  SessionsContext,
+} from "#web/features/workspace-panel/api.ts";
 import { RetainedPanelView } from "#web/features/workspace-panel/components/retained-panel-view.tsx";
 import {
   createSessionCollection,
@@ -20,7 +22,6 @@ import {
 } from "#web/features/workspace-panel/panel-view-sessions.ts";
 import {
   type WorkspacePanelKind,
-  type WorkspacePanelOpenAction,
   workspacePanelDefinitions,
 } from "#web/features/workspace-panel/workspace-panel-definitions.ts";
 import type {
@@ -36,10 +37,6 @@ import { tabKind } from "#web/features/workspace-panel/workspace-panel-state.ts"
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { createStore } from "#web/platform/store/store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
-
-const SessionsContext = createContext<
-  ReturnType<typeof createSessionCollection> | undefined
->(undefined);
 
 const noSessions = createStore<readonly PanelSession[]>([]);
 const noPanel = createStore(undefined);
@@ -176,26 +173,6 @@ function PanelContent({ kind }: { readonly kind: WorkspacePanelKind }) {
       <Content />
     </Suspense>
   );
-}
-
-export function useOpenWorktreePanel(repository: {
-  readonly id: string;
-  readonly logicalRepositoryId?: string;
-}) {
-  const { environmentId } = useEnvironment();
-  const collection = useContext(SessionsContext);
-  return (worktreePath: string, action: WorkspacePanelOpenAction) => {
-    if (!collection || !environmentId) return;
-    collection.open(
-      {
-        environmentId,
-        repositoryId: repository.id,
-        logicalRepositoryId: repository.logicalRepositoryId ?? repository.id,
-        worktreePath,
-      },
-      action,
-    );
-  };
 }
 
 export type WorktreePanel = NonNullable<ReturnType<typeof useWorktreePanel>>;

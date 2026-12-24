@@ -21,6 +21,7 @@ import {
 } from "#web/features/refs/repository-refs.ts";
 import { remoteMoved } from "#web/features/remote-sync/push-target.ts";
 import { useStashCommands } from "#web/features/stashes/stashes.ts";
+import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
@@ -126,6 +127,8 @@ export function usePull() {
   const worktreePath = scope?.worktreePath;
   const head = useActiveHead();
   const placeOf = useBranchPlace();
+  const { refs } = useScopedRepositoryRefs();
+  const openChanges = useOpenChanges();
 
   const applyStash = ({ oid, worktreePath }: PullStash) => ({
     label: "Apply",
@@ -195,6 +198,10 @@ export function usePull() {
         "pull",
         "Pulled, but your changes conflict",
         "A copy is saved in Stashes.",
+        openChanges(
+          refs?.worktrees.find((worktree) => worktree.head.branch === branch)
+            ?.path,
+        ),
       );
     else
       statusToast.success(

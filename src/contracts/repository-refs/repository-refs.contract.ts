@@ -164,7 +164,7 @@ export const BranchCheckedOutElsewhere = z.object({
 });
 export const CheckoutRejected = z.object({
   _tag: z.literal("CheckoutRejected"),
-  reason: z.enum(["LocalChanges", "StashFailed"]),
+  reason: z.enum(["LocalChanges", "StashFailed", "Conflicts"]),
 });
 
 export const RepositoryCheckoutFailure = z.discriminatedUnion("_tag", [

@@ -379,5 +379,7 @@ export function checkoutFailure(
       reason: "LocalChanges",
     };
   }
+  if (/resolve your current index first/i.test(error.detail))
+    return { _tag: "CheckoutRejected", reason: "Conflicts" };
   return repositoryRejected("GitFailed", error.detail);
 }

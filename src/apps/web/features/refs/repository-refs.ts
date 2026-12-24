@@ -11,12 +11,17 @@ import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
+import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
+import { useShowPanel } from "#web/features/workspace-panel/api.ts";
 import {
   isRouteQuery,
   useEnvironmentQuery,
 } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
-import { describeFailure } from "#web/platform/query/request-failure.ts";
+import {
+  describeFailure,
+  rejection,
+} from "#web/platform/query/request-failure.ts";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
 export interface RepositoryRefsRead {
@@ -135,6 +140,22 @@ export function useRefActivation({
     },
   });
   const errorToast = useErrorToast();
+  const openChanges = useOpenChanges();
+  const showPanel = useShowPanel();
+  const reviewKept = ({ oid, outcome }: KeptCheckoutStash) =>
+    outcome === "Backup"
+      ? undefined
+      : outcome === "Conflicts"
+        ? openChanges()
+        : {
+            label: "Show stash",
+            run: () =>
+              showPanel({
+                type: "open",
+                kind: "stash",
+                input: { _tag: "Stash", oid },
+              }),
+          };
   const { run } = checkout;
   const checkingOutIn = useRef<string>(undefined);
   const offline = (target: RevisionTarget) =>
@@ -166,17 +187,34 @@ export function useRefActivation({
                 "checkout",
                 `Checked out ${name}`,
                 checkoutStashMessage(result.value.stash, name),
+                reviewKept(result.value.stash),
               );
             else statusToast.close("checkout");
             return;
           }
-          errorToast.failure("checkout", result, {
-            CheckoutStashKept: ({ stash }) => checkoutStashMessage(stash, name),
-            CheckoutRejected: ({ reason }) =>
-              reason === "StashFailed"
-                ? "Local changes could not be stashed."
-                : "Local changes would be overwritten.",
-          });
+          const failure = rejection(result);
+          if (failure?._tag === "CheckoutStashKept")
+            errorToast.show(
+              "checkout",
+              checkoutStashMessage(failure.stash, name),
+              reviewKept(failure.stash),
+            );
+          else if (
+            failure?._tag === "CheckoutRejected" &&
+            failure.reason === "Conflicts"
+          )
+            errorToast.show(
+              "checkout",
+              "Resolve the conflicts first.",
+              openChanges(),
+            );
+          else
+            errorToast.failure("checkout", result, {
+              CheckoutRejected: ({ reason }) =>
+                reason === "StashFailed"
+                  ? "Local changes could not be stashed."
+                  : "Local changes would be overwritten.",
+            });
         })
         .finally(() => {
           if (checkingOutIn.current === worktreePath)

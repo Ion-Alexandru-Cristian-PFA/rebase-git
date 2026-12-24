@@ -17,6 +17,7 @@ import {
 } from "#web/features/refs/repository-refs.ts";
 import type { HistoryRange } from "#web/features/repository-history/history-graph.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
+import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
@@ -39,6 +40,7 @@ export function useRebaseStart() {
   const command = useOperationStart("Rebasing…");
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
+  const openChanges = useOpenChanges();
   const run = async (
     expectedHead: string,
     operation: Omit<StartRebase, "_tag">,
@@ -56,6 +58,7 @@ export function useRebaseStart() {
         "rebase",
         "Rebase completed",
         "Git couldn't fully restore your local changes. A copy is saved in Stashes.",
+        openChanges(),
       );
     return result.value;
   };
