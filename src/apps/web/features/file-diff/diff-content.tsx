@@ -28,7 +28,7 @@ import { useTheme } from "#web/features/theme/theme.ts";
 export const diffThemes = { dark: "pierre-dark", light: "pierre-light" };
 
 export const diffSurfaceCSS =
-  ":host { --diffs-bg: var(--repository); background-color: var(--repository); } ::slotted([slot=header-filename-suffix]) { flex-shrink: 99; min-width: 0; overflow: hidden; text-overflow: ellipsis; }";
+  ":host { --diffs-bg: var(--repository); background-color: var(--repository); } ::slotted([slot=header-filename-suffix]) { flex-shrink: 99; min-width: 0; overflow: hidden; text-overflow: ellipsis; } [data-additions-count] { order: -1; } [data-line] span { color: light-dark(oklch(from var(--diffs-token-light, var(--diffs-light)) min(l, 0.44) c h), oklch(from var(--diffs-token-dark, var(--diffs-dark)) max(l, 0.78) c h)); }";
 
 export const diffVirtualizerConfig = {
   overscrollSize: 600,
