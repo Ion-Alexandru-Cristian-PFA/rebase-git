@@ -12,6 +12,7 @@ import {
   isStaged,
   newFilesLeftOut,
   operationFilesLeftOut,
+  stagesOnly,
   statusPath,
   unstagedPaths,
 } from "#server/repository/operation-files.ts";
@@ -28,8 +29,8 @@ const completesOneCommit: ReadonlySet<OperationKind> = new Set([
   "merge",
   "cherry-pick",
   "revert",
+  "am",
 ]);
-const noCommitOption = /no-commit\s*=\s*true/;
 
 export interface GitDirectories {
   readonly gitDirectory: string;
@@ -133,13 +134,7 @@ export async function readRepositoryOperation(
       ? await newFilesLeftOut(git, worktreePath, worktree.head, stopped)
       : (leftOut ??
         (phase === "ready" && recordsFiles(kind, metadata)
-          ? await operationFilesLeftOut(
-              git,
-              worktreePath,
-              kind,
-              metadata,
-              worktree,
-            )
+          ? await operationFilesLeftOut(git, worktreePath, metadata, worktree)
           : []));
   const reason =
     phase === "empty"
@@ -150,7 +145,7 @@ export async function readRepositoryOperation(
           unresolvedPaths.length,
           edit,
           worktree.status.some(isStaged),
-          unstagedPaths(kind, worktree).length,
+          unstagedPaths(worktree).length,
           leftovers.length,
         );
   const steps = kind === "rebase" ? rebaseSteps(metadata) : null;
@@ -227,7 +222,7 @@ async function readOperationState(
     (metadata.CHERRY_PICK_HEAD ?? metadata.REVERT_HEAD) !== null &&
     !status.status.some(isStaged);
   const leftOut = nothingStaged
-    ? await operationFilesLeftOut(git, worktreePath, kind, metadata, status)
+    ? await operationFilesLeftOut(git, worktreePath, metadata, status)
     : null;
   const phase: RepositoryOperation["phase"] =
     leftOut?.length === 0
@@ -378,7 +373,9 @@ export function parseWorktreeStatus(output: string) {
 function recordsFiles(kind: OperationKind, metadata: Metadata) {
   return (
     completesOneCommit.has(kind) ||
-    (kind === "rebase" && metadata["rebase-merge/stopped-sha"] !== null)
+    (kind === "rebase" &&
+      (metadata["rebase-merge/stopped-sha"] ??
+        metadata["rebase-apply/original-commit"]) !== null)
   );
 }
 
@@ -425,10 +422,12 @@ function blockedReason(
     return "Commit or amend your changes before continuing the rebase.";
   if (kind === "rebase" && (unstaged > 0 || leftovers > 0))
     return "Stage your changes before continuing the rebase.";
-  if (leftovers > 0)
+  if (leftovers > 0) {
+    const source = kind === "am" ? "patch" : kind;
     return leftovers === 1
-      ? `1 file from the ${kind} has unstaged changes. Stage them to continue.`
-      : `${leftovers} files from the ${kind} have unstaged changes. Stage them to continue.`;
+      ? `1 file from the ${source} has unstaged changes. Stage them to continue.`
+      : `${leftovers} files from the ${source} have unstaged changes. Stage them to continue.`;
+  }
   return null;
 }
 
@@ -458,10 +457,6 @@ function availableActions(
     ...(skippable ? [{ action: "skip" as const, ...unlocked }] : []),
     { action: "abort", ...unlocked },
   ];
-}
-
-function stagesOnly(metadata: Metadata) {
-  return noCommitOption.test(metadata["sequencer/opts"] ?? "");
 }
 
 function branchName(headName: string | null) {

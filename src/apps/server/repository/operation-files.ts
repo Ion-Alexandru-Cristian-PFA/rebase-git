@@ -1,6 +1,5 @@
 import { lstat } from "node:fs/promises";
 import { join } from "node:path";
-import type { OperationKind } from "#contracts/repository-operations/repository-operations.contract.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
 import {
   inBatches,
@@ -14,27 +13,36 @@ import type {
 } from "#server/repository/repository-operation.ts";
 
 const mainlineOption = /mainline\s*=\s*(\d+)/;
+const noCommitOption = /no-commit\s*=\s*true/;
+const nextInSequence = /^\s*(pick|revert)\s+([0-9a-f]+)/;
 
-export function unstagedPaths(
-  kind: OperationKind,
-  { status, submodules }: Pick<WorktreeStatus, "status" | "submodules">,
-) {
+export function stagesOnly(metadata: Metadata) {
+  return noCommitOption.test(metadata["sequencer/opts"] ?? "");
+}
+
+export function unstagedPaths({
+  status,
+  submodules,
+}: Pick<WorktreeStatus, "status" | "submodules">) {
   return status
-    .filter((record) => {
-      if (!isUnstaged(record)) return false;
-      const submodule = submodules.get(statusPath(record));
-      return (
-        submodule === undefined ||
-        (kind !== "rebase" && !isStaged(record) && submodule.startsWith("SC"))
-      );
-    })
-    .map(statusPath);
+    .filter(isUnstaged)
+    .map(statusPath)
+    .filter((path) => !submodules.has(path));
+}
+
+function unstagedSubmoduleCommits({
+  status,
+  submodules,
+}: Pick<WorktreeStatus, "status" | "submodules">) {
+  return status
+    .filter((record) => isUnstaged(record) && !isStaged(record))
+    .map(statusPath)
+    .filter((path) => submodules.get(path)?.startsWith("SC"));
 }
 
 export async function operationFilesLeftOut(
   git: GitCommandRunner,
   worktreePath: string,
-  kind: OperationKind,
   metadata: Metadata,
   worktree: Pick<WorktreeStatus, "head" | "status" | "submodules">,
 ) {
@@ -42,20 +50,25 @@ export async function operationFilesLeftOut(
     operationFiles(git, worktreePath, metadata, worktree.head),
     inspect(git, worktreePath, ["ls-files", "--resolve-undo", "-z"]),
   ]);
-  const files = new Set([
-    ...changed,
-    ...resolved
+  const conflicted = new Set(
+    resolved
       .split("\0")
       .filter(Boolean)
       .map((record) => record.slice(record.indexOf("\t") + 1)),
-  ]);
+  );
+  const brought = new Set(changed);
   const known = new Set(worktree.status.map(statusPath));
   return [
     ...(await stageable(
       worktreePath,
       added.filter((path) => !known.has(path)),
     )),
-    ...unstagedPaths(kind, worktree).filter((path) => files.has(path)),
+    ...unstagedPaths(worktree).filter(
+      (path) => brought.has(path) || conflicted.has(path),
+    ),
+    ...unstagedSubmoduleCommits(worktree).filter(
+      (path) => brought.has(path) && !conflicted.has(path),
+    ),
   ];
 }
 
@@ -110,12 +123,19 @@ async function operationSources(
     mainlineOption.exec(metadata["sequencer/opts"] ?? "")?.[1] ?? "1";
   const parentOf = (commit: string) =>
     revision("rev-parse", "--verify", "--quiet", `${commit}^${mainline}`);
-  const picked = (
-    metadata.CHERRY_PICK_HEAD ?? metadata["rebase-merge/stopped-sha"]
-  )?.trim();
+  const [, next, commit] = stagesOnly(metadata)
+    ? (nextInSequence.exec(metadata["sequencer/todo"] ?? "") ?? [])
+    : [];
+  const picked =
+    (
+      metadata.CHERRY_PICK_HEAD ??
+      metadata["rebase-merge/stopped-sha"] ??
+      metadata["rebase-apply/original-commit"]
+    )?.trim() ?? (next === "pick" ? commit : undefined);
   if (picked !== undefined)
     return [{ base: await parentOf(picked), result: picked }];
-  const reverted = metadata.REVERT_HEAD?.trim();
+  const reverted =
+    metadata.REVERT_HEAD?.trim() ?? (next === "revert" ? commit : undefined);
   return reverted === undefined
     ? []
     : [{ base: reverted, result: await parentOf(reverted) }];
