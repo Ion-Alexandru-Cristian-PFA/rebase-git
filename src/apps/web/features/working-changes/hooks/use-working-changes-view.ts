@@ -27,7 +27,6 @@ import { useDiscardUndo } from "#web/features/working-changes/hooks/use-discard-
 import {
   type Amend,
   amendOff,
-  takenFromCommitStore,
   useAmendHead,
   useChangeActions,
   useChangeDiff,
@@ -41,7 +40,6 @@ import {
   describeFailure,
   rejection,
 } from "#web/platform/query/request-failure.ts";
-import { useStore } from "#web/platform/store/use-store.ts";
 
 export const commitSubjectId = "commit-subject";
 
@@ -69,10 +67,7 @@ export function useWorkingChangesView({
   active,
   requested,
 }: WorkingChangesTarget) {
-  const takenFromCommit = takenFromCommitStore(draftKey);
-  const taken = useStore(takenFromCommit);
-  const [chosenAmend, setAmend] = useState<Amend>(amendOff);
-  const amend: Amend = taken === null ? chosenAmend : { on: true, at: taken };
+  const [amend, setAmend] = useState<Amend>(amendOff);
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
   const scope: ChangesScope = { repositoryId, worktreePath, amend: amend.on };
@@ -106,37 +101,26 @@ export function useWorkingChangesView({
     changes,
     settled,
   );
-  const stopAmend = () => {
-    takenFromCommit.set(null);
+  const endAmend = () => {
     setAmend(amendOff);
-  };
-  const takenSoFar = () => {
-    const taken = takenFromCommit.getSnapshot();
-    return taken === null ? {} : { taken };
+    draft.stopAmend();
   };
   const leaveAmend = async () => {
-    if (taken !== null) {
-      const result = await actions.leaveAmend.run({
-        ...viewing(selection),
-        taken,
-      });
+    if (shown.changes?.amending) {
+      const result = await actions.leaveAmend.run(viewing(selection));
       if (result._tag !== "Ok") {
         errorToast.failure("leaveAmend", result);
-        return false;
+        return;
       }
     }
-    stopAmend();
-    return true;
-  };
-  const endAmend = async () => {
-    if (await leaveAmend()) draft.stopAmend();
+    endAmend();
   };
   useAmendHead(amend, setAmend, settled ? changes : undefined, (sameCommit) => {
     if (sameCommit || !draft.edited())
       statusToast.warning("commit", headMovedMessage);
-    stopAmend();
+    setAmend(amendOff);
   });
-  useStagedOperation({ repositoryId, worktreePath }, () => void endAmend());
+  useStagedOperation({ repositoryId, worktreePath }, endAmend);
   const loading = changes === undefined || (amend.on && amend.at === undefined);
   const busy = actions.busy || conflicts.busy;
   const rootId = useId();
@@ -155,14 +139,10 @@ export function useWorkingChangesView({
       const result = await actions.undoDiscard.run({
         amend: scope.amend,
         ...viewing(selection),
-        ...takenSoFar(),
         discarded,
       });
       errorToast.failure("undoDiscard", result);
-      if (result._tag === "Ok") {
-        takenFromCommit.set(result.value.taken);
-        return "Restored";
-      }
+      if (result._tag === "Ok") return "Restored";
       const failure = rejection(result);
       return failure?._tag === "ChangesFailed" && failure.reason !== "Stale"
         ? "Changed"
@@ -179,7 +159,6 @@ export function useWorkingChangesView({
   const act: ChangeAction = async (action, section, selected, focusNext) => {
     const current = begin();
     if (current === undefined) return undefined;
-    if (amend.on) setAmend(amend);
     const paths = selectedPaths(current, section, selected);
     const result = await actions.mutate.run({
       amend: scope.amend,
@@ -188,14 +167,12 @@ export function useWorkingChangesView({
       action,
       section,
       selection: selected,
-      ...takenSoFar(),
     });
     moveLostFocus(focusNext);
     if (result._tag !== "Ok") {
       errorToast.failure(action, result);
       return undefined;
     }
-    takenFromCommit.set(result.value.taken);
     const { discarded } = result.value;
     if (discarded !== null)
       discardUndo.add({
@@ -223,7 +200,7 @@ export function useWorkingChangesView({
     }
     statusToast.close("commit");
     draft.clear();
-    stopAmend();
+    setAmend(amendOff);
     return result.value.changes.head;
   };
 
@@ -239,7 +216,7 @@ export function useWorkingChangesView({
     amend: amend.on,
     toggleAmend: (on: boolean) => {
       if (!on) {
-        if (!busy) void endAmend();
+        if (!busy) void leaveAmend();
       } else if (begin() !== undefined) setAmend({ on: true });
     },
     draft: draft.text,

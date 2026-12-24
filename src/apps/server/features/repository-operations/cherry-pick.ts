@@ -9,6 +9,7 @@ import {
   isGitFailed,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
+import { requireNothingTaken } from "#server/features/repository-changes/git/amend-record.ts";
 import {
   exitCodeOf,
   hasStagedChanges,
@@ -92,6 +93,7 @@ export async function continueStagedCherryPick(
 ) {
   const sequencer = await readStagedSequencer(git, directory);
   if (sequencer === undefined) return false;
+  await requireNothingTaken(git, directory);
   await runRepositoryGit(git, directory, ["cherry-pick", "--quit"]);
   if (sequencer.remaining.length === 0) return true;
   const index = await readIndexTree(git, directory);

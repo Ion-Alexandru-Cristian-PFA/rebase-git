@@ -68,11 +68,12 @@ export function useCommitForm(view: CommitEditorView, writable: boolean) {
     editDraft,
     count,
     canCommit,
-    preparedMessage: !continues
-      ? null
-      : operation.stagesOnly
-        ? "Continue stages the remaining changes without committing."
-        : `Continue ${operationKindLabel(operation.kind).toLowerCase()} uses the message Git prepared.`,
+    preparedMessage:
+      !continues || amend
+        ? null
+        : operation.stagesOnly
+          ? "Continue stages the remaining changes without committing."
+          : `Continue ${operationKindLabel(operation.kind).toLowerCase()} uses the message Git prepared.`,
     canAmend: amend
       ? writable && !busy
       : !disabled && changes?.head != null && !blocked,

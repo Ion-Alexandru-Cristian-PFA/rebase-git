@@ -16,7 +16,6 @@ import {
   changesFailed,
   type MutateChanges,
   RepositoryChangesApi,
-  type TakenFromCommit,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
 import {
@@ -54,7 +53,6 @@ import {
   repositoryId,
   repositoryOperation,
   repositoryScope,
-  takenFromCommit,
   upstream,
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
@@ -217,17 +215,15 @@ describe("changes screen", () => {
   it.each(["Staged", "Stopped"] as const)(
     "leaves Amend when an operation started elsewhere ends as %s",
     async (outcome) => {
-      const f = await fixture({ outcome });
+      await fixture({ outcome });
       const amend = page.getByRole("checkbox", { name: "Amend" });
       const start = page.getByRole("button", { name: "Start revert" });
       await amend.click();
-      await page.getByRole("button", { name: "Unstage staged.txt" }).click();
-      await expect.poll(() => f.mutated).toHaveBeenCalled();
+      await expect.element(amend).toBeChecked();
 
       await start.click();
 
       await expect.element(amend).not.toBeChecked();
-      expect(f.amendLeft).toHaveBeenCalledWith(takenFromCommit("staged.txt"));
       await amend.click();
       await expect.element(amend).toBeChecked();
     },
@@ -478,7 +474,6 @@ async function fixture({
   height = 700,
   outcome = undefined as OperationStarted["outcome"] | undefined,
 } = {}) {
-  const amendLeft = vi.fn<(taken: TakenFromCommit) => void>();
   const mutated = vi.fn<(command: MutateChanges) => void>();
   const stashed = vi.fn<(command: SaveStash) => void>();
   const committed = vi.fn<(message: string) => void>();
@@ -521,17 +516,13 @@ async function fixture({
         patch: `--- a/${path}\n+++ b/${path}\n${diff.patch ?? firstHunk + lastHunk}`,
       });
     }),
-    respond(RepositoryChangesApi.leaveAmend, ({ taken }) => {
-      amendLeft(taken);
-      return { changes, diff: null };
-    }),
     respond(RepositoryOperationsApi.start, () => ({
       outcome: outcome ?? "UpToDate",
       operation,
     })),
     respond(RepositoryChangesApi.undoDiscard, () => {
       undone();
-      return { changes, diff: null, taken: null };
+      return { changes, diff: null };
     }),
     respond(RepositoryChangesApi.mutate, async (command) => {
       mutated(command);
@@ -540,10 +531,6 @@ async function fixture({
         changes,
         diff: null,
         discarded: command.action === "discard" ? discardedChanges() : null,
-        taken:
-          command.amend && command.section === "staged"
-            ? takenFromCommit("staged.txt")
-            : null,
       };
     }),
     respond(RepositoryStashesApi.save, (command) => {
@@ -612,7 +599,6 @@ async function fixture({
     queryClient,
   });
   return {
-    amendLeft,
     undone,
     editOutside: () => {
       const held = Promise.withResolvers<void>();

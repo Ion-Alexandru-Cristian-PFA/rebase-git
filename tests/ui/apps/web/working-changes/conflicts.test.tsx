@@ -132,7 +132,6 @@ async function fixture({
         changes: changes(),
         diff: null,
         discarded: null,
-        taken: null,
       };
     }),
     respond(RepositoryConflictsApi.list, () => list()),

@@ -31,7 +31,6 @@ import {
   discardedChanges,
   ignoreRule,
   repositoryChanges,
-  takenFromCommit,
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import { WorkingChanges } from "#web/features/working-changes/working-changes.tsx";
@@ -77,6 +76,7 @@ async function fixture(
   {
     staged = [],
     renamesLimited = false,
+    amending = false,
     diffs: initialDiffs = {},
     afterWrite,
     rejectDiffs = false,
@@ -89,6 +89,7 @@ async function fixture(
   }: {
     readonly staged?: RepositoryChanges["staged"];
     readonly renamesLimited?: boolean;
+    readonly amending?: boolean;
     readonly diffs?: Readonly<Record<string, ChangeDiff>>;
     readonly afterWrite?: ChangeDiff;
     readonly rejectDiffs?: boolean;
@@ -106,6 +107,7 @@ async function fixture(
     unstaged: [path, ...extraPaths].map((path) => changedFile(path)),
     staged,
     renamesLimited,
+    amending,
   });
   const diff = changeDiff(path, {
     revision: "diff-one",
@@ -174,23 +176,17 @@ async function fixture(
           command.action === "discard"
             ? discardedChanges(String(mutations.length))
             : null,
-        taken:
-          command.amend && command.section === "staged"
-            ? takenFromCommit(
-                ...(command.taken?.files.map((file) => file.path) ?? []),
-                ...(selection._tag === "Files" ? selection.paths : []),
-              )
-            : (command.taken ?? null),
       };
     }),
     respond(RepositoryChangesApi.undoDiscard, async (command) => {
       undos.push(command);
       await writesHeld;
-      return { changes: snapshot, diff: null, taken: null };
+      return { changes: snapshot, diff: null };
     }),
     respond(RepositoryChangesApi.leaveAmend, async (command) => {
       amendsLeft.push(command);
       await writesHeld;
+      snapshot = { ...snapshot, amending: false };
       return { changes: snapshot, diff: null };
     }),
     respond(RepositoryChangesApi.ignore, (command) => {
@@ -254,7 +250,12 @@ async function fixture(
       diffs = { ...diffs, [path]: next };
     },
     switchBranch: (checkout: string) => {
-      snapshot = { ...snapshot, checkout, revision: crypto.randomUUID() };
+      snapshot = {
+        ...snapshot,
+        checkout,
+        revision: crypto.randomUUID(),
+        amending: false,
+      };
       publish([repositoryId], "Index");
     },
     advanceHead: (message: string) => {
@@ -262,6 +263,7 @@ async function fixture(
         ...snapshot,
         head: crypto.randomUUID(),
         revision: crypto.randomUUID(),
+        amending: false,
         message,
       };
     },
@@ -1454,40 +1456,13 @@ describe("working changes", () => {
       .not.toBeChecked();
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
   });
-  it("keeps Amend on until the files taken out of the last commit are put back", async () => {
-    const options = {
-      repositoryId: crypto.randomUUID(),
-      draftKey: crypto.randomUUID(),
-    };
-    const [first, second] = ["src/first.ts", "src/second.ts"];
-    const f = await fixture([], {
-      ...options,
-      staged: [changedFile(first), changedFile(second)],
-    });
+  it("shows Amend on while the server holds files taken out of the last commit", async () => {
+    const f = await fixture([], { amending: true });
     const amend = page.getByRole("checkbox", { name: "Amend last commit" });
-    await amend.click();
-    const release = f.holdWrites();
-    await page
-      .getByRole("button", { name: `Unstage ${first}`, exact: true })
-      .click();
-    await expect.poll(() => f.mutations).toHaveLength(1);
-    await f.view.unmount();
-    release();
-
-    const reopened = await fixture([], {
-      ...options,
-      staged: [changedFile(second)],
-    });
     await expect.element(amend).toBeChecked();
-    await page
-      .getByRole("button", { name: `Unstage ${second}`, exact: true })
-      .click();
-    await expect
-      .poll(() => reopened.mutations.map(({ taken }) => taken))
-      .toEqual([takenFromCommit(first)]);
-    const reject = reopened.holdWrites();
+    const reject = f.holdWrites();
     await amend.click();
-    await expect.poll(() => reopened.amendsLeft).toHaveLength(1);
+    await expect.poll(() => f.amendsLeft).toHaveLength(1);
     reject(repositoryRejected("Busy", "The Git index is locked."));
     await expect
       .element(page.getByText("Couldn't turn off Amend"))
@@ -1495,23 +1470,16 @@ describe("working changes", () => {
     await expect.element(amend).toBeChecked();
 
     await amend.click();
+
     await expect.element(amend).not.toBeChecked();
-    expect(reopened.amendsLeft.map(({ taken }) => taken)).toEqual([
-      takenFromCommit(first, second),
-      takenFromCommit(first, second),
-    ]);
+    expect(f.amendsLeft).toHaveLength(2);
   });
   it.each(["another commit", "another branch at the same commit"])(
     "stops Amend on %s without touching what is staged there",
     async (elsewhere) => {
-      const taken = "src/taken.ts";
-      const f = await fixture([], { staged: [changedFile(taken)] });
+      const f = await fixture([], { amending: true });
       const amend = page.getByRole("checkbox", { name: "Amend last commit" });
-      await amend.click();
-      await page
-        .getByRole("button", { name: `Unstage ${taken}`, exact: true })
-        .click();
-      await expect.poll(() => f.mutations).toHaveLength(1);
+      await expect.element(amend).toBeChecked();
 
       if (elsewhere === "another commit") {
         f.advanceHead("Commit from a terminal");

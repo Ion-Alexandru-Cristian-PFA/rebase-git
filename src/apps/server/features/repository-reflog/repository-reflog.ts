@@ -19,6 +19,7 @@ import {
   runRepositoryGit,
   worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
+import { requireNothingTaken } from "#server/features/repository-changes/git/amend-record.ts";
 import { blockingPaths } from "#server/features/repository-changes/git/blocking-files.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
@@ -135,6 +136,7 @@ async function resetToCommit(git: GitCommandRunner, command: ResetToCommit) {
   const commit = await readRefTarget(git, worktreePath, `${target}^{commit}`);
   if (commit === undefined)
     throw { _tag: "RefMissing", name: target } satisfies RefMissing;
+  if (mode !== "soft") await requireNothingTaken(git, worktreePath);
   if (mode === "hard")
     await requireDiscardConfirmed(git, worktreePath, commit, discard);
   await uninterruptible(() =>

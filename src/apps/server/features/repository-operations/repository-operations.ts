@@ -14,6 +14,7 @@ import {
   uninterruptible,
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
+import { requireNothingTaken } from "#server/features/repository-changes/git/amend-record.ts";
 import { continueStagedCherryPick } from "#server/features/repository-operations/cherry-pick.ts";
 import {
   operationError,
@@ -79,7 +80,10 @@ export function repositoryOperationsFeature(
               : ["refs", "worktree"],
           duringOperation: "block",
         }),
-        (input, git) => startOperation(git, coordination, input),
+        async (input, git) => {
+          await requireNothingTaken(git, input.worktreePath);
+          return startOperation(git, coordination, input);
+        },
       ),
     ],
   };

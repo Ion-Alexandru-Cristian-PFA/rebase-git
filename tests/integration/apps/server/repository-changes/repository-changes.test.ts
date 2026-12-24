@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vite-plus/test";
+import type { RouteInput } from "#contracts/environment-connection/environment-route.contract.ts";
 import {
   type ChangeSelection,
   type ChangesMutated,
@@ -27,8 +28,11 @@ import {
   ignoreTracked,
   type MutateChanges,
   RepositoryChangesApi,
-  type TakenFromCommit,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
+import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
+import { RepositoryPullApi } from "#contracts/repository-pull/repository-pull.contract.ts";
+import { RepositoryReflogApi } from "#contracts/repository-reflog/repository-reflog.contract.ts";
+import { RepositoryStashesApi } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import type { GitCommand } from "#server/adapters/local-git/git-commands.ts";
 import { createRepository, fastImport, git } from "#tests-support/git.ts";
 import { openTestEnvironment } from "#tests-support/server.ts";
@@ -80,38 +84,29 @@ async function fixture(
     section: MutateChanges["section"],
     selection: ChangeSelection = { _tag: "All" },
     amend = false,
-    taken: TakenFromCommit | null = null,
   ) =>
     service.mutate({
       ...scope,
       amend,
-      ...(taken === null ? {} : { taken }),
       revision: (await read(amend)).revision,
       action,
       section,
       selection,
     });
-  const undo = ({ discarded, taken }: ChangesMutated, amend = false) => {
+  const undo = ({ discarded }: ChangesMutated, amend = false) => {
     if (discarded === null) throw new Error("Nothing was discarded.");
-    return service.undoDiscard({
-      ...scope,
-      amend,
-      discarded,
-      ...(amend && taken !== null ? { taken } : {}),
-    });
+    return service.undoDiscard({ ...scope, amend, discarded });
   };
   const ignore = (
     paths: readonly string[],
     target: IgnorePaths["target"] = "repository",
     untrack = false,
   ) => service.ignore({ ...scope, target, paths, untrack });
-  const leaveAmend = ({ taken }: Pick<ChangesMutated, "taken">) => {
-    if (taken === null) throw new Error("Nothing was taken from the commit.");
-    return service.leaveAmend({ ...scope, taken });
-  };
+  const leaveAmend = () => service.leaveAmend(scope);
   return {
     directory,
     git,
+    routes: environment.routes,
     service,
     scope,
     read,
@@ -1238,40 +1233,55 @@ describe("taking changes out of the last commit through Git", () => {
     const lines = async (
       action: "unstage" | "discard",
       line: number,
-      taken: TakenFromCommit | null = null,
-    ) =>
-      f.mutate(
+      path = "file.txt",
+    ) => {
+      const { revision, before } = await f.diff("staged", true, path);
+      return f.mutate(
         action,
         "staged",
         {
           _tag: "Lines",
-          path: "file.txt",
-          revision: (await f.diff("staged", true)).revision,
-          lines: [`-${line}`, `+${line}`],
+          path,
+          revision,
+          lines: before === null ? [`+${line}`] : [`-${line}`, `+${line}`],
         },
         true,
-        taken,
       );
+    };
     const whole = (action: "unstage" | "discard", path = "file.txt") =>
       f.mutate(action, "staged", { _tag: "Files", paths: [path] }, true);
-    const index = async () => (await f.git("show", ":file.txt")).stdout;
-    return { ...f, file, stage, lines, whole, index };
+    const index = async (path = "file.txt") =>
+      (await f.git("show", `:${path}`)).stdout;
+    const commit = async (name = "HEAD") =>
+      (await f.git("rev-parse", name)).stdout.trim();
+    return { ...f, file, stage, lines, whole, index, commit };
   }
+
+  type AmendFixture = Awaited<ReturnType<typeof amendFixture>>;
+  const startOperation = async (
+    f: AmendFixture,
+    operation: RouteInput<typeof RepositoryOperationsApi.start>["operation"],
+  ) =>
+    f
+      .routes(RepositoryOperationsApi)
+      .start({ ...f.scope, expectedHead: await f.commit(), operation });
 
   it("puts whole files back when Amend is left and keeps the other staged files", async () => {
     const f = await amendFixture();
     await writeFile(join(f.directory, "kept.txt"), "kept\n");
     await f.git("add", ".");
     expect((await f.read(true)).message).toBe("Latest message");
-    const taken = await f.mutate(
+    await f.mutate(
       "unstage",
       "staged",
       { _tag: "Files", paths: ["file.txt", "created.txt"] },
       true,
     );
+    expect((await f.read()).amending).toBe(true);
 
-    const left = await f.leaveAmend(taken);
+    const left = await f.leaveAmend();
 
+    expect(left.changes.amending).toBe(false);
     expect(left.changes.staged.map((file) => file.path)).toEqual(["kept.txt"]);
     expect(left.changes.unstaged).toEqual([]);
     expect(await readFile(f.file, "utf8")).toBe(numbered(committed));
@@ -1280,9 +1290,9 @@ describe("taking changes out of the last commit through Git", () => {
     const f = await fixture();
     await f.git("mv", "file.txt", "renamed.txt");
     await f.git("commit", "-m", "Rename");
-    const taken = await f.mutate("unstage", "staged", { _tag: "All" }, true);
+    await f.mutate("unstage", "staged", { _tag: "All" }, true);
 
-    const left = await f.leaveAmend(taken);
+    const left = await f.leaveAmend();
 
     expect([...left.changes.staged, ...left.changes.unstaged]).toEqual([]);
   });
@@ -1290,11 +1300,11 @@ describe("taking changes out of the last commit through Git", () => {
     const f = await amendFixture();
     await f.stage({ ...committed, 28: "FRESH" });
     await writeFile(f.file, numbered(committed));
-    const first = await f.lines("unstage", 2);
-    const second = await f.lines("unstage", 15, first.taken);
+    await f.lines("unstage", 2);
+    await f.lines("unstage", 15);
     expect(await f.index()).toBe(numbered({ 28: "FRESH" }));
 
-    await f.leaveAmend(second);
+    await f.leaveAmend();
 
     expect(await f.index()).toBe(numbered({ ...committed, 28: "FRESH" }));
   });
@@ -1302,20 +1312,20 @@ describe("taking changes out of the last commit through Git", () => {
     const f = await amendFixture();
     await f.stage({ ...committed, 28: "FRESH" });
     const first = await f.lines("unstage", 28);
-    expect(first.taken).toBeNull();
-    const second = await f.lines("unstage", 2, first.taken);
+    expect(first.changes.amending).toBe(false);
+    await f.lines("unstage", 2);
 
-    await f.leaveAmend(second);
+    await f.leaveAmend();
 
     expect(await f.index()).toBe(numbered(committed));
   });
   it("keeps edits staged after lines were taken, and the rest of the commit staged as committed", async () => {
     const f = await amendFixture();
-    const taken = await f.lines("unstage", 2);
+    await f.lines("unstage", 2);
     await f.stage({ 15: "SECOND", 28: "LATER" });
     await writeFile(f.file, numbered({ 28: "LATER STILL" }));
 
-    await f.leaveAmend(taken);
+    await f.leaveAmend();
 
     expect(await f.index()).toBe(numbered({ ...committed, 28: "LATER" }));
   });
@@ -1324,16 +1334,67 @@ describe("taking changes out of the last commit through Git", () => {
     await f.stage({ 2: "FIRST" });
     await writeFile(f.file, numbered(committed));
 
-    await f.leaveAmend(await f.lines("unstage", 2));
+    await f.lines("unstage", 2);
+    await f.leaveAmend();
 
     expect(await f.index()).toBe(numbered({ 2: "FIRST" }));
   });
+  it.each([
+    { name: "away from", line: 2 },
+    { name: "next to", line: 30 },
+  ])(
+    "keeps a fresh staged line of a file the commit added when a line $name it was unstaged",
+    async ({ line }) => {
+      const f = await amendFixture();
+      const added = join(f.directory, "added.txt");
+      await writeFile(added, numbered());
+      await f.git("add", ".");
+      await f.git("commit", "--amend", "--no-edit");
+      await writeFile(added, `${numbered()}fresh\n`);
+      await f.git("add", ".");
+      await f.lines("unstage", line, "added.txt");
+      expect(await f.index("added.txt")).not.toContain(`line ${line}\n`);
+
+      await f.leaveAmend();
+
+      expect(await f.index("added.txt")).toBe(`${numbered()}fresh\n`);
+    },
+  );
+  it("leaves the unstaged lines of a new file that is not in the commit unstaged", async () => {
+    const f = await amendFixture();
+    await writeFile(join(f.directory, "new.txt"), numbered());
+    await f.git("add", ".");
+    const { changes } = await f.lines("unstage", 2, "new.txt");
+    const staged = await f.index("new.txt");
+
+    await f.leaveAmend();
+
+    expect(changes.amending).toBe(false);
+    expect(await f.index("new.txt")).toBe(staged);
+  });
+  it("puts a file the commit deleted back to deleted after some lines were unstaged", async () => {
+    const f = await amendFixture();
+    await f.git("rm", "--quiet", "file.txt");
+    await f.git("commit", "--amend", "--no-edit");
+    const { revision } = await f.diff("staged", true);
+    await f.mutate(
+      "unstage",
+      "staged",
+      { _tag: "Lines", path: "file.txt", revision, lines: ["-1", "-2"] },
+      true,
+    );
+    expect(await f.index()).toBe("line 1\nline 2\n");
+
+    const { changes } = await f.leaveAmend();
+
+    expect([...changes.staged, ...changes.unstaged]).toEqual([]);
+  });
   it("keeps what is staged when it overlaps the lines taken out", async () => {
     const f = await amendFixture();
-    const taken = await f.whole("unstage");
+    await f.whole("unstage");
     await f.stage({ 2: "OVERLAPPING" });
 
-    await f.leaveAmend(taken);
+    await f.leaveAmend();
 
     expect(await f.index()).toBe(numbered({ 2: "OVERLAPPING" }));
   });
@@ -1349,12 +1410,12 @@ describe("taking changes out of the last commit through Git", () => {
     await store(script, "one\ntwo\nthree\n", "+x");
     await store(binary, Buffer.from([0, 2]));
     await f.git("commit", "-m", "Head");
-    const taken = await f.mutate("unstage", "staged", { _tag: "All" }, true);
+    await f.mutate("unstage", "staged", { _tag: "All" }, true);
     await store(script, "one\ntwo\nLATER\n");
     await store(binary, Buffer.from([0, 3]));
     const later = (await f.git("rev-parse", `:${binary}`)).stdout;
 
-    await f.leaveAmend(taken);
+    await f.leaveAmend();
 
     expect((await f.git("ls-files", "--stage", script)).stdout).toMatch(
       /^100755 /,
@@ -1370,12 +1431,12 @@ describe("taking changes out of the last commit through Git", () => {
     await writeFile(join(f.directory, "folder", "nested.txt"), "nested\n");
     await f.git("add", ".");
     await f.git("commit", "-m", "Folder");
-    const taken = await f.mutate("unstage", "staged", { _tag: "All" }, true);
+    await f.mutate("unstage", "staged", { _tag: "All" }, true);
     await rm(join(f.directory, "folder"), { recursive: true });
     await writeFile(join(f.directory, "folder"), "a file now\n");
     await f.git("add", "folder");
 
-    await f.leaveAmend(taken);
+    await f.leaveAmend();
 
     expect((await f.git("show", ":folder")).stdout).toBe("a file now\n");
   });
@@ -1385,15 +1446,36 @@ describe("taking changes out of the last commit through Git", () => {
   ])("leaves the index alone on $name", async ({ args }) => {
     const f = await amendFixture();
     const before = await f.read(true);
-    const taken = await f.whole("unstage");
+    await f.whole("unstage");
     await f.git(...args);
     expect((await f.read(true)).revision).not.toBe(before.revision);
     await f.stage({ 9: "NEWER" });
     await writeFile(f.file, numbered({ 9: "NEWER STILL" }));
 
-    await f.leaveAmend(taken);
+    expect((await f.read()).amending).toBe(false);
+    await f.leaveAmend();
 
     expect(await f.index()).toBe(numbered({ 9: "NEWER" }));
+  });
+  it("forgets what Amend took once it is committed or its record cannot be read", async () => {
+    const f = await amendFixture();
+    const record = join(f.directory, ".git", "rebase-amend.json");
+    const { changes } = await f.whole("unstage");
+    await f.service.commit({
+      ...f.scope,
+      amend: true,
+      revision: changes.revision,
+      message: "Amended",
+    });
+    await expect(access(record)).rejects.toMatchObject({ code: "ENOENT" });
+
+    await writeFile(record, "{");
+    expect((await f.read()).amending).toBe(false);
+    await f.whole("unstage", "created.txt");
+    await f.leaveAmend();
+
+    expect((await f.read()).staged).toEqual([]);
+    expect(await f.index("created.txt")).toBe("created\n");
   });
   it("refuses to unstage a file whose place newer staged files took", async () => {
     const f = await amendFixture();
@@ -1408,9 +1490,132 @@ describe("taking changes out of the last commit through Git", () => {
       reason: "Conflict",
     });
 
-    expect((await f.git("show", ":file.txt/b.txt")).stdout).toBe(
-      "only staged\n",
-    );
+    expect(await f.index("file.txt/b.txt")).toBe("only staged\n");
+  });
+  const revertStaged = async (f: AmendFixture) =>
+    startOperation(f, {
+      _tag: "Revert",
+      commits: [await f.commit()],
+      commit: false,
+    });
+  it.each<{
+    name: string;
+    prepare?: (f: AmendFixture) => Promise<unknown>;
+    run: (f: AmendFixture) => Promise<unknown>;
+  }>([
+    { name: "a revert", run: revertStaged },
+    {
+      name: "applying a stash",
+      prepare: async (f) => {
+        await writeFile(f.file, numbered());
+        await f.git("stash");
+      },
+      run: async (f) =>
+        f.routes(RepositoryStashesApi).apply({
+          ...f.scope,
+          oid: await f.commit("refs/stash"),
+          restoreIndex: false,
+          drop: false,
+        }),
+    },
+    {
+      name: "a reset",
+      run: async (f) =>
+        f.routes(RepositoryReflogApi).reset({
+          ...f.scope,
+          target: await f.commit("HEAD~"),
+          mode: "mixed",
+          expectedHead: await f.commit(),
+        }),
+    },
+    {
+      name: "a pull that merges",
+      prepare: async (f) => {
+        const created = join(f.directory, "created.txt");
+        const save = async (content: string, other: string) => {
+          await writeFile(f.file, content);
+          await writeFile(created, other);
+          await f.git("commit", "-am", other);
+        };
+        await f.git("switch", "-c", "upstream");
+        await save(numbered(), "theirs\n");
+        await f.git("switch", "main");
+        await f.git("branch", "--set-upstream-to=upstream");
+        await save(numbered(), "ours\n");
+        await save(numbered(committed), "ours again\n");
+      },
+      run: async (f) =>
+        f.routes(RepositoryPullApi).pull({
+          ...f.scope,
+          branch: "main",
+          strategy: { kind: "merge", upstream: await f.commit("upstream") },
+        }),
+    },
+    {
+      name: "continuing a staged cherry-pick",
+      prepare: async (f) => {
+        const created = join(f.directory, "created.txt");
+        await f.git("switch", "-c", "picked");
+        await writeFile(created, "theirs\n");
+        await f.git("commit", "-am", "Conflict");
+        await writeFile(f.file, numbered());
+        await f.git("commit", "-am", "Undo");
+        await f.git("switch", "main");
+        await writeFile(created, "ours\n");
+        await f.git("commit", "-a", "--amend", "--no-edit");
+        await startOperation(f, {
+          _tag: "CherryPick",
+          commits: [await f.commit("picked~"), await f.commit("picked")],
+          mainline: null,
+          result: "stage",
+        });
+        await f.git("checkout", "--ours", "created.txt");
+        await f.git("add", "created.txt");
+      },
+      run: async (f) => {
+        const operations = f.routes(RepositoryOperationsApi);
+        const { revision } = await operations.read(f.scope);
+        return operations.execute({ ...f.scope, revision, action: "continue" });
+      },
+    },
+  ])("refuses $name until Amend is left", async ({ prepare, run }) => {
+    const f = await amendFixture();
+    await prepare?.(f);
+    await f.whole("unstage");
+    const head = await f.commit();
+
+    await expect(run(f)).rejects.toMatchObject({
+      reason: "Incompatible",
+      detail: "Commit or turn off Amend first.",
+    });
+
+    expect(await f.commit()).toBe(head);
+    await f.leaveAmend();
+    expect(await f.index()).toBe(numbered(committed));
+    await run(f);
+  });
+  it("stages the whole revert of the last commit once Amend is left", async () => {
+    const f = await amendFixture();
+    await f.whole("unstage");
+    await f.leaveAmend();
+
+    await revertStaged(f);
+
+    const { staged, amending } = await f.read();
+    expect(staged.map((file) => file.path)).toEqual([
+      "created.txt",
+      "file.txt",
+    ]);
+    expect(amending).toBe(false);
+  });
+  it("starts an operation on another branch without bringing the old record back", async () => {
+    const f = await amendFixture();
+    await f.whole("unstage");
+    await f.git("switch", "-c", "other");
+    await revertStaged(f);
+    await f.git("switch", "main");
+
+    expect((await f.read()).amending).toBe(false);
   });
   it("notices another branch at the same commit", async () => {
     const f = await fixture();
@@ -1438,7 +1643,7 @@ describe("taking changes out of the last commit through Git", () => {
       const f = await amendFixture();
       await f.stage(staged);
       const discard = await f.whole("discard");
-      await f.leaveAmend(discard);
+      await f.leaveAmend();
       expect(await f.index()).toBe(numbered(committed));
 
       await f.undo(discard);
@@ -1447,19 +1652,30 @@ describe("taking changes out of the last commit through Git", () => {
       expect(await readFile(f.file, "utf8")).toBe(numbered(staged));
 
       const again = await f.whole("discard");
-      const undone = await f.undo(again, true);
+      await f.undo(again, true);
       expect(await f.index()).toBe(numbered(staged));
-      if (undone.taken !== null) await f.leaveAmend(undone);
+      await f.leaveAmend();
       expect(await f.index()).toBe(numbered(staged));
     },
   );
+  it("keeps a revert staged after Amend was left when the discard is undone", async () => {
+    const f = await amendFixture();
+    const discard = await f.whole("discard");
+    await f.leaveAmend();
+    await f.git("add", "file.txt");
+
+    await f.undo(discard);
+
+    expect(await f.index()).toBe(numbered());
+    expect(await readFile(f.file, "utf8")).toBe(numbered(committed));
+  });
   it("undoes a discard of a new file after Amend is left", async () => {
     const f = await amendFixture();
     const created = join(f.directory, "created.txt");
     await writeFile(created, "edited\n");
     await f.git("add", ".");
     const discard = await f.whole("discard", "created.txt");
-    await f.leaveAmend(discard);
+    await f.leaveAmend();
 
     await f.undo(discard);
 

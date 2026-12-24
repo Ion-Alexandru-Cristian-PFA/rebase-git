@@ -3,10 +3,15 @@ import type {
   IndexEntry,
   MutateChanges,
   RepositoryChanges,
-  TakenFile,
-  TakenFromCommit,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
+import {
+  dropAmendRecord,
+  readTaken,
+  saveTaken,
+  type TakenFile,
+  type TakenFiles,
+} from "#server/features/repository-changes/git/amend-record.ts";
 import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
 import {
   blockedPaths,
@@ -19,55 +24,47 @@ import {
 import {
   readCheckout,
   readHead,
-} from "#server/features/repository-changes/git/read-changes.ts";
-
-interface Taken {
-  readonly taken: TakenFromCommit | null;
-  readonly left: DiscardedChanges["left"];
-}
+} from "#server/features/repository-changes/git/read-head.ts";
 
 export async function trackTaken(
   git: GitCommandRunner,
   command: MutateChanges,
   indexFile: string,
   {
-    snapshot: { head, checkout },
-    base,
-  }: { readonly snapshot: RepositoryChanges; readonly base: string },
+    snapshot,
+    taken,
+  }: { readonly snapshot: RepositoryChanges; readonly taken: TakenFiles },
   touched: readonly string[],
-): Promise<() => Promise<Taken>> {
+): Promise<() => Promise<DiscardedChanges["left"]>> {
   const directory = command.worktreePath;
+  const { head } = snapshot;
   if (!command.amend || command.section !== "staged" || head === null)
-    return async () => ({ taken: command.taken ?? null, left: [] });
-  const [inHead, inParent] = await Promise.all([
-    treeEntries(git, directory, head, touched),
-    treeEntries(git, directory, base, touched),
-  ]);
+    return async () => {
+      await saveTaken(indexFile, snapshot, taken);
+      return [];
+    };
+  const inHead = await treeEntries(git, directory, head, touched);
   const readIndex = () =>
     readIndexEntries(git, directory, indexFile, head, inHead);
   const before = await readIndex();
   return async () => {
     const after = await readIndex();
-    const known = new Map(
-      command.taken?.head === head && command.taken.checkout === checkout
-        ? command.taken.files.map((file) => [file.path, file])
-        : [],
-    );
     const files = await mapConcurrently(touched, async (path) => {
       const [was, now] = [before.at(path), after.at(path)];
       if (was === "conflict" || now === "conflict" || sameEntry(was, now))
         return [];
-      const record = known.get(path);
+      const file = taken.get(path);
       const wasLeft =
-        record === undefined
+        file === undefined
           ? was
-          : await entryWithoutAmend(git, directory, record, was);
+          : await entryWithoutAmend(git, directory, file, was);
       const committed = inHead.get(path) ?? null;
       const left =
-        command.selection._tag !== "Lines" || sameEntry(wasLeft, committed)
+        command.selection._tag !== "Lines" ||
+        now === null ||
+        sameEntry(wasLeft, committed)
           ? committed
           : await linesPutBack(git, directory, {
-              parent: inParent.get(path) ?? null,
               committed,
               was,
               now,
@@ -75,28 +72,18 @@ export async function trackTaken(
             });
       return [{ path, after: now, left, wasLeft }];
     });
+    const next = new Map(taken);
     for (const { path, after, left } of files.flat()) {
-      if (sameEntry(after, left)) known.delete(path);
-      else known.set(path, { path, after, left });
+      if (sameEntry(after, left)) next.delete(path);
+      else next.set(path, { path, after, left });
     }
-    return {
-      taken: takenFiles({ head, checkout }, known),
-      left: files.flat().map(({ path, left, wasLeft }) => ({
-        path,
-        before: wasLeft,
-        after: left,
-      })),
-    };
+    await saveTaken(indexFile, snapshot, next);
+    return files.flat().map(({ path, left, wasLeft }) => ({
+      path,
+      before: wasLeft,
+      after: left,
+    }));
   };
-}
-
-export function takenFiles(
-  { head, checkout }: Pick<TakenFromCommit, "head" | "checkout">,
-  files: ReadonlyMap<string, TakenFile>,
-): TakenFromCommit | null {
-  return files.size === 0
-    ? null
-    : { head, checkout, files: [...files.values()] };
 }
 
 export async function entryWithoutAmend(
@@ -113,60 +100,46 @@ async function linesPutBack(
   git: GitCommandRunner,
   directory: string,
   {
-    parent,
     committed,
     was,
     now,
     wasLeft,
-  }: Readonly<
-    Record<"parent" | "committed" | "was" | "now" | "wasLeft", IndexEntry>
-  >,
+  }: Readonly<Record<"committed" | "was" | "now" | "wasLeft", IndexEntry>>,
 ) {
-  const [from, to] = await Promise.all(
-    [was, now].map((entry) =>
-      mergeEntries(git, directory, parent, entry, committed),
-    ),
-  );
-  const left = await mergeEntries(
-    git,
-    directory,
-    from ?? null,
-    wasLeft,
-    to ?? null,
-  );
-  return left === "conflict" ? now : left;
+  const kept = await mergeEntries(git, directory, was, now, committed);
+  const to = await mergeEntries(git, directory, kept, now, committed);
+  const left = await mergeEntries(git, directory, was, wasLeft, to);
+  if (left !== "conflict") return left;
+  return committed === null ? now : wasLeft;
 }
 
 export async function putBackTaken(
   git: GitCommandRunner,
   directory: string,
   indexFile: string,
-  { head, checkout, files }: TakenFromCommit,
 ) {
-  const [currentHead, currentCheckout] = await Promise.all([
+  const [head, checkout] = await Promise.all([
     readHead(git, directory),
     readCheckout(git, directory),
   ]);
-  if (currentHead !== head || currentCheckout !== checkout) return;
-  const index = await readIndexEntries(
-    git,
-    directory,
-    indexFile,
-    head,
-    await treeEntries(
+  const taken = await readTaken(indexFile, { head, checkout });
+  if (head !== null && taken.size > 0) {
+    const index = await readIndexEntries(
       git,
       directory,
+      indexFile,
       head,
-      files.map((file) => file.path),
-    ),
-  );
-  const entries = await mapConcurrently(files, async (file) => {
-    const current = index.at(file.path);
-    if (current === "conflict") return [];
-    const entry = await entryWithoutAmend(git, directory, file, current);
-    return sameEntry(entry, current) ? [] : [[file.path, entry] as const];
-  });
-  const next = new Map<string, IndexEntry>(entries.flat());
-  for (const path of blockedPaths(index, next)) next.delete(path);
-  await writeIndexEntries(git, directory, indexFile, next);
+      await treeEntries(git, directory, head, [...taken.keys()]),
+    );
+    const entries = await mapConcurrently([...taken.values()], async (file) => {
+      const current = index.at(file.path);
+      if (current === "conflict") return [];
+      const entry = await entryWithoutAmend(git, directory, file, current);
+      return sameEntry(entry, current) ? [] : [[file.path, entry] as const];
+    });
+    const next = new Map<string, IndexEntry>(entries.flat());
+    for (const path of blockedPaths(index, next)) next.delete(path);
+    await writeIndexEntries(git, directory, indexFile, next);
+  }
+  return () => dropAmendRecord(indexFile);
 }

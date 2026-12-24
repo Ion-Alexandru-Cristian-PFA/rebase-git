@@ -28,7 +28,6 @@ import type {
   DiscardedChanges,
   IgnoreRule,
   RepositoryChanges,
-  TakenFromCommit,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type {
   Comparison,
@@ -309,6 +308,7 @@ export function repositoryChanges(
     unstaged: [],
     staged: [],
     renamesLimited: false,
+    amending: false,
     ...changes,
   };
 }
@@ -320,18 +320,6 @@ export function discardedChanges(after = "d"): DiscardedChanges {
     after: { index: "b".repeat(40), worktree: after.repeat(40) },
     intentToAdd: [],
     left: [],
-  };
-}
-
-export function takenFromCommit(...paths: string[]): TakenFromCommit {
-  return {
-    head: commitId,
-    checkout: "refs/heads/main",
-    files: paths.map((path) => ({
-      path,
-      after: null,
-      left: { mode: "100644", oid: "e".repeat(40) },
-    })),
   };
 }
 

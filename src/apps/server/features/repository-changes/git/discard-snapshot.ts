@@ -10,6 +10,10 @@ import {
   type GitCommandRunner,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
+import {
+  readTaken,
+  saveTaken,
+} from "#server/features/repository-changes/git/amend-record.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
 import { copyIndex } from "#server/features/repository-changes/git/change-index.ts";
@@ -21,18 +25,16 @@ import {
   sameEntry,
   writeIndexEntries,
 } from "#server/features/repository-changes/git/index-entries.ts";
-import { readCheckout } from "#server/features/repository-changes/git/read-changes.ts";
+import {
+  readCheckout,
+  readHead,
+} from "#server/features/repository-changes/git/read-head.ts";
 import {
   changedSinceDiscard,
   planRestore,
   readWorktree,
 } from "#server/features/repository-changes/git/restore-worktree.ts";
-import {
-  entryWithoutAmend,
-  takenFiles,
-} from "#server/features/repository-changes/git/taken-from-commit.ts";
-
-type Discard = Pick<DiscardedChanges["left"][number], "before" | "after">;
+import { entryWithoutAmend } from "#server/features/repository-changes/git/taken-from-commit.ts";
 
 export async function snapshotChanges(
   git: GitCommandRunner,
@@ -91,7 +93,7 @@ export async function snapshotChanges(
 export async function restoreDiscarded(
   git: GitCommandRunner,
   indexFile: string,
-  { worktreePath: directory, amend, discarded, taken }: UndoDiscard,
+  { worktreePath: directory, discarded }: UndoDiscard,
 ) {
   const { checkout, before, after, intentToAdd } = discarded;
   if ((await readCheckout(git, directory)) !== checkout)
@@ -116,42 +118,38 @@ export async function restoreDiscarded(
     before.index,
     new Map(changed.map(({ path, to }) => [path, to])),
   );
-  const undo = async (current: IndexEntry, discards: readonly Discard[]) => {
-    const exact = discards.find((made) => sameEntry(made.after, current));
-    if (exact !== undefined) return exact.before;
-    for (const { after, before } of discards) {
-      const merged = await mergeEntries(git, directory, after, current, before);
-      if (merged !== "conflict") return merged;
-    }
-    return "conflict";
-  };
-  const files = new Map(taken?.files.map((file) => [file.path, file]));
+  const position = { head: await readHead(git, directory), checkout };
+  const taken = new Map(await readTaken(indexFile, position));
   const left = new Map(discarded.left.map((file) => [file.path, file]));
   const next = new Map<string, IndexEntry>();
+  const undo = async (
+    current: IndexEntry,
+    made: Pick<DiscardedChanges["left"][number], "before" | "after">,
+  ) => {
+    const { after, before } = made;
+    const entry = await mergeEntries(git, directory, after, current, before);
+    if (entry === "conflict") throw changedSinceDiscard();
+    return entry;
+  };
   await mapConcurrently(changed, async ({ path, from, to }) => {
     const current = index.at(path);
     if (current === "conflict" || to === "conflict")
       throw changedSinceDiscard();
-    const staged = { after: from, before: to };
+    const file = taken.get(path);
     const withoutAmend = left.get(path);
+    const inAmend = { after: from, before: to };
     const entry = await undo(
       current,
-      withoutAmend === undefined
-        ? [staged]
-        : amend
-          ? [staged, withoutAmend]
-          : [withoutAmend, staged],
+      file === undefined ? (withoutAmend ?? inAmend) : inAmend,
     );
-    if (entry === "conflict") throw changedSinceDiscard();
     if (!sameEntry(entry, current)) next.set(path, entry);
-    const file = files.get(path);
     if (file === undefined || withoutAmend === undefined) return;
     const kept = await undo(
       await entryWithoutAmend(git, directory, file, current),
-      [withoutAmend],
+      withoutAmend,
     );
-    if (kept === "conflict" || sameEntry(entry, kept)) files.delete(path);
-    else files.set(path, { path, after: entry, left: kept });
+    if (sameEntry(entry, kept)) taken.delete(path);
+    else taken.set(path, { path, after: entry, left: kept });
   });
   if (blockedPaths(index, next).length > 0) throw changedSinceDiscard();
   await writeIndexEntries(git, directory, indexFile, next);
@@ -169,7 +167,7 @@ export async function restoreDiscarded(
       ],
       { indexFile, input: `${intentToAdd.join("\0")}\0` },
     );
-  return taken === undefined ? null : takenFiles(taken, files);
+  await saveTaken(indexFile, position, taken);
 }
 
 export async function putBack(

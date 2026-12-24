@@ -1,12 +1,11 @@
 import { skipToken } from "@tanstack/react-query";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import {
   type ChangesScope,
   type ChangesWritten,
   type ReadChangeDiff,
   type RepositoryChanges,
   RepositoryChangesApi,
-  TakenFromCommit,
   type ViewedChange,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
@@ -19,8 +18,6 @@ import {
   type CommandTarget,
   useCommand,
 } from "#web/platform/query/use-command.ts";
-import type { Store } from "#web/platform/store/store.ts";
-import { createStoredStore } from "#web/platform/store/stored-store.ts";
 
 function changesScope({
   repositoryId,
@@ -72,19 +69,6 @@ export type Amend =
 
 export const amendOff: Amend = { on: false };
 
-const takenFromCommit = new Map<string, Store<TakenFromCommit | null>>();
-
-export function takenFromCommitStore(worktreeKey: string) {
-  const existing = takenFromCommit.get(worktreeKey);
-  if (existing !== undefined) return existing;
-  const store = createStoredStore(
-    `rebase:amend-taken:v1:${worktreeKey}`,
-    TakenFromCommit.nullable().catch(null).parse,
-  );
-  takenFromCommit.set(worktreeKey, store);
-  return store;
-}
-
 export function useAmendHead(
   amend: Amend,
   setAmend: (amend: Amend) => void,
@@ -92,15 +76,16 @@ export function useAmendHead(
   headMoved: (sameCommit: boolean) => void,
 ) {
   useEffect(() => {
-    if (!amend.on || settled === undefined) return;
-    const { head, checkout } = settled;
-    if (amend.at === undefined) setAmend({ on: true, at: { head, checkout } });
+    if (settled === undefined) return;
+    const { head, checkout, amending } = settled;
+    if (!amend.on) {
+      if (amending) setAmend({ on: true, at: { head, checkout } });
+    } else if (amend.at === undefined)
+      setAmend({ on: true, at: { head, checkout } });
     else if (head !== amend.at.head || checkout !== amend.at.checkout)
       headMoved(head === amend.at.head);
   }, [amend, settled, setAmend, headMoved]);
 }
-
-const seenOperations = new Map<string, number>();
 
 export function useStagedOperation(
   target: CommandTarget,
@@ -113,14 +98,13 @@ export function useStagedOperation(
     (result.value.outcome === "Staged" || result.value.outcome === "Stopped")
       ? latest?.submittedAt
       : undefined;
-  const worktree = JSON.stringify(target);
+  const seen = useRef(startedAt);
   const started = useEffectEvent(onStarted);
   useEffect(() => {
-    if (startedAt === undefined || seenOperations.get(worktree) === startedAt)
-      return;
-    seenOperations.set(worktree, startedAt);
+    if (startedAt === undefined || startedAt === seen.current) return;
+    seen.current = startedAt;
     started();
-  }, [worktree, startedAt]);
+  }, [startedAt]);
 }
 
 export function useChangeDiff(

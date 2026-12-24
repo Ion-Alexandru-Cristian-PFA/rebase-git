@@ -38,6 +38,7 @@ export const RepositoryChanges = z.object({
   unstaged: z.array(ChangedFile).readonly(),
   staged: z.array(ChangedFile).readonly(),
   renamesLimited: z.boolean(),
+  amending: z.boolean(),
 });
 export type RepositoryChanges = z.infer<typeof RepositoryChanges>;
 export const ViewedChange = z.object({
@@ -76,29 +77,16 @@ export const ChangeSelection = z.discriminatedUnion("_tag", [
 ]);
 export type ChangeSelection = z.infer<typeof ChangeSelection>;
 const Tree = z.string().regex(/^[0-9a-f]{40,64}$/);
-const IndexEntry = z
+export const IndexEntry = z
   .object({ mode: z.string().regex(/^[0-7]{6}$/), oid: Tree })
   .nullable();
 export type IndexEntry = z.infer<typeof IndexEntry>;
-const TakenFile = z.object({
-  path: RepositoryPath,
-  after: IndexEntry,
-  left: IndexEntry,
-});
-export type TakenFile = z.infer<typeof TakenFile>;
-export const TakenFromCommit = z.object({
-  head: z.string(),
-  checkout: Checkout,
-  files: z.array(TakenFile).min(1).readonly(),
-});
-export type TakenFromCommit = z.infer<typeof TakenFromCommit>;
 export const MutateChanges = z.object({
   ...ChangesScope.shape,
   revision: Revision,
   section: ChangeSection,
   action: z.enum(["stage", "unstage", "discard"]),
   selection: ChangeSelection,
-  taken: TakenFromCommit.exactOptional(),
   viewed: ViewedChange.exactOptional(),
 });
 export type MutateChanges = z.infer<typeof MutateChanges>;
@@ -118,24 +106,16 @@ export type DiscardedChanges = z.infer<typeof DiscardedChanges>;
 export const ChangesMutated = z.object({
   ...ChangesWritten.shape,
   discarded: DiscardedChanges.nullable(),
-  taken: TakenFromCommit.nullable(),
 });
 export type ChangesMutated = z.infer<typeof ChangesMutated>;
 export const UndoDiscard = z.object({
   ...ChangesScope.shape,
   discarded: DiscardedChanges,
-  taken: TakenFromCommit.exactOptional(),
   viewed: ViewedChange.exactOptional(),
 });
 export type UndoDiscard = z.infer<typeof UndoDiscard>;
-export const DiscardUndone = z.object({
-  ...ChangesWritten.shape,
-  taken: TakenFromCommit.nullable(),
-});
-export type DiscardUndone = z.infer<typeof DiscardUndone>;
 export const LeaveAmend = z.object({
   ...WorktreeScope.shape,
-  taken: TakenFromCommit,
   viewed: ViewedChange.exactOptional(),
 });
 export type LeaveAmend = z.infer<typeof LeaveAmend>;
@@ -211,7 +191,7 @@ export const RepositoryChangesApi = {
   }),
   undoDiscard: repositoryCommand("repositories/changes/undo-discard", {
     request: UndoDiscard,
-    success: DiscardUndone,
+    success: ChangesWritten,
     failure: ChangesFailure,
   }),
   leaveAmend: repositoryCommand("repositories/changes/leave-amend", {

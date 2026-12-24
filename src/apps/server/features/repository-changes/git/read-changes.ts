@@ -1,5 +1,4 @@
 import { stat } from "node:fs/promises";
-import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import {
   type ChangedFile,
   type ChangesScope,
@@ -12,11 +11,17 @@ import {
   runRepositoryGit,
   runRepositoryGitOutput,
 } from "#server/adapters/local-git/git-commands.ts";
+import { readTaken } from "#server/features/repository-changes/git/amend-record.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
   worktreeIdentities,
   worktreeLineCounts,
 } from "#server/features/repository-changes/git/change-files.ts";
+import {
+  readCheckout,
+  readHead,
+  readHeadAndIndexPath,
+} from "#server/features/repository-changes/git/read-head.ts";
 import {
   largeFilePaths,
   markLargeFile,
@@ -69,6 +74,7 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
       : "",
     readCheckout(git, directory),
   ]);
+  const taken = await readTaken(indexPath, { head, checkout });
   const records = status
     .split("\0")
     .filter((record) => record.length > 0)
@@ -136,8 +142,10 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
       renamesLimited: stagedDiff.stderr.includes(
         "rename detection was skipped",
       ),
+      amending: taken.size > 0,
     } satisfies RepositoryChanges,
     base,
+    taken,
     files: { paths, identities },
   };
 }
@@ -149,48 +157,6 @@ export async function readComparisonBase(
   const directory = scope.worktreePath;
   const head = await readHead(git, directory);
   return comparisonBase(git, directory, head, scope.amend);
-}
-
-export async function readHead(git: GitCommandRunner, directory: string) {
-  const head = await runRepositoryGit(
-    git,
-    directory,
-    ["rev-parse", "--verify", "--quiet", "HEAD"],
-    { exitCodes: [0, 1] },
-  );
-  return head.trim() || null;
-}
-
-export async function readCheckout(git: GitCommandRunner, directory: string) {
-  const branch = await runRepositoryGit(
-    git,
-    directory,
-    ["symbolic-ref", "--quiet", "HEAD"],
-    { exitCodes: [0, 1] },
-  );
-  return (
-    branch || (await runRepositoryGit(git, directory, ["rev-parse", "HEAD"]))
-  ).trim();
-}
-
-async function readHeadAndIndexPath(git: GitCommandRunner, directory: string) {
-  const output = await runRepositoryGit(
-    git,
-    directory,
-    [
-      "rev-parse",
-      "--path-format=absolute",
-      "--git-path",
-      "index",
-      "--verify",
-      "--quiet",
-      "HEAD",
-    ],
-    { exitCodes: [0, 1] },
-  );
-  const [indexPath, head] = output.split("\n");
-  if (!indexPath) throw repositoryRejected("GitFailed", "Could not read HEAD.");
-  return { indexPath, head: head?.trim() || null };
 }
 
 function indexIdentity(indexPath: string) {
