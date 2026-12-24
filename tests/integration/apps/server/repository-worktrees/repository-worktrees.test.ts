@@ -107,7 +107,12 @@ describe("repository worktrees", () => {
     await git(main, "add", "--intent-to-add", "done.md");
     await mkdir(join(main, "new"));
     await writeFile(join(main, "new", "a.md"), "a\n");
-    await writeFile(join(main, "new", "b.md"), "b\n");
+    const untracked = Array.from({ length: 700 }, (_, index) =>
+      `${index}`.padStart(100, "b"),
+    );
+    await Promise.all(
+      untracked.map((name) => writeFile(join(main, "new", name), "b\n")),
+    );
 
     const { snapshot } = await readChanges(runner, {
       repositoryId,
@@ -124,7 +129,9 @@ describe("repository worktrees", () => {
         },
       ],
     });
-    expect([snapshot.unstaged.length, snapshot.staged.length]).toEqual([5, 2]);
+    expect([snapshot.unstaged.length, snapshot.staged.length]).toEqual([
+      704, 2,
+    ]);
   });
 
   it("counts uncommitted changes and deletes them only after the user saw them, never commits on no branch", async () => {
