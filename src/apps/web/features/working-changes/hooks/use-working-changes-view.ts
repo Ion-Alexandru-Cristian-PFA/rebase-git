@@ -88,7 +88,12 @@ export function useWorkingChangesView({
     { repositoryId, worktreePath },
     shown.conflicted,
     selection?.section === "conflicts" ? selection.path : null,
-    (path) => select({ section: "conflicts", path }),
+    (from, to) =>
+      select((current) =>
+        current !== null && "path" in current && current.path === from
+          ? { section: "conflicts", path: to }
+          : current,
+      ),
     active,
   );
   const [preferences, choosePreferences] = useDiffPreferences();

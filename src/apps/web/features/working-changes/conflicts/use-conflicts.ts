@@ -196,7 +196,7 @@ export function useConflicts(
   scope: WorktreeScope,
   conflicted: readonly string[],
   selected: string | null,
-  select: (path: string) => void,
+  advance: (from: string, to: string) => void,
   active: boolean,
 ) {
   const list = useConflictList(conflicted.length > 0 ? scope : null, active);
@@ -213,13 +213,12 @@ export function useConflicts(
   );
   const progress = useMergeProgress(conflicted, document.data);
   const showNext = (path: string, left: ConflictList) => {
-    if (path !== selected) return;
     const after = conflicted.indexOf(path) + 1;
     const next = conflictRows(
       [...conflicted.slice(after), ...conflicted.slice(0, after)],
       left,
     ).find(({ file }) => file !== undefined);
-    if (next !== undefined) select(next.path);
+    if (next !== undefined) advance(path, next.path);
   };
   const actions = useConflictActions(scope, {
     revision: (path) => rows.find((row) => row.path === path)?.file?.revision,

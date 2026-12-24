@@ -22,7 +22,7 @@ import {
   conflictDocument,
   repositoryChanges,
 } from "#tests-support/fixtures.ts";
-import { render } from "#tests-support/render.tsx";
+import { render, testChanges } from "#tests-support/render.tsx";
 import { WorkingChanges } from "#web/features/working-changes/working-changes.tsx";
 
 const current = "c".repeat(40);
@@ -71,7 +71,13 @@ const files: readonly ConflictFile[] = [
   },
 ];
 
-async function fixture() {
+async function fixture({
+  waitForStage = async () => {},
+}: {
+  readonly waitForStage?: () => Promise<void>;
+} = {}) {
+  const { queryClient, publish } = testChanges();
+  let tooLarge = false;
   const unresolved = new Set(files.map((file) => file.path));
   const stages: StageConflict[] = [];
   const choices: ChooseConflict[] = [];
@@ -99,7 +105,9 @@ async function fixture() {
     });
   const list = (): ConflictList => ({
     sides,
-    files: files.filter((file) => unresolved.has(file.path)),
+    files: files
+      .filter((file) => unresolved.has(file.path))
+      .map((file) => (file.path === conflicted ? saved.file : file)),
   });
   const document = (path: string) => {
     if (path !== conflicted)
@@ -107,6 +115,12 @@ async function fixture() {
         _tag: "ConflictFailed",
         reason: "Unsupported",
         detail: "Resolve it as a whole file.",
+      });
+    if (tooLarge)
+      throw rejected({
+        _tag: "ConflictFailed",
+        reason: "TooLarge",
+        detail: "Too large to show.",
       });
     return saved;
   };
@@ -118,8 +132,9 @@ async function fixture() {
     }),
     respond(RepositoryConflictsApi.list, () => list()),
     respond(RepositoryConflictsApi.document, ({ path }) => document(path)),
-    respond(RepositoryConflictsApi.stage, (command) => {
+    respond(RepositoryConflictsApi.stage, async (command) => {
       stages.push(command);
+      await waitForStage();
       if (command.path === conflicted && !command.allowMarkers && markersLeft())
         throw rejected({
           _tag: "ConflictFailed",
@@ -165,12 +180,32 @@ async function fixture() {
         writable
       />
     </div>,
-    { environment: { requests } },
+    { environment: { requests }, queryClient },
   );
   await expect
     .element(page.getByRole("region", { name: "Conflicted files" }))
     .toBeVisible();
-  return { stages, choices, mutations, edits };
+  return {
+    stages,
+    choices,
+    mutations,
+    edits,
+    editOutside: (
+      revision: string,
+      change: { readonly tooLarge?: boolean },
+    ) => {
+      tooLarge = change.tooLarge ?? false;
+      saved = {
+        ...app,
+        file: {
+          ...app.file,
+          revision,
+          openRegions: tooLarge ? 0 : app.file.openRegions,
+        },
+      };
+      publish([repositoryId], "Index");
+    },
+  };
 }
 
 const row = (path: string) =>
@@ -273,6 +308,27 @@ describe("conflicts in the Changes tab", () => {
 
     await expect.element(row(removed)).not.toBeInTheDocument();
     await expect.element(row(logo)).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("stays on a file chosen while another one is being resolved", async () => {
+    let complete: () => void = () => {};
+    const staging = new Promise<void>((resolve) => {
+      complete = resolve;
+    });
+    const f = await fixture({ waitForStage: () => staging });
+    await row(removed).click();
+    await page
+      .getByRole("button", { name: `Mark ${removed} resolved` })
+      .click();
+    await expect.poll(() => f.stages.length).toBe(1);
+
+    await row(conflicted).click();
+    complete();
+
+    await expect.element(row(removed)).not.toBeInTheDocument();
+    await expect
+      .element(row(conflicted))
+      .toHaveAttribute("aria-pressed", "true");
   });
 
   it("keeps a block resolution and its undo when whole-file replacement is cancelled", async () => {
