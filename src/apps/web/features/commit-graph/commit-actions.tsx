@@ -38,30 +38,6 @@ import type { ResetActions } from "#web/features/reset/reset-actions.tsx";
 import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
-interface CommitAccess {
-  readonly connected: boolean;
-  readonly readable: boolean;
-}
-
-interface CommitActionHandlers {
-  readonly openDetails: (oid: string) => void;
-  readonly checkout: Action | undefined;
-  readonly compare: Action | undefined;
-  readonly cherryPick: Action | undefined;
-  readonly merge: Action | undefined;
-  readonly rebase: Action | undefined;
-  readonly revert: Action | undefined;
-  readonly rewrite: readonly Action[];
-  readonly reset: Action | undefined;
-  readonly create: readonly Action[];
-  readonly refNames: readonly string[];
-  readonly count: number;
-  readonly copyShas: () => void;
-  readonly readCommit: (oid: string) => Promise<RepositoryCommit | undefined>;
-  readonly writeClipboard: (text: string) => Promise<void>;
-  readonly errorToast: ErrorToast;
-}
-
 export function useCommitActions({
   history,
   scope: historyScope,
@@ -71,6 +47,7 @@ export function useCommitActions({
   rewrite,
   reset,
   compare,
+  shownDetails,
   onOpenDetails,
   onOpenChanges,
   refNames,
@@ -83,6 +60,7 @@ export function useCommitActions({
   readonly rewrite: Pick<RewriteCommits, "actions">;
   readonly reset: Pick<ResetActions, "actionFor">;
   readonly compare: CompareActions;
+  readonly shownDetails: string | undefined;
   readonly onOpenDetails: (oid: string) => void;
   readonly onOpenChanges: () => void;
   readonly refNames: (oid: string) => readonly string[];
@@ -125,112 +103,111 @@ export function useCommitActions({
       errorToast.show("copySha");
     }
   };
+  const openDetails = (oid: string): Action => ({
+    id: "openDetails",
+    label: "Open details",
+    keys: shortcutKeys("openDetails"),
+    enabled: access.connected && access.readable,
+    run: () => onOpenDetails(oid),
+  });
   const actionsFor = (
     oid: string,
     selected: SelectedCommits = onlyCommit(oid),
-  ): readonly Action[] => [
-    ...commitActions(oid, access, {
-      openDetails: onOpenDetails,
-      checkout:
-        !access.writable || head === undefined || head.commit === oid
-          ? undefined
-          : checkoutCommitAction(oid, access.connected, checkoutBlocked),
-      compare:
-        selected.oids?.length === 2
-          ? compare.pairFor(selected.oids)
-          : compare.actionFor(oid),
-      cherryPick: cherryPick.action(selected.count),
-      merge: merge.actionFor(oid),
-      rebase: rebase.actionFor(oid),
-      revert: revert.actionFor(selected),
-      rewrite: rewrite.actions(),
-      reset: reset.actionFor(oid),
-      create: createRefActions(oid, access),
-      refNames: refNames(oid),
-      count: selected.count,
-      copyShas: () => void copyShas(selected),
-      readCommit: async (commit) =>
-        (await history?.ask({ _tag: "Commits", oids: [commit] }))?.[0],
-      writeClipboard: writeClipboardText,
-      errorToast,
-    }),
-  ];
-  return { actionsFor, copied, copyShas, preview: revert.preview };
+  ): readonly Action[] =>
+    selected.count > 1
+      ? [
+          selected.oids?.length === 2
+            ? compare.pairFor(selected.oids)
+            : undefined,
+          cherryPick.action(selected.count),
+          revert.actionFor(selected),
+          ...rewrite.actions(),
+          {
+            id: "copySha",
+            label: `Copy ${selected.count.toLocaleString()} SHAs`,
+            group: "edit" as const,
+            keys: shortcutKeys("copySha"),
+            enabled: true,
+            run: () => void copyShas(selected),
+          },
+        ].filter((action) => action !== undefined)
+      : [
+          shownDetails === oid ? undefined : openDetails(oid),
+          !access.writable || head === undefined || head.commit === oid
+            ? undefined
+            : checkoutCommitAction(oid, access.connected, checkoutBlocked),
+          compare.actionFor(oid),
+          cherryPick.action(1),
+          merge.actionFor(oid),
+          rebase.actionFor(oid),
+          revert.actionFor(selected),
+          ...rewrite.actions(),
+          reset.actionFor(oid),
+          ...createRefActions(oid, access),
+          copyActions({
+            refNames: refNames(oid),
+            copySha: () => void copyShas(selected),
+            readCommit: async () =>
+              (await history?.ask({ _tag: "Commits", oids: [oid] }))?.[0],
+            errorToast,
+          }),
+        ].filter((action) => action !== undefined);
+  return {
+    actionsFor,
+    openDetails,
+    copied,
+    copyShas,
+    preview: revert.preview,
+  };
 }
 
 export function onlyCommit(oid: string): SelectedCommits {
   return { count: 1, oids: [oid], has: (candidate) => candidate === oid };
 }
 
-function commitActions(
-  oid: string,
-  { connected, readable }: CommitAccess,
-  {
-    openDetails,
-    checkout,
-    compare,
-    cherryPick,
-    merge,
-    rebase,
-    revert,
-    rewrite,
-    reset,
-    create,
-    refNames,
-    count,
-    copyShas,
-    readCommit,
-    writeClipboard,
-    errorToast,
-  }: CommitActionHandlers,
-): readonly Action[] {
+function copyActions({
+  refNames,
+  copySha,
+  readCommit,
+  errorToast,
+}: {
+  readonly refNames: readonly string[];
+  readonly copySha: () => void;
+  readonly readCommit: () => Promise<RepositoryCommit | undefined>;
+  readonly errorToast: ErrorToast;
+}): Action {
   const copySubject = async () => {
     try {
-      const commit = await readCommit(oid);
+      const commit = await readCommit();
       if (commit === undefined)
         errorToast.show("copySubject", "Commit metadata is not available yet.");
-      else await writeClipboard(commit.subject);
+      else await writeClipboardText(commit.subject);
     } catch {
       errorToast.show("copySubject");
     }
   };
-  return [
+  return submenu({ id: "copy", label: "Copy", group: "edit" }, [
     {
-      id: "openDetails",
-      label: "Open details",
-      keys: shortcutKeys("openDetails"),
-      enabled: connected && readable,
-      run: () => openDetails(oid),
+      id: "copySha",
+      label: "SHA",
+      keys: shortcutKeys("copySha"),
+      enabled: true,
+      run: copySha,
     },
-    ...(checkout === undefined ? [] : [checkout]),
-    ...(compare === undefined ? [] : [compare]),
-    ...[cherryPick, merge, rebase, revert, ...rewrite, reset].filter(
-      (action) => action !== undefined,
-    ),
-    ...create,
-    submenu({ id: "copy", label: "Copy", group: "edit" }, [
-      {
-        id: "copySha",
-        label: count === 1 ? "SHA" : `${count.toLocaleString()} SHAs`,
-        keys: shortcutKeys("copySha"),
-        enabled: true,
-        run: copyShas,
-      },
-      {
-        id: "copySubject",
-        label: "Subject",
-        enabled: true,
-        run: () => void copySubject(),
-      },
-      ...[...new Set(refNames)].map((name) => ({
-        id: `copyRef:${name}`,
-        label: name,
-        enabled: true,
-        run: () =>
-          void writeClipboard(name).catch(() => errorToast.show("copy")),
-      })),
-    ]),
-  ];
+    {
+      id: "copySubject",
+      label: "Subject",
+      enabled: true,
+      run: () => void copySubject(),
+    },
+    ...[...new Set(refNames)].map((name) => ({
+      id: `copyRef:${name}`,
+      label: name,
+      enabled: true,
+      run: () =>
+        void writeClipboardText(name).catch(() => errorToast.show("copy")),
+    })),
+  ]);
 }
 
 export function CommitActionMenu({

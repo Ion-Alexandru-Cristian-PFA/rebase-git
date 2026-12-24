@@ -130,6 +130,7 @@ export function CommitGraph({
   compare,
   cherryPick,
   rewrite,
+  shownDetails,
   onOpenDetails,
   onOpenCodeMatch,
   onOpenChanges,
@@ -141,6 +142,7 @@ export function CommitGraph({
   readonly compare: CompareActions;
   readonly cherryPick: CherryPick;
   readonly rewrite: Pick<RewriteCommits, "actions" | "open">;
+  readonly shownDetails?: string | undefined;
   readonly onOpenDetails: (oid: string) => void;
   readonly onOpenCodeMatch: (oid: string, match: CodeMatchTarget) => void;
   readonly onOpenChanges: () => void;
@@ -227,6 +229,7 @@ export function CommitGraph({
     rewrite,
     reset,
     compare,
+    shownDetails,
     onOpenDetails,
     onOpenChanges,
     refNames: (oid) =>
@@ -234,8 +237,6 @@ export function CommitGraph({
         .filter(({ type }) => type !== "head")
         .map(({ name }) => name),
   });
-  const openDetails = (oid: string) =>
-    runAction(commands.actionsFor(oid).find(({ id }) => id === "openDetails"));
   const moving = new Set(
     previewing && menuOid !== undefined ? rebase.moving(menuOid) : [],
   );
@@ -276,7 +277,7 @@ export function CommitGraph({
       !event.nativeEvent.isComposing &&
       activeOid !== undefined
     )
-      openDetails(activeOid);
+      runAction(commands.openDetails(activeOid));
     if (
       activeOid !== undefined &&
       !event.altKey &&
@@ -317,7 +318,7 @@ export function CommitGraph({
   const handleRowDoubleClick = (event: MouseEvent<HTMLElement>) => {
     const oid = eventCommitOid(event);
     if (oid === undefined || eventTargetMatches(event, "button")) return;
-    openDetails(oid);
+    runAction(commands.openDetails(oid));
   };
   const handleRowContextMenu = (event: MouseEvent<HTMLElement>) => {
     const oid = eventCommitOid(event);

@@ -129,6 +129,44 @@ describe("commit graph commands", () => {
     });
   });
 
+  it("selects the commit when one of its labels is clicked", async () => {
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const reader = historyReader({ commits: history(3), status: "ready" });
+    reader.publish({
+      refTargets: [{ name: "side", oid: historyOid(1), type: "branch" }],
+    });
+    const screen = await renderGraph(reader);
+    const row = screen.getByRole("row", { name: /^Commit 1,/ });
+    await row.getByText("side").click();
+    await expect.element(row).toHaveAttribute("aria-selected", "true");
+    expect(copy).not.toHaveBeenCalled();
+    copy.mockRestore();
+  });
+
+  it("offers only what works on the whole selection when several commits are selected", async () => {
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const reader = historyReader({ commits: history(4), status: "ready" });
+    const screen = await render(
+      <ScopedGraph reader={reader} scope={repositoryScope()} />,
+    );
+    const grid = screen.getByRole("grid");
+    await grid.getByRole("row", { name: /^Commit 0,/ }).click();
+    await userEvent.keyboard("{Shift>}");
+    await grid.getByRole("row", { name: /^Commit 2,/ }).click();
+    await userEvent.keyboard("{/Shift}");
+    await grid
+      .getByRole("row", { name: /^Commit 1,/ })
+      .click({ button: "right" });
+    await expect
+      .element(screen.getByRole("menu"))
+      .toMatchTextContent(/^Copy 3 SHAs(Ctrl\+C|⌘C)$/);
+    await screen.getByRole("menuitem", { name: /^Copy 3 SHAs/ }).click();
+    await expect
+      .poll(() => copy)
+      .toHaveBeenCalledWith([0, 1, 2].map(historyOid).join("\n"));
+    copy.mockRestore();
+  });
+
   it("copies the selected SHAs in graph order with Ctrl+C", async () => {
     const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     const screen = await renderGraph(
@@ -148,6 +186,34 @@ describe("commit graph commands", () => {
     ).toContain("Copied");
     expect(copy).toHaveBeenLastCalledWith(`${historyOid(1)}\n${historyOid(3)}`);
     copy.mockRestore();
+  });
+
+  it("leaves out opening details that are already shown", async () => {
+    const screen = await render(
+      <div style={{ height: 520, width: 900 }}>
+        <CommitGraphFixture
+          reader={historyReader({ commits: history(2), status: "ready" })}
+          repositoryName="rebase-test"
+          roots={[{ name: "main", oid: historyOid(0), type: "branch" }]}
+          shownDetails={historyOid(1)}
+        />
+      </div>,
+    );
+    const details = screen.getByRole("menuitem", { name: "Open details" });
+    const openMenu = (index: number) =>
+      screen
+        .getByRole("row", { name: new RegExp(`^Commit ${index},`) })
+        .click({ button: "right" });
+
+    await openMenu(1);
+    await expect
+      .element(screen.getByRole("menuitem", { name: "Copy" }))
+      .toBeVisible();
+    await expect.element(details).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+
+    await openMenu(0);
+    await expect.element(details).toBeVisible();
   });
 
   it("explains missing commit metadata and needs read access for details", async () => {
@@ -194,9 +260,7 @@ describe("commit graph commands", () => {
     const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     const screen = await renderGraph(reader);
     const grid = screen.getByRole("grid");
-    await expect
-      .element(grid.getByRole("button", { name: "Copy v1.0.0" }))
-      .toBeVisible();
+    await expect.element(grid.getByText("v1.0.0")).toBeVisible();
     grid.element().focus();
     await userEvent.keyboard("{Tab}");
     expect(grid.element().contains(document.activeElement)).toBe(false);
@@ -206,7 +270,7 @@ describe("commit graph commands", () => {
     await screen.getByRole("menuitem", { name: "Copy" }).click();
     await expect
       .element(screen.getByRole("menu").last())
-      .toMatchTextContent(/^SHA(Ctrl\+C|⌘C)Subjectmainv1\.0\.0$/);
+      .toMatchTextContent(/^SHA(Ctrl\+C|⌘C)Subjectmainorigin\/mainv1\.0\.0$/);
     await screen.getByRole("menuitem", { name: "v1.0.0" }).click();
 
     expect(copy).toHaveBeenLastCalledWith("v1.0.0");

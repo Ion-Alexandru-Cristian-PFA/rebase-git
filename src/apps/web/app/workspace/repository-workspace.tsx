@@ -17,6 +17,7 @@ import {
   type HistorySelection,
 } from "#web/features/commit-graph/scope/history-scope.ts";
 import { useHistoryScope } from "#web/features/commit-graph/scope/use-history-scope.ts";
+import { commitInputOid } from "#web/features/commit-inspection/commit-input.ts";
 import { useCompareActions } from "#web/features/comparison/comparison.ts";
 import { useMergeActions } from "#web/features/merge/merge-actions.ts";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
@@ -261,6 +262,10 @@ function Workspace({
     compare,
     cherryPick,
     rewrite,
+    shownDetails:
+      panelState.open && panelState.active === "commit"
+        ? commitInputOid(panelState.inputs?.commit)
+        : undefined,
     onOpenDetails: openDetails,
     onOpenCodeMatch: openCodeMatch,
     onOpenChanges: () => dispatch({ type: "open", kind: "changes" }),
@@ -276,12 +281,12 @@ function Workspace({
       removableRefKeys: resolved?.removableRefKeys ?? noRefKeys,
       selections: resolved?.selections ?? [],
       toggleRef: historyScope.toggleRef,
+      reveal: historyScope.reveal,
       reset: historyScope.reset,
     },
     history,
     repositoryName,
   };
-      reveal: historyScope.reveal,
   const layout = newUi ? (
     <RemoteSync>
       {(sync) => (
@@ -293,12 +298,12 @@ function Workspace({
               graphRef={graphRef}
               history={history}
               onOpenCodeMatch={openCodeMatch}
+              onClearSearch={() => historyScope.reveal(undefined)}
               pullRequests={pullRequests}
               repositoryName={repositoryName}
               scope={scope}
               screens={screens}
               sidebar={sidebar}
-              onClearSearch={() => historyScope.reveal(undefined)}
               sync={sync}
               terminals={terminals}
             />
