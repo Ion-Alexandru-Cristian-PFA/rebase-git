@@ -127,7 +127,7 @@ async function recoverRepositoryOperation(
       await filesOfReset(
         git,
         command.worktreePath,
-        command.action === "abort" ? (state.origin ?? "HEAD") : "HEAD",
+        command.action === "abort" ? state.origin : null,
       ),
     );
   if (

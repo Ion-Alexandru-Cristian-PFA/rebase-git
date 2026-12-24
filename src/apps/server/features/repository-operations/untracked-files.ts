@@ -6,10 +6,7 @@ import {
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import { isMissingPath } from "#server/error-inspection.ts";
-import {
-  blockingPaths,
-  parentFolders,
-} from "#server/features/repository-changes/git/blocking-files.ts";
+import { folderEntries } from "#server/features/repository-changes/git/blocking-files.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
 import {
@@ -104,14 +101,14 @@ export async function filesOfCommits(
 export function filesOfReset(
   git: GitCommandRunner,
   directory: string,
-  target: string,
+  target: string | null,
 ): Promise<WrittenFiles> {
   return readFiles(git, directory, [
     "diff",
     "--cached",
     "-R",
     "--diff-filter=A",
-    target,
+    ...(target === null ? [] : [target]),
   ]);
 }
 
@@ -168,32 +165,55 @@ async function blockersOf(
   directory: string,
   written: readonly (readonly [path: string, mode: string])[],
 ) {
+  const folders = new Map<string, Promise<Occupant>>();
+  const folderAt = (path: string) => {
+    const known = folders.get(path);
+    if (known !== undefined) return known;
+    const found = occupantOf(path);
+    folders.set(path, found);
+    return found;
+  };
+  const occupantOf = async (path: string): Promise<Occupant> => {
+    const slash = path.lastIndexOf("/");
+    const parent = slash < 0 ? null : await folderAt(path.slice(0, slash));
+    return parent === null || parent.kind === "folder"
+      ? readOccupant(directory, path)
+      : parent;
+  };
   const blockers = await changeIo(() =>
-    mapConcurrently(written, ([path, mode]) =>
-      blockersOfPath(directory, path, mode),
-    ),
+    mapConcurrently(written, async ([path, mode]) => {
+      const found = await occupantOf(path);
+      if (found.kind === "missing") return [];
+      if (found.kind === "file") return [found.path];
+      if (mode === "160000") return [];
+      const name = decoded(path);
+      if (encoded(name) !== path) return [path];
+      return (await folderEntries(directory, name)).flatMap((entry) =>
+        entry.folder ? [] : [encoded(entry.path)],
+      );
+    }),
   );
   return blockers.flat();
 }
 
-async function blockersOfPath(directory: string, path: string, mode: string) {
-  const name = decoded(path);
-  if (encoded(name) === path)
-    return (await blockingPaths(directory, name, mode)).map(encoded);
-  for (const part of [...parentFolders(path), path]) {
-    const info = await lstat(
-      Buffer.concat([
-        Buffer.from(`${directory}/`),
-        Buffer.from(part, "latin1"),
-      ]),
-    ).catch((error: unknown) => {
-      if (isMissingPath(error)) return null;
-      throw error;
-    });
-    if (info === null) return [];
-    if (!info.isDirectory() || part === path) return [part];
-  }
-  return [];
+interface Occupant {
+  readonly kind: "missing" | "folder" | "file";
+  readonly path: string;
+}
+
+async function readOccupant(
+  directory: string,
+  path: string,
+): Promise<Occupant> {
+  const name = Buffer.from(path, "latin1");
+  const info = await lstat(
+    Buffer.concat([Buffer.from(`${directory}/`), name]),
+  ).catch((error: unknown) => {
+    if (isMissingPath(error)) return null;
+    throw error;
+  });
+  if (info === null) return { kind: "missing", path };
+  return { kind: info.isDirectory() ? "folder" : "file", path };
 }
 
 function decoded(path: string) {
