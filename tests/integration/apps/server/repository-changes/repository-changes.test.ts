@@ -1491,6 +1491,17 @@ describe("taking changes out of the last commit through Git", () => {
     });
 
     expect(await f.index("file.txt/b.txt")).toBe("only staged\n");
+
+    const { staged } = await f
+      .mutate("unstage", "staged", {
+        _tag: "Files",
+        paths: ["file.txt/a.txt"],
+      })
+      .then(({ changes }) => changes);
+    expect(staged.map(({ path }) => path)).toEqual([
+      "file.txt",
+      "file.txt/b.txt",
+    ]);
   });
   const revertStaged = async (f: AmendFixture) =>
     startOperation(f, {
