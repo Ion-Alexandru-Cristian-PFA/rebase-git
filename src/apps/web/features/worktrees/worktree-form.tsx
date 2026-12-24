@@ -7,10 +7,11 @@ import {
 } from "react";
 import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
+import { branchChoices } from "#web/features/branch-picker/branch-choices.tsx";
+import { BranchNameInput } from "#web/features/branch-picker/branch-name-input.tsx";
 import type { StartPoint } from "#web/features/refs/ref-kinds.ts";
 import {
-  planWorktree,
-  remoteStartPoint,
+  resolveWorktree,
   type WorktreeDraft,
   worktreeFolderPath,
 } from "#web/features/worktrees/worktree-draft.ts";
@@ -40,9 +41,21 @@ export function WorktreeForm({
   }, []);
   const { refs, folder: parent } = worktrees;
   if (refs === undefined) return null;
-  const branch = name.trim();
-  const start = draft.start ?? remoteStartPoint(refs, branch) ?? fallback;
-  const plan = planWorktree(refs, branch, start);
+  const {
+    name: branch,
+    start,
+    plan,
+  } = resolveWorktree(refs, name.trim(), draft.start, fallback);
+  const rename = (next: string) => {
+    setName(next);
+    setError(undefined);
+  };
+  const field = {
+    "aria-describedby": `${id}-hint`,
+    className: "h-7 text-control sm:h-7",
+    id: `${id}-branch`,
+    ref: branchRef,
+  };
   const path =
     folder ??
     (parent === undefined || branch.length === 0
@@ -84,22 +97,31 @@ export function WorktreeForm({
       onSubmit={(event) => void submit(event)}
     >
       <p className="text-body font-medium">New worktree</p>
-      <label className="flex flex-col gap-1" htmlFor={`${id}-branch`}>
-        <span className="text-meta text-muted-foreground">Branch</span>
-        <Input
-          aria-describedby={`${id}-hint`}
-          autoComplete="off"
-          className="h-7 text-control sm:h-7"
-          id={`${id}-branch`}
-          onChange={(event) => {
-            setName(event.target.value);
-            setError(undefined);
-          }}
-          ref={branchRef}
-          spellCheck={false}
-          value={name}
-        />
-      </label>
+      <div className="flex flex-col gap-1">
+        <label
+          className="text-meta text-muted-foreground"
+          htmlFor={`${id}-branch`}
+        >
+          Branch
+        </label>
+        {draft.start === undefined ? (
+          <BranchNameInput
+            {...field}
+            choices={branchChoices(refs, "", undefined)}
+            onPick={(choice) => rename(choice.id)}
+            onValueChange={rename}
+            value={name}
+          />
+        ) : (
+          <Input
+            {...field}
+            autoComplete="off"
+            onChange={(event) => rename(event.target.value)}
+            spellCheck={false}
+            value={name}
+          />
+        )}
+      </div>
       <p
         aria-live="polite"
         className={`min-h-4 text-meta ${plan._tag === "Invalid" ? "text-destructive" : "text-muted-foreground"}`}

@@ -1,10 +1,13 @@
-import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
+import type {
+  RemoteBranch,
+  RepositoryRefs,
+} from "#contracts/repository-refs/repository-refs.contract.ts";
 import type {
   WorktreeFolder,
   WorktreeStart,
 } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
 import {
-  refNameProblem,
+  branchNameProblem,
   type StartPoint,
   unbornProblem,
 } from "#web/features/refs/ref-kinds.ts";
@@ -39,23 +42,68 @@ export function worktreeFolderPath(
   return `${parent}${separator}${branch.replace(/[\\/:*?"<>|]/g, "-")}`;
 }
 
-export function remoteStartPoint(
+function startPointAt({
+  name,
+  remote,
+  target,
+}: RemoteBranch): StartPoint | undefined {
+  return target === undefined
+    ? undefined
+    : {
+        label: `${remote}/${name}`,
+        name,
+        oid: target,
+        track: { name, remote },
+      };
+}
+
+function remoteStartPoint(
   refs: RepositoryRefs,
   name: string,
 ): StartPoint | undefined {
   const matches = refs.remoteBranches.filter((branch) => branch.name === name);
   const match = matches.find(({ remote }) => remote === "origin") ?? matches[0];
-  return match?.target === undefined
-    ? undefined
-    : {
-        label: `${match.remote}/${name}`,
-        name,
-        oid: match.target,
-        track: { name, remote: match.remote },
-      };
+  return match === undefined ? undefined : startPointAt(match);
 }
 
-export function planWorktree(
+export function resolveWorktree(
+  refs: RepositoryRefs,
+  text: string,
+  chosen: StartPoint | undefined,
+  fallback: StartPoint | undefined,
+): {
+  readonly name: string;
+  readonly start: StartPoint | undefined;
+  readonly plan: WorktreePlan;
+} {
+  const remote =
+    chosen !== undefined || refs.branches.some(({ name }) => name === text)
+      ? undefined
+      : refs.remoteBranches.find(
+          (branch) => `${branch.remote}/${branch.name}` === text,
+        );
+  if (remote === undefined) {
+    const start = chosen ?? remoteStartPoint(refs, text) ?? fallback;
+    return { name: text, start, plan: planWorktree(refs, text, start) };
+  }
+  const { name } = remote;
+  const start = startPointAt(remote);
+  const follows = refs.branches.find((branch) => branch.name === name)?.upstream
+    ?.name;
+  return {
+    name,
+    start,
+    plan:
+      follows === undefined || follows === text
+        ? planWorktree(refs, name, start)
+        : {
+            _tag: "Invalid",
+            message: `${name} already exists and follows ${follows}.`,
+          },
+  };
+}
+
+function planWorktree(
   refs: RepositoryRefs,
   name: string,
   start: StartPoint | undefined,
@@ -78,7 +126,7 @@ export function planWorktree(
     };
   if (branch !== undefined)
     return { _tag: "Create", start: { _tag: "Branch", name } };
-  const message = refNameProblem("branch", name, refs.branches);
+  const message = branchNameProblem(refs, name);
   if (message !== undefined || start === undefined)
     return { _tag: "Invalid", message: message ?? unbornProblem };
   return {
