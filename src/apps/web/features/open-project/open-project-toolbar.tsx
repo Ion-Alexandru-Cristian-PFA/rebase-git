@@ -24,7 +24,7 @@ export function OpenProjectToolbar({
 }): JSX.Element {
   return (
     <>
-      <div className="mb-6 flex items-center justify-between gap-3">
+      <div className="mb-6 flex items-center gap-4">
         <h1 className="text-title leading-tight font-semibold tracking-[-.018em]">
           Open project
         </h1>
