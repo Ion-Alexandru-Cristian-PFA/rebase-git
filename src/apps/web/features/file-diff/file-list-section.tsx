@@ -54,6 +54,7 @@ export function FileListSection<File extends { readonly path: string }>({
   tree,
   filter,
   grow,
+  headerId,
   headerMenu,
   headerActions,
   notice,
@@ -73,6 +74,7 @@ export function FileListSection<File extends { readonly path: string }>({
   readonly tree: boolean;
   readonly filter: string;
   readonly grow: boolean;
+  readonly headerId?: string | undefined;
   readonly headerMenu?: readonly Action[];
   readonly headerActions?: ReactNode;
   readonly notice?: ReactNode;
@@ -143,6 +145,7 @@ export function FileListSection<File extends { readonly path: string }>({
   const header = (
     <button
       type="button"
+      id={headerId}
       aria-label={`${open ? "Collapse" : "Expand"} ${title.toLowerCase()}`}
       aria-expanded={open}
       onClick={() => setOpen(!open)}

@@ -34,11 +34,14 @@ import {
 } from "#web/features/working-changes/hooks/use-working-changes.ts";
 import { useIgnorePaths } from "#web/features/working-changes/ignore-paths.tsx";
 import type { ShowChangeInput } from "#web/features/working-changes/show-change.ts";
+import { useLostFocus } from "#web/lib/focus.ts";
 import {
   describeFailure,
   rejection,
 } from "#web/platform/query/request-failure.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
+
+export const commitSubjectId = "commit-subject";
 
 const headMovedMessage = "Amend stopped because HEAD changed";
 
@@ -54,6 +57,7 @@ export type ChangeAction = (
   action: MutateChanges["action"],
   section: ChangeSection,
   selection: ChangeSelection,
+  focusNext: readonly string[],
 ) => Promise<ChangesWritten | undefined>;
 
 export function useWorkingChangesView({
@@ -118,6 +122,7 @@ export function useWorkingChangesView({
   const loading =
     changes === undefined || (amend.on && amend.head === undefined);
   const busy = actions.busy || conflicts.busy;
+  const moveLostFocus = useLostFocus(busy);
   const ignore = useIgnorePaths(actions.ignore, {
     amend: scope.amend,
     ...viewing(selection),
@@ -145,7 +150,7 @@ export function useWorkingChangesView({
     return changes;
   };
 
-  const act: ChangeAction = async (action, section, selected) => {
+  const act: ChangeAction = async (action, section, selected, focusNext) => {
     const current = begin();
     if (current === undefined) return undefined;
     if (amend.on) setAmend(amend);
@@ -170,6 +175,7 @@ export function useWorkingChangesView({
       section,
       selection: selected,
     });
+    moveLostFocus(focusNext);
     if (result._tag !== "Ok") {
       if (amended !== null && result._tag === "Rejected")
         takenFromCommit.set(taken);
@@ -203,6 +209,7 @@ export function useWorkingChangesView({
       revision: current.revision,
       message: draft.message(),
     });
+    moveLostFocus([commitSubjectId]);
     if (result._tag !== "Ok") {
       errorToast.failure("commit", result);
       return undefined;

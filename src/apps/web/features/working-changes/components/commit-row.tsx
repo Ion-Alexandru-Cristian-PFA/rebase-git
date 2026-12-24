@@ -74,9 +74,9 @@ export function CommitRow({
           <textarea
             aria-label="Commit description"
             placeholder="Description"
-            className="field-sizing-content max-h-48 order-last min-h-14 w-full resize-none rounded-control border border-input bg-field px-[calc(--spacing(3)-1px)] py-1.5 text-control text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="field-sizing-content max-h-[min(12rem,20cqh)] order-last min-h-14 w-full resize-none rounded-control border border-input bg-field px-[calc(--spacing(3)-1px)] py-1.5 text-control text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
             value={draft.description}
-            disabled={form.fieldsDisabled}
+            readOnly={form.fieldsReadOnly}
             maxLength={28000}
             onKeyDown={form.onFieldKeyDown}
             onChange={(event) =>

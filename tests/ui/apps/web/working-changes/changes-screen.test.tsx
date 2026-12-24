@@ -13,6 +13,7 @@ import {
   type MutateChanges,
   RepositoryChangesApi,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
+import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
 import {
   type PullBranch,
   RepositoryPullApi,
@@ -81,6 +82,54 @@ describe("changes screen", () => {
     },
   );
 
+  it("moves focus to the hunk that follows a staged one", async () => {
+    const write = Promise.withResolvers<void>();
+    await fixture({ writeGate: write.promise });
+    const stage = page.getByRole("button", { name: "Stage hunk 2" });
+    await expect.element(stage).toBeEnabled();
+    stage.element().focus();
+
+    await userEvent.keyboard("{Enter}");
+
+    await expect.poll(() => document.activeElement).toBe(document.body);
+    write.resolve();
+    await expect.element(stage).toHaveFocus();
+  });
+
+  it("offers the hunk buttons for a deleted file", async () => {
+    const f = await fixture({
+      diff: { before: "a\n", after: null, patch: "@@ -1 +0,0 @@\n-a\n" },
+    });
+
+    await page.getByRole("button", { name: "Discard hunk 1" }).click();
+
+    await expect
+      .poll(() => f.mutated)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "discard",
+          selection: expect.objectContaining({ lines: ["-1"] }),
+        }),
+      );
+  });
+
+  it("offers whole-file buttons when the diff is only a part of the file", async () => {
+    const f = await fixture({
+      diff: { kind: "partial", before: null, after: null, patch: firstHunk },
+    });
+
+    await page.getByRole("button", { name: "Stage file" }).click();
+
+    await expect
+      .poll(() => f.mutated)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "stage",
+          selection: { _tag: "Files", paths: [path] },
+        }),
+      );
+  });
+
   it("stages and stashes from the header only the files the filter shows", async () => {
     const f = await fixture({ otherPaths: ["src/other.ts"] });
     const button = (name: string) =>
@@ -148,6 +197,22 @@ describe("changes screen", () => {
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
     await expect.element(subject).toHaveValue("");
     await expect.element(description).not.toBeInTheDocument();
+  });
+
+  it("keeps the diff readable above a long description in a short window", async () => {
+    await fixture({ height: 340 });
+
+    await page.getByRole("textbox", { name: "Commit subject" }).click();
+    await page
+      .getByRole("textbox", { name: "Commit description" })
+      .fill("line\n".repeat(12));
+
+    expect(
+      page
+        .getByRole("region", { name: "File diff", exact: true })
+        .element()
+        .getBoundingClientRect().height,
+    ).toBeGreaterThan(150);
   });
 
   it("commits and then pushes the branch", async () => {
@@ -249,10 +314,13 @@ async function fixture({
   branchAfterCommit = "topic",
   upstreamAfterCommit = "origin/main",
   commitGate = Promise.resolve(),
+  writeGate = Promise.resolve(),
   remoteMoved = false,
   opened = true,
   otherPaths = [] as readonly string[],
   head = "a".repeat(40) as string | null,
+  diff = {} as Partial<ChangeDiff>,
+  height = 700,
 } = {}) {
   const mutated = vi.fn<(command: MutateChanges) => void>();
   const stashed = vi.fn<(command: SaveStash) => void>();
@@ -286,11 +354,13 @@ async function fixture({
         kind: "text",
         before,
         after,
-        patch: `--- a/${path}\n+++ b/${path}\n${firstHunk}${lastHunk}`,
+        ...diff,
+        patch: `--- a/${path}\n+++ b/${path}\n${diff.patch ?? firstHunk + lastHunk}`,
       }),
     ),
-    respond(RepositoryChangesApi.mutate, (command) => {
+    respond(RepositoryChangesApi.mutate, async (command) => {
       mutated(command);
+      await writeGate;
       return { changes, diff: null, discarded: null };
     }),
     respond(RepositoryStashesApi.save, (command) => {
@@ -333,7 +403,7 @@ async function fixture({
   );
   const draftKey = crypto.randomUUID();
   const screen = (selected: string | undefined) => (
-    <div style={{ height: 700, width: 1100 }}>
+    <div style={{ height, width: 1100 }}>
       <RepositoryScopeProvider
         scope={
           selected === undefined

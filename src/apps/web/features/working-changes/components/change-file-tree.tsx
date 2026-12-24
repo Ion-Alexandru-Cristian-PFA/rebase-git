@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { FileListToolbar } from "#web/features/file-diff/file-list-toolbar.tsx";
 import {
   ChangeFileSection,
@@ -22,15 +22,18 @@ const undoKeys = navigator.platform.startsWith("Mac") ? "⌘Z" : "Ctrl+Z";
 
 export function ChangeFileTree({
   view,
+  filter,
+  onFilter,
   writable,
   act,
 }: {
   readonly view: FileTreeView;
+  readonly filter: string;
+  readonly onFilter: (filter: string) => void;
   readonly writable: boolean;
   readonly act: ChangeAction;
 }) {
   const { preferences } = view;
-  const [filter, setFilter] = useState("");
   const checkedFiles = useCheckedFiles(view.changes);
   const list = useRef<HTMLElement>(null);
   return (
@@ -41,7 +44,7 @@ export function ChangeFileTree({
     >
       <FileListToolbar
         filter={filter}
-        onFilter={setFilter}
+        onFilter={onFilter}
         tree={preferences.tree}
         onTree={(tree) => {
           view.choosePreferences({ ...preferences, tree });
@@ -77,22 +80,31 @@ export function ChangeFileTree({
           />
         </div>
       </div>
-      {view.discardNotice === null ? null : (
-        <p
-          role="status"
-          className="mx-2 mb-2 shrink-0 rounded-control border border-border bg-muted/40 px-2 py-1.5 text-meta text-muted-foreground"
-        >
-          {view.discardNotice.title},{" "}
-          <button
-            type="button"
-            aria-keyshortcuts="Control+Z Meta+Z"
-            className="rounded-control font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
-            onClick={view.discardNotice.undo}
-          >
-            {undoKeys} to undo
-          </button>
-        </p>
-      )}
+      <DiscardUndo notice={view.discardNotice} />
     </section>
+  );
+}
+
+export function DiscardUndo({
+  notice,
+}: {
+  readonly notice: WorkingChangesView["discardNotice"];
+}) {
+  if (notice === null) return null;
+  return (
+    <p
+      role="status"
+      className="mx-2 mb-2 shrink-0 rounded-control border border-border bg-muted/40 px-2 py-1.5 text-meta text-muted-foreground"
+    >
+      {notice.title},{" "}
+      <button
+        type="button"
+        aria-keyshortcuts="Control+Z Meta+Z"
+        className="rounded-control font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
+        onClick={notice.undo}
+      >
+        {undoKeys} to undo
+      </button>
+    </p>
   );
 }

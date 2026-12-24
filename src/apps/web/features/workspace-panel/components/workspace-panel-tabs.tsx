@@ -29,6 +29,7 @@ import {
   commitTabs,
   tabKind,
 } from "#web/features/workspace-panel/workspace-panel-state.ts";
+import { focusWasLost } from "#web/lib/focus.ts";
 import { cn } from "#web/lib/utils.ts";
 
 export interface WorkspacePanelTabsProps {
@@ -285,15 +286,5 @@ function tabLabels(state: WorkspacePanelState) {
           : instance.title,
       ];
     }),
-  );
-}
-
-function focusWasLost() {
-  const focused = document.activeElement;
-  return (
-    focused === null ||
-    focused === document.body ||
-    focused.closest('[role="menu"]') !== null ||
-    !focused.checkVisibility()
   );
 }

@@ -1,4 +1,5 @@
 import type {
+  AnnotationSide,
   DiffLineAnnotation,
   Hunk,
   SelectedLineRange,
@@ -17,7 +18,10 @@ import {
   createChangeDiffModel,
 } from "#web/features/file-diff/diff-model.ts";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
-import { changeSectionLabels } from "#web/features/working-changes/components/change-file-section.tsx";
+import {
+  changeSectionLabels,
+  focusAfterFiles,
+} from "#web/features/working-changes/components/change-file-section.tsx";
 import { viewedChange } from "#web/features/working-changes/hooks/use-change-selection.ts";
 import type {
   ChangeAction,
@@ -71,29 +75,31 @@ export default function ChangeDiffViewer({
     [diff, previousPath],
   );
   const lineActions = diff?.kind === "text";
+  const side: AnnotationSide =
+    metadata?.type === "deleted" ? "deletions" : "additions";
   const hunks = useMemo(
     () =>
       (lineActions ? metadata?.hunks : undefined)?.flatMap((content) => {
         const range = hunkRange(content);
         return range
-          ? [{ range, lines: hunkLines(content), anchor: hunkAnchor(content) }]
+          ? [
+              {
+                range,
+                lines: hunkLines(content),
+                anchor: { side, lineNumber: hunkAnchorLine(content) },
+              },
+            ]
           : [];
       }) ?? [],
-    [lineActions, metadata],
+    [lineActions, metadata, side],
   );
   const newUi = useNewUi();
-  const anchors = useMemo(
-    () =>
-      newUi
-        ? hunks.map(
-            ({ anchor }, metadata): DiffLineAnnotation<number> => ({
-              ...anchor,
-              metadata,
-            }),
-          )
-        : [],
-    [hunks, newUi],
-  );
+  const wholeFile = diff?.kind === "partial";
+  const anchors = useMemo((): DiffLineAnnotation<number>[] => {
+    if (!newUi) return [];
+    if (wholeFile) return [{ side, lineNumber: 0, metadata: 0 }];
+    return hunks.map(({ anchor }, metadata) => ({ ...anchor, metadata }));
+  }, [hunks, newUi, side, wholeFile]);
   const revision = diff?.revision;
   const current =
     hunk !== null && hunk.revision === revision && hunks.length > 0
@@ -145,17 +151,32 @@ export default function ChangeDiffViewer({
   const label = section === "unstaged" ? "Stage" : "Unstage";
   const disabled = !writable || view.busy || loading;
   const scope = current === null ? "lines" : "hunk";
+  const actionId = (name: string | number) =>
+    `change-action-${section}-${encodeURIComponent(file?.path ?? "")}-${name}`;
+  const rowsAfter = (path: string) =>
+    focusAfterFiles(
+      section,
+      files.map((entry) => entry.path),
+      [path],
+      path,
+    );
   const actOnLines = async (
     lineAction: "stage" | "unstage" | "discard",
     ids: readonly string[],
+    focusNext: readonly string[],
   ) => {
     if (diff === null) return;
-    const written = await act(lineAction, section, {
-      _tag: "Lines",
-      path: diff.path,
-      revision: diff.revision,
-      lines: ids,
-    });
+    const written = await act(
+      lineAction,
+      section,
+      {
+        _tag: "Lines",
+        path: diff.path,
+        revision: diff.revision,
+        lines: ids,
+      },
+      [...focusNext, ...rowsAfter(diff.path)],
+    );
     if (hunk !== null && current !== null && written?.diff)
       onHunk(
         { revision: written.diff.revision, index: current, written: true },
@@ -212,7 +233,7 @@ export default function ChangeDiffViewer({
         ) : null}
       </DiffDisplayControls>
       {lines.length > 0 ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-border border-b bg-accent/40 px-3 py-1.5">
+        <div className="order-last flex shrink-0 flex-wrap items-center gap-2 border-border border-t bg-accent/40 px-3 py-1.5">
           <span className="mr-auto text-meta">
             {`${lines.length} ${lines.length === 1 ? "line" : "lines"} selected`}
           </span>
@@ -220,7 +241,9 @@ export default function ChangeDiffViewer({
             size="xs"
             variant="destructive"
             disabled={disabled}
-            onClick={() => actOnLines("discard", lines)}
+            onClick={() =>
+              actOnLines("discard", lines, [actionId("selection")])
+            }
           >
             Discard {scope}
           </Button>
@@ -228,7 +251,8 @@ export default function ChangeDiffViewer({
             size="xs"
             variant="outline"
             disabled={disabled}
-            onClick={() => actOnLines(action, lines)}
+            id={actionId("selection")}
+            onClick={() => actOnLines(action, lines, [actionId("selection")])}
           >
             {label} {scope}
           </Button>
@@ -284,19 +308,30 @@ export default function ChangeDiffViewer({
               ? undefined
               : {
                   anchors,
-                  render: (index) => (
-                    <HunkActions
-                      number={index + 1}
-                      label={label}
-                      disabled={disabled}
-                      onDiscard={() =>
-                        actOnLines("discard", hunks[index]?.lines ?? [])
-                      }
-                      onAct={() =>
-                        actOnLines(action, hunks[index]?.lines ?? [])
-                      }
-                    />
-                  ),
+                  render: (index) => {
+                    const run = (chosen: typeof action | "discard") =>
+                      wholeFile
+                        ? act(
+                            chosen,
+                            section,
+                            { _tag: "Files", paths: [diff.path] },
+                            rowsAfter(diff.path),
+                          )
+                        : actOnLines(chosen, hunks[index]?.lines ?? [], [
+                            actionId(index),
+                            actionId(index - 1),
+                          ]);
+                    return (
+                      <HunkActions
+                        id={actionId(index)}
+                        hunk={wholeFile ? null : index + 1}
+                        label={label}
+                        disabled={disabled}
+                        onDiscard={() => run("discard")}
+                        onAct={() => run(action)}
+                      />
+                    );
+                  },
                 }
           }
           {...(lineActions
@@ -317,49 +352,50 @@ export default function ChangeDiffViewer({
 }
 
 function HunkActions({
-  number,
+  id,
+  hunk,
   label,
   disabled,
   onDiscard,
   onAct,
 }: {
-  readonly number: number;
+  readonly id: string;
+  readonly hunk: number | null;
   readonly label: string;
   readonly disabled: boolean;
   readonly onDiscard: () => void;
   readonly onAct: () => void;
 }) {
+  const target = hunk === null ? "file" : `hunk ${hunk}`;
+  const shown = hunk === null ? " file" : "";
   return (
     <div className="flex justify-end gap-1.5 bg-repository px-3 py-1 font-sans">
       <Button
-        aria-label={`Discard hunk ${number}`}
+        aria-label={`Discard ${target}`}
         size="xs"
         variant="outline"
         disabled={disabled}
         onClick={onDiscard}
       >
-        Discard
+        Discard{shown}
       </Button>
       <Button
-        aria-label={`${label} hunk ${number}`}
+        id={id}
+        aria-label={`${label} ${target}`}
         size="xs"
         variant="outline"
         disabled={disabled}
         onClick={onAct}
       >
         {label}
+        {shown}
       </Button>
     </div>
   );
 }
 
-function hunkAnchor({ hunkContent: [first] }: Pick<Hunk, "hunkContent">) {
-  return first?.type === "context"
-    ? {
-        side: "additions" as const,
-        lineNumber: first.additionLineIndex + first.lines,
-      }
-    : { side: "additions" as const, lineNumber: 0 };
+function hunkAnchorLine({ hunkContent: [first] }: Pick<Hunk, "hunkContent">) {
+  return first?.type === "context" ? first.additionLineIndex + first.lines : 0;
 }
 
 function hunkRows(hunk: Pick<Hunk, "hunkContent">) {

@@ -7,7 +7,13 @@ import {
 } from "@pierre/diffs";
 import { FileDiff, useVirtualizer, Virtualizer } from "@pierre/diffs/react";
 import { IconFileDiff } from "@tabler/icons-react";
-import { type CSSProperties, type ReactNode, useRef } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useRef,
+  useState,
+} from "react";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
 import type { createChangeDiffModel } from "#web/features/file-diff/diff-model.ts";
 import type { DiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
@@ -23,6 +29,8 @@ export const diffVirtualizerConfig = {
   overscrollSize: 600,
   intersectionObserverMargin: 1200,
 };
+
+const splitMinWidth = 480;
 
 export type RevealRange = (range: SelectedLineRange) => boolean;
 
@@ -50,19 +58,23 @@ interface DiffContentProps {
 }
 
 export function DiffContent(props: DiffContentProps) {
-  const { diff, metadata } = props;
+  const { diff, metadata, preferences } = props;
   const outer = useVirtualizer();
+  const [splitFits, measure] = useSplitFits();
+  const split = preferences.split && splitFits;
   return metadata ? (
-    outer === undefined ? (
-      <Virtualizer
-        className="min-h-0 flex-1 overflow-auto"
-        config={diffVirtualizerConfig}
-      >
-        <DiffFile {...props} metadata={metadata} />
-      </Virtualizer>
-    ) : (
-      <DiffFile {...props} metadata={metadata} />
-    )
+    <div ref={measure} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {outer === undefined ? (
+        <Virtualizer
+          className="min-h-0 flex-1 overflow-auto"
+          config={diffVirtualizerConfig}
+        >
+          <DiffFile {...props} metadata={metadata} split={split} />
+        </Virtualizer>
+      ) : (
+        <DiffFile {...props} metadata={metadata} split={split} />
+      )}
+    </div>
   ) : diff.kind === "missing" ? (
     <NotDownloaded
       path={diff.path}
@@ -112,6 +124,22 @@ export function DiffContent(props: DiffContentProps) {
   );
 }
 
+function useSplitFits() {
+  const [fits, setFits] = useState(true);
+  const measure = useCallback((element: HTMLElement | null) => {
+    if (element === null) return;
+    const update = () => {
+      const width = element.clientWidth;
+      if (width > 0) setFits(width >= splitMinWidth);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return [fits, measure] as const;
+}
+
 function DiffFile({
   diff,
   metadata,
@@ -123,7 +151,11 @@ function DiffFile({
   onRender,
   hunkAnnotations,
   pathNote,
-}: DiffContentProps & { readonly metadata: NonNullable<Metadata> }) {
+  split,
+}: DiffContentProps & {
+  readonly metadata: NonNullable<Metadata>;
+  readonly split: boolean;
+}) {
   const theme = useTheme();
   const virtualizer = useVirtualizer();
   const revealed = useRef<object>(undefined);
@@ -161,7 +193,7 @@ function DiffFile({
         theme: diffThemes,
         themeType: theme,
         unsafeCSS: diffSurfaceCSS,
-        diffStyle: preferences.split ? "split" : "unified",
+        diffStyle: split ? "split" : "unified",
         overflow: preferences.wrap ? "wrap" : "scroll",
         expandUnchanged: expandContext && !metadata.isPartial,
         expansionLineCount: 10,

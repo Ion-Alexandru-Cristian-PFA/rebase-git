@@ -18,7 +18,10 @@ import { NoticeCard } from "#web/features/notifications/notice-card.tsx";
 import { PersistentNotification } from "#web/features/notifications/persistent-notification.tsx";
 import { OperationHeader } from "#web/features/operation-recovery/operation-controls.tsx";
 import type { HunkChoice } from "#web/features/working-changes/components/change-diff-viewer.tsx";
-import { ChangeFileTree } from "#web/features/working-changes/components/change-file-tree.tsx";
+import {
+  ChangeFileTree,
+  DiscardUndo,
+} from "#web/features/working-changes/components/change-file-tree.tsx";
 import { CommitEditor } from "#web/features/working-changes/components/commit-editor.tsx";
 import { CommitRow } from "#web/features/working-changes/components/commit-row.tsx";
 import { ConflictViewer } from "#web/features/working-changes/conflicts/conflict-viewer.tsx";
@@ -54,6 +57,7 @@ export function WorkingChanges({
   const newUi = useNewUi();
   const view = useWorkingChangesView(target);
   const [area, setArea] = useState<"diff" | "files">("diff");
+  const [filter, setFilter] = useState("");
   const changed = useMemo(
     () => [...(view.changes?.unstaged ?? []), ...(view.changes?.staged ?? [])],
     [view.changes],
@@ -89,6 +93,7 @@ export function WorkingChanges({
             key={`${selection.section}:${selection.folder}`}
             view={view}
             folder={selection}
+            filter={filter}
           />
         ) : (
           <ChangeDiffViewer
@@ -112,9 +117,18 @@ export function WorkingChanges({
         )}
       </Suspense>
     );
+  const tree = (
+    <ChangeFileTree
+      view={view}
+      filter={filter}
+      onFilter={setFilter}
+      writable={writable}
+      act={view.act}
+    />
+  );
   return (
     <section
-      className="@container/changes flex h-full min-h-0 flex-col"
+      className="@container-size/changes flex h-full min-h-0 flex-col"
       aria-label="Working changes"
       aria-busy={view.busy}
     >
@@ -168,7 +182,7 @@ export function WorkingChanges({
             minSize="14rem"
             maxSize="30rem"
           >
-            <ChangeFileTree view={view} writable={writable} act={view.act} />
+            {tree}
           </ResizablePanel>
           <ResizableHandle
             aria-label="Resize changed-file tree"
@@ -214,11 +228,7 @@ export function WorkingChanges({
               )}
             >
               <ResizablePanel id="change-files" minSize="10rem">
-                <ChangeFileTree
-                  view={view}
-                  writable={writable}
-                  act={view.act}
-                />
+                {tree}
               </ResizablePanel>
               <ResizableHandle
                 aria-label="Resize commit editor"
@@ -239,6 +249,11 @@ export function WorkingChanges({
           </ResizablePanel>
         </ResizablePanelGroup>
       )}
+      {area === "diff" && view.discardNotice !== null ? (
+        <div className="shrink-0 pt-2 @min-[35rem]/changes:hidden">
+          <DiscardUndo notice={view.discardNotice} />
+        </div>
+      ) : null}
     </section>
   );
 }

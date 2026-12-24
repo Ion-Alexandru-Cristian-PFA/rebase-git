@@ -84,6 +84,7 @@ async function fixture(
     draftKey = JSON.stringify([crypto.randomUUID(), repositoryId, "/repo"]),
     openGitSettings = () => {},
     ignoreRules = {},
+    width = 1100,
   }: {
     readonly staged?: RepositoryChanges["staged"];
     readonly renamesLimited?: boolean;
@@ -95,6 +96,7 @@ async function fixture(
     readonly draftKey?: string;
     readonly openGitSettings?: () => void;
     readonly ignoreRules?: Readonly<Record<string, IgnoreRule>>;
+    readonly width?: number;
   } = {},
 ) {
   let snapshot = repositoryChanges({
@@ -145,10 +147,18 @@ async function fixture(
       await writesHeld;
       if (staleMutations)
         throw rejected(changesFailed("Stale", "The changes moved on."));
+      const { selection } = command;
       snapshot = {
         ...snapshot,
         revision: `revision-${mutations.length}`,
-        unstaged: command.action === "stage" ? [] : [changedFile(path)],
+        unstaged:
+          command.action !== "stage"
+            ? [changedFile(path)]
+            : selection._tag === "Files"
+              ? snapshot.unstaged.filter(
+                  (file) => !selection.paths.includes(file.path),
+                )
+              : [],
         staged: command.action === "stage" ? [changedFile(path)] : [],
       };
       if (afterWrite) diffs = { ...diffs, [path]: afterWrite };
@@ -195,7 +205,10 @@ async function fixture(
   );
   const { queryClient, publish } = testChanges();
   const tree = (worktreePath: string) => (
-    <div className="dark text-foreground" style={{ width: 1100, height: 700 }}>
+    <div
+      className="dark text-foreground"
+      style={{ width, maxWidth: "100%", height: 700 }}
+    >
       <WorkingChanges
         target={{
           repositoryId,
@@ -403,6 +416,28 @@ describe("working changes", () => {
       paths: [path, nestedPath],
     });
   });
+  it("shows only the files matching the filter in a folder diff", async () => {
+    const nestedPath = "src/nested/change.ts";
+    await fixture([nestedPath]);
+    await page
+      .getByRole("button", { name: "Folder src/", exact: true })
+      .click();
+    const diff = page.getByRole("region", { name: "Diff of src/" });
+    await expect
+      .element(diff.getByRole("article", { name: path }))
+      .toBeVisible();
+
+    await page
+      .getByRole("textbox", { name: "Filter changed files" })
+      .fill("nested");
+
+    await expect
+      .element(diff.getByRole("article", { name: path }))
+      .not.toBeInTheDocument();
+    await expect
+      .element(diff.getByRole("article", { name: nestedPath }))
+      .toBeVisible();
+  });
   it("loads folder diffs near the viewport and empties scrolled-past ones", async () => {
     const paths = Array.from(
       { length: 40 },
@@ -572,6 +607,36 @@ describe("working changes", () => {
     await expect
       .element(row("Unstaged"))
       .toHaveAttribute("aria-pressed", "false");
+  });
+  it("opens a file when its menu opens, as a folder does", async () => {
+    const other = "src/write-status.ts";
+    await fixture([other]);
+    const row = page.getByRole("button", {
+      name: `Unstaged ${other}`,
+      exact: true,
+    });
+
+    await row.click({ button: "right" });
+    await userEvent.keyboard("{Escape}");
+
+    await expect.element(row).toHaveAttribute("aria-current", "true");
+    await expect.element(row).toHaveAttribute("aria-pressed", "true");
+  });
+  it("stages the whole selection from a selected row and one file from another", async () => {
+    const [second, third] = ["src/second.ts", "src/third.ts"];
+    const f = await fixture([second, third]);
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await button(`Unstaged ${path}`).click();
+    await button(`Unstaged ${second}`).click({ modifiers: ["Control"] });
+
+    await expect.element(button(`Stage ${third}`)).toBeEnabled();
+    await button(`Unstaged ${second}`).hover();
+    await button("Stage 2 selected files").last().click();
+
+    await expect
+      .poll(() => f.mutations[0]?.selection)
+      .toEqual({ _tag: "Files", paths: [path, second] });
   });
   it("discards only selected files matching the filter", async () => {
     const f = await fixture(["src/write-status.ts"]);
@@ -801,6 +866,25 @@ describe("working changes", () => {
       })
       .toBe(true);
   });
+  it("shows a unified diff while the pane is too narrow for the chosen split", async () => {
+    localStorage.setItem(
+      "rebase:diff-preferences:v1",
+      JSON.stringify({ split: true, wrap: false, tree: true }),
+    );
+    await fixture([], { width: 700 });
+
+    await expect
+      .poll(() =>
+        document
+          .querySelector("diffs-container")
+          ?.shadowRoot?.querySelector("[data-diff-type]")
+          ?.getAttribute("data-diff-type"),
+      )
+      .toBe("single");
+    await expect
+      .element(page.getByRole("radiogroup", { name: "Diff layout" }))
+      .not.toBeInTheDocument();
+  });
   it("follows the last file across staging and unstaging its hunk", async () => {
     const f = await fixture([], {
       afterWrite: changeDiff(path, {
@@ -875,6 +959,23 @@ describe("working changes", () => {
       .element(page.getByRole("button", { name: "Stage hunk", exact: true }))
       .toBeEnabled();
     expect(shown?.isConnected).toBe(true);
+  });
+  it("keeps the code in place when a selection shows its actions", async () => {
+    await fixture();
+    const top = () =>
+      document
+        .querySelector("diffs-container")
+        ?.shadowRoot?.querySelector("[data-line]")
+        ?.getBoundingClientRect().top;
+    await expect.poll(top).toBeGreaterThan(0);
+    const before = top();
+
+    await page.getByRole("button", { name: "Next hunk" }).click();
+
+    await expect
+      .element(page.getByRole("button", { name: "Discard hunk", exact: true }))
+      .toBeVisible();
+    expect(top()).toBe(before);
   });
   it("deselects a hunk when an outside edit changes the file", async () => {
     const chosen = lines.replace("k\n", "K\n");
@@ -994,6 +1095,19 @@ describe("working changes", () => {
     await expect
       .element(notice)
       .toHaveTextContent("Discarded report.ts, Ctrl+Z to undo");
+  });
+
+  it("offers to undo a discard next to the diff when the file list is hidden", async () => {
+    const f = await fixture();
+    f.view.container.style.width = "500px";
+    await page.getByRole("button", { name: "Next hunk" }).click();
+    await page
+      .getByRole("button", { name: "Discard hunk", exact: true })
+      .click();
+
+    await page.getByRole("button", { name: /to undo$/ }).click();
+
+    await expect.poll(() => f.undos.length).toBe(1);
   });
   it("retries a failed discard undo before the queued undo", async () => {
     const f = await fixture();
@@ -1425,6 +1539,36 @@ describe("working changes", () => {
     await expect
       .element(page.getByRole("textbox", { name: "Commit subject" }))
       .toHaveValue("Unsent message");
+  });
+  it("moves focus to the next file after staging one from the keyboard", async () => {
+    await fixture(["src/second.ts"]);
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    button(`Stage ${path}`).element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(button("Unstaged src/second.ts")).toHaveFocus();
+
+    button("Stage src/second.ts").element().focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(button("Collapse unstaged")).toHaveFocus();
+  });
+  it("keeps focus in the subject while a commit runs and after it fails", async () => {
+    const f = await fixture();
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    await subject.fill("Ready");
+    const release = f.holdWrites();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await expect.element(subject).toHaveAttribute("readonly");
+    await expect.element(subject).toHaveFocus();
+    release(changesFailed("Conflict", "The hook said no."));
+    await expect.element(subject).not.toHaveAttribute("readonly");
+    await expect.element(subject).toHaveFocus();
+
+    const releaseAgain = f.holdWrites();
+    await page.getByRole("button", { name: "Commit 1 file" }).click();
+    await expect.poll(() => document.activeElement).toBe(document.body);
+    releaseAgain(changesFailed("Conflict", "The hook said no."));
+    await expect.element(subject).toHaveFocus();
   });
   it("commits with Ctrl+Enter and shows subject length past 50 characters", async () => {
     const f = await fixture();

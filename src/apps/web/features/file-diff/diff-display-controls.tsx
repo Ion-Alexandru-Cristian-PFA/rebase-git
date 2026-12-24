@@ -11,9 +11,6 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "#web/components/ui/dropdown-menu.tsx";
 import {
@@ -28,14 +25,6 @@ const layoutOptions = [
   { value: "unified", label: "Unified", Icon: IconLayoutRows },
   { value: "split", label: "Split", Icon: IconLayoutColumns },
 ] as const;
-
-type Layout = (typeof layoutOptions)[number]["value"];
-
-interface DisplayOptions {
-  readonly layout: Layout;
-  readonly chooseLayout: (layout: Layout) => void;
-  readonly toggles: readonly IconToggle[];
-}
 
 export function DiffDisplayControls({
   expanded,
@@ -52,29 +41,24 @@ export function DiffDisplayControls({
   readonly children?: ReactNode;
   readonly region: RefObject<HTMLElement | null>;
 }) {
-  const options: DisplayOptions = {
-    layout: prefs.split ? "split" : "unified",
-    chooseLayout: (layout) =>
-      onPreferences({ ...prefs, split: layout === "split" }),
-    toggles: [
-      {
-        label: "Word wrap",
-        Icon: IconTextWrap,
-        pressed: prefs.wrap,
-        onChange: (wrap) => onPreferences({ ...prefs, wrap }),
-      },
-      ...(onExpand
-        ? [
-            {
-              label: "Show unchanged lines",
-              Icon: IconArrowAutofitHeight,
-              pressed: expanded,
-              onChange: onExpand,
-            },
-          ]
-        : []),
-    ],
-  };
+  const toggles: readonly IconToggle[] = [
+    {
+      label: "Word wrap",
+      Icon: IconTextWrap,
+      pressed: prefs.wrap,
+      onChange: (wrap) => onPreferences({ ...prefs, wrap }),
+    },
+    ...(onExpand
+      ? [
+          {
+            label: "Show unchanged lines",
+            Icon: IconArrowAutofitHeight,
+            pressed: expanded,
+            onChange: onExpand,
+          },
+        ]
+      : []),
+  ];
   return (
     <fieldset
       className="@container flex h-11.75 shrink-0 items-center border-border border-b px-2"
@@ -82,16 +66,20 @@ export function DiffDisplayControls({
     >
       <div className="flex w-full items-center gap-1">
         <div className="hidden items-center gap-1 @min-[16rem]:flex">
-          <IconSwitch
-            label="Diff layout"
-            options={layoutOptions}
-            value={options.layout}
-            onChange={options.chooseLayout}
-          />
-          <IconToggles toggles={options.toggles} />
+          <div className="hidden @min-[29rem]:block">
+            <IconSwitch
+              label="Diff layout"
+              options={layoutOptions}
+              value={prefs.split ? "split" : "unified"}
+              onChange={(layout) =>
+                onPreferences({ ...prefs, split: layout === "split" })
+              }
+            />
+          </div>
+          <IconToggles toggles={toggles} />
         </div>
         <div className="flex @min-[16rem]:hidden">
-          <OptionsMenu {...options} />
+          <OptionsMenu toggles={toggles} />
         </div>
         <div className="ml-auto flex items-center">
           <ScrollTopButton region={region} />
@@ -102,7 +90,7 @@ export function DiffDisplayControls({
   );
 }
 
-function OptionsMenu({ layout, chooseLayout, toggles }: DisplayOptions) {
+function OptionsMenu({ toggles }: { readonly toggles: readonly IconToggle[] }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -113,20 +101,6 @@ function OptionsMenu({ layout, chooseLayout, toggles }: DisplayOptions) {
         <IconAdjustmentsHorizontal />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-52">
-        <DropdownMenuRadioGroup
-          value={layout}
-          onValueChange={(value: Layout) => chooseLayout(value)}
-        >
-          {layoutOptions.map(({ value, label, Icon }) => (
-            <DropdownMenuRadioItem key={value} value={value}>
-              <span className="flex items-center gap-2">
-                <Icon aria-hidden="true" />
-                {label}
-              </span>
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
         {toggles.map(({ label, Icon, pressed, onChange }) => (
           <DropdownMenuCheckboxItem
             key={label}

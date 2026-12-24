@@ -60,7 +60,7 @@ export async function planChanges(
     if (file === undefined)
       throw changesFailed(
         "Stale",
-        "A selected file has changed. Refresh the changes and try again.",
+        "A selected file has changed. Review the changes and try again.",
       );
     if (file.lfs && !lfsInstalled && command.action !== "unstage")
       throw changesFailed(
@@ -365,7 +365,7 @@ function overlappingChanges(error: unknown): never {
   throw isGitFailed(error)
     ? changesFailed(
         "Conflict",
-        "These changes overlap other edits or no longer apply. Nothing was discarded. Refresh the diff and review the overlapping lines.",
+        "These changes overlap unstaged edits or no longer apply. Nothing was discarded. Stage or discard the unstaged edits first.",
       )
     : error;
 }
@@ -404,7 +404,7 @@ export function selectedChangeText(
   }
   if (found.size !== selected.size || found.size === 0)
     throw new Error(
-      "The selected lines have changed. Refresh the diff and select them again.",
+      "The selected lines have changed. Review the diff and select them again.",
     );
   return output.join("");
 }

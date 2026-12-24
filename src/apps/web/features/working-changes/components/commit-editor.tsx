@@ -6,7 +6,10 @@ import { Input } from "#web/components/ui/input.tsx";
 import { useLargeFiles } from "#web/features/large-files/large-files.tsx";
 import { useWorktreeOperation } from "#web/features/operation-recovery/use-operation.ts";
 import { useDraftText } from "#web/features/working-changes/hooks/use-commit-draft.ts";
-import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
+import {
+  commitSubjectId,
+  type WorkingChangesView,
+} from "#web/features/working-changes/hooks/use-working-changes-view.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 
 const noFiles: RepositoryChanges["unstaged"] = [];
@@ -61,7 +64,7 @@ export function useCommitForm(view: CommitEditorView, writable: boolean) {
     canAmend: amend
       ? writable && !busy
       : !disabled && changes?.head != null && !blocked,
-    fieldsDisabled: loading || view.committing,
+    fieldsReadOnly: loading || view.committing,
     label: view.committing
       ? "Working…"
       : amend
@@ -102,7 +105,7 @@ export function CommitEditor({
         placeholder="Description"
         className="min-h-12 w-full flex-1 resize-none rounded-control border border-input bg-field px-[calc(--spacing(3)-1px)] py-1.5 text-control text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
         value={draft.description}
-        disabled={form.fieldsDisabled}
+        readOnly={form.fieldsReadOnly}
         maxLength={28000}
         onKeyDown={form.onFieldKeyDown}
         onChange={(event) =>
@@ -138,12 +141,13 @@ export function CommitSubject({
   return (
     <div className="relative">
       <Input
+        id={commitSubjectId}
         aria-label="Commit subject"
         aria-describedby={showSubjectCount ? subjectCountId : undefined}
         placeholder={placeholder}
         className={showSubjectCount ? "pr-13" : undefined}
         value={draft.subject}
-        disabled={form.fieldsDisabled}
+        readOnly={form.fieldsReadOnly}
         maxLength={2000}
         onFocus={onFocus}
         onKeyDown={onFieldKeyDown}
