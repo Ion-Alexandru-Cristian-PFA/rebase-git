@@ -25,7 +25,10 @@ import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-prefe
 import { useDiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
 import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
-import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
+import {
+  usePanelFeature,
+  useShownFile,
+} from "#web/features/workspace-panel/api.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import {
   type RepositoryScope,
@@ -36,11 +39,17 @@ const loadCommitDiff = () =>
   import("#web/features/commit-inspection/commit-diff.tsx");
 const CommitDiff = lazy(loadCommitDiff);
 
+type History = Pick<RepositoryHistory, "ask"> | undefined;
+
+interface CommitHandlers {
+  readonly onSelectCommit?: ((oid: string) => void) | undefined;
+  readonly onOpenDetails?: ((oid: string) => void) | undefined;
+}
+
 export function ComparisonPanel({
   history,
-}: {
-  readonly history?: Pick<RepositoryHistory, "ask"> | undefined;
-}) {
+  ...handlers
+}: CommitHandlers & { readonly history?: History }) {
   const feature = usePanelFeature();
   const scope = useRepositoryScope();
   const input = isCompareInput(feature?.input) ? feature.input : undefined;
@@ -54,46 +63,30 @@ export function ComparisonPanel({
     });
   return (
     <DiffWorkerPool>
-      <section aria-label="Comparison" className="flex h-full min-h-0 flex-col">
-        <header className="flex shrink-0 items-center gap-3 border-border border-b px-3 py-2 text-meta">
-          <RefPicker
-            label="Compare from"
-            side={input.from}
-            history={history}
-            onPick={(from) => change({ ...input, from })}
-          />
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label="Swap sides"
-            onClick={() => change({ ...input, from: input.to, to: input.from })}
-          >
-            <IconArrowsLeftRight aria-hidden="true" />
-          </Button>
-          <RefPicker
-            label="Compare to"
-            side={input.to}
-            history={history}
-            onPick={(to) => change({ ...input, to })}
-          />
-        </header>
-        <ComparisonBody
-          scope={scope}
-          input={input}
-          active={feature?.active !== false}
-        />
-      </section>
+      <ComparisonView
+        scope={scope}
+        input={input}
+        change={change}
+        history={history}
+        active={feature?.active !== false}
+        {...handlers}
+      />
     </DiffWorkerPool>
   );
 }
 
-function ComparisonBody({
+function ComparisonView({
   scope,
   input,
+  change,
+  history,
   active,
-}: {
+  ...handlers
+}: CommitHandlers & {
   readonly scope: RepositoryScope;
   readonly input: CompareInput;
+  readonly change: (input: CompareInput) => void;
+  readonly history: History;
   readonly active: boolean;
 }) {
   const target = {
@@ -109,17 +102,36 @@ function ComparisonBody({
     loadCommitDiff().catch(() => undefined);
   }, []);
   const { refs } = useScopedRepositoryRefs();
-  if (comparison.isError || comparison.data === undefined)
-    return (
-      <QueryStatus
-        error={comparison.error}
-        loading="Loading comparison…"
-        onRetry={() => void comparison.refetch()}
-      />
-    );
-  const moved = movedSides(refs, input, comparison.data);
+  const moved =
+    comparison.data === undefined
+      ? []
+      : movedSides(refs, input, comparison.data);
   return (
-    <>
+    <section aria-label="Comparison" className="flex h-full min-h-0 flex-col">
+      <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-border border-b px-3 py-1.5 text-meta text-muted-foreground">
+        Changes in
+        <RefPicker
+          label="Compare to"
+          side={input.to}
+          history={history}
+          onPick={(to) => change({ ...input, to })}
+        />
+        {relationText(comparison.data)}
+        <RefPicker
+          label="Compare from"
+          side={input.from}
+          history={history}
+          onPick={(from) => change({ ...input, from })}
+        />
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label="Swap sides"
+          onClick={() => change({ ...input, from: input.to, to: input.from })}
+        >
+          <IconArrowsLeftRight aria-hidden="true" />
+        </Button>
+      </header>
       {moved.length === 0 ? null : (
         <div
           role="status"
@@ -137,21 +149,40 @@ function ComparisonBody({
           </Button>
         </div>
       )}
-      <ComparisonFiles
-        key={`${comparison.data.from}:${comparison.data.to}`}
-        target={target}
-        whole={comparison.data}
-        active={active}
-      />
-    </>
+      {comparison.isError || comparison.data === undefined ? (
+        <QueryStatus
+          error={comparison.error}
+          loading="Loading comparison…"
+          onRetry={() => void comparison.refetch()}
+        />
+      ) : (
+        <ComparisonFiles
+          key={`${comparison.data.from}:${comparison.data.to}`}
+          target={target}
+          whole={comparison.data}
+          active={active}
+          {...handlers}
+        />
+      )}
+    </section>
   );
+}
+
+function relationText(comparison: Comparison | undefined) {
+  if (comparison === undefined) return "compared with";
+  const { base, from, commits } = comparison;
+  if (base === null) return "which shares no history with";
+  if (base !== from) return "since it split from";
+  return commits.length > 0 ? "since" : "compared with";
 }
 
 function ComparisonFiles({
   target,
   whole,
   active,
-}: {
+  onSelectCommit,
+  onOpenDetails,
+}: CommitHandlers & {
   readonly target: Pick<RepositoryScope, "repositoryId" | "worktreePath">;
   readonly whole: Comparison;
   readonly active: boolean;
@@ -179,6 +210,13 @@ function ComparisonFiles({
     files[0]?.path ??
     null;
   const file = files.find((entry) => entry.path === path);
+  useShownFile(
+    file && {
+      path: file.path,
+      revision: shown.to,
+      deleted: file.status === "D",
+    },
+  );
   const diff = useDiffRead(
     CompareApi.diff,
     file === undefined
@@ -214,6 +252,8 @@ function ComparisonFiles({
             complete={whole.commitsComplete}
             run={run}
             onRun={setRun}
+            onSelectCommit={onSelectCommit}
+            onOpenDetails={onOpenDetails}
           />
         }
       >

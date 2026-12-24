@@ -254,7 +254,11 @@ function Workspace({
     ),
     compare: (
       <LazyPanel>
-        <comparePanel.Content history={history} />
+        <comparePanel.Content
+          history={history}
+          onOpenDetails={openDetails}
+          onSelectCommit={followCommit}
+        />
       </LazyPanel>
     ),
     rebase: (
