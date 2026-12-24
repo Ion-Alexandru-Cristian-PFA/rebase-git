@@ -381,6 +381,20 @@ describe("application shell", () => {
       .toHaveFocus();
   });
 
+  it("remembers that the projects sidebar was collapsed", async () => {
+    const first = await renderShell();
+    await page
+      .getByRole("button", { name: "Collapse Projects sidebar" })
+      .click();
+    await first.unmount();
+
+    await renderShell();
+
+    await expect
+      .element(page.getByRole("button", { name: "Expand Projects sidebar" }))
+      .toBeVisible();
+  });
+
   it("filters open projects by name only while the sidebar is expanded", async () => {
     const connected = await connectedSession();
     await render(
@@ -449,7 +463,7 @@ async function renderRepositoryWorkspace() {
     <div style={{ height: 720, width: 1280 }}>
       <RepositoryScopeProvider scope={repositoryScope()}>
         <WorkspacePanel.Sessions>
-          <RepositoryWorkspace />
+          <RepositoryWorkspace repositoryName="rebase-test" />
         </WorkspacePanel.Sessions>
       </RepositoryScopeProvider>
     </div>,

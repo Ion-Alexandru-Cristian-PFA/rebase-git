@@ -74,6 +74,7 @@ const errorTitles = {
   skip: "Couldn't skip the commit",
   abort: "Couldn't abort the operation",
   openRepository: "Couldn't open the repository",
+  closeProject: "Couldn't close the project",
   clone: "Couldn't clone the repository",
   revealRepository: "Couldn't reveal the repository",
   removeRepository: "Couldn't remove the repository",

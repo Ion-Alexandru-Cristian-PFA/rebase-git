@@ -39,9 +39,24 @@ export function RepositoryBadge({
   );
 }
 
-export function repositoryInitials(name: string): string {
-  return name
-    .split(/[-_\s]+/)
+export function RepositoryLabel({ label }: { readonly label: string }) {
+  const [name = "", parent] = label.split(" (");
+  return (
+    <span className="flex min-w-0">
+      <span className="truncate">{name}</span>
+      {parent === undefined ? null : (
+        <span className="max-w-3/5 shrink-0 truncate whitespace-pre opacity-60">
+          {` (${parent}`}
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function repositoryInitials(label: string): string {
+  const [name = "", parent] = label.split(" (");
+  const parts = parent === undefined ? name.split(/[-_\s]+/) : [name, parent];
+  return parts
     .map((part) => part[0])
     .filter((character): character is string => character !== undefined)
     .join("")

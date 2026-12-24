@@ -35,6 +35,7 @@ import {
   useRefActivation,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
+import { RepositoryLabel } from "#web/features/repository-catalog/repository-badge.tsx";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import { useCommand } from "#web/platform/query/use-command.ts";
@@ -78,8 +79,8 @@ export function BranchPicker({
           className="size-4 shrink-0 text-muted-foreground"
         />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-badge leading-4 text-muted-foreground">
-            {repositoryName}
+          <span className="text-badge leading-4 text-muted-foreground">
+            <RepositoryLabel label={repositoryName} />
           </span>
           <span className="truncate text-body leading-4 font-semibold">
             {checkingOut?.name ?? current}

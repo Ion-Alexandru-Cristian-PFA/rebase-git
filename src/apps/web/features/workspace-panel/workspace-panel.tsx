@@ -25,6 +25,7 @@ import {
   fitWorkspace,
   widthLimits,
 } from "#web/features/workspace-panel/workspace-panel-state.ts";
+import { rootFontSize } from "#web/lib/root-font-size.ts";
 
 function Group({ children }: { readonly children: ReactNode }) {
   const { dispatch, panelId, state, setLayout } = useWorkspacePanel();
@@ -120,10 +121,6 @@ function panelsWidth(group: HTMLElement) {
     if (child instanceof HTMLElement && child.hasAttribute("data-panel"))
       width += child.offsetWidth;
   return width;
-}
-
-function rootFontSize() {
-  return Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
 }
 
 function Sidebar({ children }: { readonly children?: ReactNode }) {

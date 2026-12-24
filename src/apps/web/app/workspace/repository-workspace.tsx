@@ -28,7 +28,6 @@ import {
 } from "#web/features/rebase/rewrite-commits.tsx";
 import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
 import { RemoteSync } from "#web/features/remote-sync/remote-sync.tsx";
-import { useCatalogRepository } from "#web/features/repository-catalog/use-repository-catalog.ts";
 import { useRepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import {
   ResetConfirmation,
@@ -58,7 +57,11 @@ import {
 
 const noRefKeys: ReadonlySet<string> = new Set();
 
-export function RepositoryWorkspace(): JSX.Element | null {
+export function RepositoryWorkspace({
+  repositoryName,
+}: {
+  readonly repositoryName: string;
+}): JSX.Element | null {
   const scope = useRepositoryScope();
   const { environmentId } = useEnvironment();
   if (scope === undefined || environmentId === undefined) return null;
@@ -70,6 +73,7 @@ export function RepositoryWorkspace(): JSX.Element | null {
         scope.logicalRepositoryId,
       ])}
       environmentId={environmentId}
+      repositoryName={repositoryName}
       scope={scope}
     />
   );
@@ -77,9 +81,11 @@ export function RepositoryWorkspace(): JSX.Element | null {
 
 function RepositoryPanel({
   environmentId,
+  repositoryName,
   scope,
 }: {
   readonly environmentId: string;
+  readonly repositoryName: string;
   readonly scope: RepositoryScope;
 }) {
   const { repositoryId, logicalRepositoryId, worktreePath } = scope;
@@ -87,16 +93,22 @@ function RepositoryPanel({
     <WorkspacePanel.Provider
       scope={{ environmentId, repositoryId, logicalRepositoryId, worktreePath }}
     >
-      <Workspace environmentId={environmentId} scope={scope} />
+      <Workspace
+        environmentId={environmentId}
+        repositoryName={repositoryName}
+        scope={scope}
+      />
     </WorkspacePanel.Provider>
   );
 }
 
 function Workspace({
   environmentId,
+  repositoryName,
   scope,
 }: {
   readonly environmentId: string;
+  readonly repositoryName: string;
   readonly scope: RepositoryScope;
 }) {
   const { worktreePath } = scope;
@@ -116,7 +128,6 @@ function Workspace({
   const rewrite = useRewriteCommits(history);
   const reset = useResetActions();
   const pullRequests = usePullRequests();
-  const name = useCatalogRepository(scope.repositoryId)?.name ?? "Repository";
   const repositoryRefs = useScopedRepositoryRefs();
   const { refs } = repositoryRefs;
   const historyScope = useHistoryScope(environmentId, scope, repositoryRefs);
@@ -237,7 +248,7 @@ function Workspace({
       reset: historyScope.reset,
     },
     history,
-    repositoryName: name,
+    repositoryName,
   };
   const layout = newUi ? (
     <RemoteSync>
@@ -250,7 +261,7 @@ function Workspace({
               history={history}
               onOpenCodeMatch={openCodeMatch}
               pullRequests={pullRequests}
-              repositoryName={name}
+              repositoryName={repositoryName}
               roots={resolved?.roots}
               scope={scope}
               screens={screens}
@@ -317,7 +328,10 @@ function Workspace({
   );
   return (
     <>
-      <OperationRecoveryNotice key={worktreePath} repositoryName={name} />
+      <OperationRecoveryNotice
+        key={worktreePath}
+        repositoryName={repositoryName}
+      />
       <ResetConfirmation reset={reset} />
       <DropConfirmation drop={rewrite} />
       {layout}

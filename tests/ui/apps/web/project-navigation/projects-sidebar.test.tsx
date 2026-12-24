@@ -85,6 +85,71 @@ describe("projects sidebar", () => {
       .element(screen.getByRole("button", { name: "Expand Projects sidebar" }))
       .toHaveFocus();
   });
+
+  it("closes a project from the menu of its tile and brings it back with Undo", async () => {
+    const { screen } = await renderProjects({ count: 3 });
+    const tile = screen.getByRole("button", { name: "project-1" });
+    (tile.element() as HTMLElement).focus();
+
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    await screen.getByRole("menuitem", { name: "Close" }).click();
+    await expect.element(tile).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "project-2" }))
+      .toHaveFocus();
+
+    await screen.getByRole("button", { name: "Undo" }).click();
+    await expect.element(tile).toBeVisible();
+  });
+
+  it("closes one project when its close button is double-clicked", async () => {
+    const { screen } = await renderProjects({ count: 3 });
+    await screen
+      .getByRole("button", { name: "Expand Projects sidebar" })
+      .click();
+
+    await screen.getByRole("button", { name: "Close project-0" }).dblClick();
+
+    await expect.element(screen.getByText("Closed project-0")).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Open project-1" }))
+      .toBeVisible();
+  });
+
+  it("moves a project by dragging it and from its menu", async () => {
+    const { screen, moved } = await renderProjects({ count: 3 });
+    const first = screen.getByRole("button", { name: "project-0" });
+
+    await first.dropTo(screen.getByRole("button", { name: "project-2" }));
+    expect(moved).toHaveBeenLastCalledWith("project-0", "project-2");
+
+    await first.click({ button: "right" });
+    await expect
+      .element(screen.getByRole("menuitem", { name: "Move up" }))
+      .toHaveAttribute("aria-disabled", "true");
+    await screen.getByRole("menuitem", { name: "Move down" }).click();
+    expect(moved).toHaveBeenLastCalledWith("project-0", "project-1");
+  });
+
+  it("opens the first match with Enter and clears the filter with Escape", async () => {
+    const { screen, selected } = await renderProjects({ count: 3 });
+    await screen
+      .getByRole("button", { name: "Expand Projects sidebar" })
+      .click();
+    const filter = screen.getByRole("textbox", { name: "Filter projects" });
+
+    await filter.fill("t-1");
+    await userEvent.keyboard("{Enter}");
+    expect(selected).toHaveBeenLastCalledWith("project-1", undefined);
+
+    await filter.fill("nothing");
+    await expect.element(screen.getByText("No projects")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(filter).toHaveValue("");
+    await expect
+      .element(screen.getByRole("button", { name: "Open project-2" }))
+      .toBeVisible();
+  });
 });
 
 async function renderProjects({
@@ -97,9 +162,11 @@ async function renderProjects({
   readonly paused?: boolean;
 }) {
   const selected = vi.fn<(id: string, worktreePath?: string) => void>();
+  const moved = vi.fn<(id: string, targetId: string) => void>();
   const screen = await render(
     <Projects
       count={count}
+      onMove={moved}
       onSelect={selected}
       selectedRepositoryId={
         selectedIndex === undefined ? undefined : `project-${selectedIndex}`
@@ -123,38 +190,43 @@ async function renderProjects({
       },
     },
   );
-  return { screen, selected };
+  return { screen, moved, selected };
 }
 
 function Projects({
   count,
+  onMove,
   onSelect,
   selectedRepositoryId,
 }: {
   readonly count: number;
+  readonly onMove: (id: string, targetId: string) => void;
   readonly onSelect: (id: string, worktreePath?: string) => void;
   readonly selectedRepositoryId: string | undefined;
 }) {
   const [collapsed, setCollapsed] = useState(true);
   const [projects, setProjects] = useState(() =>
-    Array.from({ length: count }, (_, index) =>
-      catalogEntry({ id: `project-${index}`, name: `project-${index}` }),
-    ),
+    Array.from({ length: count }, (_, index) => ({
+      ...catalogEntry({ id: `project-${index}`, name: `project-${index}` }),
+      label: `project-${index}`,
+    })),
   );
   return (
     <div style={{ height: 400, width: collapsed ? 56 : 280 }}>
       <ProjectsSidebar
-        closeRepository={({ id }) =>
-          setProjects((open) => open.filter((project) => project.id !== id))
-        }
+        collapsed={collapsed}
+        closeRepository={({ id }) => {
+          setProjects((open) => open.filter((project) => project.id !== id));
+          return () => setProjects(projects);
+        }}
         collapse={() => setCollapsed(true)}
         expand={() => setCollapsed(false)}
         navigation={{
           openRepositories: projects,
           selectedRepositoryId,
-          sidebarCollapsed: collapsed,
           workspaceView: "repository",
         }}
+        moveRepository={({ id }, target) => onMove(id, target.id)}
         openProject={ignored}
         openRepositorySettings={ignored}
         openSettings={ignored}

@@ -263,7 +263,7 @@ async function renderWorkspace(settings: ReactNode = null, width = 1280) {
             visible: true,
           }}
         >
-          <RepositoryWorkspace />
+          <RepositoryWorkspace repositoryName="rebase-test" />
         </WorkspacePanel.Sessions>
       </RepositoryScopeProvider>
       {settings}

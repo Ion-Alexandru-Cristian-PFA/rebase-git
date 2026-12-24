@@ -4,22 +4,23 @@ import {
   IconLayoutSidebarLeftExpand,
   IconSearch,
   IconSettings,
-  IconX,
 } from "@tabler/icons-react";
 import {
   type JSX,
-  type MouseEvent,
+  type KeyboardEvent,
   type RefObject,
-  useEffect,
   useRef,
   useState,
 } from "react";
 import type { RepositoryCatalogEntry } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
-import { ProjectOperations } from "#web/features/operation-recovery/project-operations.tsx";
-import { RepositoryBadge } from "#web/features/repository-catalog/repository-badge.tsx";
-import { RepositorySettingsButton } from "#web/features/repository-settings/repository-settings-button.tsx";
+import { useStatusToast } from "#web/features/notifications/notifications.tsx";
+import {
+  type ProjectActions,
+  ProjectList,
+  type ProjectListProps,
+} from "#web/features/project-navigation/project-list.tsx";
 import { useRefocus } from "#web/lib/focus.ts";
 import {
   type EnvironmentStatus,
@@ -28,42 +29,40 @@ import {
 
 export type OpenRepository = Pick<
   RepositoryCatalogEntry,
-  "color" | "id" | "logicalRepositoryId" | "name"
->;
+  "color" | "id" | "logicalRepositoryId" | "name" | "path"
+> & { readonly label: string };
 
 export interface ProjectsNavigation {
   readonly openRepositories: readonly OpenRepository[];
   readonly selectedRepositoryId: string | undefined;
-  readonly sidebarCollapsed: boolean;
   readonly workspaceView: "open-project" | "repository";
 }
 
-type RepositoryAction = (repository: OpenRepository) => void;
-type SelectRepository = (
-  repository: OpenRepository,
-  worktreePath?: string,
-) => void;
-
 export function ProjectsSidebar({
   closeRepository,
+  collapsed,
   collapse,
   expand,
+  moveRepository,
   navigation,
   openProject,
   openSettings,
   openRepositorySettings,
   selectRepository,
 }: {
-  readonly closeRepository: RepositoryAction;
+  readonly closeRepository: (repository: OpenRepository) => () => void;
+  readonly collapsed: boolean;
   readonly collapse: () => void;
   readonly expand: () => void;
+  readonly moveRepository: ProjectActions["move"];
   readonly navigation: ProjectsNavigation;
   readonly openProject: () => void;
   readonly openSettings: () => void;
-  readonly openRepositorySettings: RepositoryAction;
-  readonly selectRepository: SelectRepository;
+  readonly openRepositorySettings: ProjectActions["openSettings"];
+  readonly selectRepository: ProjectActions["select"];
 }): JSX.Element {
   const [filterQuery, setFilterQuery] = useState("");
+  const toast = useStatusToast();
   const { status: environmentStatus } = useEnvironment();
   const projects =
     environmentStatus.connectionState === "PairingRequired"
@@ -71,89 +70,90 @@ export function ProjectsSidebar({
       : navigation.openRepositories;
   const openProjectRef = useRef<HTMLButtonElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  useRefocus(navigation.sidebarCollapsed, () => toggleRef.current?.focus());
+  useRefocus(collapsed, () => toggleRef.current?.focus());
+  const frame = {
+    environmentStatus,
+    list: {
+      actions: {
+        select: selectRepository,
+        openSettings: openRepositorySettings,
+        move: moveRepository,
+        close: (repository: OpenRepository) =>
+          toast.success(
+            "closeProject",
+            `Closed ${repository.label}`,
+            closeRepository(repository),
+          ),
+      },
+      currentId:
+        navigation.workspaceView === "repository"
+          ? navigation.selectedRepositoryId
+          : undefined,
+      disabled: environmentStatus.availability === "unavailable",
+      focusWhenEmpty: () => openProjectRef.current?.focus(),
+      projects,
+    },
+    openProject,
+    openProjectRef,
+    openingProject: navigation.workspaceView === "open-project",
+    openSettings,
+    toggleRef,
+  };
 
   return (
     <nav
       aria-label="Projects"
       className="flex h-full min-h-0 flex-col overflow-hidden border-sidebar-border/50 border-r bg-sidebar text-sidebar-foreground"
     >
-      {navigation.sidebarCollapsed ? (
-        <CollapsedProjectsSidebar
-          environmentStatus={environmentStatus}
-          expand={expand}
-          navigation={navigation}
-          openProject={openProject}
-          openSettings={openSettings}
-          projects={projects}
-          selectRepository={selectRepository}
-          toggleRef={toggleRef}
-        />
+      {collapsed ? (
+        <CollapsedProjectsSidebar {...frame} expand={expand} />
       ) : (
         <ExpandedProjectsSidebar
-          closeRepository={closeRepository}
+          {...frame}
           collapse={collapse}
-          environmentStatus={environmentStatus}
           filterQuery={filterQuery}
-          navigation={navigation}
-          openProject={openProject}
-          openProjectRef={openProjectRef}
-          openSettings={openSettings}
-          openRepositorySettings={openRepositorySettings}
-          projects={filterRepositories(projects, filterQuery)}
-          selectRepository={selectRepository}
           setFilterQuery={setFilterQuery}
-          toggleRef={toggleRef}
         />
       )}
     </nav>
   );
 }
 
+interface SidebarFrame {
+  readonly environmentStatus: EnvironmentStatus;
+  readonly list: ProjectListProps;
+  readonly openProject: () => void;
+  readonly openProjectRef: RefObject<HTMLButtonElement | null>;
+  readonly openingProject: boolean;
+  readonly openSettings: () => void;
+  readonly toggleRef: RefObject<HTMLButtonElement | null>;
+}
+
 function ExpandedProjectsSidebar({
-  closeRepository,
   collapse,
   environmentStatus,
   filterQuery,
-  navigation,
+  list,
   openProject,
   openProjectRef,
+  openingProject,
   openSettings,
-  openRepositorySettings,
-  projects,
-  selectRepository,
   setFilterQuery,
   toggleRef,
-}: {
-  readonly closeRepository: RepositoryAction;
+}: SidebarFrame & {
   readonly collapse: () => void;
-  readonly environmentStatus: EnvironmentStatus;
   readonly filterQuery: string;
-  readonly navigation: ProjectsNavigation;
-  readonly openProject: () => void;
-  readonly openProjectRef: RefObject<HTMLButtonElement | null>;
-  readonly openSettings: () => void;
-  readonly openRepositorySettings: RepositoryAction;
-  readonly projects: readonly OpenRepository[];
-  readonly selectRepository: SelectRepository;
   readonly setFilterQuery: (query: string) => void;
-  readonly toggleRef: RefObject<HTMLButtonElement | null>;
 }) {
-  const listRef = useCurrentProjectInView<HTMLUListElement>(
-    navigation,
-    projects,
-  );
-  const close = (
-    { currentTarget }: MouseEvent<HTMLElement>,
-    repository: OpenRepository,
-  ) => {
-    const row = currentTarget.closest("li");
-    const next = row?.nextElementSibling ?? row?.previousElementSibling;
-    const target =
-      next?.querySelector<HTMLElement>("button:not(:disabled)") ??
-      openProjectRef.current;
-    target?.focus();
-    closeRepository(repository);
+  const projects = filterProjects(list.projects, filterQuery);
+  const onFilterKey = (event: KeyboardEvent) => {
+    const [first] = projects;
+    if (event.nativeEvent.isComposing || filterQuery === "") return;
+    if (event.key === "Escape") setFilterQuery("");
+    else if (event.key === "Enter" && first !== undefined && !list.disabled)
+      list.actions.select(first);
+    else return;
+    event.preventDefault();
   };
   return (
     <>
@@ -168,16 +168,15 @@ function ExpandedProjectsSidebar({
             aria-label="Filter projects"
             className="pl-9"
             onChange={(event) => setFilterQuery(event.target.value)}
+            onKeyDown={onFilterKey}
             placeholder="Filter projects"
             value={filterQuery}
           />
         </div>
         <Button
-          aria-current={
-            navigation.workspaceView === "open-project" ? "page" : undefined
-          }
+          aria-current={openingProject ? "page" : undefined}
           aria-label="Open project"
-          className={`!size-7.5 shrink-0 border-0 ${navigation.workspaceView === "open-project" ? "bg-sidebar-accent text-sidebar-accent-foreground" : ""}`}
+          className={`!size-7.5 shrink-0 border-0 ${openingProject ? "bg-sidebar-accent text-sidebar-accent-foreground" : ""}`}
           onClick={openProject}
           ref={openProjectRef}
           size="icon"
@@ -208,50 +207,15 @@ function ExpandedProjectsSidebar({
           >
             {environmentStatus.status}
           </span>
-          <ul aria-label="Open projects" ref={listRef}>
-            {projects.map((repository) => (
-              <li
-                className={`group relative grid h-11 w-full min-w-0 grid-cols-[minmax(0,1fr)_1.875rem_1.875rem] items-center rounded-control pr-1.5 pl-2.5 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground ${isCurrentProject(navigation, repository.id) ? "bg-sidebar-accent text-sidebar-accent-foreground" : ""}`}
-                key={repository.id}
-              >
-                <button
-                  aria-current={
-                    isCurrentProject(navigation, repository.id)
-                      ? "page"
-                      : undefined
-                  }
-                  aria-label={`Open ${repository.name}`}
-                  className="grid h-full min-w-0 grid-cols-[1.875rem_minmax(0,1fr)] items-center gap-2.5 text-left text-body outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 disabled:pointer-events-none disabled:opacity-40"
-                  disabled={environmentStatus.availability === "unavailable"}
-                  onClick={() => selectRepository(repository)}
-                  type="button"
-                >
-                  <RepositoryBadge
-                    className="size-7.5 rounded-control text-meta"
-                    color={repository.color}
-                    name={repository.name}
-                  />
-                  <span className="min-w-0 truncate">{repository.name}</span>
-                </button>
-                <ProjectOperations
-                  repository={repository}
-                  onOpen={(path) => selectRepository(repository, path)}
-                />
-                <RepositorySettingsButton
-                  name={repository.name}
-                  onOpen={() => openRepositorySettings(repository)}
-                />
-                <button
-                  aria-label={`Close ${repository.name}`}
-                  className="grid size-7.5 place-items-center rounded-control text-muted-foreground outline-none hover:bg-sidebar-accent-foreground/10 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/40"
-                  onClick={(event) => close(event, repository)}
-                  type="button"
-                >
-                  <IconX aria-hidden="true" className="size-4" />
-                </button>
-              </li>
-            ))}
-          </ul>
+          <ProjectList {...list} projects={projects} />
+          {projects.length === 0 && filterQuery.trim() !== "" ? (
+            <p
+              className="px-2.5 py-2 text-body text-muted-foreground"
+              role="status"
+            >
+              No projects
+            </p>
+          ) : null}
         </div>
       </div>
       <SidebarSettings openSettings={openSettings} />
@@ -262,23 +226,13 @@ function ExpandedProjectsSidebar({
 function CollapsedProjectsSidebar({
   environmentStatus,
   expand,
-  navigation,
+  list,
   openProject,
+  openProjectRef,
+  openingProject,
   openSettings,
-  projects,
-  selectRepository,
   toggleRef,
-}: {
-  readonly environmentStatus: EnvironmentStatus;
-  readonly expand: () => void;
-  readonly navigation: ProjectsNavigation;
-  readonly openProject: () => void;
-  readonly openSettings: () => void;
-  readonly projects: readonly OpenRepository[];
-  readonly selectRepository: SelectRepository;
-  readonly toggleRef: RefObject<HTMLButtonElement | null>;
-}) {
-  const listRef = useCurrentProjectInView<HTMLDivElement>(navigation, projects);
+}: SidebarFrame & { readonly expand: () => void }) {
   return (
     <>
       <button
@@ -293,91 +247,31 @@ function CollapsedProjectsSidebar({
 
       <button
         type="button"
-        aria-current={
-          navigation.workspaceView === "open-project" ? "page" : undefined
-        }
+        aria-current={openingProject ? "page" : undefined}
         aria-label="Open project"
-        className={`mx-auto mt-2 grid size-10 shrink-0 place-items-center rounded-control text-sidebar-foreground outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 ${navigation.workspaceView === "open-project" ? "bg-sidebar-accent text-sidebar-accent-foreground" : ""}`}
+        className={`mx-auto mt-2 grid size-10 shrink-0 place-items-center rounded-control text-sidebar-foreground outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 ${openingProject ? "bg-sidebar-accent text-sidebar-accent-foreground" : ""}`}
         onClick={openProject}
+        ref={openProjectRef}
       >
         <IconFolderPlus aria-hidden="true" className="size-5" />
       </button>
 
-      <div
-        className="flex min-h-0 flex-1 flex-col items-center gap-1.5 overflow-x-hidden overflow-y-auto py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        ref={listRef}
-      >
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <span className="sr-only" role="status">
           {environmentStatus.status}
         </span>
-        {projects.map((repository) => (
-          <div className="relative grid size-10 shrink-0" key={repository.id}>
-            <button
-              aria-current={
-                isCurrentProject(navigation, repository.id) ? "page" : undefined
-              }
-              aria-label={repository.name}
-              className={`scroll-my-3 rounded-control outline-none hover:brightness-125 focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 disabled:pointer-events-none disabled:opacity-40 ${isCurrentProject(navigation, repository.id) ? "ring-[1.5px] ring-sidebar-accent-foreground ring-offset-2 ring-offset-sidebar" : ""}`}
-              disabled={environmentStatus.availability === "unavailable"}
-              onClick={() => selectRepository(repository)}
-              type="button"
-            >
-              <RepositoryBadge
-                className="size-10 rounded-control text-control"
-                color={repository.color}
-                name={repository.name}
-              />
-            </button>
-            <ProjectOperations
-              repository={repository}
-              collapsed
-              onOpen={(path) => selectRepository(repository, path)}
-            />
-          </div>
-        ))}
+        <ProjectList {...list} collapsed />
       </div>
       <SidebarSettings collapsed openSettings={openSettings} />
     </>
   );
 }
 
-function filterRepositories(
-  repositories: readonly OpenRepository[],
-  query: string,
-) {
-  const normalizedQuery = query.trim().toLocaleLowerCase();
-  return normalizedQuery.length === 0
-    ? repositories
-    : repositories.filter(({ name }) =>
-        name.toLocaleLowerCase().includes(normalizedQuery),
-      );
-}
-
-function useCurrentProjectInView<List extends HTMLElement>(
-  navigation: ProjectsNavigation,
-  projects: readonly OpenRepository[],
-) {
-  const list = useRef<List>(null);
-  const currentId = projects.find(({ id }) =>
-    isCurrentProject(navigation, id),
-  )?.id;
-  useEffect(() => {
-    if (currentId !== undefined)
-      list.current
-        ?.querySelector("[aria-current=page]")
-        ?.scrollIntoView({ block: "nearest" });
-  }, [currentId]);
-  return list;
-}
-
-function isCurrentProject(
-  navigation: ProjectsNavigation,
-  repositoryId: string,
-) {
-  return (
-    navigation.workspaceView === "repository" &&
-    navigation.selectedRepositoryId === repositoryId
-  );
+function filterProjects(projects: readonly OpenRepository[], query: string) {
+  const text = query.trim().toLocaleLowerCase();
+  return text === ""
+    ? projects
+    : projects.filter(({ label }) => label.toLocaleLowerCase().includes(text));
 }
 
 function SidebarSettings({

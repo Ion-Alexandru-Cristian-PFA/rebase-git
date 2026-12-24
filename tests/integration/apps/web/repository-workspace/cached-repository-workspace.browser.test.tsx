@@ -208,7 +208,7 @@ it.each(["Automatic", "Custom"] as const)(
           })}
         >
           <WorkspacePanel.Sessions>
-            <RepositoryWorkspace />
+            <RepositoryWorkspace repositoryName="rebase-test" />
           </WorkspacePanel.Sessions>
         </RepositoryScopeProvider>
       </div>,
