@@ -55,17 +55,39 @@ describe("repository refs", () => {
     ]);
   });
 
-  it("names the upstream the same when a local branch has the name of a remote one", async () => {
+  it("tells a remote upstream from a local one of the same name", async () => {
     const fixture = await createFixture();
     await git(fixture.repositoryPath, "branch", "--no-track", "origin/main");
+    await git(
+      fixture.repositoryPath,
+      "branch",
+      "--set-upstream-to=refs/heads/origin/main",
+      "topic",
+    );
 
     const { branches } = await withRefsService(fixture, ({ refs }) =>
       refs.read(),
     );
 
-    expect(
-      branches.find(({ name }) => name === "main")?.upstream,
-    ).toMatchObject({ name: "origin/main" });
+    const upstreamOf = (branch: string) =>
+      branches.find(({ name }) => name === branch)?.upstream?.name;
+    expect(upstreamOf("main")).toBe("origin/main");
+    expect(upstreamOf("topic")).toBe("refs/heads/origin/main");
+  });
+
+  it("checks out the local branch of a remote one when another local branch has the remote's name", async () => {
+    const fixture = await createFixture();
+    await git(fixture.repositoryPath, "branch", "--no-track", "origin/feature");
+
+    const { head } = await withRefsService(fixture, ({ refs, repositoryId }) =>
+      refs.checkout({
+        repositoryId,
+        target: { _tag: "RemoteBranch", name: "feature", remote: "origin" },
+        worktreePath: fixture.repositoryPath,
+      }),
+    );
+
+    expect(head.branch).toBe("feature");
   });
 
   it("reads branches with tracking, worktrees, remotes, and tags", async () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { repositoryRefs, upstream } from "#tests-support/fixtures.ts";
 import {
+  fastForwardRequest,
   resolvePushTarget,
   sameDestination,
 } from "#web/features/remote-sync/push-target.ts";
@@ -30,6 +31,27 @@ describe("push target", () => {
     expect(
       resolvePushTarget({ ...refs(), remoteProviders: [] }, "topic"),
     ).toBeUndefined();
+  });
+
+  it("publishes a branch that tracks a local branch instead of pushing to its namesake", () => {
+    const current = refs();
+    const target = resolvePushTarget(
+      {
+        ...current,
+        branches: [
+          {
+            name: "spike",
+            upstream: upstream("refs/heads/team/main", { ahead: 1 }),
+          },
+        ],
+      },
+      "spike",
+    );
+
+    expect(target && fastForwardRequest(target)).toMatchObject({
+      destination: { remote: "team", branch: "spike" },
+      setUpstream: true,
+    });
   });
 
   it("tells apart remotes whose joined names look the same", () => {

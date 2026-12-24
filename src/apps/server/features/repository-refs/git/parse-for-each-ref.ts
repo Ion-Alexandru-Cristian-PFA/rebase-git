@@ -13,7 +13,7 @@ function branchFormat(tracking: string) {
   return [
     "%(refname)",
     "%(objectname)",
-    "%(upstream:lstrip=2)",
+    "%(upstream)",
     tracking,
     "%(worktreepath)",
     "%(symref)",
@@ -74,9 +74,15 @@ export function trackedBranchFromFields(
     target,
     ...(upstream.length === 0
       ? {}
-      : { upstream: { ...tracking, name: upstream } }),
+      : { upstream: { ...tracking, name: upstreamName(upstream) } }),
     ...(worktreePath.length === 0 ? {} : { worktreePath }),
   };
+}
+
+function upstreamName(ref: string) {
+  return ref.startsWith(remoteBranchPrefix)
+    ? ref.slice(remoteBranchPrefix.length)
+    : ref;
 }
 
 export function remoteBranchFromFields(

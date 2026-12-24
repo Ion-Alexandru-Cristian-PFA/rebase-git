@@ -116,7 +116,8 @@ async function resolveTarget(
   ]);
   if (!local) return target;
   const tracked = await readUpstream(git, directory, target.name);
-  return tracked.length === 0 || tracked === `${target.remote}/${target.name}`
+  return tracked.length === 0 ||
+    tracked === `refs/remotes/${target.remote}/${target.name}`
     ? { _tag: "LocalBranch", name: target.name }
     : {
         _tag: "DetachedRemoteBranch",
@@ -135,7 +136,12 @@ async function readUpstream(
       await runRepositoryGit(
         git,
         directory,
-        ["rev-parse", "--abbrev-ref", "--quiet", `${branch}@{upstream}`],
+        [
+          "rev-parse",
+          "--symbolic-full-name",
+          "--quiet",
+          `${branch}@{upstream}`,
+        ],
         checkoutCommand,
       )
     ).trim();
