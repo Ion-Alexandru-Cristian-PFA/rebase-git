@@ -49,8 +49,9 @@ export function useCommitForm(view: CommitEditorView, writable: boolean) {
   const largeFiles = useLargeFiles(changes?.unstaged ?? noFiles);
   const staged = changes?.staged.length ?? 0;
   const all = staged === 0;
+  const conflicted = view.conflicts.rows.length > 0;
   const count = all
-    ? view.conflicts.rows.length > 0
+    ? conflicted
       ? 0
       : (changes?.unstaged.length ?? 0)
     : staged;
@@ -59,6 +60,7 @@ export function useCommitForm(view: CommitEditorView, writable: boolean) {
   const canCommit =
     !disabled &&
     !blocked &&
+    !conflicted &&
     Boolean(draft.subject.trim()) &&
     (amend || (count > 0 && !needsLfs));
   return {

@@ -376,6 +376,23 @@ describe("conflicts in the Changes tab", () => {
     ]);
   });
 
+  it("commits and amends only once every conflict is resolved", async () => {
+    await fixture();
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("Merge");
+    await page
+      .getByRole("button", { name: `Mark ${conflicted} resolved` })
+      .click();
+    await page.getByRole("button", { name: "Mark resolved anyway" }).click();
+    const commit = page.getByRole("button", { name: "Commit 1 file" });
+    await expect.element(commit).toBeDisabled();
+
+    await page.getByRole("checkbox", { name: "Amend last commit" }).click();
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("Reword");
+    await expect
+      .element(page.getByRole("button", { name: "Amend commit" }))
+      .toBeDisabled();
+  });
+
   it("keeps a block resolution and its undo when whole-file replacement is cancelled", async () => {
     const f = await fixture();
     await page.getByRole("button", { name: "Accept incoming change" }).click();
