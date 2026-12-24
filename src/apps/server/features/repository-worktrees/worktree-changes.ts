@@ -46,7 +46,7 @@ export async function countChanges(git: GitCommandRunner, directory: string) {
   return { unstaged, staged };
 }
 
-function statusCodeReader() {
+export function statusCodeReader() {
   let rest = "";
   let previousName = false;
   return (chunk: string) => {

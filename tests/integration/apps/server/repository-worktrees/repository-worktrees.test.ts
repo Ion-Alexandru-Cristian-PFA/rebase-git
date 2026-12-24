@@ -11,10 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { WorktreeChanged } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
-import {
-  createLocalGitCommandRunner,
-  type GitCommandRunner,
-} from "#server/adapters/local-git/git-commands.ts";
+import { createLocalGitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
 import { readChanges } from "#server/features/repository-changes/git/read-changes.ts";
 import {
   createWorktree,
@@ -22,7 +19,6 @@ import {
   removeWorktree,
   unlockWorktree,
 } from "#server/features/repository-worktrees/repository-worktrees.ts";
-import { countChanges } from "#server/features/repository-worktrees/worktree-changes.ts";
 import {
   readWorktreeFolder,
   setWorktreeFolder,
@@ -129,26 +125,6 @@ describe("repository worktrees", () => {
       ],
     });
     expect([snapshot.unstaged.length, snapshot.staged.length]).toEqual([5, 2]);
-  });
-
-  it("counts entries that Git splits over several reads", async () => {
-    const runner: GitCommandRunner = {
-      run: async () => {
-        throw new Error("The listing has to be streamed.");
-      },
-      stream: async function* () {
-        yield "R";
-        yield "  new.md";
-        yield "\0?? old.md\0 M a";
-        yield ".md\0?";
-        yield "? b.md\0";
-      },
-    };
-
-    expect(await countChanges(runner, "/repo")).toEqual({
-      unstaged: 2,
-      staged: 1,
-    });
   });
 
   it("counts uncommitted changes and deletes them only after the user saw them, never commits on no branch", async () => {
