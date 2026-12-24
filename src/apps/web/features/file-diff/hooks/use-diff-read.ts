@@ -26,6 +26,7 @@ type DiffRoute = EnvironmentRoute<
 export interface DiffRead {
   readonly value: ChangeDiff | undefined;
   readonly loading: boolean;
+  readonly outdated: boolean;
   readonly error: string | null;
   readonly retry: () => void;
   readonly expanded: boolean;
@@ -57,6 +58,7 @@ export function useDiffRead<Route extends DiffRoute>(
   return {
     value: whole.data ?? read.data,
     loading: read.isLoading || whole.isLoading,
+    outdated: read.isPlaceholderData,
     error: failed.isError ? describeFailure(failed.error) : null,
     retry: () => void failed.refetch(),
     expanded,

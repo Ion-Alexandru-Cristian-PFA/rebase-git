@@ -321,12 +321,13 @@ export default function ChangeDiffViewer({
                             actionId(index),
                             actionId(index - 1),
                           ]);
+                    const outdated = wholeFile && view.diff.outdated;
                     return (
                       <HunkActions
                         id={actionId(index)}
                         hunk={wholeFile ? null : index + 1}
                         label={label}
-                        disabled={disabled}
+                        disabled={disabled || outdated}
                         onDiscard={() => run("discard")}
                         onAct={() => run(action)}
                       />
