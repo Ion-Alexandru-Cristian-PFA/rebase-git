@@ -22,7 +22,7 @@ interface PausedSequence {
 }
 
 const todoCommit =
-  /^(?:pick|p|revert|reword|r|edit|e|squash|s|fixup|f)\s+(?:-[cC]\s+)?([0-9a-f]+)\b/;
+  /^(?:pick|p|revert|reword|r|edit|e|squash|s|fixup|f|merge|m)\s+(?:-[cC]\s+)?([0-9a-f]+)\b/;
 
 export async function continueStagedSequence(
   git: GitCommandRunner,
@@ -77,7 +77,7 @@ export async function readPausedSequence(
   const mainline = /mainline\s*=\s*(\d+)/.exec(options)?.[1];
   return {
     remaining: rebasing ? commits : commits.slice(1),
-    mainline: mainline === undefined ? null : Number(mainline),
+    mainline: rebasing ? 1 : mainline === undefined ? null : Number(mainline),
     staged: /no-commit\s*=\s*true/.test(options),
   };
 }

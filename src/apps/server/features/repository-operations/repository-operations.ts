@@ -33,6 +33,7 @@ import {
 import { startOperation } from "#server/features/repository-operations/start-operation.ts";
 import {
   filesOfCommits,
+  filesOfReset,
   requireUntrackedFilesKept,
 } from "#server/features/repository-operations/untracked-files.ts";
 import type { RepositoryChangePublisher } from "#server/features/repository-refs/repository-change-publisher.ts";
@@ -119,6 +120,16 @@ async function recoverRepositoryOperation(
 ): Promise<OperationExecuted> {
   const state = await coordination.operation(command.worktreePath);
   validateRecoveryAction(state, command);
+  if (command.action !== "continue")
+    await requireUntrackedFilesKept(
+      git,
+      command.worktreePath,
+      await filesOfReset(
+        git,
+        command.worktreePath,
+        command.action === "abort" ? (state.origin ?? "HEAD") : "HEAD",
+      ),
+    );
   if (
     command.action !== "abort" &&
     (state.kind === "cherry-pick" ||

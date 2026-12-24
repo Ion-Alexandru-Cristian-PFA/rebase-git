@@ -101,6 +101,28 @@ export async function filesOfCommits(
   );
 }
 
+export function filesOfReset(
+  git: GitCommandRunner,
+  directory: string,
+  target: string,
+): Promise<WrittenFiles> {
+  return readFiles(git, directory, [
+    "diff",
+    "--cached",
+    "-R",
+    "--diff-filter=A",
+    target,
+  ]);
+}
+
+export async function requireAutostashKeepsFiles(
+  git: GitCommandRunner,
+  directory: string,
+) {
+  const missing = await readFiles(git, directory, ["diff", "--diff-filter=D"]);
+  refuseOverwrite(await blockersOf(directory, [...missing]));
+}
+
 export async function requireUntrackedFilesKept(
   git: GitCommandRunner,
   directory: string,
@@ -120,19 +142,17 @@ export async function requireUntrackedFilesKept(
     ),
   ]);
   const identity = (path: string) =>
-    ignoreCase.trim() === "true"
-      ? decoded(path).normalize().toLowerCase()
-      : path;
+    ignoreCase.trim() === "true" ? decoded(path).toLowerCase() : path;
   const tracked = new Set(index.split("\0").map(identity));
-  const inTheWay = await changeIo(() =>
-    mapConcurrently(
-      [...written].filter(([path]) => !tracked.has(identity(path))),
-      ([path, mode]) => untrackedBlockers(directory, path, mode),
-    ),
+  const inTheWay = await blockersOf(
+    directory,
+    [...written].filter(([path]) => !tracked.has(identity(path))),
   );
-  const paths = [...new Set(inTheWay.flat())]
-    .filter((path) => !tracked.has(identity(path)))
-    .map(decoded);
+  refuseOverwrite(inTheWay.filter((path) => !tracked.has(identity(path))));
+}
+
+function refuseOverwrite(blockers: readonly string[]) {
+  const paths = [...new Set(blockers)].map(decoded);
   const [first] = paths;
   if (first === undefined) return;
   throw {
@@ -144,11 +164,19 @@ export async function requireUntrackedFilesKept(
   };
 }
 
-async function untrackedBlockers(
+async function blockersOf(
   directory: string,
-  path: string,
-  mode: string,
+  written: readonly (readonly [path: string, mode: string])[],
 ) {
+  const blockers = await changeIo(() =>
+    mapConcurrently(written, ([path, mode]) =>
+      blockersOfPath(directory, path, mode),
+    ),
+  );
+  return blockers.flat();
+}
+
+async function blockersOfPath(directory: string, path: string, mode: string) {
   const name = decoded(path);
   if (encoded(name) === path)
     return (await blockingPaths(directory, name, mode)).map(encoded);

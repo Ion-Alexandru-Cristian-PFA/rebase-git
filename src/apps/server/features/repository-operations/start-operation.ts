@@ -40,6 +40,7 @@ import {
   filesOfCommits,
   filesOfMerge,
   filesOfRebase,
+  requireAutostashKeepsFiles,
   requireUntrackedFilesKept,
 } from "#server/features/repository-operations/untracked-files.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
@@ -165,6 +166,7 @@ export async function mergeSource(
       source: source.commit,
     }),
   );
+  if (autostash) await requireAutostashKeepsFiles(git, directory);
   const exit = await runMerge(git, directory, head, [
     autostash ? "--autostash" : "--no-autostash",
     "--no-stat",
@@ -250,6 +252,7 @@ export async function rebaseOnto(
       plan?.filter((step) => step.action !== "drop").map((step) => step.commit),
     ),
   );
+  if (stash) await requireAutostashKeepsFiles(git, directory);
   const exit = await runChange(git, {
     directory,
     ...(todo === undefined
@@ -265,6 +268,7 @@ export async function rebaseOnto(
         }),
     arguments: [
       "rebase",
+      "--merge",
       ...(todo === undefined ? [] : ["--interactive", "--empty=drop"]),
       merges.length > 0 ? "--rebase-merges" : "--no-rebase-merges",
       stash ? "--autostash" : "--no-autostash",

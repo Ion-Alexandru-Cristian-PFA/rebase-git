@@ -51,10 +51,10 @@ async function fixture() {
         ...(await expectedCheckout(directory)),
         operation,
       }),
-    resume: async () => {
+    resume: async (action: "continue" | "skip" | "abort" = "continue") => {
       const api = environment.routes(RepositoryOperationsApi);
       const { revision } = await api.read(scope);
-      return api.execute({ ...scope, revision, action: "continue" });
+      return api.execute({ ...scope, revision, action });
     },
     secrets: () => readFile(join(directory, secrets), "utf8"),
   };
@@ -222,6 +222,97 @@ describe("operations around untracked files", () => {
 
     await rm(join(f.directory, secrets));
     expect((await f.resume()).kind).toBe("idle");
+  });
+
+  it.each(["skip", "abort"] as const)(
+    "refuses to %s over a file recreated while paused",
+    async (action) => {
+      const f = await fixture();
+      await git(f.directory, "switch", "-c", "work", "old");
+      await fastImport(
+        f.directory,
+        commit(
+          "refs/heads/picks",
+          "conflict",
+          "old",
+          `D ${secrets}\n${files({ "old.txt": "theirs\n" })}`,
+        ),
+      );
+      await writeFile(join(f.directory, "old.txt"), "ours\n");
+      await git(f.directory, "commit", "--all", "--message", "ours");
+      await f.start(pick([await f.oid("picks")]));
+      await writeFile(join(f.directory, secrets), "mine\n");
+
+      await expect(f.resume(action)).rejects.toMatchObject({
+        reason: "WouldOverwrite",
+        paths: [secrets],
+      });
+      expect(await f.secrets()).toBe("mine\n");
+
+      await rm(join(f.directory, secrets));
+      expect((await f.resume(action)).kind).toBe("idle");
+      expect(await f.secrets()).toBe("shared\n");
+    },
+  );
+
+  it("refuses to stash a folder that replaced a file", async () => {
+    const f = await fixture();
+    await rm(join(f.directory, "next.txt"));
+    await mkdir(join(f.directory, "next.txt"));
+    await writeFile(join(f.directory, "next.txt", "new.txt"), "mine\n");
+
+    await expect(
+      f.start({
+        _tag: "Rebase",
+        onto: { ref: null, commit: await f.oid("tracks~1") },
+        stash: true,
+      }),
+    ).rejects.toMatchObject({
+      reason: "WouldOverwrite",
+      paths: ["next.txt/new.txt"],
+    });
+
+    expect(
+      await readFile(join(f.directory, "next.txt", "new.txt"), "utf8"),
+    ).toBe("mine\n");
+  });
+
+  it("refuses to continue over a file that a later merge brings", async () => {
+    const f = await fixture();
+    await rm(join(f.directory, secrets));
+    const work = "refs/heads/work";
+    await fastImport(
+      f.directory,
+      commit(work, "conflict", "main~1", files({ "next.txt": "x\n" }), {
+        mark: ":1",
+      }) +
+        commit(
+          "refs/heads/side",
+          "side",
+          "main~1",
+          files({ [secrets]: "x\n" }),
+          {
+            mark: ":2",
+          },
+        ) +
+        commit(work, "merge", ":1", files({ [secrets]: "x\n" }), {
+          merge: ":2",
+        }),
+    );
+    await git(f.directory, "switch", "work");
+    await git(f.directory, "rebase", "--rebase-merges", "main").catch(
+      () => undefined,
+    );
+    await rm(join(f.directory, secrets), { force: true });
+    await writeFile(join(f.directory, "next.txt"), "resolved\n");
+    await git(f.directory, "add", "next.txt");
+    await writeFile(join(f.directory, secrets), "mine\n");
+
+    await expect(f.resume()).rejects.toMatchObject({
+      reason: "WouldOverwrite",
+      paths: [secrets],
+    });
+    expect(await f.secrets()).toBe("mine\n");
   });
 
   it("picks a merge whose other parent lacks the file", async () => {

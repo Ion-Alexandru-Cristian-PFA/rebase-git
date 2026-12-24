@@ -37,6 +37,7 @@ import {
 } from "#server/features/repository-operations/start-operation.ts";
 import {
   filesOfMerge,
+  requireAutostashKeepsFiles,
   requireUntrackedFilesKept,
 } from "#server/features/repository-operations/untracked-files.ts";
 import { operationBranches } from "#server/features/repository-refs/git/branches/branch-git.ts";
@@ -287,12 +288,13 @@ async function requireFastForwardSafe(
     base: head,
     source,
   });
-  await requireUntrackedFilesKept(git, directory, files).catch(
-    (error: unknown) => {
-      const failure = OperationFailure.safeParse(error);
-      throw failure.success ? integrationFailure(failure.data) : error;
-    },
-  );
+  try {
+    await requireUntrackedFilesKept(git, directory, files);
+    await requireAutostashKeepsFiles(git, directory);
+  } catch (error) {
+    const failure = OperationFailure.safeParse(error);
+    throw failure.success ? integrationFailure(failure.data) : error;
+  }
 }
 
 async function mergeFastForward(
