@@ -64,12 +64,15 @@ export type ApplyStash = z.infer<typeof ApplyStash>;
 export const StashApplied = z.object({ conflicts: z.int().nonnegative() });
 export type StashApplied = z.infer<typeof StashApplied>;
 
+export const StashSection = z.enum([...ChangeSection.options, "all"]);
+export type StashSection = z.infer<typeof StashSection>;
+
 export const SaveStash = z.object({
   ...WorktreeScope.shape,
   revision: z.string().max(128),
   into: ObjectId.nullable(),
   name: StashText.min(1).optional(),
-  section: ChangeSection,
+  section: StashSection,
   paths: z.array(RepositoryPath).min(1).readonly(),
 });
 export type SaveStash = z.infer<typeof SaveStash>;

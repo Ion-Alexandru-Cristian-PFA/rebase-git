@@ -1,11 +1,11 @@
 import { skipToken } from "@tanstack/react-query";
 import { useState } from "react";
 import type { RouteFailure } from "#contracts/environment-connection/environment-route.contract.ts";
-import type { ChangeSection } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   type RepositoryStash,
   RepositoryStashesApi,
   type StashRejected,
+  type StashSection,
 } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import { type Action, submenu } from "#web/components/ui/action-menu.tsx";
 import { fileName } from "#web/features/file-diff/file-row-name.tsx";
@@ -29,7 +29,7 @@ import {
 
 export interface StashSelection {
   readonly revision: string;
-  readonly section: ChangeSection;
+  readonly section: StashSection;
   readonly paths: readonly string[];
 }
 
@@ -298,7 +298,7 @@ function dependsOnStaged(paths: readonly string[]) {
     paths.length === 1 && only !== undefined
       ? `The unstaged edits in ${fileName(only)} change`
       : "Some unstaged edits change";
-  return `${subject} lines that are also staged. Unstage those first to stash both together. Nothing was stashed.`;
+  return `${subject} lines that are also staged. Use Stash all to take both. Nothing was stashed.`;
 }
 
 function files(count: number) {

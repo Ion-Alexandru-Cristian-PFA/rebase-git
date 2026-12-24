@@ -61,7 +61,7 @@ export function StashNameField({
   const count = selection.paths.length;
   return (
     <fieldset
-      className="flex min-w-0 shrink-0 flex-col gap-1.5 px-2 py-1.5"
+      className="flex min-w-0 shrink-0 flex-col gap-1.5 px-2 py-1.5 [@container_changes_(max-height:28rem)]:flex-row"
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key !== "Escape") return;
@@ -86,8 +86,9 @@ export function StashNameField({
         value={name}
       />
       <div className="flex items-center justify-end gap-1.5">
-        <p className="mr-auto min-w-0 truncate px-1 text-meta text-muted-foreground">
-          {count} {selection.section} {count === 1 ? "file" : "files"}
+        <p className="mr-auto min-w-0 truncate px-1 text-meta text-muted-foreground [@container_changes_(max-height:28rem)]:sr-only">
+          {count} {selection.section === "all" ? "" : `${selection.section} `}
+          {count === 1 ? "file" : "files"}
         </p>
         <Button onClick={close} size="xs" variant="ghost">
           Cancel

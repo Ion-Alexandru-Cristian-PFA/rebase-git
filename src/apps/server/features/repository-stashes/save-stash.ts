@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import {
   type ChangedFile,
+  type ChangeSection,
   changesFailed,
+  type RepositoryChanges,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { SaveStash } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import { uninterruptible } from "#server/adapters/environment-transport/environment-routes.ts";
@@ -10,6 +12,7 @@ import {
   type GitCommandRunner,
   isGitFailed,
   runRepositoryGit,
+  runRepositoryGitOutput,
 } from "#server/adapters/local-git/git-commands.ts";
 import { requireEditsSaved } from "#server/features/repository-changes/git/blocking-files.ts";
 import {
@@ -30,6 +33,11 @@ import {
   stashRejected,
 } from "#server/features/repository-stashes/stash-entries.ts";
 
+interface StashPart {
+  readonly section: ChangeSection;
+  readonly files: readonly ChangedFile[];
+}
+
 interface StashSnapshot {
   readonly base: string;
   readonly index: string;
@@ -37,6 +45,8 @@ interface StashSnapshot {
   readonly untracked: string | null;
   readonly subject: string | null;
 }
+
+type StashTrees = Pick<StashSnapshot, "index" | "worktree" | "untracked">;
 
 export async function saveStash(
   git: GitCommandRunner,
@@ -55,11 +65,8 @@ export async function saveStash(
     );
   const head = snapshot.head;
   if (head === null) throw stashRejected("Unborn");
-  const files = selectedFiles(snapshot[command.section], command.paths);
-  if (command.section === "staged")
-    await requireEditsSaved(git, directory, snapshot.staged, command.paths);
-  else if (files.every((file) => file.status !== "D"))
-    await requireDiscardable(directory, command.paths);
+  const parts = selectedParts(snapshot, command);
+  for (const part of parts) await requireStashable(git, directory, part, parts);
   const target =
     command.into === null
       ? {
@@ -71,7 +78,7 @@ export async function saveStash(
         }
       : await readTarget(git, directory, command.into);
   const [trees, label] = await Promise.all([
-    buildTrees(git, command, head, target, files),
+    buildTrees(git, directory, head, target, parts),
     baseLabel(git, directory, target),
   ]);
   const message =
@@ -84,7 +91,7 @@ export async function saveStash(
     message,
   });
   return uninterruptible(() =>
-    moveToStash(git, lfs, command, worktree, { oid, message }),
+    moveToStash(git, lfs, command, parts, worktree, { oid, message }),
   );
 }
 
@@ -92,6 +99,7 @@ async function moveToStash(
   git: GitCommandRunner,
   lfs: GitLfs,
   command: SaveStash,
+  parts: readonly StashPart[],
   worktree: Parameters<typeof verifyChangedFiles>[1],
   { oid, message }: { readonly oid: string; readonly message: string },
 ) {
@@ -104,17 +112,23 @@ async function moveToStash(
     oid,
   ]);
   try {
-    await applyChanges(
-      {
-        ...command,
-        amend: false,
-        action: "discard",
-        selection: { _tag: "Files", paths: command.paths },
-      },
-      git,
-      lfs,
-      false,
-    );
+    for (const [index, { section, files }] of parts.entries())
+      await applyChanges(
+        {
+          ...command,
+          revision:
+            index === 0
+              ? command.revision
+              : await revisionOfStashedIndex(git, command, oid),
+          amend: false,
+          section,
+          action: "discard",
+          selection: { _tag: "Files", paths: files.map(({ path }) => path) },
+        },
+        git,
+        lfs,
+        false,
+      );
   } catch (error) {
     const untouched = await verifyChangedFiles(directory, worktree).then(
       () => true,
@@ -133,24 +147,84 @@ async function moveToStash(
   return { oid };
 }
 
-function selectedFiles(
-  files: readonly ChangedFile[],
-  paths: readonly string[],
+async function revisionOfStashedIndex(
+  git: GitCommandRunner,
+  { repositoryId, worktreePath }: SaveStash,
+  oid: string,
 ) {
-  const byPath = new Map(files.map((file) => [file.path, file]));
-  const selected = paths.map((path) => byPath.get(path));
-  if (selected.some((file) => file === undefined))
+  const { snapshot } = await readChanges(git, {
+    repositoryId,
+    worktreePath,
+    amend: false,
+  });
+  const { exitCode } = await runRepositoryGitOutput(
+    git,
+    worktreePath,
+    ["diff", "--cached", "--quiet", "--ignore-submodules=none", `${oid}^2`],
+    { exitCodes: [0, 1] },
+  );
+  if (exitCode === 0) return snapshot.revision;
+  throw changesFailed(
+    "Stale",
+    "The staged files changed while stashing. They are still staged, and the stash holds a copy.",
+  );
+}
+
+function selectedParts(
+  snapshot: RepositoryChanges,
+  { section, paths }: SaveStash,
+): readonly StashPart[] {
+  const selected = new Set(paths);
+  const sections = section === "all" ? stashOrder : [section];
+  const chosen = sections.map((section) => ({
+    section,
+    files: snapshot[section].filter(({ path }) => selected.has(path)),
+  }));
+  const files = chosen.flatMap((part) => part.files);
+  if (new Set(files.map(({ path }) => path)).size < selected.size)
     throw changesFailed(
       "Stale",
-      "A selected file has changed. Refresh the changes and try again.",
+      "A selected file changed. Review the refreshed changes and try again.",
     );
-  const chosen = selected.filter((file) => file !== undefined);
-  if (chosen.some((file) => file.status === "U"))
+  if (files.some((file) => file.status === "U"))
     throw changesFailed(
       "Conflict",
       "Resolve this file's merge conflict before stashing it.",
     );
-  return chosen;
+  if (section !== "all") return chosen;
+  const parts = chosen.map((part) => ({
+    ...part,
+    files: part.files.filter(({ path }) => !path.endsWith("/")),
+  }));
+  const filled = parts.filter((part) => part.files.length > 0);
+  return filled.length > 0 ? filled : chosen;
+}
+
+const stashOrder: readonly ChangeSection[] = ["unstaged", "staged"];
+
+async function requireStashable(
+  git: GitCommandRunner,
+  directory: string,
+  { section, files }: StashPart,
+  parts: readonly StashPart[],
+) {
+  if (section === "staged") {
+    const created = new Set(
+      parts.flatMap((part) =>
+        part.files.flatMap(({ path, status }) => (status === "?" ? path : [])),
+      ),
+    );
+    await requireEditsSaved(
+      git,
+      directory,
+      files,
+      files.flatMap(({ path }) => (created.has(path) ? [] : path)),
+    );
+  } else if (files.every((file) => file.status !== "D"))
+    await requireDiscardable(
+      directory,
+      files.map(({ path }) => path),
+    );
 }
 
 async function readTarget(
@@ -182,15 +256,27 @@ async function readTarget(
   } satisfies StashSnapshot;
 }
 
-function buildTrees(
+async function buildTrees(
   git: GitCommandRunner,
-  command: SaveStash,
+  directory: string,
   head: string,
   target: StashSnapshot,
-  files: readonly ChangedFile[],
+  parts: readonly StashPart[],
 ) {
-  const directory = command.worktreePath;
-  const staged = command.section === "staged";
+  let trees: StashTrees = target;
+  for (const part of parts.toReversed())
+    trees = await addToTrees(git, directory, head, trees, part);
+  return trees;
+}
+
+function addToTrees(
+  git: GitCommandRunner,
+  directory: string,
+  head: string,
+  target: StashTrees,
+  { section, files }: StashPart,
+): Promise<StashTrees> {
+  const staged = section === "staged";
   const created = files.filter((file) => file.status === "?");
   const tracked = files.filter((file) => file.status !== "?");
   return withPatch(
@@ -313,11 +399,7 @@ async function commitStash(
   git: GitCommandRunner,
   directory: string,
   target: StashSnapshot,
-  trees: {
-    readonly index: string;
-    readonly worktree: string;
-    readonly untracked: string | null;
-  },
+  trees: StashTrees,
   { label, message }: { readonly label: string; readonly message: string },
 ) {
   const commit = async (

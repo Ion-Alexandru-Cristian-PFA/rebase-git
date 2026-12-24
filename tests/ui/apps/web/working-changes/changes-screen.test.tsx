@@ -255,7 +255,7 @@ describe("changes screen", () => {
     for (const name of [
       `Discard unstaged ${path}`,
       "Discard hunk 1",
-      "Stash unstaged files",
+      "Stash all",
     ])
       await expect.element(button(name)).toBeDisabled();
     for (const name of [`Stage ${path}`, "Stage hunk 1", "Stage all"])
@@ -276,7 +276,7 @@ describe("changes screen", () => {
     await fixture();
     const amend = page.getByRole("checkbox", { name: "Amend" });
     const name = page.getByRole("textbox", { name: "Stash name" });
-    await page.getByRole("button", { name: "Stash unstaged files" }).click();
+    await page.getByRole("button", { name: "Stash all" }).click();
     await expect.element(name).toBeVisible();
 
     await amend.click();
@@ -338,6 +338,20 @@ describe("changes screen", () => {
       .toHaveBeenCalledWith(expect.objectContaining({ paths: [path] }));
   });
 
+  it("stashes staged and unstaged files together from the header", async () => {
+    const f = await fixture({ stagedPaths: [path, "ready.ts"] });
+    await page.getByRole("button", { name: "Stash all" }).click();
+    await expect
+      .element(page.getByText("2 files", { exact: true }))
+      .toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .poll(() => f.stashed)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({ section: "all", paths: [path, "ready.ts"] }),
+      );
+  });
+
   it("keeps the whole file count readable beside the header buttons", async () => {
     await fixture({
       otherPaths: Array.from({ length: 900 }, (_, i) => `file-${i}.txt`),
@@ -357,9 +371,7 @@ describe("changes screen", () => {
       .element(page.getByRole("menuitem", { name: "Discard 1 file" }))
       .toBeVisible();
     expect(page.getByRole("menuitem", { name: "Stash" }).query()).toBeNull();
-    expect(
-      page.getByRole("button", { name: "Stash unstaged files" }).query(),
-    ).toBeNull();
+    expect(page.getByRole("button", { name: "Stash all" }).query()).toBeNull();
   });
 
   it("goes from the subject to the description, which closes when left empty or committed", async () => {
@@ -510,18 +522,6 @@ describe("changes screen", () => {
     await expect.element(failure).not.toBeInTheDocument();
   });
 
-  it("does not push when the commit fails", async () => {
-    const f = await fixture({
-      commitFailures: [changesFailed("Conflict", "The hook said no.")],
-    });
-
-    await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
-    await page.getByRole("button", { name: "Commit and push" }).click();
-
-    await expect.element(page.getByText("The hook said no.")).toBeVisible();
-    expect(f.pushed).not.toHaveBeenCalled();
-  });
-});
   it("keeps a hook's output until it is dismissed or the next commit starts", async () => {
     const output = "✖ lint-staged\n\n  src/a.ts:3  error  Unexpected any";
     await fixture({
@@ -660,6 +660,18 @@ describe("changes screen", () => {
       .toBeVisible();
   });
 
+  it("does not push when the commit fails", async () => {
+    const f = await fixture({
+      commitFailures: [changesFailed("Conflict", "The hook said no.")],
+    });
+
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
+    await page.getByRole("button", { name: "Commit and push" }).click();
+
+    await expect.element(page.getByText("The hook said no.")).toBeVisible();
+    expect(f.pushed).not.toHaveBeenCalled();
+  });
+});
 
 function StartRevert() {
   const { run } = useOperationStart("Reverting…");
@@ -688,6 +700,8 @@ async function fixture({
   remoteMoved = false,
   opened = true,
   otherPaths = [] as readonly string[],
+  stagedPaths = [] as readonly string[],
+  landsWhenCancelled = false,
   head = "a".repeat(40) as string | null,
   diff = {} as Partial<ChangeDiff>,
   height = 700,
@@ -700,10 +714,10 @@ async function fixture({
   const pushed = vi.fn<(command: PushBranch) => void>();
   const pulled = vi.fn<(command: PullBranch) => void>();
   const fetched =
-  stagedPaths = [] as readonly string[],
-  landsWhenCancelled = false,
     vi.fn<(command: RouteInput<typeof RepositoryPullApi.fetch>) => void>();
   const undone = vi.fn<() => void>();
+  const reset = vi.fn<(command: ResetToCommit) => void>();
+  const identitySaved = vi.fn<(identity: GitIdentity) => void>();
   const { queryClient, publish } = testChanges();
   let operation = repositoryOperation();
   let diffGate = Promise.resolve();
@@ -719,8 +733,6 @@ async function fixture({
   const requests = fakeRequests(
     respond(RepositoryOperationsApi.read, () => operation),
     respond(RepositoryRefsApi.read, async (query) =>
-  const reset = vi.fn<(command: ResetToCommit) => void>();
-  const identitySaved = vi.fn<(identity: GitIdentity) => void>();
       query.repositoryId === repositoryId ? refs : remoteSyncRefs("elsewhere"),
     ),
     respond(RepositoryPullApi.fetchStatus, async () => fetchStatus()),
@@ -869,11 +881,11 @@ async function fixture({
     read,
     stashed,
     committed,
+    reset,
+    identitySaved,
     pushed,
     pulled,
     fetched,
     openRepository: (selected: string) => view.rerender(screen(selected)),
   };
 }
-    reset,
-    identitySaved,

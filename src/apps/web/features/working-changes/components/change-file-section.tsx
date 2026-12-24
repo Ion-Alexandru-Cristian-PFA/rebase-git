@@ -194,6 +194,18 @@ export function ChangeFileSection({
     })
       ? undefined
       : { revision: changes.revision, section, paths };
+  const stashEverything = ({
+    revision,
+    unstaged,
+    staged,
+  }: RepositoryChanges) =>
+    disabled || stashBlocked !== undefined
+      ? undefined
+      : {
+          revision,
+          section: "all" as const,
+          paths: [...new Set([...unstaged, ...staged].map(({ path }) => path))],
+        };
   const committed = (paths: readonly string[]) =>
     paths.filter((path) => {
       const status = statusOf(path);
@@ -313,12 +325,30 @@ export function ChangeFileSection({
       (action === "unstage" || !largeFiles.blocked(shown)),
     run: () => void act(action, section, everything, [headerId(section)]),
   };
-  const stashAll = newStashAction(
-    stashable(shown),
-    stashCommands,
-    startStash,
-    stashBlocked,
-  );
+  const stashAction = (
+    label: string,
+    selection: StashSelection | undefined,
+  ) => ({
+    ...newStashAction(selection, stashCommands, startStash, stashBlocked),
+    id: label,
+    label,
+  });
+  const bothSides =
+    changes !== undefined &&
+    changes.unstaged.length > 0 &&
+    changes.staged.length > 0;
+  const stashActions =
+    changes?.head == null
+      ? []
+      : filter
+        ? [stashAction(`Stash ${shown.length} shown`, stashable(shown))]
+        : bothSides
+          ? [
+              stashAction("Stash all", stashEverything(changes)),
+              stashAction(`Stash ${section}`, stashable(shown)),
+            ]
+          : [stashAction("Stash all", stashable(shown))];
+  const [stashAll] = stashActions;
   return (
     <FileListSection
       name={`${label} files`}
@@ -335,19 +365,19 @@ export function ChangeFileSection({
       chosen={rowSelection.pressed}
       current={rowSelection.current}
       folder={rowSelection.folder}
-      headerMenu={[allAction, discardAll]}
+      headerMenu={[allAction, ...stashActions, discardAll]}
       headerActions={
         newUi && files.length > 0 ? (
           <div className="ml-auto flex shrink-0 gap-0.5">
-            {section === "unstaged" && changes?.head != null ? (
+            {stashAll !== undefined &&
+            (section === "unstaged" || !bothSides) ? (
               <Button
-                aria-label={filter ? undefined : "Stash unstaged files"}
                 size="xs"
                 variant="ghost"
                 disabled={!stashAll.enabled}
                 onClick={stashAll.run}
               >
-                {filter ? `Stash ${shown.length} shown` : "Stash"}
+                {stashAll.label}
               </Button>
             ) : null}
             <Button
