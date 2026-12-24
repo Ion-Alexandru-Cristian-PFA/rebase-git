@@ -31,7 +31,7 @@ export async function continueStagedSequence(
       "--no-commit",
       ...(mainline === null ? [] : ["-m", mainline]),
       "--end-of-options",
-      ...(kind === "revert" ? recordedReverts(remaining) : remaining),
+      ...recordedSequence(remaining),
     ],
   });
   if (exitCodeOf(exit) !== 0 && (await hasUnmergedPaths(git, directory)))
@@ -45,7 +45,7 @@ export async function continueStagedSequence(
   return true;
 }
 
-export function recordedReverts(commits: readonly string[]) {
+export function recordedSequence(commits: readonly string[]) {
   return commits.length === 1 ? [...commits, ...commits] : commits;
 }
 
@@ -75,10 +75,7 @@ async function readStagedSequencer(git: GitCommandRunner, directory: string) {
   };
 }
 
-export async function hasUnmergedPaths(
-  git: GitCommandRunner,
-  directory: string,
-) {
+async function hasUnmergedPaths(git: GitCommandRunner, directory: string) {
   const unmerged = await runRepositoryGit(git, directory, [
     "ls-files",
     "--unmerged",

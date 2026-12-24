@@ -43,7 +43,7 @@ const short = (index: number) => historyOid(index).slice(0, 7);
 
 async function fixture(
   commits: ReturnType<typeof history>,
-  { staged = false } = {},
+  { staged = false, head = commitId } = {},
 ) {
   const start = vi.fn<(input: Start) => OperationStarted>(() => ({
     outcome: "Committed",
@@ -52,7 +52,14 @@ async function fixture(
   const requests = fakeRequests(
     idleOperation,
     respond(RepositoryRefsApi.read, () =>
-      repositoryRefs({ worktrees: [worktree(mainPath, "release")] }),
+      repositoryRefs({
+        worktrees: [
+          {
+            ...worktree(mainPath, "release"),
+            head: { branch: "release", commit: head },
+          },
+        ],
+      }),
     ),
     respond(RepositoryChangesApi.read, () =>
       repositoryChanges({
@@ -177,6 +184,55 @@ describe("cherry-pick from the graph menu", () => {
     await expect
       .element(second)
       .toMatchTextContent("Only the merge has parent 2");
+  });
+
+  it("says when the branch already has every selected commit", async () => {
+    const { screen, row } = await fixture(mergeHistory(), {
+      head: historyOid(1),
+    });
+
+    await row(5).click({ button: "right" });
+    const cherryPick = screen.getByRole("menuitem", { name: /^Cherry-pick/ });
+    await expect
+      .element(cherryPick)
+      .toMatchTextContent("Already on this branch");
+    await expect.element(cherryPick).toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.keyboard("{Control>}");
+    await row(0).click();
+    await userEvent.keyboard("{/Control}");
+    await row(0).click({ button: "right" });
+    await expect
+      .element(cherryPick)
+      .not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("asks which parent a reverted merge goes back to", async () => {
+    const { screen, start, row } = await fixture(mergeHistory(), {
+      staged: true,
+    });
+
+    await row(0).click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Revert", exact: true }).click();
+    const stage = screen.getByRole("menuitem", {
+      name: "Stage without committing",
+    });
+    await expect.element(stage).toHaveAttribute("aria-disabled", "true");
+    await expect.element(stage).toMatchTextContent("Staged changes");
+    await screen.getByRole("menuitem", { name: "Commit", exact: true }).click();
+    await screen.getByRole("menuitem", { name: /Commit 1.*retry.ts/ }).click();
+
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: {
+          _tag: "Revert",
+          commits: [historyOid(0)],
+          mainline: 1,
+          commit: true,
+        },
+      }),
+    );
   });
 
   it("asks for the merge parent and keeps staging off while changes are staged", async () => {

@@ -1571,6 +1571,7 @@ describe("taking changes out of the last commit through Git", () => {
     startOperation(f, {
       _tag: "Revert",
       commits: [await f.commit()],
+      mainline: null,
       commit: false,
     });
   it.each<{

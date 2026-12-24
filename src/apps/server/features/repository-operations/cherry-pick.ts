@@ -17,7 +17,7 @@ import {
   runChange,
   started,
 } from "#server/features/repository-operations/operation-outcome.ts";
-import { hasUnmergedPaths } from "#server/features/repository-operations/staged-sequence.ts";
+import { recordedSequence } from "#server/features/repository-operations/staged-sequence.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
 
 export async function startCherryPick(
@@ -65,15 +65,11 @@ export async function startCherryPick(
       ...(result === "stage" ? ["--no-commit"] : []),
       ...(mainline === null ? [] : ["-m", String(mainline)]),
       "--end-of-options",
-      ...commits,
+      ...(result === "stage" ? recordedSequence(commits) : commits),
     ],
   });
   const state = await coordination.operation(directory);
-  if (
-    exitCodeOf(exit) !== 0 &&
-    (state.kind === "cherry-pick" ||
-      (result === "stage" && (await hasUnmergedPaths(git, directory))))
-  )
+  if (exitCodeOf(exit) !== 0 && state.kind === "cherry-pick")
     return started("Stopped", state);
   await requireLanded(
     exit,
@@ -84,7 +80,7 @@ export async function startCherryPick(
   return started(result === "stage" ? "Staged" : "Committed", state);
 }
 
-async function readParentCounts(
+export async function readParentCounts(
   git: GitCommandRunner,
   directory: string,
   commits: readonly string[],

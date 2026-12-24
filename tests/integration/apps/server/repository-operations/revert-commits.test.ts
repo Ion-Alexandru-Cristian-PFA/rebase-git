@@ -23,11 +23,15 @@ async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
     oid: (revision: string) => output("rev-parse", revision),
     file: (path: string) =>
       readFile(join(directory, path), "utf8").catch(() => null),
-    revert: async (commits: readonly string[], commit = true) =>
+    revert: async (
+      commits: readonly string[],
+      commit = true,
+      mainline: number | null = null,
+    ) =>
       service.start({
         ...scope,
         expectedHead: await output("rev-parse", "HEAD"),
-        operation: { _tag: "Revert", commits, commit },
+        operation: { _tag: "Revert", commits, mainline, commit },
       }),
     recover: async (action: OperationAction) =>
       service.execute({
@@ -56,16 +60,22 @@ describe("revert commits", () => {
     expect(await f.file("b.txt")).toBeNull();
   });
 
-  it("reverts a merge against its first parent", async () => {
+  it("reverts a merge against the chosen parent and refuses to choose one itself", async () => {
     const f = await fixture();
+    const merge = await f.oid("HEAD~2");
 
-    await f.revert([await f.oid("HEAD~2")]);
-
-    expect(await f.output("log", "--format=%s", "-1")).toBe(
-      'Revert "Merge side"',
-    );
+    await expect(f.revert([merge])).rejects.toMatchObject({
+      reason: "Incompatible",
+      detail: "Choose a parent for the merge commit.",
+    });
+    await f.revert([merge], true, 1);
     expect(await f.file("c.txt")).toBeNull();
     expect(await f.file("a.txt")).toBe("a2\n");
+
+    await f.output("reset", "--hard", "HEAD~1");
+    await f.revert([merge], true, 2);
+    expect(await f.file("c.txt")).toBe("c\n");
+    expect(await f.file("a.txt")).toBe("a\n");
   });
 
   it("stages the undo as ordinary changes without leaving a revert open", async () => {
@@ -87,22 +97,18 @@ describe("revert commits", () => {
     );
   });
 
-  it("tells a stage-only revert that changes nothing apart from what was already staged", async () => {
+  it("refuses to stage a revert on top of staged changes that aborting it would reset", async () => {
     const f = await fixture();
-    const addB = await f.oid("HEAD~4");
-    await f.revert([addB]);
     await writeFile(join(f.directory, "staged.txt"), "staged\n");
     await f.output("add", "staged.txt");
 
-    await expect(f.revert([addB], false)).rejects.toMatchObject({
-      reason: "Empty",
-    });
     await expect(
-      f.revert([await f.oid("HEAD~4")], false),
-    ).resolves.toMatchObject({ outcome: "Staged" });
-    expect(await f.output("diff", "--cached", "--name-only")).toBe(
-      "a.txt\nstaged.txt",
-    );
+      f.revert([await f.oid("HEAD~1")], false),
+    ).rejects.toMatchObject({
+      reason: "Incompatible",
+      detail: "Commit or unstage the staged changes first.",
+    });
+    expect(await f.output("status", "--porcelain")).toBe("A  staged.txt");
   });
 
   it.each([

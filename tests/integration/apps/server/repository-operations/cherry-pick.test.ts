@@ -163,22 +163,27 @@ describe("Starting a cherry-pick", () => {
     );
   });
 
-  it("stops a single staged commit on a conflict that staging the resolution finishes", async () => {
+  it("pauses a single staged commit on a conflict until it is continued or aborted", async () => {
     const { client, oids, directory } = await fixture();
     const head = await git(directory, "rev-parse", "HEAD");
 
-    const conflict = await client.started({
+    const pick = {
       commits: [oids.changeA],
       mainline: null,
       result: "stage",
-    });
-    expect(conflict).toMatchObject({
+    } as const;
+    expect(await client.started(pick)).toMatchObject({
       outcome: "Stopped",
-      operation: { kind: "idle" },
+      operation: { kind: "cherry-pick", phase: "conflicts", stagesOnly: true },
     });
+    expect((await client.execute("abort")).kind).toBe("idle");
+    expect(await git(directory, "status", "--porcelain")).toBe("");
+
+    await client.started(pick);
     await writeFile(join(directory, "a.txt"), "a resolved\n");
     await git(directory, "add", "a.txt");
 
+    expect((await client.execute("continue")).kind).toBe("idle");
     expect(await git(directory, "rev-parse", "HEAD")).toBe(head);
     expect(await git(directory, "diff", "--cached", "--name-only")).toBe(
       "a.txt",

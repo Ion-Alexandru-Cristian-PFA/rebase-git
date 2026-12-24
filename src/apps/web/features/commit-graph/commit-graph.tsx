@@ -138,7 +138,7 @@ export function CommitGraph({
   readonly rebase: RebaseActions;
   readonly reset: Pick<ResetActions, "actionFor">;
   readonly compare: CompareActions;
-  readonly cherryPick: Pick<CherryPick, "action" | "open">;
+  readonly cherryPick: CherryPick;
   readonly rewrite: Pick<RewriteCommits, "actions" | "open">;
   readonly onOpenDetails: (oid: string) => void;
   readonly onOpenCodeMatch: (oid: string, match: CodeMatchTarget) => void;

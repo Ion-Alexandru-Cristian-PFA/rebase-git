@@ -30,9 +30,11 @@ export const noCompareActions: CompareActions = {
   pairFor: ignored,
 };
 
-export const noCherryPick: Pick<CherryPick, "action" | "open"> = {
+export const noCherryPick: CherryPick = {
   action: ignored,
   open: ignored,
+  plan: undefined,
+  staged: false,
 };
 
 export const noRewriteCommits: Pick<RewriteCommits, "actions" | "open"> = {

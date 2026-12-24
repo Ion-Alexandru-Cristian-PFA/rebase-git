@@ -696,7 +696,12 @@ function StartRevert() {
       onClick={() =>
         run({
           expectedHead: committedOid,
-          operation: { _tag: "Revert", commits: [committedOid], commit: false },
+          operation: {
+            _tag: "Revert",
+            commits: [committedOid],
+            mainline: null,
+            commit: false,
+          },
         })
       }
     >

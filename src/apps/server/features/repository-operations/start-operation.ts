@@ -13,7 +13,10 @@ import {
   runRepositoryGit,
   runRepositoryGitOutput,
 } from "#server/adapters/local-git/git-commands.ts";
-import { startCherryPick } from "#server/features/repository-operations/cherry-pick.ts";
+import {
+  readParentCounts,
+  startCherryPick,
+} from "#server/features/repository-operations/cherry-pick.ts";
 import { movedFrom } from "#server/features/repository-operations/moved-head.ts";
 import {
   autostashConflict,
@@ -23,7 +26,6 @@ import {
   headMoved,
   operationError,
   readCommit,
-  readIndexTree,
   requireGitSuccess,
   requireLanded,
   runChange,
@@ -31,7 +33,7 @@ import {
   started,
 } from "#server/features/repository-operations/operation-outcome.ts";
 import { rebasePlanTodo } from "#server/features/repository-operations/rebase-plan.ts";
-import { recordedReverts } from "#server/features/repository-operations/staged-sequence.ts";
+import { recordedSequence } from "#server/features/repository-operations/staged-sequence.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
 
 export async function startOperation(
@@ -255,7 +257,7 @@ async function revertCommits(
   git: GitCommandRunner,
   coordination: RepositoryCoordination,
   { worktreePath: directory, expectedHead }: StartOperation,
-  { commits, commit }: StartRevert,
+  { commits, mainline, commit }: StartRevert,
 ) {
   if ((await readCommit(git, directory, "HEAD")) !== expectedHead)
     throw operationError("Stale", "HEAD moved. Try again.");
@@ -271,16 +273,34 @@ async function revertCommits(
       "Incompatible",
       `${foreign.slice(0, 8)} is not in the checked-out branch.`,
     );
-  const index = commit ? "" : await readIndexTree(git, directory);
+  const parentCounts = await readParentCounts(git, directory, commits);
+  if (mainline === null && parentCounts.some((count) => count > 1))
+    throw operationError(
+      "Incompatible",
+      "Choose a parent for the merge commit.",
+    );
+  if (
+    mainline !== null &&
+    mainline > 1 &&
+    parentCounts.some((count) => mainline > count)
+  )
+    throw operationError(
+      "Incompatible",
+      `A selected commit has no parent ${mainline}.`,
+    );
+  if (!commit && (await hasStagedChanges(git, directory)))
+    throw operationError(
+      "Incompatible",
+      "Commit or unstage the staged changes first.",
+    );
   const exit = await uninterruptible(async () => {
     const reverted = await runChange(git, {
       directory,
       arguments: [
         "revert",
         "--no-edit",
-        "--mainline",
-        "1",
-        ...(commit ? commits : ["--no-commit", ...recordedReverts(commits)]),
+        ...(mainline === null ? [] : ["--mainline", String(mainline)]),
+        ...(commit ? commits : ["--no-commit", ...recordedSequence(commits)]),
       ],
     });
     if (!commit && exitCodeOf(reverted) === 0)
@@ -297,7 +317,7 @@ async function revertCommits(
   const output = exit.output;
   const empty =
     output.exitCode === 0
-      ? !commit && (await readIndexTree(git, directory)) === index
+      ? !commit && !(await hasStagedChanges(git, directory))
       : /nothing to commit/i.test(`${output.stdout}\n${output.stderr}`);
   if (output.exitCode === 0 && !empty) return started(outcome, state);
   if (state.kind === "revert" && (state.phase === "conflicts" || empty))

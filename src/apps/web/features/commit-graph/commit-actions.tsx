@@ -1,4 +1,4 @@
-import { type ReactElement, useRef, useState } from "react";
+import type { ReactElement } from "react";
 import type { RepositoryCommit } from "#contracts/repository-history/repository-history.contract.ts";
 import {
   type Action,
@@ -14,16 +14,17 @@ import type { CherryPick } from "#web/features/cherry-pick/cherry-pick-menu.tsx"
 import { useBriefFeedback } from "#web/features/clipboard/copy-pill.tsx";
 import { writeClipboardText } from "#web/features/clipboard/write-clipboard-text.ts";
 import type { SelectedCommits } from "#web/features/commit-graph/commit-graph-selection.ts";
+import {
+  newestFirst,
+  useRevertActions,
+} from "#web/features/commit-graph/revert-actions.tsx";
 import type { CompareActions } from "#web/features/comparison/comparison.ts";
 import type { MergeActions } from "#web/features/merge/merge-actions.ts";
 import {
   type ErrorToast,
   useErrorToast,
 } from "#web/features/notifications/notifications.tsx";
-import {
-  useOperationInProgress,
-  useOperationStart,
-} from "#web/features/operation-recovery/use-operation.ts";
+import { useOperationInProgress } from "#web/features/operation-recovery/use-operation.ts";
 import type { RebaseActions } from "#web/features/rebase/rebase-actions.ts";
 import type { RewriteCommits } from "#web/features/rebase/rewrite-commits.tsx";
 import {
@@ -35,8 +36,6 @@ import type { HistoryScopeQuery } from "#web/features/repository-history/history
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import type { ResetActions } from "#web/features/reset/reset-actions.tsx";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
-
-const maximumReverted = 256;
 
 interface CommitAccess {
   readonly connected: boolean;
@@ -77,7 +76,7 @@ export function useCommitActions({
 }: {
   readonly history: Pick<RepositoryHistory, "ask"> | undefined;
   readonly scope: HistoryScopeQuery | undefined;
-  readonly cherryPick: Pick<CherryPick, "action">;
+  readonly cherryPick: Pick<CherryPick, "action" | "plan" | "staged">;
   readonly merge: Pick<MergeActions, "actionFor">;
   readonly rebase: Pick<RebaseActions, "actionFor">;
   readonly rewrite: Pick<RewriteCommits, "actions">;
@@ -100,6 +99,7 @@ export function useCommitActions({
   const revert = useRevertActions(
     history,
     historyScope,
+    cherryPick,
     errorToast,
     onOpenChanges,
   );
@@ -159,104 +159,6 @@ export function useCommitActions({
 
 export function onlyCommit(oid: string): SelectedCommits {
   return { count: 1, oids: [oid], has: (candidate) => candidate === oid };
-}
-
-async function newestFirst(
-  history: Pick<RepositoryHistory, "ask"> | undefined,
-  scope: HistoryScopeQuery | undefined,
-  commits: readonly string[],
-) {
-  if (commits.length < 2 || history === undefined || scope === undefined)
-    return commits;
-  const rows = await history.ask({ _tag: "Locate", scope, oids: commits });
-  return commits
-    .map((oid, index) => ({ oid, row: rows[index] ?? Infinity }))
-    .sort((left, right) => left.row - right.row)
-    .map(({ oid }) => oid);
-}
-
-function useRevertActions(
-  history: Pick<RepositoryHistory, "ask"> | undefined,
-  scope: HistoryScopeQuery | undefined,
-  errorToast: ErrorToast,
-  onOpenChanges: () => void,
-) {
-  const repository = useRepositoryScope();
-  const start = useOperationStart("Reverting…");
-  const { head } = start;
-  const [preview, setPreview] = useState<readonly string[]>([]);
-  const highlight = useRef(0);
-  const show = (commits: readonly string[]) => {
-    const current = ++highlight.current;
-    if (commits.length < 2) {
-      setPreview([]);
-      return;
-    }
-    void newestFirst(history, scope, commits).then(
-      (ordered) => {
-        if (current === highlight.current) setPreview(ordered);
-      },
-      () => undefined,
-    );
-  };
-  const actionFor = ({
-    count,
-    oids: listed,
-  }: Pick<SelectedCommits, "count" | "oids">): Action | undefined => {
-    if (head === undefined || repository?.writable !== true) return undefined;
-    const commits = listed ?? [];
-    const run = (commit: boolean) =>
-      void newestFirst(history, scope, commits)
-        .then((ordered) =>
-          start.run({
-            expectedHead: head.commit,
-            operation: { _tag: "Revert", commits: ordered, commit },
-          }),
-        )
-        .then(
-          (result) => {
-            if (result._tag === "Ok" && result.value.outcome === "Staged")
-              onOpenChanges();
-            errorToast.failure("revert", result);
-          },
-          () => errorToast.show("revert"),
-        );
-    const reason =
-      start.blocked ??
-      (count > maximumReverted
-        ? `${maximumReverted} commits at most`
-        : undefined);
-    const shared = {
-      enabled: reason === undefined && start.canRun,
-      ...(reason === undefined ? {} : { reason }),
-      onHighlight: (on: boolean) => show(on ? commits : []),
-    };
-    return {
-      ...submenu(
-        {
-          id: "revert",
-          label: count === 1 ? "Revert" : `Revert ${count} commits`,
-          group: "operation",
-        },
-        [
-          {
-            ...shared,
-            id: "revert.commit",
-            label: "Commit",
-            run: () => run(true),
-          },
-          {
-            ...shared,
-            id: "revert.stage",
-            label: "Stage without committing",
-            run: () => run(false),
-          },
-        ],
-      ),
-      onHighlight: shared.onHighlight,
-    };
-  };
-  return { actionFor, preview };
 }
 
 function commitActions(

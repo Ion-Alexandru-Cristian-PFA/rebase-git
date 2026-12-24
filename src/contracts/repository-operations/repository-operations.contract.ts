@@ -117,6 +117,7 @@ export type StartRebase = z.infer<typeof StartRebase>;
 export const StartRevert = z.object({
   _tag: z.literal("Revert"),
   commits: z.array(ObjectId).min(1).max(256).readonly(),
+  mainline: z.int().min(1).max(64).nullable(),
   commit: z.boolean(),
 });
 export type StartRevert = z.infer<typeof StartRevert>;
