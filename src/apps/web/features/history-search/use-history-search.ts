@@ -252,15 +252,22 @@ export function useHistorySearch(
     const switched = previous.history !== history;
     const outdated =
       previous.revision !== revision ||
-      (synchronization === "complete" &&
-        !latest.current.loading &&
-        !latest.current.complete);
+      (synchronization === "complete" && !state.loading && !state.complete);
     if (!switched && (!opened || navigating || !outdated)) return;
     searched.current = { history, revision };
     if (switched) search();
     else if (latest.current.mode === "Commits" && latest.current.text !== "")
       search(true);
-  }, [history, revision, synchronization, opened, navigating, search]);
+  }, [
+    history,
+    revision,
+    synchronization,
+    state.loading,
+    state.complete,
+    opened,
+    navigating,
+    search,
+  ]);
   useEffect(() => () => running.current?.abort(), []);
 
   const loadPage = async (signal: AbortSignal) => {
