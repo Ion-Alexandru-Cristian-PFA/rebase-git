@@ -95,8 +95,8 @@ export async function planChanges(
     unstagedDiscard && selection._tag !== "Lines"
       ? paths.filter((path) => byPath.get(path)?.status === "A")
       : [];
+  if (command.section === "staged") requireWholeReplacements(files, touched);
   if (command.action === "discard") {
-    if (!unstagedDiscard) requireWholeReplacements(files, touched);
     await requireNothingInTheWay(git, command.worktreePath, index, {
       source: unstagedDiscard ? null : base,
       restored: touched.filter(

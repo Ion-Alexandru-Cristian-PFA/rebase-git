@@ -1395,6 +1395,23 @@ describe("taking changes out of the last commit through Git", () => {
 
     expect(await f.index()).toBe(numbered({ 9: "NEWER" }));
   });
+  it("refuses to unstage a file whose place newer staged files took", async () => {
+    const f = await amendFixture();
+    await rm(f.file);
+    await mkdir(f.file);
+    await writeFile(join(f.file, "a.txt"), "a\n");
+    await writeFile(join(f.file, "b.txt"), "only staged\n");
+    await f.git("add", ".");
+    await writeFile(join(f.file, "b.txt"), "edited again\n");
+
+    await expect(f.whole("unstage")).rejects.toMatchObject({
+      reason: "Conflict",
+    });
+
+    expect((await f.git("show", ":file.txt/b.txt")).stdout).toBe(
+      "only staged\n",
+    );
+  });
   it("notices another branch at the same commit", async () => {
     const f = await fixture();
     const { revision } = await f.read();

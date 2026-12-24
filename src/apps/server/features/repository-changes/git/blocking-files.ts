@@ -146,7 +146,7 @@ export function requireWholeReplacements(
     if (parent !== undefined)
       throw changesFailed(
         "Conflict",
-        `${parent} and ${path} replace each other. Select both to discard them.`,
+        `${parent} and ${path} replace each other. Select both.`,
       );
   }
 }
