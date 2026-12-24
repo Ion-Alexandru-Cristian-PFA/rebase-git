@@ -20,7 +20,10 @@ import type {
 import { AddressBar } from "#web/app/shell/address.tsx";
 import { ApplicationLayout } from "#web/app/shell/application-layout.tsx";
 import { ClosableScreen } from "#web/app/shell/closable-screen.tsx";
-import { environmentSessionPresentation } from "#web/app/shell/environment-session-presentation.ts";
+import {
+  ConnectionRefused,
+  environmentSessionStatus,
+} from "#web/app/shell/environment-session-status.tsx";
 import { RepositorySelectionProvider } from "#web/app/shell/repository-selection-provider.tsx";
 import {
   RepositorySettingsView,
@@ -43,6 +46,7 @@ import {
   useCatalogRepository,
 } from "#web/features/repository-catalog/use-repository-catalog.ts";
 import { repositorySelectionError } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
+import { settingsParents } from "#web/features/settings/settings-section-id.ts";
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import {
   unavailableRequests,
@@ -72,6 +76,12 @@ interface ApplicationShellProps {
   readonly repositoryFilesystem: RepositoryFilesystemHost | undefined;
 }
 
+const refusals: ReadonlySet<LocalEnvironmentSessionState["_tag"]> = new Set([
+  "PairingRequired",
+  "AuthorizationFailed",
+  "ProtocolMismatch",
+]);
+
 export function ApplicationShell({
   session,
   ...props
@@ -85,7 +95,9 @@ export function ApplicationShell({
   const subscribe = connected ? state.subscribe : unavailableSubscriptions;
   const readable = connected;
   const writable = connected;
-  const status = environmentSessionPresentation(state);
+  const status = environmentSessionStatus(state);
+  if (environmentId === undefined && refusals.has(state._tag))
+    return <ConnectionRefused status={status} />;
   const environment = {
     environmentId,
     requests,
@@ -204,7 +216,12 @@ function Shell({
               navigation.settingsSection === undefined ? undefined : (
                 <SettingsScreen
                   close={() =>
-                    navigate({ type: "show-settings", section: undefined })
+                    navigate({
+                      type: "show-settings",
+                      section:
+                        navigation.settingsSection &&
+                        settingsParents[navigation.settingsSection],
+                    })
                   }
                 >
                   {(close) => (
@@ -245,7 +262,7 @@ function Shell({
                 repositoryName={
                   navigation.openRepositories.find(
                     ({ id }) => id === navigation.selectedRepositoryId,
-                  )?.label ?? "Repository"
+                  )?.label ?? "Project"
                 }
               />
             )}

@@ -54,15 +54,15 @@ describe("application shell", () => {
       />,
     );
     await page
-      .getByRole("button", { name: "Repository settings for rebase-test" })
+      .getByRole("button", { name: "Project settings for rebase-test" })
       .first()
       .click();
     await expect
-      .element(page.getByRole("main", { name: "Repository settings" }))
+      .element(page.getByRole("main", { name: "Project settings" }))
       .toBeVisible();
     expect(connected.recordOpened).not.toHaveBeenCalled();
     await expect
-      .element(page.getByRole("combobox", { name: "History ordering" }))
+      .element(page.getByRole("combobox", { name: "Order commits by" }))
       .toBeVisible();
     await page
       .getByRole("button", { name: "Open project", exact: true })
@@ -94,16 +94,16 @@ describe("application shell", () => {
     const graphElement = graph.element();
     await page
       .getByRole("navigation", { name: "Projects" })
-      .getByRole("button", { name: "Repository settings for rebase-test" })
+      .getByRole("button", { name: "Project settings for rebase-test" })
       .click();
     await expect
-      .element(page.getByRole("main", { name: "Repository settings" }))
+      .element(page.getByRole("main", { name: "Project settings" }))
       .toBeVisible();
     await expect
       .element(page.getByRole("navigation", { name: "Branches" }))
       .not.toBeInTheDocument();
-    await page.getByRole("combobox", { name: "History ordering" }).click();
-    await page.getByRole("option", { name: "Chronological" }).click();
+    await page.getByRole("combobox", { name: "Order commits by" }).click();
+    await page.getByRole("option", { name: "Date" }).click();
     await page
       .getByRole("button", { name: "Open rebase-test", exact: true })
       .click();
@@ -114,11 +114,11 @@ describe("application shell", () => {
       .element(page.getByRole("navigation", { name: "Branches" }))
       .toBeVisible();
     await page
-      .getByRole("button", { name: "Repository settings for rebase-test" })
+      .getByRole("button", { name: "Project settings for rebase-test" })
       .click();
     await expect
-      .element(page.getByRole("combobox", { name: "History ordering" }))
-      .toHaveTextContent("Chronological");
+      .element(page.getByRole("combobox", { name: "Order commits by" }))
+      .toHaveTextContent("Date");
   });
 
   it("closes each screen to the button that opened it", async () => {
@@ -155,7 +155,7 @@ describe("application shell", () => {
     await expect.element(settings).toHaveFocus();
 
     const projectSettings = page.getByRole("button", {
-      name: "Repository settings for rebase-test",
+      name: "Project settings for rebase-test",
     });
     await projectSettings.click();
     await expect
@@ -241,7 +241,7 @@ describe("application shell", () => {
       .element(
         page
           .getByRole("navigation", { name: "Projects" })
-          .getByRole("button", { name: "Repository settings for rebase-test" }),
+          .getByRole("button", { name: "Project settings for rebase-test" }),
       )
       .toBeVisible();
   });
@@ -279,14 +279,6 @@ describe("application shell", () => {
     await expect
       .element(page.getByRole("heading", { level: 1, name: "Projects" }))
       .toBeInTheDocument();
-    await expect.element(page.getByText("Pairing required")).toBeVisible();
-    await expect
-      .element(
-        page.getByText(
-          "Open the pairing URL printed by the local Rebase process.",
-        ),
-      )
-      .toBeVisible();
     await expect
       .element(page.getByRole("main", { name: "Open project" }))
       .toBeVisible();
@@ -298,18 +290,21 @@ describe("application shell", () => {
       .toBeDisabled();
   });
 
-  it.each(["ExpiredPairing", "PairingAlreadyUsed", "InvalidPairing"] as const)(
-    "offers a fresh link for %s",
-    async (failure) => {
-      await renderShell(pairingSession(failure));
+  it.each([
+    ["ExpiredPairing", "This link has expired"],
+    ["PairingAlreadyUsed", "This link was already used"],
+    ["InvalidPairing", "This link is no longer valid"],
+  ] as const)("shows only what went wrong for %s", async (failure, reason) => {
+    await renderShell(pairingSession(failure));
 
-      await expect
-        .element(page.getByRole("main").getByRole("status"))
-        .toHaveTextContent(
-          "Run “rebase open” for a new pairing link. It reuses the local server or starts one if needed.",
-        );
-    },
-  );
+    await expect
+      .element(page.getByRole("heading", { name: reason }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("alert"))
+      .toMatchTextContent("Run “rebase open” to get a new link.");
+    await expect.element(page.getByRole("button")).not.toBeInTheDocument();
+  });
 
   it("hides remembered repositories when the device must pair again", async () => {
     const connected = await connectedSession();
@@ -329,7 +324,7 @@ describe("application shell", () => {
     connected.requirePairing();
 
     await expect
-      .element(page.getByText("Pairing required"))
+      .element(page.getByText("This browser isn't connected to Rebase"))
       .toBeInTheDocument();
     expect(repositories.elements()).toHaveLength(0);
   });
@@ -413,7 +408,7 @@ describe("application shell", () => {
     await commit.click();
     await expect.element(commit).toHaveAttribute("aria-selected", "true");
     const settings = page.getByRole("button", {
-      name: "Repository settings for rebase-test",
+      name: "Project settings for rebase-test",
     });
     await settings.click();
     await expect
@@ -444,7 +439,7 @@ describe("application shell", () => {
     await settings.click();
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("Settings can't load while the server is offline.");
+      .toHaveTextContent("Settings can't load while Rebase is offline.");
     await userEvent.keyboard("{Enter}");
     await expect
       .element(page.getByRole("main", { name: "Open project" }))
@@ -480,9 +475,9 @@ describe("application shell", () => {
     await expect.element(graph).toBeVisible();
 
     await projects
-      .getByRole("button", { name: "Repository settings for rebase-test" })
+      .getByRole("button", { name: "Project settings for rebase-test" })
       .click();
-    const settings = page.getByRole("main", { name: "Repository settings" });
+    const settings = page.getByRole("main", { name: "Project settings" });
     await expect.element(settings).toBeVisible();
     window.history.back();
     await expect.element(settings).not.toBeInTheDocument();
@@ -548,9 +543,17 @@ describe("application shell", () => {
   });
 });
 
+const connectingSession: LocalEnvironmentSession = {
+  getSnapshot: () => connecting,
+  start: () => undefined,
+  stop: () => undefined,
+  subscribe: () => () => undefined,
+};
+const connecting = { _tag: "Connecting" } as const;
+
 async function chooseFolder(name: string) {
   await page.getByRole("button", { name: "Browse files" }).click();
-  const picker = page.getByRole("dialog", { name: "Choose repository" });
+  const picker = page.getByRole("dialog", { name: "Choose project" });
   await picker
     .getByRole("button", { name: new RegExp(`^${name} Repository`) })
     .click();
@@ -560,7 +563,7 @@ async function chooseFolder(name: string) {
   return picker;
 }
 
-async function renderShell(session = pairingSession()) {
+async function renderShell(session = connectingSession) {
   return render(
     <ApplicationShell
       desktopUpdates={undefined}
