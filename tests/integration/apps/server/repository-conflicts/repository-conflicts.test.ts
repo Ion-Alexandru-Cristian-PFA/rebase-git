@@ -231,6 +231,16 @@ describe("repository conflicts", () => {
     });
   });
 
+  it("shows the whole text of a file whose conflicts were resolved outside the app", async () => {
+    const f = await fixture();
+    await writeFile(join(f.directory, "two.txt"), "my own text\n");
+
+    await expect(f.document("two.txt")).resolves.toMatchObject({
+      file: { openRegions: 0 },
+      excerpts: [{ line: 1, text: "my own text\n" }],
+    });
+  });
+
   it("takes one side of a file", async () => {
     const f = await fixture();
 

@@ -13,6 +13,7 @@ import {
 import { conflictDocument, repositoryId } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import { ConflictMerge } from "#web/features/working-changes/conflicts/conflict-merge.tsx";
+import { useMergeProgress } from "#web/features/working-changes/conflicts/use-conflicts.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 
 const path = "src/steps.ts";
@@ -47,10 +48,11 @@ function QueriedMerge({ input }: { readonly input: ConflictPath }) {
   const query = useEnvironmentQuery(RepositoryConflictsApi.document, input, {
     changes: "index",
   });
+  const progress = useMergeProgress([path], query.data);
   if (query.data === undefined) return null;
   return (
     <ConflictMerge
-      view={{ select: () => {} }}
+      conflicts={{ progress, showNext: () => {} }}
       input={input}
       document={query.data}
       writable
@@ -219,6 +221,32 @@ it("reads the document again when an edit finds the file changed on disk", async
 
   await expect.poll(() => edits.length).toBe(1);
   await expect.poll(documentReads).toBe(2);
+  await expect
+    .element(page.getByText("The file changed on disk. That version was kept."))
+    .toBeVisible();
+});
+
+it("shows the text saved outside the app once no conflict block is left", async () => {
+  const { file, editOutside } = await fixture();
+
+  editOutside("export const steps = [];\n");
+
+  await expect.element(page.getByText("0/12 open")).toBeVisible();
+  await expect.element(file.getByText("export const steps")).toBeVisible();
+});
+
+it("undoes with the keyboard right after a choice", async () => {
+  const { file, saved } = await fixture();
+  await file
+    .getByRole("button", { name: "Accept incoming change" })
+    .first()
+    .click();
+  await expect.element(page.getByText("11/12 open")).toBeVisible();
+
+  await userEvent.keyboard("{Control>}z{/Control}");
+
+  await expect.element(page.getByText("12/12 open")).toBeVisible();
+  expect(saved()).toBe(content);
 });
 
 it("mounts only the excerpts near the viewport while scrolling", async () => {
@@ -250,7 +278,10 @@ it("mounts only the excerpts near the viewport while scrolling", async () => {
   await render(
     <div className="dark text-foreground" style={{ width: 700, height: 420 }}>
       <ConflictMerge
-        view={{ select: () => {} }}
+        conflicts={{
+          progress: { of: () => undefined, record: () => {} },
+          showNext: () => {},
+        }}
         input={input}
         document={document}
         writable

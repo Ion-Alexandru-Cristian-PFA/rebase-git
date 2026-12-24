@@ -61,6 +61,7 @@ export function useCommitActions({
   reset,
   compare,
   onOpenDetails,
+  onOpenChanges,
   refNames,
 }: {
   readonly history: Pick<RepositoryHistory, "ask"> | undefined;
@@ -72,6 +73,7 @@ export function useCommitActions({
   readonly reset: Pick<ResetActions, "actionFor">;
   readonly compare: CompareActions;
   readonly onOpenDetails: (oid: string) => void;
+  readonly onOpenChanges: () => void;
   readonly refNames: (oid: string) => readonly string[];
 }) {
   const scope = useRepositoryScope();
@@ -81,7 +83,12 @@ export function useCommitActions({
     readable: scope?.readable ?? false,
     writable: scope?.writable ?? false,
   };
-  const revert = useRevertActions(history, historyScope, errorToast);
+  const revert = useRevertActions(
+    history,
+    historyScope,
+    errorToast,
+    onOpenChanges,
+  );
   const actionsFor = (
     oid: string,
     selected: Pick<SelectedCommits, "count" | "oids"> = {
@@ -116,6 +123,7 @@ function useRevertActions(
   history: Pick<RepositoryHistory, "ask"> | undefined,
   scope: HistoryScopeQuery | undefined,
   errorToast: ErrorToast,
+  onOpenChanges: () => void,
 ) {
   const repository = useRepositoryScope();
   const start = useOperationStart("Reverting…");
@@ -159,7 +167,11 @@ function useRevertActions(
           }),
         )
         .then(
-          (result) => errorToast.failure("revert", result),
+          (result) => {
+            if (result._tag === "Ok" && result.value.outcome === "Staged")
+              onOpenChanges();
+            errorToast.failure("revert", result);
+          },
           () => errorToast.show("revert"),
         );
     const reason =

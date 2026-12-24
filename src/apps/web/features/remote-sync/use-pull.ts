@@ -1,5 +1,5 @@
 import { skipToken } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { RouteFailure } from "#contracts/environment-connection/environment-route.contract.ts";
 import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
 import {
@@ -9,11 +9,14 @@ import {
   type PullStash,
   RepositoryPullApi,
 } from "#contracts/repository-pull/repository-pull.contract.ts";
+import { RepositoryPushApi } from "#contracts/repository-push/repository-push.contract.ts";
 import { fileName } from "#web/features/file-diff/file-row-name.tsx";
 import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
+import { useActiveHead } from "#web/features/refs/repository-refs.ts";
+import { remoteMoved } from "#web/features/remote-sync/push-target.ts";
 import { useStashCommands } from "#web/features/stashes/stashes.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
@@ -59,9 +62,7 @@ function useFetch() {
     ready: status.data !== undefined && scope?.connected === true,
     fetching: status.data?.fetching === true || command.running,
     running: command.running,
-    failed:
-      command.failure !== undefined ||
-      (status.data?.failure !== undefined && !command.running),
+    failed: status.data?.failure !== undefined && !command.running,
     execute,
   };
 }
@@ -72,6 +73,7 @@ export function usePull() {
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
   const stashes = useStashCommands();
+  const push = useCommand(RepositoryPushApi.push).latest;
   const title = useRef("Pulling");
   const command = useCommand(RepositoryPullApi.pull, {
     before: async ({ branch, strategy }) => {
@@ -105,6 +107,13 @@ export function usePull() {
   const pulling = command.running;
   const { run, canRun } = command;
   const worktreePath = scope?.worktreePath;
+  const checkedOut = JSON.stringify([worktreePath, useActiveHead()?.branch]);
+  const asked = useRef<string>(undefined);
+  useEffect(() => {
+    if (asked.current === undefined || asked.current === checkedOut) return;
+    asked.current = undefined;
+    statusToast.close("pull");
+  });
 
   const applyStash = ({ oid, worktreePath }: PullStash) => ({
     label: "Apply",
@@ -116,24 +125,41 @@ export function usePull() {
       ),
   });
 
-  const pull = async (branch: string, strategy?: PullChoice) => {
+  const pull = async (
+    branch: string,
+    strategy?: PullChoice,
+    askedBefore = false,
+  ): Promise<void> => {
     if (!canRun || pulling) return;
+    asked.current = undefined;
     statusToast.progress("pull", "Fetching", { percent: 0 });
     const result = await run({
       branch,
       ...(strategy === undefined ? {} : { strategy }),
     });
     const failure = result._tag === "Ok" ? undefined : rejection(result);
+    if (failure?._tag === "UpstreamMoved" && strategy !== undefined)
+      return pull(branch, undefined, true);
+    if (
+      result._tag === "Ok" &&
+      push?.input?.branch === branch &&
+      push.result !== undefined &&
+      push.result._tag !== "Ok" &&
+      remoteMoved(rejection(push.result))
+    )
+      statusToast.close("push");
     if (failure?._tag === "PullDiverged") {
       const choice = (kind: PullChoice["kind"], label: string) => ({
         label,
         run: () =>
           void pull(branch, { kind, upstream: failure.upstreamCommit }),
       });
-      statusToast.choose("pull", "Branch has diverged", [
-        choice("rebase", "Rebase"),
-        choice("merge", "Merge"),
-      ]);
+      asked.current = checkedOut;
+      statusToast.choose(
+        "pull",
+        `${branch} has diverged${askedBefore ? " further" : ""}`,
+        [choice("rebase", "Rebase"), choice("merge", "Merge")],
+      );
     } else if (failure?._tag === "PullStashKept")
       errorToast.show(
         "pull",

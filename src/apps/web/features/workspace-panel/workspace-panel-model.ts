@@ -16,6 +16,7 @@ export interface WorkspacePanelInstance {
 export type WorkspacePanelDefinition = {
   readonly acceptsInput?: (input: unknown) => boolean;
   readonly instance?: (input: unknown) => WorkspacePanelInstance | undefined;
+  readonly unsaved?: (input: unknown) => string | undefined;
   readonly Content: ComponentType;
   readonly label: string;
   readonly icon: typeof IconCode;

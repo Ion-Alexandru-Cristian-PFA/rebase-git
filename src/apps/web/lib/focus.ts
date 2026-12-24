@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 export function focusWasLost() {
   const focused = document.activeElement;
@@ -19,4 +19,16 @@ export function useLostFocus(busy: boolean) {
     setCandidates([]);
   }, [busy, candidates]);
   return setCandidates;
+}
+
+export function useFocusSurroundings(
+  shown: boolean,
+  element: RefObject<HTMLElement | null>,
+  owner = true,
+) {
+  const surroundings = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (shown) surroundings.current = element.current?.parentElement ?? null;
+    else if (owner && focusWasLost()) surroundings.current?.focus();
+  }, [shown, element, owner]);
 }

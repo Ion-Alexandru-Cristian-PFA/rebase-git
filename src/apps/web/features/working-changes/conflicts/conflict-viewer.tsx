@@ -43,7 +43,7 @@ export function ConflictViewer({
     return (
       <ConflictMerge
         key={document.file.path}
-        view={view}
+        conflicts={conflicts}
         input={{ ...scope, path: document.file.path }}
         document={document}
         writable={writable}

@@ -1,4 +1,5 @@
 import {
+  IconAlertTriangle,
   IconArrowBarToDown,
   IconArrowBarUp,
   IconArrowUp,
@@ -9,6 +10,7 @@ import {
   IconRefresh,
   type TablerIcon,
 } from "@tabler/icons-react";
+import { useLayoutEffect, useRef } from "react";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   DropdownMenu,
@@ -29,6 +31,7 @@ import {
   resolvePushTarget,
 } from "#web/features/remote-sync/push-target.ts";
 import type { Pull } from "#web/features/remote-sync/use-pull.ts";
+import { focusWasLost } from "#web/lib/focus.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 export function useBranchSync(pull: Pull, push: Push) {
@@ -67,6 +70,9 @@ export function useBranchSync(pull: Pull, push: Push) {
   };
 }
 
+const fetchFailedLabel = "Fetch failed, try again";
+const staleLabel = ", last fetch failed";
+
 interface SyncStep {
   readonly label: string;
   readonly Icon: TablerIcon;
@@ -86,6 +92,14 @@ export function SyncButton({
   const { activeBranch, pushTarget, ready } = sync;
   const upstream = pushTarget?.upstream;
   const tracked = upstream !== undefined && !upstream.gone;
+  const running = pull.pulling || push.running || pull.fetchRunning;
+  const choosing = sync.diverged && !running;
+  const wasChoosing = useRef(choosing);
+  useLayoutEffect(() => {
+    if (wasChoosing.current !== choosing && focusWasLost())
+      push.reviewTrigger.current?.focus();
+    wasChoosing.current = choosing;
+  }, [choosing, push.reviewTrigger]);
   if (sync.scope?.connected === false)
     return (
       <Button disabled variant="outline" className="bg-transparent">
@@ -123,7 +137,7 @@ export function SyncButton({
     >
       <DropdownMenuItem disabled={fetch === undefined} onClick={fetch}>
         <IconRefresh aria-hidden="true" />
-        Fetch
+        {pull.fetchFailed ? fetchFailedLabel : "Fetch"}
       </DropdownMenuItem>
       {tracked ? (
         <DropdownMenuItem
@@ -168,8 +182,8 @@ export function SyncButton({
       ) : null}
     </DropdownMenuContent>
   );
-  const running = pull.pulling || push.running || pull.fetchRunning;
-  if (sync.diverged && upstream !== undefined && !running)
+  const stale = pull.fetchFailed && step.describe !== fetchFailedLabel;
+  if (choosing && upstream !== undefined)
     return (
       <DropdownMenu>
         <DropdownMenuTrigger
@@ -180,9 +194,13 @@ export function SyncButton({
               className="border-warning/30 bg-warning-surface text-warning tabular-nums hover:bg-warning-surface hover:text-warning aria-expanded:bg-warning-surface aria-expanded:text-warning dark:bg-warning-surface dark:hover:bg-warning-surface"
             />
           }
-          aria-label={`Diverged from ${destination}, ${upstream.ahead} ahead and ${upstream.behind} behind`}
+          aria-label={`Diverged from ${destination}, ${upstream.ahead} ahead and ${upstream.behind} behind${stale ? staleLabel : ""}`}
         >
-          <IconGitFork aria-hidden="true" />
+          {stale ? (
+            <IconAlertTriangle aria-hidden="true" />
+          ) : (
+            <IconGitFork aria-hidden="true" />
+          )}
           Diverged
           <span className="flex items-center gap-0.5">
             <IconArrowBarToDown aria-hidden="true" className="size-3.5" />
@@ -201,9 +219,12 @@ export function SyncButton({
     <div className="flex shrink-0">
       <Button
         variant="outline"
-        className="rounded-r-none border-r-0 px-3"
-        aria-label={step.describe}
+        className="rounded-r-none border-r-0 px-3 data-disabled:pointer-events-none data-disabled:opacity-40"
+        aria-label={
+          stale ? `${step.describe ?? step.label}${staleLabel}` : step.describe
+        }
         disabled={step.run === undefined}
+        focusableWhenDisabled
         onClick={step.run}
       >
         <step.Icon aria-hidden="true" />
@@ -211,6 +232,9 @@ export function SyncButton({
         {step.count === undefined ? null : (
           <span className="tabular-nums">{step.count}</span>
         )}
+        {stale ? (
+          <IconAlertTriangle aria-hidden="true" className="text-warning" />
+        ) : null}
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger
@@ -278,7 +302,7 @@ function nextStep({
     ? {
         label: "Fetch failed",
         Icon: IconRefresh,
-        describe: "Fetch failed, try again",
+        describe: fetchFailedLabel,
         run: fetch,
       }
     : { label: "Fetch", Icon: IconRefresh, run: fetch };

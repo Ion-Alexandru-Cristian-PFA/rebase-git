@@ -4,6 +4,7 @@ import type { RepositoryChanges } from "#contracts/repository-changes/repository
 import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
 import { useLargeFiles } from "#web/features/large-files/large-files.tsx";
+import { operationKindLabel } from "#web/features/operation-recovery/operation-messages.ts";
 import { useWorktreeOperation } from "#web/features/operation-recovery/use-operation.ts";
 import { useDraftText } from "#web/features/working-changes/hooks/use-commit-draft.ts";
 import {
@@ -40,6 +41,10 @@ export function useCommitForm(view: CommitEditorView, writable: boolean) {
     (recovery.checking ||
       recovery.busy ||
       (operation?.kind !== "idle" && !editStop));
+  const continues =
+    operation != null &&
+    (operation.phase === "conflicts" || operation.phase === "ready") &&
+    operation.actions.some(({ action }) => action === "continue");
   const disabled = !writable || busy || loading;
   const largeFiles = useLargeFiles(changes?.unstaged ?? noFiles);
   const staged = changes?.staged.length ?? 0;
@@ -61,6 +66,9 @@ export function useCommitForm(view: CommitEditorView, writable: boolean) {
     editDraft,
     count,
     canCommit,
+    preparedMessage: continues
+      ? `Continue ${operationKindLabel(operation.kind).toLowerCase()} uses the message Git prepared.`
+      : null,
     canAmend: amend
       ? writable && !busy
       : !disabled && changes?.head != null && !blocked,
@@ -94,6 +102,8 @@ export function CommitEditor({
 }) {
   const form = useCommitForm(view, writable);
   const { draft, editDraft } = form;
+  if (form.preparedMessage !== null)
+    return <PreparedMessage>{form.preparedMessage}</PreparedMessage>;
   return (
     <section
       className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto border-border border-t bg-background p-3"
@@ -121,6 +131,17 @@ export function CommitEditor({
       >
         {form.label}
       </Button>
+    </section>
+  );
+}
+
+export function PreparedMessage({ children }: { readonly children: string }) {
+  return (
+    <section
+      aria-label="Commit editor"
+      className="shrink-0 border-border border-t bg-background p-3 text-control text-muted-foreground"
+    >
+      {children}
     </section>
   );
 }

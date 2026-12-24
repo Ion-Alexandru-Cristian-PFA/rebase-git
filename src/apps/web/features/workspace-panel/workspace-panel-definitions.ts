@@ -21,7 +21,10 @@ import {
   fileHistoryTab,
   isFileHistoryInput,
 } from "#web/features/file-history/file-history.ts";
-import { isRebasePlanTarget } from "#web/features/rebase/rebase-plan.ts";
+import {
+  editedPlanQuestion,
+  isRebasePlanTarget,
+} from "#web/features/rebase/rebase-plan.ts";
 import { isStashInput } from "#web/features/stashes/stashes.ts";
 import { isShowChangeInput } from "#web/features/working-changes/show-change.ts";
 import type { WorkspacePanelDefinition } from "#web/features/workspace-panel/workspace-panel-model.ts";
@@ -66,6 +69,7 @@ export const reflogPanel = {
 
 export const rebasePanel = {
   acceptsInput: isRebasePlanTarget,
+  unsaved: editedPlanQuestion,
   Content: lazy(() =>
     import("#web/features/rebase/rebase-panel.tsx").then((module) => ({
       default: module.RebasePanel,

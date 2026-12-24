@@ -109,6 +109,47 @@ describe("Git operation recovery", () => {
     ).toHaveLength(3);
   });
 
+  it("does not finish a merge while files it changed are unstaged, but allows unrelated edits", async () => {
+    const f = await fixture();
+    const file = (name: string) => join(f.directory, name);
+    await writeFile(file("unrelated.txt"), "base\n");
+    await f.git("add", ".");
+    await f.git("commit", "-m", "unrelated");
+    await f.git("switch", "topic");
+    await writeFile(file("added.txt"), "topic\n");
+    await f.git("add", ".");
+    await f.git("commit", "-m", "add a file");
+    await f.git("switch", "main");
+    await writeFile(file("unrelated.txt"), "local\n");
+    await startConflict(f.git, "merge");
+    await writeFile(file("file.txt"), "resolved\n");
+    await f.git("add", "file.txt");
+    const proceed = async () =>
+      (await f.read()).actions.find((a) => a.action === "continue");
+    expect(await proceed()).toMatchObject({ enabled: true });
+
+    await f.git("reset", "--quiet", "--", "added.txt");
+    expect(await proceed()).toMatchObject({
+      enabled: false,
+      reason:
+        "1 file from the merge has unstaged changes. Stage or discard them to continue.",
+    });
+    await f.git("reset", "--quiet", "--", ".");
+    expect(await proceed()).toMatchObject({
+      reason:
+        "2 files from the merge have unstaged changes. Stage or discard them to continue.",
+    });
+    await expect(f.execute("continue")).rejects.toMatchObject({
+      reason: "Incompatible",
+    });
+
+    await f.git("add", "file.txt", "added.txt");
+    expect((await f.execute("continue")).kind).toBe("idle");
+    expect((await f.git("status", "--porcelain")).stdout.trim()).toBe(
+      "M unrelated.txt",
+    );
+  });
+
   it("detects an interactive edit stop without conflicts", async () => {
     const f = await fixture();
     await f.git("checkout", "topic");

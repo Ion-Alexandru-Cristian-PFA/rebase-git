@@ -65,20 +65,34 @@ describe("revert commits", () => {
     expect(await f.file("a.txt")).toBe("a2\n");
   });
 
-  it("stages the undo without committing", async () => {
+  it("stages the undo as ordinary changes without leaving a revert open", async () => {
     const f = await fixture();
     const head = await f.oid("HEAD");
 
-    const started = await f.revert([await f.oid("HEAD~4")], false);
+    const started = await f.revert(
+      [await f.oid("HEAD~3"), await f.oid("HEAD~4")],
+      false,
+    );
 
     expect(started).toMatchObject({
       outcome: "Staged",
-      operation: { kind: "revert", phase: "ready" },
+      operation: { kind: "idle" },
     });
     expect(await f.oid("HEAD")).toBe(head);
     expect(await f.output("diff", "--cached", "--name-status")).toBe(
-      "D\tb.txt",
+      "M\ta.txt\nD\tb.txt",
     );
+  });
+
+  it("keeps a conflicting stage-only revert open for recovery", async () => {
+    const f = await fixture();
+
+    await expect(
+      f.revert([await f.oid("HEAD~1")], false),
+    ).resolves.toMatchObject({
+      outcome: "Stopped",
+      operation: { kind: "revert", phase: "conflicts" },
+    });
   });
 
   it("hands a conflict to the operation lifecycle and aborts back to the start", async () => {
@@ -140,6 +154,9 @@ describe("revert commits", () => {
     const head = await f.oid("HEAD");
 
     await expect(f.revert([addB])).rejects.toMatchObject({ reason: "Empty" });
+    await expect(f.revert([addB], false)).rejects.toMatchObject({
+      reason: "Empty",
+    });
     await expect(f.revert([await f.oid("elsewhere")])).rejects.toMatchObject({
       reason: "Incompatible",
     });

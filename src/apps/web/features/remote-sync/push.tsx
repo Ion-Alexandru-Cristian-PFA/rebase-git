@@ -25,6 +25,7 @@ import {
   pushFailureMessages,
   remoteMoved,
 } from "#web/features/remote-sync/push-target.ts";
+import type { Pull } from "#web/features/remote-sync/use-pull.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import {
   describeFailure,
@@ -34,7 +35,7 @@ import { useCommand } from "#web/platform/query/use-command.ts";
 
 export type Push = ReturnType<typeof usePush>;
 
-export function usePush(pull: (branch: string) => void) {
+export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
   const { refs } = useScopedRepositoryRefs();
@@ -130,12 +131,13 @@ export function usePush(pull: (branch: string) => void) {
       if (result._tag === "Ok")
         statusToast.success("push", describePushed(request));
       else if (result._tag === "Cancelled") void verify(request, pushed);
-      else if (!request.setUpstream && remoteMoved(rejection(result)))
+      else if (!request.setUpstream && remoteMoved(rejection(result))) {
+        pull.fetch(request.branch);
         errorToast.show("push", describeFailure(result, pushFailureMessages), {
           label: "Pull",
-          run: () => pull(request.branch),
+          run: () => void pull.pull(request.branch),
         });
-      else errorToast.failure("push", result, pushFailureMessages);
+      } else errorToast.failure("push", result, pushFailureMessages);
       if (!reviewed) return;
       setPushing(false);
       setReview(null);
@@ -194,6 +196,7 @@ export function PushButton({
       aria-label={push.running ? "Pushing" : pushLabel(target)}
       className={className}
       disabled={!canPush(push, target, operationBusy)}
+      focusableWhenDisabled
       onClick={() => push.push(target)}
     >
       <IconArrowUp aria-hidden="true" className="size-3.5" />

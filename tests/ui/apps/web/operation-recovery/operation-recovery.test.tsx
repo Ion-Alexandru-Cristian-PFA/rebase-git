@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import type { RepositoryChangeKind } from "#contracts/environment-connection/environment-rpc.contract.ts";
+import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import {
   type RepositoryOperation,
   RepositoryOperationsApi,
@@ -260,6 +261,57 @@ describe("operation recovery toast", () => {
       expect.objectContaining({ action: "continue", revision: "one" }),
     );
     expect(f.read).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { progress: null, heading: "Cherry-pick skipped" },
+    {
+      progress: { current: 3, total: 3 },
+      heading: "Cherry-pick completed, commit skipped",
+    },
+  ])(
+    "says $heading for the branch it ran on",
+    async ({ progress, heading }) => {
+      const f = await liveFixture(
+        repositoryOperation({
+          kind: "cherry-pick",
+          phase: "empty",
+          branch: "release",
+          progress,
+          actions: [{ action: "skip", enabled: true, reason: null }],
+        }),
+      );
+      f.execute.mockImplementation(() => idle());
+      await page.getByRole("button", { name: "Skip commit" }).click();
+      await expect
+        .element(page.getByRole("heading", { name: heading, exact: true }))
+        .toBeVisible();
+
+      f.set(repositoryOperation({ branch: "main" }));
+      const reads = f.read.mock.calls.length;
+      f.change("Refs");
+      await expect.poll(() => f.read.mock.calls.length).toBeGreaterThan(reads);
+      await expect
+        .element(page.getByRole("region", { name: "Git operation" }))
+        .toMatchTextContent("catalog-api · release");
+    },
+  );
+
+  it("drops the failure of an action once a retry succeeds", async () => {
+    const f = await liveFixture(readyToContinue());
+    f.execute
+      .mockImplementationOnce(() => {
+        throw rejected(repositoryRejected("IdentityMissing", ""));
+      })
+      .mockImplementationOnce(() => idle());
+    const resume = page.getByRole("button", { name: "Continue rebase" });
+    const failure = page.getByRole("button", { name: "Open settings" });
+
+    await resume.click();
+    await expect.element(failure).toBeVisible();
+    await resume.click();
+
+    await expect.element(failure).not.toBeInTheDocument();
   });
 
   it("forgets a completed operation once another operation starts", async () => {

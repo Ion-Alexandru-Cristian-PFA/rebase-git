@@ -1,5 +1,5 @@
 import { IconAlertTriangle, IconCopy, IconX } from "@tabler/icons-react";
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Button, buttonVariants } from "#web/components/ui/button.tsx";
 import { IconSwitch } from "#web/components/ui/icon-switch.tsx";
 import {
@@ -37,6 +37,7 @@ import {
 } from "#web/features/working-changes/ignore-paths.tsx";
 import { isShowChangeInput } from "#web/features/working-changes/show-change.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
+import { focusWasLost } from "#web/lib/focus.ts";
 import { cn } from "#web/lib/utils.ts";
 
 const ChangeDiffViewer = lazy(
@@ -67,6 +68,11 @@ export function WorkingChanges({
     (HunkChoice & { readonly file: string }) | null
   >(null);
   const { selection } = view;
+  const root = useRef<HTMLElement>(null);
+  const resolving = view.conflicts.rows.length > 0;
+  useEffect(() => {
+    if (!resolving && focusWasLost()) root.current?.focus();
+  }, [resolving]);
   const viewed = viewedChange(selection);
   const file = `${viewed?.section}:${viewed?.path}`;
   const ignoreRule = useChangeIgnoreRule(view, viewed);
@@ -128,7 +134,9 @@ export function WorkingChanges({
   );
   return (
     <section
-      className="@container-size/changes flex h-full min-h-0 flex-col"
+      ref={root}
+      tabIndex={-1}
+      className="@container-size/changes flex h-full min-h-0 flex-col outline-none"
       aria-label="Working changes"
       aria-busy={view.busy}
     >

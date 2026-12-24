@@ -44,7 +44,10 @@ export function TopBar({
   const { widths } = useWorkspacePanel().state;
   const { scope, screens } = search;
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-border border-b bg-sidebar px-2">
+    <header
+      tabIndex={-1}
+      className="flex h-12 shrink-0 items-center gap-2 border-border border-b bg-sidebar px-2 outline-none"
+    >
       <BranchPicker
         minWidth={`${widths.sidebar - 1}rem`}
         repositoryName={repositoryName}

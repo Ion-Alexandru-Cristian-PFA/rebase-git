@@ -17,6 +17,11 @@ import { isMissingPath } from "#server/error-inspection.ts";
 
 const maximumMetadataBytes = 2 * 1024 * 1024;
 const stampConcurrency = 16;
+const completesOneCommit: ReadonlySet<OperationKind> = new Set([
+  "merge",
+  "cherry-pick",
+  "revert",
+]);
 const noCommitOption = /no-commit\s*=\s*true/;
 
 export interface GitDirectories {
@@ -117,7 +122,16 @@ export async function readRepositoryOperation(
   const leftovers =
     edit && stopped !== null && worktree.head !== stopped
       ? await newFilesLeftOut(git, worktreePath, stopped)
-      : [];
+      : phase === "ready" &&
+          completesOneCommit.has(kind) &&
+          metadata.AUTO_MERGE !== null
+        ? await mergedFilesLeftOut(
+            git,
+            worktreePath,
+            metadata.AUTO_MERGE.trim(),
+            worktree.status,
+          )
+        : [];
   const reason = empty
     ? (lockedReason(lock) ?? "Nothing to commit. Skip this commit.")
     : blockedReason(
@@ -193,7 +207,7 @@ async function readOperationState(
   const empty =
     unresolvedPaths.length === 0 &&
     (metadata.CHERRY_PICK_HEAD ?? metadata.REVERT_HEAD) !== null &&
-    !hasChanges(status?.status ?? [], "staged");
+    !(status?.status ?? []).some(isStaged);
   const phase: RepositoryOperation["phase"] = empty
     ? "empty"
     : operationPhase(kind, unresolvedPaths.length, edit);
@@ -305,10 +319,7 @@ async function stampWorktree(
   { head, unresolved, status }: ReturnType<typeof parseWorktreeStatus>,
 ) {
   const index = await operationFileStamp(gitDirectory, "index");
-  const worktree = await stampFiles(
-    worktreePath,
-    status.map((record) => record.slice(3)),
-  );
+  const worktree = await stampFiles(worktreePath, status.map(statusPath));
   return { head, index, unresolved, status, worktree };
 }
 
@@ -332,24 +343,59 @@ export function parseWorktreeStatus(output: string) {
   return { head, unresolved, status };
 }
 
-async function newFilesLeftOut(
+async function mergedFilesLeftOut(
   git: GitCommandRunner,
   worktreePath: string,
-  commit: string,
+  mergedTree: string,
+  status: readonly string[],
 ) {
-  const added = (
+  const unstaged = status.filter(isUnstaged).map(statusPath);
+  const known = new Set(status.map(statusPath));
+  const [added, merged] = await Promise.all([
+    newFilesLeftOut(git, worktreePath, mergedTree),
+    unstaged.length === 0
+      ? []
+      : changedPaths(git, worktreePath, mergedTree, "--ignore-submodules=all"),
+  ]);
+  const fromMerge = new Set(merged);
+  return [
+    ...added.filter((path) => !known.has(path)),
+    ...unstaged.filter((path) => fromMerge.has(path)),
+  ];
+}
+
+async function changedPaths(
+  git: GitCommandRunner,
+  worktreePath: string,
+  revision: string,
+  option: string,
+) {
+  return (
     await inspect(git, worktreePath, [
       "diff",
       "--name-only",
       "--no-renames",
-      "--diff-filter=A",
+      option,
       "-z",
       "HEAD",
-      commit,
+      revision,
     ])
   )
     .split("\0")
     .filter(Boolean);
+}
+
+async function newFilesLeftOut(
+  git: GitCommandRunner,
+  worktreePath: string,
+  revision: string,
+) {
+  const added = await changedPaths(
+    git,
+    worktreePath,
+    revision,
+    "--diff-filter=A",
+  );
   const stamps = await stampFiles(worktreePath, added);
   return added.filter((_, index) => stamps[index] !== null);
 }
@@ -420,8 +466,12 @@ function blockedReason(
     return `Resolve and stage ${unresolved} ${unresolved === 1 ? "file" : "files"} to continue.`;
   if (edit && (status.length > 0 || leftovers > 0))
     return "Commit or amend your changes before continuing the rebase.";
-  if (kind === "rebase" && hasChanges(status, "unstaged"))
+  if (kind === "rebase" && status.some(isUnstaged))
     return "Stage and amend your changes before continuing the rebase.";
+  if (leftovers > 0)
+    return leftovers === 1
+      ? `1 file from the ${kind} has unstaged changes. Stage or discard them to continue.`
+      : `${leftovers} files from the ${kind} have unstaged changes. Stage or discard them to continue.`;
   return null;
 }
 
@@ -529,9 +579,16 @@ function operationProgress(metadata: Metadata) {
     : null;
 }
 
-function hasChanges(status: readonly string[], side: "staged" | "unstaged") {
-  const column = side === "staged" ? 0 : 1;
-  return status.some((line) => line[column] !== " ");
+function isStaged(record: string) {
+  return record[0] !== " ";
+}
+
+function isUnstaged(record: string) {
+  return record[1] !== " ";
+}
+
+function statusPath(record: string) {
+  return record.slice(3);
 }
 
 async function sequenceProgress(

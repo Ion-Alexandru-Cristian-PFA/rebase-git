@@ -131,6 +131,25 @@ describe("interactive rebase tab", () => {
     expect(f.closed).not.toHaveBeenCalled();
   });
 
+  it("asks before Cancel drops an edited plan", async () => {
+    const f = await fixture();
+    await f.screen.getByRole("option", { name: /wip/ }).click();
+    await userEvent.keyboard("d");
+    const cancel = f.screen.getByRole("button", { name: "Cancel" });
+    const question = f.screen.getByRole("alertdialog", {
+      name: "Discard this plan?",
+    });
+
+    await cancel.click();
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(question).not.toBeInTheDocument();
+    expect(f.closed).not.toHaveBeenCalled();
+    await cancel.click();
+    await question.getByRole("button", { name: "Discard" }).click();
+
+    expect(f.closed).toHaveBeenCalledOnce();
+  });
+
   it("restores edited rows and messages but only allows review when history changes", async () => {
     const key = crypto.randomUUID();
     const original = await fixture(repositoryOperation(), 0, key);

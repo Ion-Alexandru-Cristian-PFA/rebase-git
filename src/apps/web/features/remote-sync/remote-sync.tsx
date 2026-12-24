@@ -37,7 +37,7 @@ export function RemoteSync({
   readonly children: (actions: ReactNode) => ReactNode;
 }) {
   const pull = usePull();
-  const push = usePush((branch) => void pull.pull(branch));
+  const push = usePush(pull);
   const Sync = useNewUi() ? SyncButton : SyncActions;
   const toast = useStatusToast();
   const skipped = pull.skippedWorktrees?.join("\n");
@@ -60,7 +60,7 @@ export function RemoteSync({
 }
 
 const segment =
-  "h-full rounded-none border-0 border-border border-l px-1.5 first:border-l-0";
+  "h-full rounded-none border-0 border-border border-l px-1.5 first:border-l-0 data-disabled:pointer-events-none data-disabled:opacity-40";
 
 function SyncActions({
   pull,
@@ -101,6 +101,7 @@ function SyncActions({
               aria-label={pullLabel(pull.pulling, incoming)}
               className={segment}
               disabled={!ready || activeBranch === undefined}
+              focusableWhenDisabled
               onClick={pullBranch}
             >
               <IconArrowBarToDown aria-hidden="true" className="size-3.5" />

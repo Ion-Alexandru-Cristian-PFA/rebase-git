@@ -220,6 +220,7 @@ export function CommitGraph({
     reset,
     compare,
     onOpenDetails,
+    onOpenChanges,
     refNames: (oid) => (labelsByOid.get(oid) ?? []).map(refLabelName),
   });
   const openDetails = (oid: string) =>

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import {
   type OperationStarted,
@@ -37,12 +37,14 @@ async function renderRevertGraph({
   readonly operation?: RepositoryOperation;
   readonly start?: (input: StartOperation) => Promise<OperationStarted>;
 } = {}) {
+  const openChanges = vi.fn();
   const screen = await render(
     <div style={{ height: 520, width: 900 }}>
       <RepositoryScopeProvider scope={repositoryScope()}>
         <CommitGraphFixture
           reader={historyReader({ commits, status: "ready" })}
           repositoryName="rebase-test"
+          onOpenChanges={openChanges}
           roots={[{ name: "main", oid: "0".repeat(40), type: "branch" }]}
         />
       </RepositoryScopeProvider>
@@ -64,7 +66,7 @@ async function renderRevertGraph({
       name: new RegExp(`^Commit ${index},`),
       includeHidden: true,
     });
-  return { screen, row };
+  return { screen, row, openChanges };
 }
 
 describe("revert commits from the graph", () => {
@@ -107,6 +109,23 @@ describe("revert commits from the graph", () => {
     const revert = screen.getByRole("menuitem", { name: /^Revert/ });
     await expect.element(revert).toHaveAttribute("aria-disabled", "true");
     await expect.element(revert).toMatchTextContent("Rebase in progress");
+  });
+
+  it("opens Changes once a revert is staged", async () => {
+    const { screen, row, openChanges } = await renderRevertGraph({
+      start: async () => ({
+        outcome: "Staged",
+        operation: repositoryOperation(),
+      }),
+    });
+
+    await row(2).click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Revert", exact: true }).click();
+    await screen
+      .getByRole("menuitem", { name: "Stage without committing" })
+      .click();
+
+    await expect.poll(() => openChanges).toHaveBeenCalledOnce();
   });
 
   it("shows why Git did not revert", async () => {

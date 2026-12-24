@@ -66,6 +66,15 @@ describe("reflog grouping", () => {
     });
   });
 
+  it("names a revert", () => {
+    expect(
+      groupReflog(
+        lines(["b", 'revert: Revert "First"'], ["a", "commit: First"]),
+        new Set(),
+      )[0],
+    ).toMatchObject({ action: "revert", description: 'Revert "First"' });
+  });
+
   it("uses the line past the limit only to find the previous tip", () => {
     const entries = groupReflog(
       lines(["b", "commit: Second"], ["a", "commit: First"]),

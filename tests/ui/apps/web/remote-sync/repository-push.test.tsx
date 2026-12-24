@@ -68,13 +68,17 @@ async function fixture(
 ) {
   const pushed = vi.fn<(command: PushBranch) => void>();
   const pulled = vi.fn<(branch: string) => void>();
+  const fetched = vi.fn<(branch: string) => void>();
   let current = refs;
   const { queryClient, publish } = testChanges();
   const requests = fakeRequests(
     idleOperation,
     respond(RepositoryRefsApi.read, async () => current),
     respond(RepositoryPullApi.fetchStatus, async () => fetchStatus()),
-    respond(RepositoryPullApi.fetch, async () => fetchStatus()),
+    respond(RepositoryPullApi.fetch, async ({ branch }) => {
+      fetched(branch);
+      return fetchStatus();
+    }),
     respond(RepositoryPullApi.pull, async (command) => {
       pulled(command.branch);
       return branchUpToDate;
@@ -112,6 +116,7 @@ async function fixture(
       publish([repositoryId], "Refs");
     },
     pulled,
+    fetched,
     closeToolbar: () => view.rerender(tree(scope.worktreePath, false)),
     switchWorktree: (worktreePath: string) => view.rerender(tree(worktreePath)),
   };
@@ -191,7 +196,7 @@ describe("repository push", () => {
     },
   );
 
-  it("offers Pull when the remote has commits the branch doesn't have", async () => {
+  it("fetches after the remote moved and offers a Pull that settles the failure", async () => {
     const f = await fixture(
       remoteSyncRefs("feature/444-push", { ahead: 1 }),
       async () => ({
@@ -206,12 +211,18 @@ describe("repository push", () => {
         name: "Push 1 commits to origin/main",
       })
       .click();
+    const failure = page.getByRole("dialog", { name: "Couldn't push" });
+    await expect
+      .element(failure.getByRole("button", { name: "Pull" }))
+      .toBeVisible();
+    await expect.poll(() => f.fetched).toHaveBeenCalledWith("feature/444-push");
     await page
-      .getByRole("dialog", { name: "Couldn't push" })
-      .getByRole("button", { name: "Pull" })
+      .getByRole("button", { name: "Pull", exact: true })
+      .first()
       .click();
 
     await expect.poll(() => f.pulled).toHaveBeenCalledWith("feature/444-push");
+    await expect.element(failure).not.toBeInTheDocument();
   });
 
   it("offers no Pull when a branch without an upstream is rejected", async () => {

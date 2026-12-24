@@ -7,7 +7,11 @@ import {
   vi,
 } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import type { RouteInput } from "#contracts/environment-connection/environment-route.contract.ts";
+import type {
+  RouteFailure,
+  RouteInput,
+} from "#contracts/environment-connection/environment-route.contract.ts";
+import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import {
   changesFailed,
   type MutateChanges,
@@ -298,8 +302,41 @@ describe("changes screen", () => {
     await expect.element(button).toBeVisible();
   });
 
+  it("asks for a pull instead of pushing a branch that is behind", async () => {
+    await fixture({ behind: 1 });
+
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
+
+    await expect
+      .element(page.getByRole("button", { name: "Pull before pushing" }))
+      .toBeDisabled();
+    await expect
+      .element(page.getByRole("button", { name: "Commit 1 file" }))
+      .toBeEnabled();
+  });
+
+  it("drops the failure of a commit once it succeeds", async () => {
+    await fixture({
+      commitFailures: [repositoryRejected("IdentityMissing", "")],
+      otherPaths: ["src/other.ts"],
+    });
+    const failure = page.getByRole("dialog", { name: "Couldn't commit" });
+    const commit = page.getByRole("button", { name: "Commit all 2 files" });
+
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
+    await commit.click();
+    await expect
+      .element(failure.getByRole("button", { name: "Open settings" }))
+      .toBeVisible();
+    await commit.click();
+
+    await expect.element(failure).not.toBeInTheDocument();
+  });
+
   it("does not push when the commit fails", async () => {
-    const f = await fixture({ commitFails: true });
+    const f = await fixture({
+      commitFailures: [changesFailed("Conflict", "The hook said no.")],
+    });
 
     await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
     await page.getByRole("button", { name: "Commit and push" }).click();
@@ -310,7 +347,8 @@ describe("changes screen", () => {
 });
 
 async function fixture({
-  commitFails = false,
+  commitFailures = [] as RouteFailure<typeof RepositoryChangesApi.commit>[],
+  behind = 0,
   branchAfterCommit = "topic",
   upstreamAfterCommit = "origin/main",
   commitGate = Promise.resolve(),
@@ -333,7 +371,7 @@ async function fixture({
     head,
     unstaged: [path, ...otherPaths].map((path) => changedFile(path)),
   });
-  let refs = remoteSyncRefs("topic", { ahead: 0 });
+  let refs = remoteSyncRefs("topic", { ahead: 0, behind });
   const requests = fakeRequests(
     idleOperation,
     respond(RepositoryRefsApi.read, async (query) =>
@@ -370,8 +408,8 @@ async function fixture({
     respond(RepositoryChangesApi.commit, async (command) => {
       committed(command.message);
       await commitGate;
-      if (commitFails)
-        throw rejected(changesFailed("Conflict", "The hook said no."));
+      const failure = commitFailures.shift();
+      if (failure !== undefined) throw rejected(failure);
       const next = remoteSyncRefs(branchAfterCommit, { ahead: 1 });
       refs = {
         ...next,

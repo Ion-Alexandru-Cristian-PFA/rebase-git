@@ -141,6 +141,7 @@ const plainActions: readonly (readonly [
   [/^merge (.*)$/, "merge", (m) => `Merged ${m[1] ?? ""}`],
   [/^pull\b[^:]*: (.*)$/, "pull", (m) => `Pulled: ${m[1] ?? ""}`],
   [/^cherry-pick\b[^:]*: (.*)$/, "cherry-pick", (m) => m[1] ?? ""],
+  [/^revert: (.*)$/, "revert", (m) => m[1] ?? ""],
 ];
 
 function plainEntry(lines: readonly ReflogLine[], index: number): GroupedEntry {

@@ -7,6 +7,7 @@ import type {
   StartRebase,
   StartRevert,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
+import { uninterruptible } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   type GitCommandRunner,
   runRepositoryGit,
@@ -14,6 +15,7 @@ import {
 } from "#server/adapters/local-git/git-commands.ts";
 import { startCherryPick } from "#server/features/repository-operations/cherry-pick.ts";
 import {
+  exitCodeOf,
   type GitExit,
   hasStagedChanges,
   headMoved,
@@ -259,16 +261,21 @@ async function revertCommits(
       "Incompatible",
       `${foreign.slice(0, 8)} is not in the checked-out branch.`,
     );
-  const exit = await runChange(git, {
-    directory,
-    arguments: [
-      "revert",
-      "--no-edit",
-      "--mainline",
-      "1",
-      ...(commit ? [] : ["--no-commit"]),
-      ...commits,
-    ],
+  const exit = await uninterruptible(async () => {
+    const reverted = await runChange(git, {
+      directory,
+      arguments: [
+        "revert",
+        "--no-edit",
+        "--mainline",
+        "1",
+        ...(commit ? [] : ["--no-commit"]),
+        ...commits,
+      ],
+    });
+    if (!commit && exitCodeOf(reverted) === 0)
+      await runRepositoryGit(git, directory, ["revert", "--quit"]);
+    return reverted;
   });
   const state = await coordination.operation(directory);
   const outcome = commit ? "Committed" : "Staged";
@@ -278,8 +285,11 @@ async function revertCommits(
     return started(outcome, state);
   }
   const output = exit.output;
-  const empty = /nothing to commit/i.test(`${output.stdout}\n${output.stderr}`);
-  if (output.exitCode === 0) return started(outcome, state);
+  const empty =
+    output.exitCode === 0
+      ? !commit && !(await hasStagedChanges(git, directory))
+      : /nothing to commit/i.test(`${output.stdout}\n${output.stderr}`);
+  if (output.exitCode === 0 && !empty) return started(outcome, state);
   if (state.kind === "revert" && (state.phase === "conflicts" || empty))
     return started("Stopped", state);
   if (empty)

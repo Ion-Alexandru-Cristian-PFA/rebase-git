@@ -67,7 +67,8 @@ function WorktreeRebase({
   return (
     <section
       aria-label="Interactive rebase"
-      className="flex h-full min-h-0 flex-col bg-background text-body"
+      tabIndex={-1}
+      className="outline-none flex h-full min-h-0 flex-col bg-background text-body"
     >
       <OperationHeader scope={scope} />
       {running ? (

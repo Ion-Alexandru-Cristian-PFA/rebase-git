@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import type { RepositoryHead } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
+import { Confirmation } from "#web/components/ui/confirmation.tsx";
 import { Input } from "#web/components/ui/input.tsx";
 import { PlanList } from "#web/features/rebase/plan-list.tsx";
 import {
@@ -10,6 +11,7 @@ import {
   useRebaseStart,
 } from "#web/features/rebase/rebase-actions.ts";
 import {
+  editedPlanQuestion,
   type LoadedPlan,
   loadPlan,
   messageOwner,
@@ -53,7 +55,10 @@ export function PlanEditor({
     : initial;
   const rows = loaded._tag === "Ready" ? loaded.rows : [];
   const [selected, setSelected] = useState(0);
+  const [cancelling, setCancelling] = useState(false);
+  const question = editedPlanQuestion(target);
   const edits: PlanEdits = target.draft?.edits ?? {};
+  const root = useRef<HTMLElement>(null);
   const subject = useRef<HTMLInputElement>(null);
   const changed = useChangedFileCount(true);
   const command = useRebaseStart();
@@ -131,8 +136,10 @@ export function PlanEditor({
   const [messageSubject = "", ...messageBody] = (message ?? "").split("\n");
   return (
     <section
+      ref={root}
       aria-label="Rebase plan"
-      className="flex min-h-0 flex-1 flex-col"
+      tabIndex={-1}
+      className="flex min-h-0 flex-1 flex-col outline-none"
       onKeyDown={(event) => {
         if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
           event.preventDefault();
@@ -214,34 +221,53 @@ export function PlanEditor({
           />
         </section>
       )}
-      <footer className="flex shrink-0 flex-wrap items-center gap-2 border-border border-t px-3 py-2">
-        {problem === undefined ? null : (
-          <p role="alert" className="basis-full text-meta text-destructive">
-            {problem.text}
-          </p>
-        )}
-        <span
-          role="status"
-          className="min-w-0 flex-1 truncate text-meta text-muted-foreground"
-        >
-          {status ??
-            ((changed ?? 0) > 0
-              ? `Stashes ${changed} ${changed === 1 ? "file" : "files"}`
-              : null)}
-        </span>
-        {command.submittingPlan ? null : (
-          <Button size="xs" variant="ghost" onClick={close}>
-            Cancel
+      {cancelling && question !== undefined && !command.submittingPlan ? (
+        <Confirmation
+          title={question}
+          action="Discard"
+          onCancel={() => {
+            setCancelling(false);
+            root.current?.focus();
+          }}
+          onConfirm={close}
+          className="shrink-0 border-border border-t px-3 py-2"
+        />
+      ) : (
+        <footer className="flex shrink-0 flex-wrap items-center gap-2 border-border border-t px-3 py-2">
+          {problem === undefined ? null : (
+            <p role="alert" className="basis-full text-meta text-destructive">
+              {problem.text}
+            </p>
+          )}
+          <span
+            role="status"
+            className="min-w-0 flex-1 truncate text-meta text-muted-foreground"
+          >
+            {status ??
+              ((changed ?? 0) > 0
+                ? `Stashes ${changed} ${changed === 1 ? "file" : "files"}`
+                : null)}
+          </span>
+          {command.submittingPlan ? null : (
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() =>
+                question === undefined ? close() : setCancelling(true)
+              }
+            >
+              Cancel
+            </Button>
+          )}
+          <Button
+            size="xs"
+            disabled={status !== undefined || problem !== undefined}
+            onClick={() => void start()}
+          >
+            Start rebase
           </Button>
-        )}
-        <Button
-          size="xs"
-          disabled={status !== undefined || problem !== undefined}
-          onClick={() => void start()}
-        >
-          Start rebase
-        </Button>
-      </footer>
+        </footer>
+      )}
     </section>
   );
 }

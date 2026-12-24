@@ -45,6 +45,7 @@ export function OperationRecoveryToast({
     return null;
   if (operation === null && state.error === null) return null;
   const active = operation !== null && operation.kind !== "idle";
+  const branch = (state.completed?.operation ?? operation)?.branch;
   const conflicts = operation?.unresolvedPaths.length ?? 0;
   const ready = operation?.actions.find(
     (action) => action.action === "continue",
@@ -90,7 +91,7 @@ export function OperationRecoveryToast({
         <>
           <p className="px-3 pb-2 wrap-anywhere text-body text-muted-foreground">
             {repositoryName}
-            {operation?.branch ? ` · ${operation.branch}` : ""}
+            {branch ? ` · ${branch}` : ""}
           </p>
           {!state.completed && (
             <>

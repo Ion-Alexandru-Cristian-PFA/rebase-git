@@ -77,6 +77,7 @@ async function fixture() {
   const choices: ChooseConflict[] = [];
   const mutations: MutateChanges[] = [];
   const edits: EditConflict[] = [];
+  let saved = app;
   const markersLeft = () =>
     !edits.some(
       (edit) => edit.path === conflicted && !edit.text.includes("<<<"),
@@ -107,7 +108,7 @@ async function fixture() {
         reason: "Unsupported",
         detail: "Resolve it as a whole file.",
       });
-    return app;
+    return saved;
   };
   const requests = fakeRequests(
     respond(RepositoryChangesApi.read, () => changes()),
@@ -133,10 +134,11 @@ async function fixture() {
       const file = files.find(({ path }) => path === command.path);
       if (file === undefined)
         throw new Error(`No conflict for ${command.path}`);
-      return {
+      saved = {
         file: { ...file, revision: `${file.revision}-saved`, openRegions: 0 },
         excerpts: [],
       };
+      return saved;
     }),
     respond(RepositoryConflictsApi.choose, (command) => {
       choices.push(command);
@@ -240,6 +242,37 @@ describe("conflicts in the Changes tab", () => {
         allowMarkers: false,
       }),
     ]);
+  });
+
+  it("keeps the undo of a file while another one is viewed", async () => {
+    const f = await fixture();
+    const undo = page.getByRole("button", { name: "Undo", exact: true });
+    await page.getByRole("button", { name: "Accept incoming change" }).click();
+    await expect.element(undo).toBeEnabled();
+
+    await row(removed).click();
+    await expect.element(page.getByText("No file")).toBeVisible();
+    await row(conflicted).click();
+
+    await expect.element(page.getByText("0/1 open")).toBeVisible();
+    await undo.click();
+    await expect
+      .poll(() => f.edits.at(-1)?.text)
+      .toBe(`${marker.join("\n")}\n`);
+  });
+
+  it("goes on with the next file in the list after resolving one", async () => {
+    await fixture();
+    await row(removed).click();
+    await page.getByRole("button", { name: "Whole file" }).click();
+    await page.getByRole("menuitem", { name: "Keep deletion" }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Keep deletion" })
+      .click();
+
+    await expect.element(row(removed)).not.toBeInTheDocument();
+    await expect.element(row(logo)).toHaveAttribute("aria-pressed", "true");
   });
 
   it("keeps a block resolution and its undo when whole-file replacement is cancelled", async () => {

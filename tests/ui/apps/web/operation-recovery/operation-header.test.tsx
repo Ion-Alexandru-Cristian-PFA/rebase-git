@@ -166,22 +166,46 @@ describe("operation header in the Changes tab", () => {
     );
   });
 
-  it("commits staged changes at a rebase edit stop but not during conflicts", async () => {
+  it("commits staged changes at a rebase edit stop but takes no message while Continue uses its own", async () => {
     showPanel(true);
     const f = await fixture();
     f.stage(["src/part.ts"]);
     f.change("Index");
-    await page.getByLabelText("Commit subject").fill("First part");
-    const commit = page.getByRole("button", { name: "Commit 1 file" });
-    await expect.element(commit).toBeDisabled();
+    await expect
+      .element(page.getByText("Continue rebase uses the message Git prepared."))
+      .toBeVisible();
+    await expect
+      .element(page.getByLabelText("Commit subject"))
+      .not.toBeInTheDocument();
 
     f.set(editStop());
     f.change("Index");
-    await expect.element(commit).toBeEnabled();
+    await page.getByLabelText("Commit subject").fill("First part");
+    const commit = page.getByRole("button", { name: "Commit 1 file" });
     await commit.click();
     expect(f.commit).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ amend: false, message: "First part" }),
     );
+  });
+
+  it("says why Continue waits once the conflicts are resolved", async () => {
+    showPanel(true);
+    const f = await fixture();
+    f.set({
+      ...ready(),
+      actions: [
+        {
+          action: "continue",
+          enabled: false,
+          reason: "1 file from the rebase has unstaged changes.",
+        },
+      ],
+    });
+    f.change("Index");
+
+    await expect
+      .element(header())
+      .toMatchTextContent("1 file from the rebase has unstaged changes.");
   });
 
   it("keeps the toast while the Changes panel is hidden", async () => {
@@ -242,6 +266,9 @@ describe("operation header in the Changes tab", () => {
       "two",
       "three",
     ]);
+    await expect
+      .element(page.getByRole("region", { name: "Working changes" }))
+      .toHaveFocus();
   });
 });
 

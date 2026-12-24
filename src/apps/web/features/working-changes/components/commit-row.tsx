@@ -16,6 +16,7 @@ import {
   AmendCheckbox,
   type CommitEditorView,
   CommitSubject,
+  PreparedMessage,
   useCommitForm,
 } from "#web/features/working-changes/components/commit-editor.tsx";
 import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
@@ -47,6 +48,8 @@ export function CommitRow({
   const [scope, setScope] = useState(selected);
   if (scope === undefined && selected !== undefined) setScope(selected);
   const { repositoryId, worktreePath } = view.scope;
+  if (form.preparedMessage !== null)
+    return <PreparedMessage>{form.preparedMessage}</PreparedMessage>;
   return (
     <section
       aria-label="Commit editor"
@@ -121,10 +124,14 @@ function CommitAndPush({
   const { refs, read } = useScopedRepositoryRefs();
   const errorToast = useErrorToast();
   const pull = usePull();
-  const push = usePush((name) => void pull.pull(name));
+  const push = usePush(pull);
   const branch = useActiveHead()?.branch;
   const target = resolvePushTarget(refs, branch);
   if (target === undefined) return null;
+  const behind =
+    target.upstream !== undefined &&
+    !target.upstream.gone &&
+    target.upstream.behind > 0;
   const run = async () => {
     const committed = await commit();
     if (committed === undefined || committed === null) return;
@@ -147,10 +154,10 @@ function CommitAndPush({
   return (
     <Button
       variant="outline"
-      disabled={disabled || !push.canRun || push.running}
+      disabled={disabled || behind || !push.canRun || push.running}
       onClick={run}
     >
-      Commit and push
+      {behind ? "Pull before pushing" : "Commit and push"}
     </Button>
   );
 }

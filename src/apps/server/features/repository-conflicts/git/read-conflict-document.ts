@@ -49,6 +49,7 @@ function documentExcerpts({ worktree, text }: ConflictSnapshot) {
       "Unsupported",
       "The working file is not text. Resolve it as a whole file.",
     );
+  if (text.blocks.length === 0) return wholeText(text.content);
   const excerpts = conflictExcerpts(text);
   const bytes = excerpts.reduce(
     (total, { text }) => total + Buffer.byteLength(text),
@@ -60,4 +61,10 @@ function documentExcerpts({ worktree, text }: ConflictSnapshot) {
       "These conflicts are too large to merge here. Resolve them in your editor or take a whole side.",
     );
   return excerpts;
+}
+
+function wholeText(content: Buffer) {
+  return content.length === 0 || content.length > excerptByteLimit
+    ? []
+    : [{ line: 1, text: content.toString("utf8") }];
 }

@@ -88,6 +88,7 @@ export function useWorkingChangesView({
     { repositoryId, worktreePath },
     shown.conflicted,
     selection?.section === "conflicts" ? selection.path : null,
+    (path) => select({ section: "conflicts", path }),
     active,
   );
   const [preferences, choosePreferences] = useDiffPreferences();
@@ -214,6 +215,7 @@ export function useWorkingChangesView({
       errorToast.failure("commit", result);
       return undefined;
     }
+    statusToast.close("commit");
     draft.clear();
     takenFromCommit.set(null);
     setAmend(amendOff);

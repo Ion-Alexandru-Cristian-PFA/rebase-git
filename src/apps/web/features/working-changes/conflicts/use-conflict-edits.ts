@@ -9,14 +9,11 @@ import {
   RepositoryConflictsApi,
 } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
-import { conflictReason } from "#web/features/working-changes/conflicts/use-conflicts.ts";
+import {
+  type ConflictEdit,
+  conflictReason,
+} from "#web/features/working-changes/conflicts/use-conflicts.ts";
 import { answer, useCommand } from "#web/platform/query/use-command.ts";
-
-export interface ConflictEdit {
-  readonly line: number;
-  readonly count: number;
-  readonly text: string;
-}
 
 export function useConflictEdits(input: ConflictPath) {
   const edit = useCommand(RepositoryConflictsApi.edit, {
@@ -38,8 +35,12 @@ export function useConflictEdits(input: ConflictPath) {
         busy.current = false;
       });
     if (result._tag === "Ok") return result.value.file.revision;
-    if (conflictReason(result) !== "Stale")
-      errorToast.failure("resolveConflict", result);
+    if (conflictReason(result) === "Stale")
+      errorToast.show(
+        "resolveConflict",
+        "The file changed on disk. That version was kept.",
+      );
+    else errorToast.failure("resolveConflict", result);
     return undefined;
   };
   return {
