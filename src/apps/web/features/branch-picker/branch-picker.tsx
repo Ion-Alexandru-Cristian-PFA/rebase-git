@@ -19,6 +19,7 @@ import {
   BranchChoiceLabel,
   branchChoices,
   branchOptionClass,
+  checkoutTarget,
   isCurrent,
   searchBranches,
   shownBranches,
@@ -222,7 +223,7 @@ function BranchList({
       return;
     }
     if (!canSwitch(choice)) return;
-    activation.select(choice.target);
+    activation.select(checkoutTarget(refs, choice, query));
     onClose();
   };
   const move = (offset: number) => {

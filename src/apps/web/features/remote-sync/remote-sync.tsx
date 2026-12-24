@@ -48,9 +48,11 @@ export function RemoteSync({
   const pull = usePull();
   const push = usePush(pull);
   const { refs } = useScopedRepositoryRefs();
-  const worktreePath = useRepositoryScope()?.worktreePath;
-  const stashes = useStashList();
-  useOffersThatStillApply(refs && { refs, worktreePath, stashes });
+  const scope = useRepositoryScope();
+  const stashes = useStashList(scope);
+  useOffersThatStillApply(
+    refs && { refs, worktreePath: scope?.worktreePath, stashes },
+  );
   const Sync = useNewUi() ? SyncButton : SyncActions;
   const toast = useStatusToast();
   const skipped = pull.skippedWorktrees?.join("\n");

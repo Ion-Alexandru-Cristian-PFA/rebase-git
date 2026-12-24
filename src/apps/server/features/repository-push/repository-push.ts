@@ -186,38 +186,105 @@ async function requirePublished(
   tags: ReadonlyMap<string, TagObject>,
   confirmation: string | undefined,
 ) {
+  const [fetchUrls, pushUrls] = await Promise.all([
+    readRemoteUrls(git, directory, remote, []),
+    readRemoteUrls(git, directory, remote, ["--push"]),
+  ]);
   const current = fingerprint(
     remote,
+    ...pushUrls,
     ...[...tags].flatMap(([ref, { object }]) => [ref, object]),
   );
+  if (confirmation === current) return;
   const tagged = [...tags.values()].flatMap(({ commit }) => commit ?? []);
-  if (confirmation === current || tagged.length === 0) return;
-  const count = await runRepositoryGit(git, directory, [
-    "rev-list",
-    "--count",
-    ...tagged,
-    "--not",
-    `--remotes=${remote}`,
-  ]);
-  const commits = Number.parseInt(count.trim(), 10);
+  const counts =
+    tagged.length === 0
+      ? []
+      : await Promise.all(
+          pushUrls.map((url) =>
+            url === fetchUrls[0]
+              ? countCommits(git, directory, [
+                  ...tagged,
+                  "--not",
+                  `--remotes=${remote}`,
+                ])
+              : countMissingAt(git, directory, url, tagged),
+          ),
+        );
+  const commits = Math.max(0, ...counts);
   if (commits > 0)
     throw {
       _tag: "TagsUnpublished",
       commits,
       fingerprint: current,
     } satisfies TagsUnpublished;
+  if (confirmation !== undefined)
+    throw pushError("SourceMoved", "The tags changed after you confirmed.");
 }
 
-async function addOrigin(
+async function readRemoteUrls(
+  git: GitCommandRunner,
+  directory: string,
+  remote: string,
+  options: readonly string[],
+) {
+  const urls = await runRepositoryGit(git, directory, [
+    "remote",
+    "get-url",
+    "--all",
+    ...options,
+    remote,
+  ]);
+  return urls.split("\n").filter(Boolean);
+}
+
+async function countMissingAt(
   git: GitCommandRunner,
   directory: string,
   url: string,
+  tagged: readonly string[],
+) {
+  const listed = await listRemoteRefs(git, directory, url, [
+    "--heads",
+    "--tags",
+  ]);
+  const published = listed
+    .split("\n")
+    .flatMap((line) => line.split("\t")[0] || []);
+  return countCommits(
+    git,
+    directory,
+    ["--ignore-missing", "--stdin"],
+    [...tagged, ...published.map((oid) => `^${oid}`)].join("\n"),
+  );
+}
+
+async function countCommits(
+  git: GitCommandRunner,
+  directory: string,
+  revisions: readonly string[],
+  input = "",
+) {
+  const count = await runRepositoryGit(
+    git,
+    directory,
+    ["rev-list", "--count", ...revisions],
+    { input },
+  );
+  return Number.parseInt(count.trim(), 10);
+}
+
+async function listRemoteRefs(
+  git: GitCommandRunner,
+  directory: string,
+  url: string,
+  options: readonly string[],
 ) {
   let output: GitCommandOutput;
   try {
     output = await git.run({
       directory,
-      arguments: ["ls-remote", "--heads", "--", url],
+      arguments: ["ls-remote", ...options, "--", url],
     });
   } catch (error) {
     if (!isGitFailed(error)) throw error;
@@ -226,6 +293,15 @@ async function addOrigin(
       : processFailure(error);
   }
   if (output.exitCode !== 0) throw classifyPushFailure(output, "");
+  return output.stdout;
+}
+
+async function addOrigin(
+  git: GitCommandRunner,
+  directory: string,
+  url: string,
+) {
+  await listRemoteRefs(git, directory, url, ["--heads"]);
   await runRepositoryGit(git, directory, [
     "remote",
     "add",

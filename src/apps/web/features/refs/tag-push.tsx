@@ -100,6 +100,8 @@ function describeRejection({ reason, detail }: PushRejected) {
   switch (reason) {
     case "TagExists":
       return `The remote already has ${detail} on another commit. Nothing was pushed.`;
+    case "SourceMoved":
+      return "The tags changed since you confirmed. Nothing was pushed.";
     case "HookDeclined":
       return gitMessage(detail, "The remote rejected the tags.");
     case "Authentication":

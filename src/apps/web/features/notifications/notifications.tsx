@@ -18,6 +18,7 @@ import {
   NotificationStack,
   type NotifiedRepository,
   type OfferSituation,
+  type OpenNotified,
   type StillApplies,
 } from "#web/features/notifications/notification-stack.tsx";
 import { PersistentNotificationOutlet } from "#web/features/notifications/persistent-notification.tsx";
@@ -119,6 +120,7 @@ export type ErrorToast = ReturnType<typeof useErrorToast>;
 export type LastingUndo = {
   readonly run: () => void;
   readonly applies: StillApplies;
+  readonly inAnyWorktree?: boolean;
 };
 
 type ProgressOptions = {
@@ -167,12 +169,14 @@ export function useErrorToast() {
     description?: string,
     button?: Notice["action"],
     applies?: StillApplies,
+    inAnyWorktree?: boolean,
   ) =>
     toasts.put(action, {
       type: "error",
       title: errorTitles[action],
       description,
       applies,
+      inAnyWorktree,
       ...(button === undefined ? {} : { action: button }),
     });
   return {
@@ -204,6 +208,7 @@ export function useErrorToast() {
             ? undefined
             : { label: "Undo", run: undo.run },
         undo && onceTrue(undo.applies),
+        undo?.inAnyWorktree,
       );
     },
   };
@@ -244,12 +249,13 @@ export function useStatusToast() {
     undoable: (
       action: ErrorAction,
       title: string,
-      { run, applies }: LastingUndo,
+      { run, applies, inAnyWorktree }: LastingUndo,
     ) =>
       toasts.put(action, {
         type: "success",
         title,
         applies: onceTrue(applies),
+        inAnyWorktree,
         action: { label: "Undo", run },
       }),
     done: (action: ErrorAction, title: string, brief: string) =>
@@ -295,13 +301,15 @@ function askToNotifyFromTheBackground() {
 export function NotificationsProvider({
   repositories,
   currentRepositoryId,
+  currentWorktreePath,
   openRepository,
   openGitSettings,
   children,
 }: {
   readonly repositories: readonly NotifiedRepository[];
   readonly currentRepositoryId: string | undefined;
-  readonly openRepository: (repositoryId: string) => void;
+  readonly currentWorktreePath: string | undefined;
+  readonly openRepository: OpenNotified;
   readonly openGitSettings: (repositoryId?: string) => void;
   readonly children: ReactNode;
 }) {
@@ -316,6 +324,7 @@ export function NotificationsProvider({
           </PlacesOfProgress.Provider>
           <NotificationStack
             currentRepositoryId={currentRepositoryId}
+            currentWorktreePath={currentWorktreePath}
             openRepository={openRepository}
             persistentOutlet={setOutlet}
             repositories={repositories}

@@ -61,8 +61,7 @@ export function isStashInput(input: unknown): input is StashInput {
   );
 }
 
-export function useStashList() {
-  const scope = useRepositoryScope();
+export function useStashList(scope: CommandTarget | undefined) {
   const list = useEnvironmentQuery(
     RepositoryStashesApi.list,
     scope === undefined
@@ -74,7 +73,7 @@ export function useStashList() {
 }
 
 export function useStashes() {
-  return useStashList() ?? noStashes;
+  return useStashList(useRepositoryScope()) ?? noStashes;
 }
 
 export const savedStashes = listenerBus<string>();
@@ -84,10 +83,9 @@ export function useStashApplied(
   onApplied: () => void,
 ) {
   const { lastOk } = useCommand(RepositoryStashesApi.apply, { target });
-  const appliedAt =
-    lastOk?.input.worktreePath === target?.worktreePath
-      ? lastOk?.submittedAt
-      : undefined;
+  const inTarget =
+    lastOk !== undefined && lastOk.input.worktreePath === target?.worktreePath;
+  const appliedAt = inTarget ? lastOk.submittedAt : undefined;
   const seen = useRef(appliedAt);
   const applied = useEffectEvent(onApplied);
   useEffect(() => {

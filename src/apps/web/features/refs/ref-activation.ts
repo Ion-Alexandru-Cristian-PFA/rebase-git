@@ -2,6 +2,7 @@ import { useRef } from "react";
 import {
   type KeptCheckoutStash,
   type RepositoryCheckedOut,
+  type RepositoryRefs,
   RepositoryRefsApi,
   type RevisionTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
@@ -109,7 +110,7 @@ export function useRefActivation({
       );
     else
       await stashes.restore(
-        { oid, restoreIndex: true, drop: true },
+        { oid, restoreIndex: true, drop: true, onlyOn: branch },
         `Your changes are back on ${branch}`,
       );
   };
@@ -153,25 +154,25 @@ export function useRefActivation({
         onlyHere: true,
       },
     );
-  const offerPull = (name: string, upstream: string, behind: number) =>
-    statusToast.warning(
-      "pull",
-      `${name} is ${behind === 1 ? "1 commit" : `${behind.toLocaleString()} commits`} behind ${upstream}`,
-      undefined,
-      refs?.branches.find((branch) => branch.name === name)?.upstream ===
-        undefined
-        ? undefined
-        : {
-            label: "Pull",
-            run: () =>
-              void refIntents.emit({
-                _tag: "RunRefAction",
-                target: { _tag: "LocalBranch", name },
-                id: "pull",
-              }),
-            onlyHere: true,
-          },
-    );
+  const offerPull = (name: string, upstream: string, behind: number) => {
+    const title = `${name} is ${behind === 1 ? "1 commit" : `${behind.toLocaleString()} commits`} behind ${upstream}`;
+    const upstreamIn = ({ branches }: RepositoryRefs) =>
+      branches.find((branch) => branch.name === name)?.upstream;
+    if (refs === undefined || upstreamIn(refs)?.name !== upstream) {
+      statusToast.warning("pull", title);
+      return;
+    }
+    const pull = () =>
+      void refIntents.emit({
+        _tag: "RunRefAction",
+        target: { _tag: "LocalBranch", name },
+        id: "pull",
+      });
+    statusToast.choose("pull", title, [{ label: "Pull", run: pull }], (now) => {
+      const tracked = upstreamIn(now.refs);
+      return tracked?.name === upstream && tracked.behind !== 0;
+    });
+  };
   const offline = (target: RevisionTarget) =>
     !checkout.canRun &&
     scope !== undefined &&

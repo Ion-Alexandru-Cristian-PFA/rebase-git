@@ -51,7 +51,7 @@ export function StashPanel({ onClose }: { readonly onClose?: () => void }) {
   const feature = usePanelFeature();
   const scope = feature?.scope;
   const oid = isStashInput(feature?.input) ? feature.input.oid : undefined;
-  const stashes = useStashList();
+  const stashes = useStashList(scope);
   const stash = stashes?.find((candidate) => candidate.oid === oid);
   const commands = useStashCommands();
   const shown = useRef<string>(undefined);

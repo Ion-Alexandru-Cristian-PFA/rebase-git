@@ -1876,6 +1876,29 @@ describe("working changes", () => {
     f.switchBranch("refs/heads/main");
     await expect.element(subject).toHaveValue("");
   });
+  it("keeps the draft another window wrote for another branch", async () => {
+    const draftKey = crypto.randomUUID();
+    const key = `rebase:commit-draft:v1:${draftKey}`;
+    const f = await fixture([], { draftKey });
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    await subject.fill("Written here");
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        latest: "refs/heads/topic",
+        drafts: {
+          "refs/heads/main": { subject: "Written here", description: "" },
+          "refs/heads/topic": { subject: "Written there", description: "" },
+        },
+      }),
+    );
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+    await subject.fill("Written here again");
+
+    f.switchBranch("refs/heads/topic");
+
+    await expect.element(subject).toHaveValue("Written there");
+  });
   it("moves focus to the next file after staging one from the keyboard", async () => {
     await fixture(["src/second.ts"]);
     const button = (name: string) =>

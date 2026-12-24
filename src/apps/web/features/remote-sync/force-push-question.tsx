@@ -1,5 +1,6 @@
 import { skipToken } from "@tanstack/react-query";
 import { RepositoryPushApi } from "#contracts/repository-push/repository-push.contract.ts";
+import { Button } from "#web/components/ui/button.tsx";
 import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
 import type { Push } from "#web/features/remote-sync/push.tsx";
 import {
@@ -21,18 +22,18 @@ function ForcePushConfirmation({
   readonly push: Push;
   readonly review: ForcePushReview;
 }) {
-  const { commits = [] } =
-    useRemoteOnlyCommits({
-      branch: review.branch,
-      tip: review.sourceOid,
-      remoteOid: review.expectedOid,
-    }).data ?? {};
+  const { data, isError, refetch } = useRemoteOnlyCommits({
+    branch: review.branch,
+    tip: review.sourceOid,
+    remoteOid: review.expectedOid,
+  });
+  const commits = data?.commits ?? [];
   const { removed } = review;
   return (
     <ConfirmNotice
       action="Force push"
       busy={push.running ? "Force pushing" : undefined}
-      disabled={!push.canRun}
+      disabled={!push.canRun || data === undefined}
       onCancel={push.cancel}
       onConfirm={push.confirm}
       onStop={push.stop}
@@ -43,6 +44,18 @@ function ForcePushConfirmation({
           ? "1 commit will be removed from the remote branch:"
           : `${removed.toLocaleString()} commits will be removed from the remote branch:`}
       </p>
+      {data !== undefined ? null : isError ? (
+        <div role="alert" className="mt-1 flex items-center gap-2">
+          Couldn't list them.
+          <Button onClick={() => void refetch()} size="xs" variant="outline">
+            Retry
+          </Button>
+        </div>
+      ) : (
+        <p role="status" className="mt-1">
+          Loading…
+        </p>
+      )}
       <ul className="mt-1 max-h-40 space-y-0.5 overflow-y-auto">
         {commits.map(({ oid, subject, author }) => (
           <li key={oid} className="flex min-w-0 items-baseline gap-2">

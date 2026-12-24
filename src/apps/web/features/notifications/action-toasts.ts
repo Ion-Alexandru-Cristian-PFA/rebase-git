@@ -25,6 +25,7 @@ export type Notice = {
   };
   readonly choices?: NoticeData["choices"];
   readonly applies?: StillApplies | undefined;
+  readonly inAnyWorktree?: boolean | undefined;
   readonly brief?: string;
 };
 
@@ -59,6 +60,10 @@ export function useActionToasts() {
   const addToast = (action: string, notice: Notice) => {
     const id = idFor(action);
     const button = notice.action;
+    const onlyHere = button?.onlyHere === true || notice.choices !== undefined;
+    const ofWorktree =
+      notice.inAnyWorktree !== true &&
+      (onlyHere || notice.applies !== undefined);
     const previous = shown.current.find((toast) => toast.id === id);
     const percent =
       notice.type === "success" &&
@@ -94,9 +99,8 @@ export function useActionToasts() {
         ...(percent === undefined ? {} : { percent }),
         ...(notice.choices === undefined ? {} : { choices: notice.choices }),
         ...(notice.applies === undefined ? {} : { applies: notice.applies }),
-        ...(button?.onlyHere === true || notice.choices !== undefined
-          ? { onlyHere: true }
-          : {}),
+        ...(onlyHere ? { onlyHere } : {}),
+        ...(ofWorktree && worktreePath !== undefined ? { worktreePath } : {}),
       },
     });
   };

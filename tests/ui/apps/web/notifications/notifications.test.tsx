@@ -8,6 +8,7 @@ import {
 import { rejected } from "#tests-support/fake-requests.ts";
 import { repositoryRefs, repositoryScope } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
+import type { OpenNotified } from "#web/features/notifications/notification-stack.tsx";
 import {
   useErrorToast,
   useOffersThatStillApply,
@@ -242,7 +243,7 @@ describe("notifications", () => {
   });
 
   it("names the repository a notification came from and opens it", async () => {
-    const openRepository = vi.fn<(repositoryId: string) => void>();
+    const openRepository = vi.fn<OpenNotified>();
     await render(
       <>
         <RepositoryScopeProvider
@@ -279,13 +280,47 @@ describe("notifications", () => {
     ).toEqual(["Dismiss notification", "Open api-server"]);
     await page.getByRole("button", { name: "Open api-server" }).click();
 
-    expect(openRepository).toHaveBeenCalledWith("api");
+    expect(openRepository).toHaveBeenCalledWith("api", undefined);
 
     await page.getByRole("button", { name: "Diverge" }).click();
     await expect.element(page.getByText("main has diverged")).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Rebase" }))
       .not.toBeInTheDocument();
+  });
+
+  it("answers a question only in the worktree it is about and opens that worktree", async () => {
+    const openRepository = vi.fn<OpenNotified>();
+    const notified = (currentWorktreePath: string) =>
+      render(
+        <RepositoryScopeProvider
+          scope={repositoryScope({
+            repositoryId: "api",
+            worktreePath: "/code/api-login",
+          })}
+        >
+          <Diverged />
+        </RepositoryScopeProvider>,
+        {
+          notifications: {
+            currentRepositoryId: "api",
+            currentWorktreePath,
+            openRepository,
+            repositories: [{ id: "api", name: "api-server" }],
+          },
+        },
+      );
+    const answer = page.getByRole("button", { name: "Rebase" });
+    const elsewhere = await notified("/code/api");
+    await page.getByRole("button", { name: "Diverge" }).click();
+    await page.getByRole("button", { name: "Open api-login" }).click();
+    expect(openRepository).toHaveBeenCalledWith("api", "/code/api-login");
+    await expect.element(answer).not.toBeInTheDocument();
+    await elsewhere.unmount();
+
+    await notified("/code/api-login");
+    await page.getByRole("button", { name: "Diverge" }).click();
+    await expect.element(answer).toBeVisible();
   });
 
   it.each([

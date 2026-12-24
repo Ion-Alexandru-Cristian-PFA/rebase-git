@@ -160,6 +160,7 @@ function StorageGraph({
         <NotificationsProvider
           repositories={[]}
           currentRepositoryId={undefined}
+          currentWorktreePath={undefined}
           openRepository={() => {}}
           openGitSettings={() => {}}
         >

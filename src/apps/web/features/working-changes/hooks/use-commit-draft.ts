@@ -41,6 +41,7 @@ export function useCommitDraft(
   const branchDrafts = useStoredStore(
     draftStorageKey(key, undefined),
     decodeDrafts,
+    true,
   );
   const checkout =
     checkedOut !== undefined && checkedOutBranch(checkedOut) === null

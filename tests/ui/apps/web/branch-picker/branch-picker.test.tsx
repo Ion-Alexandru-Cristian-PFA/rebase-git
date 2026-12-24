@@ -28,7 +28,10 @@ import {
 } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { BranchPicker } from "#web/features/branch-picker/branch-picker.tsx";
-import { revisionName } from "#web/features/refs/repository-refs.ts";
+import {
+  refTargetName,
+  revisionName,
+} from "#web/features/refs/repository-refs.ts";
 import { createEnvironmentQueryClient } from "#web/platform/query/environment-query.ts";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
@@ -135,7 +138,9 @@ describe("branch picker", () => {
 
     await expect.element(page.getByRole("option")).toHaveTextContent("feature");
     await userEvent.keyboard("{Enter}");
-    await expect.poll(() => f.checkedOut).toHaveBeenCalledWith("feature");
+    await expect
+      .poll(() => f.checkedOut)
+      .toHaveBeenCalledWith("origin/feature");
     expect(f.created).not.toHaveBeenCalled();
   });
 
@@ -260,7 +265,9 @@ async function fixture({
     respond(
       RepositoryRefsApi.checkout,
       async ({ target }): Promise<RepositoryCheckedOut> => {
-        checkedOut(revisionName(target));
+        checkedOut(
+          target._tag === "Commit" ? target.oid : refTargetName(target),
+        );
         await switching;
         return {
           head: { branch: revisionName(target), commit: commitId },

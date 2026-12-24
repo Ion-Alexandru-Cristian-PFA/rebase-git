@@ -24,7 +24,10 @@ import {
   ConnectionRefused,
   environmentSessionStatus,
 } from "#web/app/shell/environment-session-status.tsx";
-import { RepositorySelectionProvider } from "#web/app/shell/repository-selection-provider.tsx";
+import {
+  RepositorySelectionProvider,
+  useSelectedWorktree,
+} from "#web/app/shell/repository-selection-provider.tsx";
 import {
   RepositorySettingsView,
   SettingsScreen,
@@ -137,17 +140,21 @@ function Shell({
   const selectedRepository = useCatalogRepository(
     navigation.selectedRepositoryId,
   );
+  const currentWorktreePath = useSelectedWorktree(navigation);
   const showRepositorySettings = (repositoryId: string | undefined) =>
     navigate({ type: "show-repository-settings", repositoryId });
   const openGitSettings = (repositoryId?: string) =>
     repositoryId === undefined
       ? navigate({ type: "show-settings", section: "source-control" })
       : showRepositorySettings(repositoryId);
-  const openNotifiedRepository = (repositoryId: string) => {
+  const openNotifiedRepository = (
+    repositoryId: string,
+    worktreePath?: string,
+  ) => {
     const repository = navigation.openRepositories.find(
       ({ id }) => id === repositoryId,
     );
-    if (repository !== undefined) openRepository(repository);
+    if (repository !== undefined) openRepository(repository, worktreePath);
   };
   return (
     <NotificationsProvider
@@ -156,6 +163,7 @@ function Shell({
           ? navigation.selectedRepositoryId
           : undefined
       }
+      currentWorktreePath={currentWorktreePath}
       openGitSettings={openGitSettings}
       openRepository={openNotifiedRepository}
       repositories={navigation.openRepositories.map(({ id, label }) => ({

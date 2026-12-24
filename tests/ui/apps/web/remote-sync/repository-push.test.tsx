@@ -4,6 +4,7 @@ import { RepositoryPullApi } from "#contracts/repository-pull/repository-pull.co
 import {
   type PushBranch,
   type PushRejected,
+  type RemoteOnlyCommits,
   RepositoryPushApi,
 } from "#contracts/repository-push/repository-push.contract.ts";
 import {
@@ -44,6 +45,13 @@ const remoteAhead: PushRejected = {
   detail: "Updates were rejected because the remote contains work.",
 };
 
+const removedCommits: RemoteOnlyCommits = {
+  commits: [
+    { oid: remoteCommitId, subject: "Teammate fix", author: "Robin Vale" },
+  ],
+  leftByBranch: false,
+};
+
 async function reviewForcePush() {
   const diverged = page.getByRole("button", {
     name: /Diverged.*3 ahead.*2 behind/,
@@ -73,6 +81,7 @@ async function fixture(
     options: RequestOptions,
   ) => Promise<PushRejected | null> = async () => null,
   verify: () => Promise<string | null> = async () => remoteCommitId,
+  removal: () => Promise<RemoteOnlyCommits> = async () => removedCommits,
 ) {
   const pushed = vi.fn<(command: PushBranch) => void>();
   const pulled = vi.fn<(branch: string) => void>();
@@ -92,12 +101,7 @@ async function fixture(
       return branchUpToDate;
     }),
     respond(RepositoryPushApi.verify, verify),
-    respond(RepositoryPushApi.remoteOnly, async () => ({
-      commits: [
-        { oid: remoteCommitId, subject: "Teammate fix", author: "Robin Vale" },
-      ],
-      leftByBranch: false,
-    })),
+    respond(RepositoryPushApi.remoteOnly, removal),
     respond(RepositoryPushApi.push, async (command, options) => {
       pushed(command);
       const failure = await respondTo(command, options);
@@ -216,6 +220,33 @@ describe("repository push", () => {
         },
       }),
     );
+  });
+
+  it("force pushes only once the commits it removes are listed", async () => {
+    let listed = false;
+    const removal = async () => {
+      if (listed) return removedCommits;
+      throw rejected({
+        _tag: "RepositoryRejected",
+        reason: "GitFailed",
+        detail: "fatal: bad object",
+      });
+    };
+    await fixture(divergedRefs, undefined, undefined, removal);
+
+    const confirmation = await reviewForcePush();
+    const confirm = confirmation.getByRole("button", { name: "Force push" });
+    await expect
+      .element(confirmation.getByRole("alert"))
+      .toMatchTextContent("Couldn't list them.");
+    await expect.element(confirm).toBeDisabled();
+    listed = true;
+    await confirmation.getByRole("button", { name: "Retry" }).click();
+
+    await expect
+      .element(confirmation)
+      .toMatchTextContent(/Teammate fix.*and 1 more/);
+    await expect.element(confirm).toBeEnabled();
   });
 
   it.each([

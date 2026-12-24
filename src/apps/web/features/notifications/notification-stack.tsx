@@ -14,6 +14,7 @@ import {
   NoticeCard,
   NoticeIcon,
 } from "#web/features/notifications/notice-card.tsx";
+import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 
 export type NoticeChoice = {
   readonly label: string;
@@ -30,15 +31,26 @@ export type StillApplies = (situation: OfferSituation) => boolean;
 
 export type NoticeData = {
   readonly repositoryId: string | undefined;
+  readonly worktreePath?: string;
   readonly percent?: number;
   readonly choices?: readonly [NoticeChoice, ...NoticeChoice[]];
   readonly applies?: StillApplies;
   readonly onlyHere?: boolean;
 };
 
+export type OpenNotified = (
+  repositoryId: string,
+  worktreePath?: string,
+) => void;
+
 export type NotifiedRepository = {
   readonly id: string;
   readonly name: string;
+};
+
+type NotifiedElsewhere = {
+  readonly name: string;
+  readonly open: () => void;
 };
 
 type NoticeObject = Toast.Root.ToastObject<NoticeData>;
@@ -56,17 +68,32 @@ const noticeClass = [
 export function NotificationStack({
   repositories,
   currentRepositoryId,
+  currentWorktreePath,
   openRepository,
   persistentOutlet,
 }: {
   readonly repositories: readonly NotifiedRepository[];
   readonly currentRepositoryId: string | undefined;
-  readonly openRepository: (repositoryId: string) => void;
+  readonly currentWorktreePath: string | undefined;
+  readonly openRepository: OpenNotified;
   readonly persistentOutlet: (element: HTMLDivElement | null) => void;
 }) {
   const { toasts } = Toast.useToastManager<NoticeData>();
   const repositoryOf = (toast: NoticeObject) =>
     repositories.find(({ id }) => id === toast.data?.repositoryId);
+  const elsewhere = (toast: NoticeObject): NotifiedElsewhere | undefined => {
+    const repository = repositoryOf(toast);
+    const worktreePath = toast.data?.worktreePath;
+    if (repository === undefined) return undefined;
+    const open = () => openRepository(repository.id, worktreePath);
+    if (repository.id !== currentRepositoryId)
+      return { name: repository.name, open };
+    return worktreePath === undefined ||
+      currentWorktreePath === undefined ||
+      worktreePath === currentWorktreePath
+      ? undefined
+      : { name: worktreeName(worktreePath), open };
+  };
   useBackgroundNotifications(toasts, repositoryOf, openRepository);
   return (
     <Toast.Portal>
@@ -76,20 +103,18 @@ export function NotificationStack({
       />
       <Toast.Viewport className="notices-above-inputs pointer-events-none fixed right-4 z-100 flex w-[calc(100%-2rem)] max-w-90 flex-col-reverse gap-2 outline-none">
         {byImportance(toasts).map(({ toast, waiting }) => {
-          const repository = repositoryOf(toast);
+          const place = elsewhere(toast);
           return (
             <Notice
               key={toast.id}
               toast={toast}
               waiting={waiting}
-              elsewhere={
-                repository?.id === currentRepositoryId ? undefined : repository
-              }
+              elsewhere={place}
               offers={
                 toast.data?.onlyHere !== true ||
-                toast.data.repositoryId === currentRepositoryId
+                (toast.data.repositoryId === currentRepositoryId &&
+                  place === undefined)
               }
-              openRepository={openRepository}
             />
           );
         })}
@@ -120,13 +145,11 @@ function Notice({
   waiting,
   elsewhere,
   offers,
-  openRepository,
 }: {
   readonly toast: NoticeObject;
   readonly waiting: boolean;
-  readonly elsewhere: NotifiedRepository | undefined;
+  readonly elsewhere: NotifiedElsewhere | undefined;
   readonly offers: boolean;
-  readonly openRepository: (repositoryId: string) => void;
 }) {
   const { notice, filled } = usePacedNotice(toast);
   return (
@@ -196,7 +219,7 @@ function Notice({
                 {elsewhere === undefined ? null : (
                   <Button
                     aria-label={`Open ${elsewhere.name}`}
-                    onClick={() => openRepository(elsewhere.id)}
+                    onClick={elsewhere.open}
                     size="xs"
                     variant="ghost"
                   >
@@ -289,7 +312,7 @@ function SplitChoice({
 function useBackgroundNotifications(
   toasts: readonly NoticeObject[],
   repositoryOf: (toast: NoticeObject) => NotifiedRepository | undefined,
-  openRepository: (repositoryId: string) => void,
+  openRepository: OpenNotified,
 ) {
   const announced = useRef(new Map<string, number>());
   useEffect(() => {
@@ -309,7 +332,8 @@ function useBackgroundNotifications(
       notification.onclick = () => {
         notification.close();
         window.focus();
-        if (repository !== undefined) openRepository(repository.id);
+        if (repository !== undefined)
+          openRepository(repository.id, toast.data?.worktreePath);
       };
     }
     announced.current = versions;

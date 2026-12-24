@@ -95,7 +95,8 @@ export async function readStashContents(
 }
 
 export async function applyStash(git: GitCommandRunner, command: ApplyStash) {
-  const { worktreePath, oid } = command;
+  const { worktreePath, oid, onlyOn } = command;
+  if (onlyOn !== undefined) await requireBranch(git, worktreePath, onlyOn);
   const [, unresolved] = await Promise.all([
     requireStashIndex(git, worktreePath, oid),
     countConflicts(git, worktreePath),
@@ -106,6 +107,24 @@ export async function applyStash(git: GitCommandRunner, command: ApplyStash) {
       "Resolve the conflicted files before applying a stash.",
     );
   return uninterruptible(() => restoreEntry(git, command));
+}
+
+async function requireBranch(
+  git: GitCommandRunner,
+  directory: string,
+  branch: string,
+) {
+  const head = await runRepositoryGit(
+    git,
+    directory,
+    ["symbolic-ref", "--quiet", "HEAD"],
+    { exitCodes: [0, 1] },
+  );
+  if (head.trim() !== `refs/heads/${branch}`)
+    throw repositoryRejected(
+      "Incompatible",
+      `${branch} is no longer checked out. The stash was kept.`,
+    );
 }
 
 async function restoreEntry(git: GitCommandRunner, command: ApplyStash) {

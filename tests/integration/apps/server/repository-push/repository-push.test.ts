@@ -497,6 +497,47 @@ describe("pushing tags", () => {
     );
   });
 
+  it("counts what a tag publishes at the address pushes go to, not at the one it fetches from", async () => {
+    const f = await fixture();
+    const fork = join(f.root, "public.git");
+    await git(f.root, "init", "--bare", "-b", "main", fork);
+    await git(f.local, "remote", "set-url", "--push", "origin", fork);
+    await git(f.local, "tag", "--no-sign", "private");
+    const push = () =>
+      f.service.pushTags({ ...f.scope, remote: "origin", tags: ["private"] });
+
+    expect(await f.failure(push())).toMatchObject({
+      _tag: "TagsUnpublished",
+      commits: 1,
+    });
+
+    await git(f.local, "push", "origin", "main");
+    await expect(push()).resolves.toMatchObject({ pushed: ["private"] });
+  });
+
+  it("pushes nothing when a confirmed tag moved to a commit the remote has", async () => {
+    const f = await fixture();
+    await commit(f.local, "unpublished");
+    await git(f.local, "tag", "--no-sign", "early");
+    const push = (confirmation?: string) =>
+      f.service.pushTags({
+        ...f.scope,
+        remote: "origin",
+        tags: ["early"],
+        ...(confirmation === undefined ? {} : { confirmation }),
+      });
+    const { fingerprint } = z
+      .object({ fingerprint: z.string() })
+      .parse(await f.failure(push()));
+    await git(f.local, "tag", "--no-sign", "--force", "early", "HEAD~1");
+
+    expect(await f.failure(push(fingerprint))).toMatchObject({
+      _tag: "PushRejected",
+      reason: "SourceMoved",
+    });
+    expect(await git(f.remote, "tag", "--list")).toBe("");
+  });
+
   it("pushes none of the tags when the remote has one of them on another commit", async () => {
     const f = await fixture();
     await commit(f.other, "their release");

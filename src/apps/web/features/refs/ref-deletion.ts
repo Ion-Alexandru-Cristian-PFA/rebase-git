@@ -220,6 +220,7 @@ export function useRefDeletion({
 
   const undoDeletion = (deleted: readonly DeletedBranch[]): LastingUndo => ({
     run: () => void undo(deleted),
+    inAnyWorktree: true,
     applies: ({ refs }) => {
       const names = new Set(refs.branches.map(({ name }) => name));
       return deleted.some(({ name }) => !names.has(name));

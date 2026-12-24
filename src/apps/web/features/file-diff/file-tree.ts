@@ -22,7 +22,23 @@ export function comparePaths(
   left: { readonly path: string },
   right: { readonly path: string },
 ) {
-  return pathOrder.compare(left.path, right.path);
+  const one = left.path;
+  const other = right.path;
+  if (one === other) return 0;
+  let at = 0;
+  while (one[at] === other[at]) at++;
+  const start = at === 0 ? 0 : one.lastIndexOf("/", at - 1) + 1;
+  const ours = segmentFrom(one, start);
+  const theirs = segmentFrom(other, start);
+  return (
+    pathOrder.compare(ours, theirs) ||
+    (ours === theirs ? one.length - other.length : ours < theirs ? -1 : 1)
+  );
+}
+
+function segmentFrom(path: string, start: number) {
+  const end = path.indexOf("/", start);
+  return end === -1 ? path.slice(start) : path.slice(start, end);
 }
 
 export function changeTree<File extends { readonly path: string }>(

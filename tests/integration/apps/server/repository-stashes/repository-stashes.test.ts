@@ -132,6 +132,28 @@ describe("repository stashes", () => {
     ).resolves.toBe("");
   });
 
+  it("keeps a stash meant for a branch that is no longer checked out", async () => {
+    const worktreePath = await fixture();
+    await edit(worktreePath, "b.txt", "b changed\n");
+    await git(worktreePath, "stash", "push", "-m", "Left behind");
+    const oid = await stashOid(worktreePath, "Left behind");
+    await git(worktreePath, "switch", "--quiet", "-c", "other");
+
+    await expect(
+      applyStash(runner, {
+        repositoryId,
+        worktreePath,
+        oid,
+        restoreIndex: true,
+        drop: true,
+        onlyOn: "main",
+      }),
+    ).rejects.toMatchObject({ reason: "Incompatible" });
+
+    await expect(names(worktreePath)).resolves.toEqual(["Left behind"]);
+    await expect(git(worktreePath, "status", "--porcelain")).resolves.toBe("");
+  });
+
   it("keeps a stash whose pop conflicts and reports the conflicted files", async () => {
     const worktreePath = await fixture();
     await edit(worktreePath, "a.txt", lines("one", "two stashed", "three"));

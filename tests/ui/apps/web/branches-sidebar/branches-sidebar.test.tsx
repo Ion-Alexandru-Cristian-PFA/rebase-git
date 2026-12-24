@@ -922,6 +922,7 @@ describe("branches sidebar", () => {
           oid: commitId,
           restoreIndex: true,
           drop: true,
+          onlyOn: "main",
         }),
       );
     expect(checkedOut).toHaveBeenLastCalledWith("main");

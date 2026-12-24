@@ -65,9 +65,7 @@ export function searchBranches(
   const matches = refMatcher(query);
   const exact = refNameFrom(query);
   const choices = branchChoices(refs, worktreePath, active);
-  const remote = refs.remoteBranches.find(
-    ({ name, remote }) => `${remote}/${name}` === exact,
-  );
+  const remote = remoteBranchNamed(refs, exact);
   const opened = choices.some(({ id }) => id === exact)
     ? exact
     : (remote?.name ?? exact);
@@ -76,6 +74,23 @@ export function searchBranches(
   return choices
     .filter((choice) => matches(choice.id) || isExact(choice))
     .sort((left, right) => Number(isExact(right)) - Number(isExact(left)));
+}
+
+export function checkoutTarget(
+  refs: RepositoryRefs,
+  { target }: BranchChoice,
+  query: string,
+): BranchChoice["target"] {
+  const remote = remoteBranchNamed(refs, refNameFrom(query));
+  return target._tag === "LocalBranch" && target.name === remote?.name
+    ? { _tag: "RemoteBranch", name: remote.name, remote: remote.remote }
+    : target;
+}
+
+function remoteBranchNamed({ remoteBranches }: RepositoryRefs, name: string) {
+  return remoteBranches.find(
+    (branch) => `${branch.remote}/${branch.name}` === name,
+  );
 }
 
 export function refMatcher(query: string) {
