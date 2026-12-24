@@ -557,6 +557,21 @@ describe("commit inspection", () => {
       .toHaveAttribute("aria-selected", "true");
   });
 
+  it("uncovers the graph with Escape when the details cover it", async () => {
+    const { screen, grid } = await fixture();
+    await grid.getByRole("row", { name: /^Commit 1,/ }).click();
+    await userEvent.keyboard("{Enter}");
+    await screen.getByRole("button", { name: "Expand side panel" }).click();
+    await expect.element(grid).not.toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+
+    await expect.element(grid).toHaveFocus();
+    await expect
+      .element(screen.getByRole("button", { name: "Expand side panel" }))
+      .toBeVisible();
+  });
+
   it("opens through the context menu and restores the prior tab and its state", async () => {
     const { screen, grid } = await fixture(
       {},

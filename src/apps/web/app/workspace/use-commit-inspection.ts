@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import type { CommitGraphHandle } from "#web/features/commit-graph/commit-graph.tsx";
 import {
   type CodeMatchTarget,
@@ -19,16 +20,25 @@ export function useCommitInspection(connected: boolean) {
   }, [state.tabs]);
   useEffect(() => {
     const leaveDetails = (event: KeyboardEvent) => {
+      const { active, open, expanded } = store.getSnapshot();
+      const coversGraph = open && expanded === true;
       if (
         event.key !== "Escape" ||
         event.isComposing ||
         event.defaultPrevented ||
-        store.getSnapshot().active !== "commit" ||
+        active !== "commit" ||
         !(event.target instanceof Element) ||
-        event.target.closest("[data-workspace-panel-tabs]") === null
+        (event.target.closest("[data-workspace-panel-tabs]") === null &&
+          !(
+            coversGraph &&
+            (event.target === document.body ||
+              event.target.closest("[data-workspace-panel-controls]") !== null)
+          ))
       )
         return;
       event.preventDefault();
+      if (coversGraph)
+        flushSync(() => store.dispatch({ type: "expand", expanded: false }));
       graphRef.current?.focusSelection();
     };
     window.addEventListener("keydown", leaveDetails);

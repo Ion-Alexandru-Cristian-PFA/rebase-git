@@ -154,7 +154,10 @@ function Controls({
   const panel = useWorkspacePanel();
   const { open, expanded } = panel.state;
   return (
-    <div className="fixed top-0 right-0 z-30 flex h-12 items-center gap-0.5 pr-2">
+    <div
+      data-workspace-panel-controls
+      className="fixed top-0 right-0 z-30 flex h-12 items-center gap-0.5 pr-2"
+    >
       {open && !panel.single ? (
         <Button
           size="icon-sm"

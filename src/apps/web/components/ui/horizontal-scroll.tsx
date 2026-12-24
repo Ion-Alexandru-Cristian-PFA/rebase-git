@@ -32,6 +32,16 @@ function observeResize(elements: readonly Element[], listener: () => void) {
   };
 }
 
+export function scrollSideways(node: Element, direction: -1 | 1) {
+  const room =
+    direction < 0
+      ? node.scrollLeft
+      : node.scrollWidth - node.clientWidth - node.scrollLeft;
+  if (room <= 1) return false;
+  node.scrollBy({ left: direction * Math.max(60, node.clientWidth * 0.75) });
+  return true;
+}
+
 export function useHorizontalScroll() {
   const viewport = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -77,11 +87,7 @@ export function useHorizontalScroll() {
     return () => node.removeEventListener("wheel", wheel);
   }, [scrollable]);
   const scroll = (direction: -1 | 1) => {
-    const node = viewport.current;
-    if (node !== null)
-      node.scrollBy({
-        left: direction * Math.max(60, node.clientWidth * 0.75),
-      });
+    if (viewport.current !== null) scrollSideways(viewport.current, direction);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.target !== event.currentTarget) return;

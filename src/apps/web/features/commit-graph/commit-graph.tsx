@@ -18,6 +18,7 @@ import {
   isContextMenuKey,
   openContextMenuAt,
 } from "#web/components/ui/context-menu.tsx";
+import { scrollSideways } from "#web/components/ui/horizontal-scroll.tsx";
 import { ScrollTopButton } from "#web/components/ui/scroll-top-button.tsx";
 import type { CherryPick } from "#web/features/cherry-pick/cherry-pick-menu.tsx";
 import {
@@ -250,6 +251,23 @@ export function CommitGraph({
       activeOid !== undefined
     )
       openDetails(activeOid);
+    if (
+      activeOid !== undefined &&
+      !event.altKey &&
+      (event.key === "ArrowLeft" ||
+        (event.key === "ArrowRight" && merges.get(activeOid) !== "collapsed"))
+    ) {
+      const message = document
+        .getElementById(commitRowId(activeOid))
+        ?.querySelector("[data-commit-message]");
+      if (
+        message != null &&
+        scrollSideways(message, event.key === "ArrowLeft" ? -1 : 1)
+      ) {
+        event.preventDefault();
+        return;
+      }
+    }
     navigation.onKeyDown(event);
   };
   const handleRowClick = (event: MouseEvent<HTMLElement>) => {
