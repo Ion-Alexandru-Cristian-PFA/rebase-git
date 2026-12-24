@@ -14,12 +14,12 @@ import {
   uninterruptible,
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
-import { continueStagedCherryPick } from "#server/features/repository-operations/cherry-pick.ts";
 import {
   operationError,
   requireLanded,
   runChange,
 } from "#server/features/repository-operations/operation-outcome.ts";
+import { continueStagedSequence } from "#server/features/repository-operations/staged-sequence.ts";
 import { startOperation } from "#server/features/repository-operations/start-operation.ts";
 import type { RepositoryChangePublisher } from "#server/features/repository-refs/repository-change-publisher.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
@@ -94,9 +94,9 @@ async function recoverRepositoryOperation(
   const state = await coordination.operation(command.worktreePath);
   validateRecoveryAction(state, command);
   if (
-    state.kind === "cherry-pick" &&
+    (state.kind === "cherry-pick" || state.kind === "revert") &&
     command.action === "continue" &&
-    (await continueStagedCherryPick(git, command.worktreePath))
+    (await continueStagedSequence(git, command.worktreePath, state.kind))
   )
     return await coordination.operation(command.worktreePath);
   const exit = await runChange(git, {

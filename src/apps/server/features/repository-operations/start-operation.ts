@@ -29,6 +29,7 @@ import {
   started,
 } from "#server/features/repository-operations/operation-outcome.ts";
 import { rebasePlanTodo } from "#server/features/repository-operations/rebase-plan.ts";
+import { recordedReverts } from "#server/features/repository-operations/staged-sequence.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
 
 export async function startOperation(
@@ -271,8 +272,7 @@ async function revertCommits(
         "--no-edit",
         "--mainline",
         "1",
-        ...(commit ? [] : ["--no-commit"]),
-        ...commits,
+        ...(commit ? commits : ["--no-commit", ...recordedReverts(commits)]),
       ],
     });
     if (!commit && exitCodeOf(reverted) === 0)

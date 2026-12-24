@@ -173,7 +173,8 @@ export async function readRepositoryOperation(
       leftovers,
     }),
     staged: digest({ values, head: worktree.head, staged: worktree.staged }),
-    stagesOnly: kind === "cherry-pick" && stagesOnly(metadata),
+    stagesOnly:
+      (kind === "cherry-pick" || kind === "revert") && stagesOnly(metadata),
     branch: branchName(
       metadata["rebase-merge/head-name"] ??
         metadata["rebase-apply/head-name"] ??
@@ -231,6 +232,7 @@ async function readOperationState(
   const nothingStaged =
     status !== null &&
     unresolvedPaths.length === 0 &&
+    !stagesOnly(metadata) &&
     (metadata.CHERRY_PICK_HEAD ?? metadata.REVERT_HEAD) !== null &&
     !status.status.some(isStaged);
   const leftOut = nothingStaged

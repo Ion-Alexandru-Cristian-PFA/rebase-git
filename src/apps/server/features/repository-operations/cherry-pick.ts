@@ -1,5 +1,3 @@
-import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
 import type {
   StartCherryPick,
   StartOperation,
@@ -15,11 +13,11 @@ import {
   headMoved,
   operationError,
   readCommit,
-  readIndexTree,
   requireLanded,
   runChange,
   started,
 } from "#server/features/repository-operations/operation-outcome.ts";
+import { hasUnmergedPaths } from "#server/features/repository-operations/staged-sequence.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
 
 export async function startCherryPick(
@@ -86,60 +84,6 @@ export async function startCherryPick(
   return started(result === "stage" ? "Staged" : "Committed", state);
 }
 
-export async function continueStagedCherryPick(
-  git: GitCommandRunner,
-  directory: string,
-) {
-  const sequencer = await readStagedSequencer(git, directory);
-  if (sequencer === undefined) return false;
-  await runRepositoryGit(git, directory, ["cherry-pick", "--quit"]);
-  if (sequencer.remaining.length === 0) return true;
-  const index = await readIndexTree(git, directory);
-  const exit = await runChange(git, {
-    directory,
-    arguments: [
-      "cherry-pick",
-      "--no-commit",
-      ...(sequencer.mainline === null ? [] : ["-m", sequencer.mainline]),
-      "--end-of-options",
-      ...sequencer.remaining,
-    ],
-  });
-  if (exitCodeOf(exit) !== 0 && (await hasUnmergedPaths(git, directory)))
-    return true;
-  await requireLanded(
-    exit,
-    async () => (await readIndexTree(git, directory)) !== index,
-  );
-  return true;
-}
-
-async function readStagedSequencer(git: GitCommandRunner, directory: string) {
-  const path = resolve(
-    directory,
-    (
-      await runRepositoryGit(git, directory, [
-        "rev-parse",
-        "--git-path",
-        "sequencer",
-      ])
-    ).trim(),
-  );
-  const [options, todo] = await Promise.all([
-    readFile(join(path, "opts"), "utf8"),
-    readFile(join(path, "todo"), "utf8"),
-  ]).catch(() => [null, null] as const);
-  if (options === null || todo === null) return undefined;
-  if (!/no-commit\s*=\s*true/.test(options)) return undefined;
-  return {
-    mainline: /mainline\s*=\s*(\d+)/.exec(options)?.[1] ?? null,
-    remaining: todo
-      .split("\n")
-      .flatMap((line) => /^(?:pick|p)\s+(\S+)/.exec(line)?.[1] ?? [])
-      .slice(1),
-  };
-}
-
 async function readParentCounts(
   git: GitCommandRunner,
   directory: string,
@@ -165,12 +109,4 @@ async function readParentCounts(
     .split("\n")
     .filter((line) => line.length > 0)
     .map((line) => line.split(" ").length - 1);
-}
-
-async function hasUnmergedPaths(git: GitCommandRunner, directory: string) {
-  const unmerged = await runRepositoryGit(git, directory, [
-    "ls-files",
-    "--unmerged",
-  ]);
-  return unmerged.length > 0;
 }
