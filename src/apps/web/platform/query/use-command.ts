@@ -7,6 +7,7 @@ import {
   useMutationState,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useRef } from "react";
 import { z } from "zod";
 import type { CommandProgressUpdate } from "#contracts/command-progress/command-progress.contract.ts";
 import type {
@@ -123,18 +124,24 @@ export function useCommand<Route extends EnvironmentRoute>(
     subject,
   );
   const keyHash = hashKey(key);
+  const started = useRef<AbortController>(undefined);
   const mutation = useMutation<CommandResult<Route>, never, RouteInput<Route>>({
     mutationKey: key,
     mutationFn: async (input) => {
       const ready = await prepare(before, input);
       if (ready !== undefined) return ready;
+      const controller = new AbortController();
+      started.current = controller;
+      running.set(keyHash, controller);
       const result = await request(
         environment.requests,
         route,
         input,
-        keyHash,
+        controller,
         progress,
       );
+      if (started.current === controller) started.current = undefined;
+      if (running.get(keyHash) === controller) running.delete(keyHash);
       await settle(queryClient, environment.environmentId, input, result, {
         repositoryId: scoped ? inputRepositoryId(input) : null,
         changes,
@@ -167,7 +174,7 @@ export function useCommand<Route extends EnvironmentRoute>(
           }) as RouteInput<Route>,
     );
   };
-  const cancel = () => running.get(keyHash)?.abort();
+  const cancel = () => (started.current ?? running.get(keyHash))?.abort();
   const result = mutation.data;
   const observed = scoped && target === undefined ? [] : runs;
   return {
@@ -226,11 +233,9 @@ async function request<Route extends EnvironmentRoute>(
   requests: EnvironmentRequests,
   route: Route,
   input: RouteInput<Route>,
-  keyHash: string,
+  controller: AbortController,
   progress: ((update: CommandProgressUpdate) => void) | undefined,
 ): Promise<CommandResult<Route>> {
-  const controller = new AbortController();
-  running.set(keyHash, controller);
   try {
     const value = await requests(route, input, {
       signal: controller.signal,
@@ -243,8 +248,6 @@ async function request<Route extends EnvironmentRoute>(
     return controller.signal.aborted
       ? { _tag: "Cancelled" }
       : requestFailure(error);
-  } finally {
-    if (running.get(keyHash) === controller) running.delete(keyHash);
   }
 }
 
