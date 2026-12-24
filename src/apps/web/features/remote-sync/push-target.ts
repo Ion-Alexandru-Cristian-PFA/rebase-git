@@ -32,6 +32,7 @@ export interface PushUpstream {
 
 export interface PushTarget {
   readonly branch: string;
+  readonly tip: string | undefined;
   readonly remotes: readonly string[];
   readonly upstream?: PushUpstream;
 }
@@ -45,16 +46,18 @@ export function resolvePushTarget(
   if (remotes.length === 0) return undefined;
   const local = refs.branches.find((candidate) => candidate.name === branch);
   if (local === undefined && refs.truncated.branches) return undefined;
+  const tip = local?.target;
   const upstream = local?.upstream;
   const destination =
     upstream === undefined ? undefined : splitUpstream(upstream.name, remotes);
   if (upstream === undefined || destination === undefined)
-    return { branch, remotes };
+    return { branch, tip, remotes };
   const remoteOid = refs.remoteBranches.find(
     (candidate) => `${candidate.remote}/${candidate.name}` === upstream.name,
   )?.target;
   return {
     branch,
+    tip,
     remotes,
     upstream: {
       destination,
@@ -143,12 +146,12 @@ export function fastForwardRequest(
   target: PushTarget,
 ): PushRequest | undefined {
   const destination = pushDestination(target);
-  if (destination === undefined) return undefined;
+  if (destination === undefined || target.tip === undefined) return undefined;
   return {
     branch: target.branch,
     destination,
     setUpstream: target.upstream === undefined,
-    mode: { _tag: "FastForward" },
+    mode: { _tag: "FastForward", sourceOid: target.tip },
   };
 }
 

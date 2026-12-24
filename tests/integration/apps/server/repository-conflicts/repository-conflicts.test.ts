@@ -454,6 +454,43 @@ describe("repository conflicts", () => {
     },
   );
 
+  it.each([
+    { kind: "a revert", command: ["revert", "HEAD~1"] },
+    {
+      kind: "a cherry-pick that only stages",
+      command: ["cherry-pick", "--no-commit", "topic~1", "topic"],
+    },
+  ])("groups a file renamed on both sides of $kind", async ({ command }) => {
+    const f = await fixture(async (parent) => {
+      const { directory, git: run } = await createDivergedRepository(parent);
+      const move = async (from: string, to: string) => {
+        await run("mv", from, to);
+        await run("commit", "-m", to);
+      };
+      const lines = Array.from({ length: 20 }, (_, line) => `line ${line}\n`);
+      await writeFile(join(directory, "theirs.txt"), lines.join(""));
+      await run("add", "--all");
+      await run("commit", "-m", "Add");
+      if (command[0] === "revert") {
+        await move("theirs.txt", "old.txt");
+        await move("old.txt", "ours.txt");
+      } else {
+        await move("theirs.txt", "old.txt");
+        await run("switch", "-C", "topic");
+        await run("commit", "--allow-empty", "-m", "Empty");
+        await move("old.txt", "theirs.txt");
+        await run("switch", "main");
+        await move("old.txt", "ours.txt");
+      }
+      await expect(run(...command)).rejects.toThrow();
+      return directory;
+    });
+
+    expect((await f.list()).renames).toMatchObject([
+      { from: "old.txt", current: "ours.txt", incoming: "theirs.txt" },
+    ]);
+  });
+
   it("keeps a renamed file in conflict when both sides also changed the same line", async () => {
     const f = await fixture(async (parent) => {
       const { directory, git: run } = await createDivergedRepository(parent);

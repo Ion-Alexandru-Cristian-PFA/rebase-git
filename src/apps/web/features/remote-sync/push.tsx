@@ -201,7 +201,7 @@ function canPush(push: Push, target: PushTarget, operationBusy: boolean) {
   const upstream = target.upstream;
   const tracked = upstream !== undefined && !upstream.gone;
   const busy = !push.canRun || operationBusy || push.running;
-  return !busy && (!tracked || upstream.ahead > 0);
+  return !busy && target.tip !== undefined && (!tracked || upstream.ahead > 0);
 }
 
 export function PushButton({

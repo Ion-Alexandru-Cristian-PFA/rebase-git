@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { RepositoryBranchesApi } from "#contracts/repository-refs/repository-branches.contract.ts";
+import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
 import {
   cloneRepository,
   createRepository,
@@ -434,6 +435,45 @@ describe("repository branches", () => {
     ).rejects.toThrow();
   });
 
+  it("keeps a branch that was checked out while its remote copy was being deleted", async () => {
+    const fixture = await createFixture();
+    const { repositoryPath, worktreePath } = fixture;
+    await git(repositoryPath, "push", "-u", "origin", "merged");
+    const target = await git(repositoryPath, "rev-parse", "merged");
+
+    await expect(
+      withBranches(
+        fixture,
+        ({ branches, repositoryId }) =>
+          branches.delete({
+            branches: [
+              {
+                local: { name: "merged", target },
+                remote: { name: "merged", remote: "origin", target },
+              },
+            ],
+            force: false,
+            repositoryId,
+            worktreePath: repositoryPath,
+          }),
+        (runner) => ({
+          ...runner,
+          run: async (command) => {
+            if (command.arguments[0] === "push")
+              await git(worktreePath, "switch", "merged");
+            return runner.run(command);
+          },
+        }),
+      ),
+    ).rejects.toMatchObject({
+      _tag: "BranchCheckedOutElsewhere",
+      name: "merged",
+      worktreePath,
+    });
+
+    expect(await git(worktreePath, "rev-parse", "merged")).toBe(target);
+  });
+
   it("refuses to delete a remote branch that someone else moved", async () => {
     const fixture = await createFixture();
     await git(fixture.repositoryPath, "push", "origin", "main:shared");
@@ -621,8 +661,9 @@ async function withBranches<Value>(
     readonly branches: RoutesClient<typeof RepositoryBranchesApi>;
     readonly repositoryId: string;
   }) => Promise<Value>,
+  git?: (runner: GitCommandRunner) => GitCommandRunner,
 ) {
-  const environment = await openTestEnvironment();
+  const environment = await openTestEnvironment({ git });
   const repository = await environment.remember(fixture.repositoryPath);
   return use({
     branches: environment.routes(RepositoryBranchesApi),

@@ -43,11 +43,17 @@ export async function ignorePaths(
   if (first !== undefined && !command.untrack)
     throw ignoreTracked(first, tracked.length);
   const untracked = `${pathspecs.join("\0")}\0`;
+  if (await stagesMissingFiles(git, index, directory, tracked))
+    throw stagedEditsLost();
   if (tracked.length > 0)
     await runRepositoryGit(git, directory, [...untrackArguments, "--dry-run"], {
       ...index,
       input: untracked,
-    }).catch(stagedEditsLost);
+    }).catch((error: unknown) => {
+      throw isGitFailed(error) && error.reason === "Failed"
+        ? stagedEditsLost()
+        : error;
+    });
   const target = command.target;
   const file = target === null ? null : await ruleFile(git, directory, target);
   const { extension } = command;
@@ -75,13 +81,42 @@ const untrackArguments = [
   "--pathspec-file-nul",
 ];
 
-function stagedEditsLost(error: unknown): never {
-  throw isGitFailed(error) && error.reason === "Failed"
-    ? changesFailed(
-        "Conflict",
-        "Untracking would drop staged edits that are not in the file on disk. Commit or unstage them first.",
-      )
-    : error;
+function stagedEditsLost() {
+  return changesFailed(
+    "Conflict",
+    "Untracking would drop staged edits that are not in the file on disk. Commit or unstage them first.",
+  );
+}
+
+async function stagesMissingFiles(
+  git: GitCommandRunner,
+  index: GitCommandOptions,
+  directory: string,
+  tracked: readonly string[],
+) {
+  const changed = async (paths: readonly string[], ...args: string[]) => {
+    const outputs: string[] = [];
+    for (const group of argumentGroups(paths))
+      outputs.push(
+        await runRepositoryGit(
+          git,
+          directory,
+          [
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            ...args,
+            "--",
+            ...group,
+          ],
+          { ...index, ...fullListing },
+        ),
+      );
+    return outputs.flatMap((output) => output.split("\0")).filter(Boolean);
+  };
+  const missing = await changed(tracked, "--diff-filter=D");
+  return (await changed(missing, "--cached")).length > 0;
 }
 
 export async function readIgnoreRule(

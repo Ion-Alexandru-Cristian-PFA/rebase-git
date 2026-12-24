@@ -30,6 +30,7 @@ const settingKey = "rebase.autoFetchIntervalSeconds";
 interface FetchedRepository {
   readonly path: string;
   readonly repositoryIds: Set<string>;
+  readonly paths: Map<string, string>;
   readonly stopped: AbortController;
   setting: RepositoryFetchSetting;
   readonly failures: Map<string, FetchFailed>;
@@ -193,8 +194,13 @@ export function acquireRepositoryFetch({
       const entry = await access.repository(repositoryId);
       const key = entry.logicalRepositoryId ?? entry.id;
       const known = repositories.get(key);
-      if (known !== undefined) {
+      const moved =
+        known?.paths.has(repositoryId) === true &&
+        known.paths.get(repositoryId) !== entry.path;
+      if (known !== undefined && moved) stop(known);
+      if (known !== undefined && !moved) {
         known.repositoryIds.add(repositoryId);
+        known.paths.set(repositoryId, entry.path);
         repositories.delete(key);
         repositories.set(key, known);
         return known;
@@ -204,10 +210,12 @@ export function acquireRepositoryFetch({
         failures: new Map(),
         waiting: new Set(),
         fetching: new Map(),
-        repositoryIds: new Set([repositoryId]),
+        repositoryIds: new Set([...(known?.repositoryIds ?? []), repositoryId]),
+        paths: new Map([[repositoryId, entry.path]]),
         stopped: new AbortController(),
         setting: await readFetchSetting(git, entry.path),
       };
+      repositories.delete(key);
       repositories.set(key, repository);
       evictOldest();
       if (repository.setting._tag !== "Disabled") fetchCheckedOut(repository);

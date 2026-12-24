@@ -132,14 +132,14 @@ async function chooseRenamedPath(
   input: ChooseRename,
 ) {
   const directory = input.worktreePath;
-  const { sides } = await readConflictOrigin(git, coordination, directory);
+  const { trees } = await readConflictOrigin(git, coordination, directory);
   const unmerged = await readUnmergedEntries(git, directory);
-  const rename = (await findRenames(git, directory, unmerged, sides)).find(
+  const rename = (await findRenames(git, directory, unmerged, trees)).find(
     ({ from }) => from === input.path,
   );
-  if (rename === undefined || sides.incoming.commit === null)
+  if (rename === undefined || trees.incoming === null)
     throw conflictFailed("Missing", "This file is no longer in conflict.");
-  await chooseRename(git, input, rename, sides.incoming.commit);
+  await chooseRename(git, input, rename, trees.incoming);
   return readConflictList(git, coordination, directory);
 }
 
@@ -149,7 +149,7 @@ async function restoreResolved(
   input: RestoreConflict,
 ) {
   const directory = input.worktreePath;
-  const { operation, sides } = await readConflictOrigin(
+  const { operation, trees } = await readConflictOrigin(
     git,
     coordination,
     directory,
@@ -157,7 +157,7 @@ async function restoreResolved(
   await restoreConflict(
     git,
     input,
-    await readResolvedConflicts(git, directory, operation, sides),
+    await readResolvedConflicts(git, directory, operation, trees),
   );
   return readConflictList(git, coordination, directory);
 }

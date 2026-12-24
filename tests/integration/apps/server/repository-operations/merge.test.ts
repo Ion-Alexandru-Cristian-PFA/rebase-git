@@ -7,7 +7,7 @@ import {
   RepositoryOperationsApi,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
-import { createMergeRepository } from "#tests-support/git.ts";
+import { createMergeRepository, expectedCheckout } from "#tests-support/git.ts";
 import { interruptGit, openTestEnvironment } from "#tests-support/server.ts";
 
 async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
@@ -21,14 +21,18 @@ async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
   const merge = async (
     ref: string,
     mode: MergeMode,
-    overrides: { expectedHead?: string; commit?: string } = {},
+    {
+      commit,
+      ...expected
+    }: { expectedHead?: string; expectedBranch?: string; commit?: string } = {},
   ) =>
     service.start({
       ...scope,
-      expectedHead: overrides.expectedHead ?? (await revParse("HEAD")),
+      ...(await expectedCheckout(directory)),
+      ...expected,
       operation: {
         _tag: "Merge",
-        source: { ref, commit: overrides.commit ?? (await revParse(ref)) },
+        source: { ref, commit: commit ?? (await revParse(ref)) },
         mode,
       },
     });
@@ -116,6 +120,10 @@ describe("Starting a merge", () => {
     ).rejects.toMatchObject({ reason: "Stale" });
     await expect(
       f.merge("clean", "merge", { commit: await f.revParse("ahead") }),
+    ).rejects.toMatchObject({ reason: "Stale" });
+    await f.git("branch", "twin");
+    await expect(
+      f.merge("clean", "merge", { expectedBranch: "twin" }),
     ).rejects.toMatchObject({ reason: "Stale" });
     expect(await f.revParse("HEAD")).toBe(main);
     expect(await f.status()).toBe("");

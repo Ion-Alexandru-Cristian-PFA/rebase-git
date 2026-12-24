@@ -189,6 +189,20 @@ it("saves a conflict written by hand and undoes it", async () => {
   await expect.poll(saved).toBe(content);
 });
 
+it("locks the typed text while it is being saved", async () => {
+  const saving = Promise.withResolvers<void>();
+  await fixture({ waitForSave: () => saving.promise });
+  await page.getByRole("button", { name: "Edit from line 1" }).click();
+  const field = page.getByRole("textbox", { name: "Conflict text" });
+  await field.fill("mine\n");
+
+  await page.getByRole("button", { name: "Save" }).click();
+
+  await expect.element(field).toHaveAttribute("readonly");
+  saving.resolve();
+  await expect.element(field).not.toBeInTheDocument();
+});
+
 it("keeps the typed text but doesn't save it over lines that changed outside the app", async () => {
   const { edits, editOutside, saved } = await fixture();
   await page.getByRole("button", { name: "Edit from line 1" }).click();

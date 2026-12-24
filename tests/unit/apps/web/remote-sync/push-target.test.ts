@@ -7,6 +7,7 @@ import {
 } from "#web/features/remote-sync/push-target.ts";
 
 const remoteTip = "b".repeat(40);
+const spikeTip = "d".repeat(40);
 
 describe("push target", () => {
   it("splits the upstream at the longest matching remote and reads its reviewed tip", () => {
@@ -41,6 +42,7 @@ describe("push target", () => {
         branches: [
           {
             name: "spike",
+            target: spikeTip,
             upstream: upstream("refs/heads/team/main", { ahead: 1 }),
           },
         ],
@@ -51,6 +53,7 @@ describe("push target", () => {
     expect(target && fastForwardRequest(target)).toMatchObject({
       destination: { remote: "team", branch: "spike" },
       setUpstream: true,
+      mode: { _tag: "FastForward", sourceOid: spikeTip },
     });
   });
 
@@ -59,9 +62,10 @@ describe("push target", () => {
 
     expect(
       sameDestination(
-        { branch: "fork/topic", remotes },
+        { branch: "fork/topic", tip: undefined, remotes },
         {
           branch: "fork/topic",
+          tip: undefined,
           remotes,
           upstream: {
             destination: { remote: "team/fork", branch: "topic" },

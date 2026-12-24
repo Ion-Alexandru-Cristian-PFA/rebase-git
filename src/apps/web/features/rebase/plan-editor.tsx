@@ -128,7 +128,7 @@ export function PlanEditor({
       discarding
     )
       return;
-    const result = await command.run(head.commit, {
+    const result = await command.run(head, {
       onto: { ref: target.from ? null : target.ref, commit: loaded.onto },
       stash: (changed ?? 0) > 0,
       plan: planSteps(rows, messages.values),

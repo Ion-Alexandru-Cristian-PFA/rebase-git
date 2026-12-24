@@ -124,7 +124,11 @@ async function fixture() {
         </div>
       </TestWorkspacePanel>
     </RepositoryScopeProvider>,
-    { environment: { requests }, queryClient: environmentChanges.queryClient },
+    {
+      environment: { requests },
+      queryClient: environmentChanges.queryClient,
+      notifications: { currentRepositoryId: scope.repositoryId },
+    },
   );
   return {
     execute,

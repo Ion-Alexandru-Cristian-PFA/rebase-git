@@ -28,6 +28,14 @@ export async function git(path: string, ...arguments_: string[]) {
   return stdout.trim();
 }
 
+export async function expectedCheckout(path: string) {
+  const [expectedHead, branch] = await Promise.all([
+    git(path, "rev-parse", "HEAD"),
+    git(path, "branch", "--show-current"),
+  ]);
+  return { expectedHead, expectedBranch: branch || null };
+}
+
 export async function createRepository(
   path: string,
   {

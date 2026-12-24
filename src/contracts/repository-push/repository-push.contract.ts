@@ -15,7 +15,7 @@ export const PushDestination = z.object({
 export type PushDestination = z.infer<typeof PushDestination>;
 
 export const PushMode = z.discriminatedUnion("_tag", [
-  z.object({ _tag: z.literal("FastForward") }),
+  z.object({ _tag: z.literal("FastForward"), sourceOid: ObjectId }),
   z.object({
     _tag: z.literal("ForceWithLease"),
     sourceOid: ObjectId,

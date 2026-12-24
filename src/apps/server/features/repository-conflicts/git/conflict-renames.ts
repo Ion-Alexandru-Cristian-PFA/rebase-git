@@ -1,12 +1,12 @@
 import type {
   ChooseRename,
   ConflictRename,
-  ConflictSides,
 } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
 import {
   type GitCommandRunner,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
+import { argumentGroups } from "#server/features/repository-changes/git/change-files.ts";
 import { mergeEntries } from "#server/features/repository-changes/git/index-entries.ts";
 import {
   type ConflictSnapshot,
@@ -17,13 +17,16 @@ import {
 import { fingerprint } from "#server/repository/comparison/fingerprint.ts";
 
 type Entries = ReadonlyMap<string, readonly StageEntry[]>;
+export type ConflictTrees = Readonly<
+  Record<"base" | "current" | "incoming", string | null>
+>;
 export type RenamedPaths = Omit<ConflictRename, "revision">;
 
 export async function findRenames(
   git: GitCommandRunner,
   directory: string,
   entries: Entries,
-  sides: ConflictSides,
+  trees: ConflictTrees,
 ): Promise<RenamedPaths[]> {
   const only = (side: StageEntry["side"]) =>
     [...entries].flatMap(([path, stages]) =>
@@ -34,7 +37,7 @@ export async function findRenames(
     only("current"),
     only("incoming"),
   ];
-  const base = sides.base.commit;
+  const { base } = trees;
   if (
     base === null ||
     originals.length === 0 ||
@@ -43,11 +46,11 @@ export async function findRenames(
   )
     return [];
   const [ours, theirs] = await Promise.all([
-    renamedPaths(git, directory, base, sides.current.commit, [
+    renamedPaths(git, directory, base, trees.current, [
       ...originals,
       ...current,
     ]),
-    renamedPaths(git, directory, base, sides.incoming.commit, [
+    renamedPaths(git, directory, base, trees.incoming, [
       ...originals,
       ...incoming,
     ]),
@@ -68,6 +71,8 @@ async function renamedPaths(
   paths: readonly string[],
 ) {
   if (commit === null) return new Map<string, string>();
+  const wanted = new Set(paths);
+  const [only = [], ...more] = argumentGroups(paths);
   const fields = (
     await runRepositoryGit(git, directory, [
       "diff",
@@ -78,12 +83,16 @@ async function renamedPaths(
       base,
       commit,
       "--",
-      ...paths,
+      ...(more.length === 0 ? only : []),
     ])
   ).split("\0");
   const renamed = new Map<string, string>();
   for (let index = 0; index + 2 < fields.length; index += 3)
-    renamed.set(fields[index + 1] ?? "", fields[index + 2] ?? "");
+    if (
+      wanted.has(fields[index + 1] ?? "") &&
+      wanted.has(fields[index + 2] ?? "")
+    )
+      renamed.set(fields[index + 1] ?? "", fields[index + 2] ?? "");
   return renamed;
 }
 

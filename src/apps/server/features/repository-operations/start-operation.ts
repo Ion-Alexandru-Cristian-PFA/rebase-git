@@ -17,7 +17,10 @@ import {
   readParentCounts,
   startCherryPick,
 } from "#server/features/repository-operations/cherry-pick.ts";
-import { movedFrom } from "#server/features/repository-operations/moved-head.ts";
+import {
+  movedFrom,
+  readCheckedOut,
+} from "#server/features/repository-operations/moved-head.ts";
 import {
   autostashConflict,
   exitCodeOf,
@@ -41,6 +44,12 @@ export async function startOperation(
   coordination: RepositoryCoordination,
   command: StartOperation,
 ): Promise<OperationStarted> {
+  const { branch } = await readCheckedOut(git, command.worktreePath);
+  if (branch !== command.expectedBranch)
+    throw operationError(
+      "Stale",
+      `${branch ?? "A detached HEAD"} is checked out now. Try again.`,
+    );
   const started = await runOperation(git, coordination, command);
   return started.outcome === "Stopped"
     ? started

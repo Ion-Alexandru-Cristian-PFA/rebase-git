@@ -390,6 +390,37 @@ describe("repository refs", () => {
     );
   });
 
+  it("refuses to replace an ignored file with the one a branch tracks and keeps local edits", async () => {
+    const fixture = await createFixture();
+    const { repositoryPath } = fixture;
+    const secrets = join(repositoryPath, "secrets.env");
+    await git(repositoryPath, "switch", "-c", "tracked");
+    await writeFile(secrets, "from the branch\n");
+    await git(repositoryPath, "add", "secrets.env");
+    await git(repositoryPath, "commit", "-m", "Track secrets");
+    await git(repositoryPath, "switch", "main");
+    await writeFile(join(repositoryPath, ".git", "info", "exclude"), "*.env\n");
+    await writeFile(secrets, "mine\n");
+    await writeFile(join(repositoryPath, "README.md"), "edited\n");
+
+    await expect(
+      withRefsService(fixture, ({ refs, repositoryId }) =>
+        refs.checkout({
+          repositoryId,
+          target: { _tag: "LocalBranch", name: "tracked" },
+          worktreePath: repositoryPath,
+        }),
+      ),
+    ).rejects.toMatchObject({ _tag: "CheckoutRejected" });
+
+    expect(await readFile(secrets, "utf8")).toBe("mine\n");
+    expect(await readFile(join(repositoryPath, "README.md"), "utf8")).toBe(
+      "edited\n",
+    );
+    expect(await git(repositoryPath, "branch", "--show-current")).toBe("main");
+    expect(await git(repositoryPath, "stash", "list")).toBe("");
+  });
+
   it("preserves a staged edit undone on disk when switching to a branch named like a file", async () => {
     const fixture = await createFixture();
     const readme = join(fixture.repositoryPath, "README.md");

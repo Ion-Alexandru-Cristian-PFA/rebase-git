@@ -7,6 +7,7 @@ import {
   vi,
 } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import type {
   RouteFailure,
   RouteInput,
@@ -422,7 +423,7 @@ describe("changes screen", () => {
         branch: "topic",
         destination: { remote: "origin", branch: "main" },
         setUpstream: false,
-        mode: { _tag: "FastForward" },
+        mode: { _tag: "FastForward", sourceOid: committedOid },
       });
     expect(f.committed).toHaveBeenCalledWith("note\n\nWhy it changed");
   });
@@ -814,6 +815,12 @@ async function fixture({
       changes = { ...changes, head: command.from, message: "" };
       return { onUpstream: 0 };
     }),
+    respond(CommitInspectionApi.messages, ({ oids }) =>
+      oids.map((oid) => ({
+        oid,
+        message: `${committed.mock.lastCall?.[0]}\n`,
+      })),
+    ),
     respond(GitIdentityApi.read, () => ({ email: "robin@example.test" })),
     respond(GitIdentityApi.save, ({ value }) => {
       identitySaved(value);
@@ -832,7 +839,6 @@ async function fixture({
             ...changes,
             revision: "landed",
             head: committedOid,
-            message: command.message,
           };
         throw unanswered;
       }

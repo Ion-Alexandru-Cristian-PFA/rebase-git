@@ -43,12 +43,16 @@ export function useRebaseStart() {
   const statusToast = useStatusToast();
   const openChanges = useOpenChanges();
   const run = async (
-    expectedHead: string,
+    head: { readonly commit: string; readonly branch?: string | undefined },
     operation: Omit<StartRebase, "_tag">,
     subject?: string,
   ) => {
     const result = await command.run(
-      { expectedHead, operation: { _tag: "Rebase", ...operation } },
+      {
+        expectedHead: head.commit,
+        expectedBranch: head.branch ?? null,
+        operation: { _tag: "Rebase", ...operation },
+      },
       subject,
     );
     if (result._tag !== "Ok") {
@@ -150,7 +154,7 @@ export function useRebaseActions(
           ? { detail: "Needs a force push" }
           : {}),
         run: () =>
-          void command.run(head.commit, {
+          void command.run(head, {
             onto: { ref: source.ref, commit: source.commit },
             stash: (changed ?? 0) > 0,
           }),

@@ -36,32 +36,64 @@ async function pushRemoteBranch(
 ): Promise<RemoteBranchUpdated> {
   const directory = command.worktreePath;
   const destinationRef = `refs/heads/${command.destination.branch}`;
-  const [, target] = await Promise.all([
+  const target = command.mode.sourceOid;
+  const [, tip] = await Promise.all([
     requireDestination(git, directory, command.destination),
     readBranchTip(git, directory, command.branch),
   ]);
   if (command.mode._tag === "ForceWithLease")
-    await requireReviewedSource(
-      git,
-      directory,
-      command.branch,
-      target === command.mode.sourceOid,
-    );
+    await requireReviewedSource(git, directory, command.branch, tip === target);
+  else if (tip !== target && !(await contains(git, directory, tip, target)))
+    throw sourceMoved(command.branch);
   await runPush(
     git,
     directory,
     [
-      ...(command.setUpstream ? ["--set-upstream"] : []),
       ...(command.mode._tag === "ForceWithLease"
         ? [`--force-with-lease=${destinationRef}:${command.mode.expectedOid}`]
         : []),
       command.destination.remote,
-      `${command.setUpstream ? `refs/heads/${command.branch}` : `${target}^{commit}`}:${destinationRef}`,
+      `${target}:${destinationRef}`,
     ],
     command.destination,
     target,
   );
+  if (command.setUpstream)
+    await uninterruptible(() => trackDestination(git, directory, command));
   return { destination: command.destination, target };
+}
+
+async function contains(
+  git: GitCommandRunner,
+  directory: string,
+  tip: string,
+  commit: string,
+) {
+  const missing = await runRepositoryGit(
+    git,
+    directory,
+    ["rev-list", "--max-count=1", commit, "--not", tip],
+    { exitCodes: [0, 128] },
+  );
+  return missing.trim() === "";
+}
+
+async function trackDestination(
+  git: GitCommandRunner,
+  directory: string,
+  { branch, destination }: PushBranch,
+) {
+  if ((await findBranchTip(git, directory, branch)) === undefined) return;
+  for (const [key, value] of [
+    ["remote", destination.remote],
+    ["merge", `refs/heads/${destination.branch}`],
+  ] as const)
+    await runRepositoryGit(git, directory, [
+      "config",
+      "--local",
+      `branch.${branch}.${key}`,
+      value,
+    ]);
 }
 
 async function pushTagsToRemote(
@@ -204,19 +236,27 @@ async function readBranchTip(
   directory: string,
   branch: string,
 ) {
-  try {
-    return (
-      await runRepositoryGit(git, directory, [
-        "rev-parse",
-        "--verify",
-        "--quiet",
-        `refs/heads/${branch}^{commit}`,
-      ])
-    ).trim();
-  } catch (error) {
-    if (!isGitFailed(error)) throw error;
-    throw pushError("InvalidBranch", `The branch "${branch}" does not exist.`);
-  }
+  const tip = await findBranchTip(git, directory, branch);
+  if (tip !== undefined) return tip;
+  throw pushError("InvalidBranch", `The branch "${branch}" does not exist.`);
+}
+
+async function findBranchTip(
+  git: GitCommandRunner,
+  directory: string,
+  branch: string,
+) {
+  const tip = await runRepositoryGit(
+    git,
+    directory,
+    ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}^{commit}`],
+    { exitCodes: [0, 1, 128] },
+  );
+  return tip.trim() || undefined;
+}
+
+function sourceMoved(branch: string) {
+  return pushError("SourceMoved", `"${branch}" changed after the review.`);
 }
 
 async function requireReviewedSource(
@@ -231,7 +271,7 @@ async function requireReviewedSource(
     "HEAD",
   ]);
   if (!sameTip || head.trim() !== `refs/heads/${branch}`)
-    throw pushError("SourceMoved", `"${branch}" changed after the review.`);
+    throw sourceMoved(branch);
 }
 
 async function runPush(

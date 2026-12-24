@@ -176,6 +176,7 @@ export function useRefActivation({
         ? openChanges()
         : {
             label: "Show stash",
+            onlyHere: true,
             run: () =>
               showPanel({
                 type: "open",

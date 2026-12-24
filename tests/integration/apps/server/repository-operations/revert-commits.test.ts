@@ -6,7 +6,10 @@ import {
   RepositoryOperationsApi,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
-import { createRevertRepository } from "#tests-support/git.ts";
+import {
+  createRevertRepository,
+  expectedCheckout,
+} from "#tests-support/git.ts";
 import { interruptGit, openTestEnvironment } from "#tests-support/server.ts";
 
 async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
@@ -30,7 +33,7 @@ async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
     ) =>
       service.start({
         ...scope,
-        expectedHead: await output("rev-parse", "HEAD"),
+        ...(await expectedCheckout(directory)),
         operation: { _tag: "Revert", commits, mainline, commit },
       }),
     recover: async (action: OperationAction) =>

@@ -150,7 +150,7 @@ describe("repository push", () => {
       branch: "spike",
       destination: { remote: "origin", branch: "spike" },
       setUpstream: true,
-      mode: { _tag: "FastForward" },
+      mode: { _tag: "FastForward", sourceOid: commitId },
     });
   });
 

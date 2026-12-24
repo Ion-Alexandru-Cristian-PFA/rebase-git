@@ -119,7 +119,11 @@ export function SyncButton({
     return <AddRemote trigger={<Button variant="outline" />} />;
   if (!sync.hasRemotes) return null;
   const canPush =
-    push.canRun && !sync.recoveryBusy && !push.running && !pull.pulling;
+    pushTarget?.tip !== undefined &&
+    push.canRun &&
+    !sync.recoveryBusy &&
+    !push.running &&
+    !pull.pulling;
   const pullChanges =
     ready && !push.running && tracked ? sync.pullBranch : undefined;
   const pushChanges =

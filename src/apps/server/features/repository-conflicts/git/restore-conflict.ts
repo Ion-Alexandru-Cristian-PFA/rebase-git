@@ -1,13 +1,13 @@
-import type {
-  ConflictSides,
-  RestoreConflict,
-} from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
+import type { RestoreConflict } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
 import type { RepositoryOperation } from "#contracts/repository-operations/repository-operations.contract.ts";
 import {
   type GitCommandRunner,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
-import { worktreeIdentities } from "#server/features/repository-changes/git/change-files.ts";
+import {
+  argumentGroups,
+  worktreeIdentities,
+} from "#server/features/repository-changes/git/change-files.ts";
 import {
   conflictFailed,
   gitlink,
@@ -15,7 +15,10 @@ import {
   type StageEntry,
   specialModes,
 } from "#server/features/repository-conflicts/git/conflict-files.ts";
-import { findRenames } from "#server/features/repository-conflicts/git/conflict-renames.ts";
+import {
+  type ConflictTrees,
+  findRenames,
+} from "#server/features/repository-conflicts/git/conflict-renames.ts";
 import { fingerprint } from "#server/repository/comparison/fingerprint.ts";
 
 interface Restorable {
@@ -34,7 +37,7 @@ export async function readResolvedConflicts(
   git: GitCommandRunner,
   directory: string,
   { phase, unresolvedPaths }: RepositoryOperation,
-  sides: ConflictSides,
+  trees: ConflictTrees,
 ) {
   const entries = restorablePhases.has(phase)
     ? parseStageEntries(
@@ -47,7 +50,7 @@ export async function readResolvedConflicts(
     : new Map<string, StageEntry[]>();
   for (const path of unresolvedPaths) entries.delete(path);
   if (entries.size === 0) return { entries, resolved: [] };
-  const renames = await findRenames(git, directory, entries, sides);
+  const renames = await findRenames(git, directory, entries, trees);
   const renamed = new Set(
     renames.flatMap(({ from, current, incoming }) => [from, current, incoming]),
   );
@@ -84,18 +87,22 @@ async function readRevisions(
   paths: readonly string[],
 ) {
   const [index, identities] = await Promise.all([
-    runRepositoryGit(git, directory, [
-      "ls-files",
-      "--stage",
-      "-z",
-      "--",
-      ...paths,
-    ]),
+    Promise.all(
+      argumentGroups(paths).map((group) =>
+        runRepositoryGit(git, directory, [
+          "ls-files",
+          "--stage",
+          "-z",
+          "--",
+          ...group,
+        ]),
+      ),
+    ),
     worktreeIdentities(directory, paths),
   ]);
   const staged = new Map(
     index
-      .split("\0")
+      .flatMap((output) => output.split("\0"))
       .filter(Boolean)
       .map((record) => {
         const tab = record.indexOf("\t");

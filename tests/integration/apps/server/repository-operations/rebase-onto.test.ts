@@ -5,7 +5,11 @@ import {
   RepositoryOperationsApi,
   type StartRebase,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
-import { createRebaseRepository, git } from "#tests-support/git.ts";
+import {
+  createRebaseRepository,
+  expectedCheckout,
+  git,
+} from "#tests-support/git.ts";
 import { openTestEnvironment } from "#tests-support/server.ts";
 
 async function fixture() {
@@ -21,7 +25,8 @@ async function fixture() {
   }: Partial<Omit<StartRebase, "_tag">> & { expectedHead?: string } = {}) =>
     service.start({
       ...scope,
-      expectedHead: expectedHead ?? (await tip("HEAD")),
+      ...(await expectedCheckout(directory)),
+      ...(expectedHead && { expectedHead }),
       operation: {
         _tag: "Rebase",
         onto: { ref: "main", commit: await tip("main") },

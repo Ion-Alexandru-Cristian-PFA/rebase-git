@@ -1,4 +1,5 @@
 import { useCallback, useId, useMemo, useState } from "react";
+import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import type {
   ChangeSection,
   ChangeSelection,
@@ -41,6 +42,7 @@ import {
 import { useIgnorePaths } from "#web/features/working-changes/ignore-paths.tsx";
 import type { ShowChangeInput } from "#web/features/working-changes/show-change.ts";
 import { useLostFocus } from "#web/lib/focus.ts";
+import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import {
   describeFailure,
   rejection,
@@ -77,6 +79,7 @@ export function useWorkingChangesView({
   const startAmend = useCallback(() => setAmend({ on: true }), []);
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
+  const { requests } = useEnvironment();
   const undoMove = useUndoMove();
   const scope: ChangesScope = { repositoryId, worktreePath, amend: amend.on };
   const read = useWorkingChanges(scope, active);
@@ -235,6 +238,16 @@ export function useWorkingChangesView({
     );
   };
 
+  const committedMessage = (oid: string) =>
+    requests(CommitInspectionApi.messages, {
+      repositoryId,
+      worktreePath,
+      oids: [oid],
+    }).then(
+      ([landed]) => landed?.message.trim(),
+      () => undefined,
+    );
+
   const commit = async (): Promise<string | undefined> => {
     const current = begin();
     if (current === undefined || (amend.on && amend.at?.head !== current.head))
@@ -250,7 +263,12 @@ export function useWorkingChangesView({
     moveLostFocus([commitSubjectId]);
     if (result._tag === "Cancelled") {
       const { data: now } = await read.refetch();
-      if (now?.head && now.head !== current.head && now.message === message)
+      if (
+        now?.head &&
+        now.head !== current.head &&
+        now.checkout === current.checkout &&
+        (await committedMessage(now.head)) === message.trim()
+      )
         committed(current, now.head);
       return undefined;
     }

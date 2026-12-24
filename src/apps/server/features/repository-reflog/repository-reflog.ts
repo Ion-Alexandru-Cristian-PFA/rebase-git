@@ -167,7 +167,9 @@ async function requireConfirmed(
   const { paths, content } =
     mode === "hard"
       ? await readDiscardedEdits(git, worktreePath, target)
-      : { paths: [], content: "" };
+      : mode === "mixed"
+        ? await readStagedOnly(git, worktreePath)
+        : { paths: [], content: "" };
   if (paths.length === 0 && onlyHere === 0 && onUpstream === 0) return;
   const confirmed = fingerprint(
     mode,
@@ -184,6 +186,34 @@ async function requireConfirmed(
     onUpstream,
     fingerprint: confirmed,
   } satisfies ResetDiscardsChanges;
+}
+
+async function readStagedOnly(git: GitCommandRunner, directory: string) {
+  const read = (...args: string[]) =>
+    runRepositoryGit(
+      git,
+      directory,
+      ["diff", "--raw", "--no-abbrev", "--no-renames", "-z", ...args],
+      {
+        globalArguments: ["--no-optional-locks"],
+        maxOutputBytes: 64 * 1_048_576,
+      },
+    );
+  const [staged, unstaged] = await Promise.all([read("--cached"), read()]);
+  const edited = rawChanges(unstaged);
+  const lost = [...rawChanges(staged)].filter(([path]) => edited.has(path));
+  return {
+    paths: lost.map(([path]) => path),
+    content: lost.length === 0 ? "" : fingerprint(...lost.flat()),
+  };
+}
+
+function rawChanges(output: string) {
+  const fields = output.split("\0");
+  const changes = new Map<string, string>();
+  for (let index = 0; index + 1 < fields.length; index += 2)
+    changes.set(fields[index + 1] ?? "", fields[index] ?? "");
+  return changes;
 }
 
 async function readDiscardedEdits(

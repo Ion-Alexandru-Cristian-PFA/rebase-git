@@ -456,7 +456,7 @@ export function repositoryCatalogFeature(
       route(api.remember, (input) => catalog.remember(input.path)),
       route(api.locate, async (input) => {
         const located = await catalog.locate(input);
-        events.publishChanged([located.id], "Refs");
+        events.publishChanged([located.id]);
         return located;
       }),
       route(api.recordOpened, (input) =>

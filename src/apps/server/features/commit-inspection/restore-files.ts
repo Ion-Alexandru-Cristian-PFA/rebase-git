@@ -84,13 +84,13 @@ export async function restoreFiles(
           conflicted,
         });
       const before = await capture();
+      const write = await planFiles(git, directory, source, paths, targets);
       await requireOverwriteConfirmed(
         git,
         directory,
         touched,
         command.overwrite,
       );
-      const write = await planFiles(git, directory, source, paths, targets);
       recover = async () => {
         for (const path of paths) await removeEmptyFolders(directory, path);
         await putBack(git, directory, before, capture);
@@ -117,9 +117,11 @@ async function planFiles(
     (_, index) => !present.has(paths[index] ?? ""),
   );
   const folders = await changeIo(() =>
-    Promise.all(removed.map((target) => isFolder(target))),
+    Promise.all(targets.map((target) => isFolder(target))),
   );
-  const folder = removed.find((_, index) => folders[index]);
+  const folder = paths.find(
+    (path, index) => folders[index] && present.get(path) !== "commit",
+  );
   if (folder !== undefined)
     throw changesFailed(
       "Unsupported",
@@ -299,17 +301,19 @@ async function sourcePaths(
   source: string,
   paths: readonly string[],
 ) {
-  const listed = new Set<string>();
+  const listed = new Map<string, string | undefined>();
   for (const chunk of argumentGroups(paths)) {
     const output = await runRepositoryGit(git, directory, [
       "ls-tree",
       "-z",
-      "--name-only",
       source,
       "--",
       ...chunk,
     ]);
-    for (const path of output.split("\0")) listed.add(path);
+    for (const entry of output.split("\0").filter(Boolean)) {
+      const tab = entry.indexOf("\t");
+      listed.set(entry.slice(tab + 1), entry.slice(0, tab).split(" ")[1]);
+    }
   }
   return listed;
 }

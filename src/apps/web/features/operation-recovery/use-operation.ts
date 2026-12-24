@@ -128,10 +128,18 @@ export function useOperationStart(busy: string) {
   return {
     head,
     run: async (
-      input: CommandInput<typeof RepositoryOperationsApi.start>,
+      input: Omit<
+        CommandInput<typeof RepositoryOperationsApi.start>,
+        "expectedBranch"
+      > & {
+        readonly expectedBranch?: string | null;
+      },
       subject?: string,
     ) => {
-      const result = await command.run(input);
+      const result = await command.run({
+        expectedBranch: head?.branch ?? null,
+        ...input,
+      });
       if (result._tag === "Ok") {
         const { moved } = result.value;
         reportCompletion(

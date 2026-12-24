@@ -1,4 +1,11 @@
-import { lstat, readFile, readlink, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  readFile,
+  readlink,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -189,6 +196,19 @@ describe("restoring files from a commit", () => {
         paths: ["link"],
       }),
     ).toBeNull();
+  });
+
+  it("refuses to replace a folder with the file it used to be", async () => {
+    const f = await fixture();
+    await rm(join(f.directory, "keep.txt"));
+    await mkdir(join(f.directory, "keep.txt"));
+    await writeFile(join(f.directory, "keep.txt", "mine.txt"), "mine\n");
+
+    await expect(
+      f.service.restore({ ...f.scope, source: "commit", paths: ["keep.txt"] }),
+    ).rejects.toMatchObject({ reason: "Unsupported" });
+
+    expect(await f.read("keep.txt/mine.txt")).toBe("mine\n");
   });
 
   it("counts local work that Git status hides as edits", async () => {

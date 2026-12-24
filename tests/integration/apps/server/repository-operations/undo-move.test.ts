@@ -8,7 +8,11 @@ import {
   type StartOperation,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
 import type { ResetMode } from "#contracts/repository-reflog/repository-reflog.contract.ts";
-import { createRebaseRepository, git } from "#tests-support/git.ts";
+import {
+  createRebaseRepository,
+  expectedCheckout,
+  git,
+} from "#tests-support/git.ts";
 import { openTestEnvironment } from "#tests-support/server.ts";
 
 describe("undoing a history change", () => {
@@ -123,7 +127,11 @@ async function fixture() {
   const scope = { repositoryId, worktreePath: directory };
   const tip = (ref: string) => git(directory, "rev-parse", ref);
   const start = async (operation: StartOperation["operation"]) =>
-    routes.start({ ...scope, expectedHead: await tip("HEAD"), operation });
+    routes.start({
+      ...scope,
+      ...(await expectedCheckout(directory)),
+      operation,
+    });
   return {
     directory,
     tip,

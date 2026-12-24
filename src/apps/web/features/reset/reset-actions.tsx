@@ -184,10 +184,9 @@ export function ResetConfirmation({ reset }: { readonly reset: ResetActions }) {
       )}
       {count === 0 ? null : (
         <p>
-          {count === 1
-            ? "Uncommitted edits in 1 file will be lost."
-            : `Uncommitted edits in ${count} files will be lost.`}{" "}
-          The reflog can't bring them back.
+          {pending.mode === "hard" ? "Uncommitted" : "Staged"} edits in{" "}
+          {count === 1 ? "1 file" : `${count} files`} will be lost. The reflog
+          can't bring them back.
         </p>
       )}
     </ConfirmNotice>

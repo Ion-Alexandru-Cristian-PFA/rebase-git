@@ -132,7 +132,10 @@ describe("browser Environment connection", () => {
         branch: "main",
         destination: { remote: "origin", branch: "main" },
         setUpstream: false,
-        mode: { _tag: "FastForward" },
+        mode: {
+          _tag: "FastForward",
+          sourceOid: await git(local, "rev-parse", "main"),
+        },
       },
       {
         progress: (report) =>

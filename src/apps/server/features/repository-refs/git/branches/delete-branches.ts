@@ -67,6 +67,11 @@ export async function deleteBranches(
   const deleted = deleting.filter(
     ({ remote }) => remote === undefined || remotes.deleted.includes(remote),
   );
+  const held =
+    remotes.deleted.length === 0
+      ? undefined
+      : await firstHeld(git, access, worktreePath, deleted);
+  if (held !== undefined) throw held;
   await deleteLocals(
     git,
     worktreePath,
@@ -75,6 +80,32 @@ export async function deleteBranches(
   if (remotes.failure === undefined) return { deleted, unmerged };
   if (deleted.length === 0) throw remotes.failure;
   return { deleted, unmerged, failure: remotes.failure };
+}
+
+async function firstHeld(
+  git: GitCommandRunner,
+  access: RepositoryAccess,
+  directory: string,
+  branches: readonly BranchDeletion[],
+) {
+  const worktrees = await access.worktrees(directory);
+  const operations = await operationBranches(git, directory, worktrees);
+  return branches
+    .map(({ local }) => heldBy(local, worktrees, operations))
+    .find(isDefined);
+}
+
+function heldBy(
+  local: BranchDeletion["local"],
+  worktrees: readonly RepositoryWorktree[],
+  operations: ReadonlyMap<string, string>,
+): RepositoryBranchesOperationFailure | undefined {
+  if (local === undefined) return undefined;
+  const worktreePath =
+    worktreeHolding(worktrees, local.name)?.path ?? operations.get(local.name);
+  return worktreePath === undefined
+    ? undefined
+    : { _tag: "BranchCheckedOutElsewhere", name: local.name, worktreePath };
 }
 
 export async function readUnmergedBranches(
@@ -91,18 +122,8 @@ function deletionProblem(
   worktrees: readonly RepositoryWorktree[],
   operations: ReadonlyMap<string, string>,
 ): RepositoryBranchesOperationFailure | undefined {
-  const holder =
-    local === undefined
-      ? undefined
-      : (worktreeHolding(worktrees, local.name)?.path ??
-        operations.get(local.name));
-  if (local !== undefined && holder !== undefined)
-    return {
-      _tag: "BranchCheckedOutElsewhere",
-      name: local.name,
-      worktreePath: holder,
-    };
   return (
+    heldBy(local, worktrees, operations) ??
     (local === undefined
       ? undefined
       : targetProblem(refs, branchRef(local.name), local.name, local.target)) ??

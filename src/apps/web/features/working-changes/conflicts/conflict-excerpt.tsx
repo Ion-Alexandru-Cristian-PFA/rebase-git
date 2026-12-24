@@ -192,6 +192,7 @@ export function ExcerptEditor({
         autoCapitalize="off"
         autoComplete="off"
         spellCheck={false}
+        readOnly={disabled}
         value={text}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {

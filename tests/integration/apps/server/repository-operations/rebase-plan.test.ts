@@ -8,7 +8,11 @@ import {
   RepositoryOperationsApi,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
-import { createRebaseRepository, git } from "#tests-support/git.ts";
+import {
+  createRebaseRepository,
+  expectedCheckout,
+  git,
+} from "#tests-support/git.ts";
 import { openTestEnvironment } from "#tests-support/server.ts";
 
 const exec = promisify(execFile);
@@ -39,7 +43,7 @@ async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
   ) =>
     service.start({
       ...scope,
-      expectedHead: await tip("HEAD"),
+      ...(await expectedCheckout(directory)),
       operation: { _tag: "Rebase", onto, stash: false, plan },
     });
   const execute = async (action: "continue" | "abort") =>

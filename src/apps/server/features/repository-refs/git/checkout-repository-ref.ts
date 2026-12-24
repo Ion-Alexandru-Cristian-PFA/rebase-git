@@ -272,13 +272,15 @@ async function runCheckout(
   }
 }
 
+const switching = ["switch", "--no-overwrite-ignore"];
+
 function checkoutArguments(target: CheckoutTarget): readonly string[] {
   switch (target._tag) {
     case "LocalBranch":
-      return ["switch", target.name];
+      return [...switching, target.name];
     case "RemoteBranch":
       return [
-        "switch",
+        ...switching,
         "--create",
         target.name,
         "--track",
@@ -286,14 +288,14 @@ function checkoutArguments(target: CheckoutTarget): readonly string[] {
       ];
     case "DetachedRemoteBranch":
       return [
-        "switch",
+        ...switching,
         "--detach",
         `refs/remotes/${target.remote}/${target.name}`,
       ];
     case "Tag":
-      return ["switch", "--detach", `refs/tags/${target.name}`];
+      return [...switching, "--detach", `refs/tags/${target.name}`];
     case "Commit":
-      return ["switch", "--detach", target.oid];
+      return [...switching, "--detach", target.oid];
   }
 }
 

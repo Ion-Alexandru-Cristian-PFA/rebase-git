@@ -41,6 +41,7 @@ export function useOpenChanges() {
   const show = useShowPanel();
   return (worktreePath?: string) => ({
     label: "Open changes",
+    onlyHere: true,
     run: () => show({ type: "open", kind: "changes" }, worktreePath),
   });
 }

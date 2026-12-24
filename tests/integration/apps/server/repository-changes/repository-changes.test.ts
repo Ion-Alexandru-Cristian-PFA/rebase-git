@@ -36,7 +36,12 @@ import { RepositoryReflogApi } from "#contracts/repository-reflog/repository-ref
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryStashesApi } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import type { GitCommand } from "#server/adapters/local-git/git-commands.ts";
-import { createRepository, fastImport, git } from "#tests-support/git.ts";
+import {
+  createRepository,
+  expectedCheckout,
+  fastImport,
+  git,
+} from "#tests-support/git.ts";
 import { openTestEnvironment } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 import { createChangeDiffModel } from "#web/features/file-diff/diff-model.ts";
@@ -1289,9 +1294,11 @@ describe("taking changes out of the last commit through Git", () => {
     f: AmendFixture,
     operation: RouteInput<typeof RepositoryOperationsApi.start>["operation"],
   ) =>
-    f
-      .routes(RepositoryOperationsApi)
-      .start({ ...f.scope, expectedHead: await f.commit(), operation });
+    f.routes(RepositoryOperationsApi).start({
+      ...f.scope,
+      ...(await expectedCheckout(f.directory)),
+      operation,
+    });
 
   it("puts whole files back when Amend is left and keeps the other staged files", async () => {
     const f = await amendFixture();
@@ -2146,19 +2153,23 @@ describe("ignoring paths through Git", () => {
       ".gitignore",
     ]);
   });
-  it("refuses to untrack a file whose staged edits are nowhere else", async () => {
-    const f = await fixture();
-    await writeFile(join(f.directory, "file.txt"), "staged\n");
-    await f.git("add", "file.txt");
-    await writeFile(join(f.directory, "file.txt"), "newer\n");
+  it.each(["changed again", "deleted"])(
+    "refuses to untrack a file with staged edits that was %s on disk",
+    async (kind) => {
+      const f = await fixture();
+      const path = join(f.directory, "file.txt");
+      await writeFile(path, "staged\n");
+      await f.git("add", "file.txt");
+      await (kind === "deleted" ? rm(path) : writeFile(path, "newer\n"));
 
-    await expect(
-      f.ignore(["file.txt"], "repository", true),
-    ).rejects.toMatchObject({ reason: "Conflict" });
+      await expect(
+        f.ignore(["file.txt"], "repository", true),
+      ).rejects.toMatchObject({ reason: "Conflict" });
 
-    expect((await f.git("show", ":file.txt")).stdout).toBe("staged\n");
-    await expect(access(join(f.directory, ".gitignore"))).rejects.toThrow();
-  });
+      expect((await f.git("show", ":file.txt")).stdout).toBe("staged\n");
+      await expect(access(join(f.directory, ".gitignore"))).rejects.toThrow();
+    },
+  );
   it("asks before untracking a tracked file and keeps it on disk", async () => {
     const f = await fixture();
     await writeFile(join(f.directory, "file.txt"), "local edit\n");

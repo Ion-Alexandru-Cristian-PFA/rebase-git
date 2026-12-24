@@ -77,9 +77,9 @@ export function useRewriteCommits(
     );
   };
 
-  const start = async ({ plan, subject }: PendingRewrite) => {
+  const start = async ({ branch, plan, subject }: PendingRewrite) => {
     const started = await command.run(
-      plan.head,
+      { commit: plan.head, branch },
       {
         onto: { ref: null, commit: plan.onto },
         stash: (changed ?? 0) > 0,

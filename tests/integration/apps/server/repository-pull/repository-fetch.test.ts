@@ -1,5 +1,7 @@
+import { rename } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
+import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import {
   FetchPruneApi,
   RepositoryPullApi,
@@ -84,6 +86,19 @@ describe("repository fetch with real Git", () => {
     await git(f.local, "rev-parse", "refs/remotes/origin/temporary");
   });
 
+  it("fetches in the folder a moved repository was located in", async () => {
+    const f = await fixture();
+    await f.fetch();
+    const moved = join(f.root, "moved");
+    await rename(f.local, moved);
+    await git(f.remote, "branch", "arrived", "main");
+
+    await f.locate(moved);
+    await f.fetch();
+
+    await git(moved, "rev-parse", "refs/remotes/origin/arrived");
+  });
+
   it("persists the interval in the repository config", async () => {
     const f = await fixture();
 
@@ -122,6 +137,12 @@ async function fixture() {
     local,
     fetch: (branch = "main", remote?: string) =>
       routes.fetch({ repositoryId, branch, remote }),
+    locate: async (path: string) =>
+      environment.routes(RepositoryCatalogApi).locate({
+        repositoryId,
+        path,
+        knownCommits: [await git(path, "rev-parse", "main")],
+      }),
     status: () => routes.fetchStatus({ repositoryId }),
     savePrune: (value: boolean | null) =>
       environment.routes(FetchPruneApi).saveRepository({ repositoryId, value }),

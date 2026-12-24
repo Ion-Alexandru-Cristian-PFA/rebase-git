@@ -134,6 +134,7 @@ export type StartCherryPick = z.infer<typeof StartCherryPick>;
 export const StartOperation = z.object({
   ...WorktreeScope.shape,
   expectedHead: ObjectId,
+  expectedBranch: RefName.nullable(),
   operation: z.discriminatedUnion("_tag", [
     StartMerge,
     StartRebase,

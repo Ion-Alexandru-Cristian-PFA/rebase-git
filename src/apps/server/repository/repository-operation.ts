@@ -13,6 +13,7 @@ import {
   isStaged,
   newFilesLeftOut,
   operationFilesLeftOut,
+  stagedSequenceStep,
   stagesOnly,
   statusPath,
   submodulesDuringMerge,
@@ -203,7 +204,8 @@ export async function readRepositoryOperation(
           : (metadata["rebase-merge/stopped-sha"] ??
             metadata["rebase-apply/original-commit"] ??
             metadata.CHERRY_PICK_HEAD ??
-            metadata.REVERT_HEAD)
+            metadata.REVERT_HEAD ??
+            stagedSequenceStep(metadata).commit)
       )?.trim() ?? null,
     mergedBranch:
       kind === "merge" ? mergedBranchName(metadata.MERGE_MSG) : null,

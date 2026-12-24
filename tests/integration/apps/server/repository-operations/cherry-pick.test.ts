@@ -271,6 +271,7 @@ async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
     operations.start({
       ...scope,
       expectedHead: command.expectedHead ?? expectedHead,
+      expectedBranch: "release",
       operation: {
         _tag: "CherryPick",
         commits: command.commits,
