@@ -28,6 +28,7 @@ import {
   pushRefStatus,
 } from "#server/features/repository-push/git/push-failures.ts";
 import { reconcileRemoteBranch } from "#server/features/repository-push/git/reconcile-remote-branch.ts";
+import { readRemoteOnlyCommits } from "#server/features/repository-push/git/remote-only-commits.ts";
 import { fingerprint } from "#server/repository/comparison/fingerprint.ts";
 
 const pushTimeoutMilliseconds = 6 * 60 * 60_000;
@@ -377,9 +378,12 @@ function requirePushed(output: GitCommandOutput, destinationRef: string) {
 export function repositoryPushFeature(
   dependencies: RepositoryDependencies,
 ): EnvironmentFeature {
-  const { command } = repositoryRoutes(dependencies);
+  const { command, query } = repositoryRoutes(dependencies);
   return {
     routes: [
+      query(RepositoryPushApi.remoteOnly, (input, git) =>
+        readRemoteOnlyCommits(git, input),
+      ),
       command(
         RepositoryPushApi.push,
         {

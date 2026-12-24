@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { repositoryCommand } from "#contracts/environment-connection/environment-route.contract.ts";
+import {
+  repositoryCommand,
+  repositoryQuery,
+} from "#contracts/environment-connection/environment-route.contract.ts";
 import {
   ObjectId,
   RefName,
@@ -38,6 +41,29 @@ export const RemoteBranchUpdated = z.object({
   target: ObjectId,
 });
 export type RemoteBranchUpdated = z.infer<typeof RemoteBranchUpdated>;
+
+export const ReadRemoteOnlyCommits = z.object({
+  ...WorktreeScope.shape,
+  branch: RefName,
+  tip: ObjectId,
+  remoteOid: ObjectId,
+});
+export type ReadRemoteOnlyCommits = z.infer<typeof ReadRemoteOnlyCommits>;
+
+export const RemoteOnlyCommits = z.object({
+  commits: z
+    .array(
+      z.object({
+        oid: ObjectId,
+        subject: z.string().max(512),
+        author: z.string().max(256),
+      }),
+    )
+    .max(20)
+    .readonly(),
+  leftByBranch: z.boolean(),
+});
+export type RemoteOnlyCommits = z.infer<typeof RemoteOnlyCommits>;
 
 export const PushTags = z.object({
   ...WorktreeScope.shape,
@@ -94,6 +120,10 @@ export const RepositoryPushApi = {
     }),
     success: ObjectId.nullable(),
     failure: PushRejected,
+  }),
+  remoteOnly: repositoryQuery("repositories/push/remote-only", {
+    request: ReadRemoteOnlyCommits,
+    success: RemoteOnlyCommits,
   }),
   pushTags: repositoryCommand("repositories/push/tags", {
     request: PushTags,

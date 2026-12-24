@@ -160,6 +160,37 @@ describe("pushing branches", () => {
     expect(await f.tip(f.remote, "refs/heads/main")).toBe(rewritten);
   });
 
+  it("lists what a force push removes and tells a dropped commit from one that was never pulled", async () => {
+    const f = await fixture();
+    const base = await f.tip(f.local, "HEAD");
+    const compare = async () =>
+      f.service.remoteOnly({
+        ...f.scope,
+        branch: "main",
+        tip: base,
+        remoteOid: await f.tip(f.local, "refs/remotes/origin/main"),
+      });
+    await commit(f.other, "teammate work");
+    await git(f.other, "push", "origin", "main");
+    await git(f.local, "fetch", "origin");
+    const neverPulled = await compare();
+
+    await git(f.local, "merge", "--ff-only", "origin/main");
+    await git(f.local, "reset", "--hard", base);
+
+    expect(neverPulled).toEqual({
+      commits: [
+        {
+          oid: await f.tip(f.remote, "refs/heads/main"),
+          subject: "teammate work",
+          author: expect.any(String),
+        },
+      ],
+      leftByBranch: false,
+    });
+    expect(await compare()).toEqual({ ...neverPulled, leftByBranch: true });
+  });
+
   it("rejects a force push when a second writer moved the remote after review", async () => {
     const f = await fixture();
     const reviewed = await f.tip(f.local, "refs/remotes/origin/main");
