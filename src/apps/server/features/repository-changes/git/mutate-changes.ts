@@ -12,6 +12,7 @@ import {
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import {
+  filesOnDisk,
   parentFolders,
   requireEditsSaved,
   requireNothingInTheWay,
@@ -116,6 +117,15 @@ export async function planChanges(
         { paths, sources },
         verify,
       );
+      if (command.action === "unstage")
+        await keepIgnoredFiles(
+          git,
+          index,
+          command.worktreePath,
+          paths.filter((path) =>
+            ["A", "R"].includes(byPath.get(path)?.status ?? ""),
+          ),
+        );
       if (intentToAdd.length > 0)
         await runRepositoryGit(
           git,
@@ -125,6 +135,37 @@ export async function planChanges(
         );
     },
   };
+}
+
+async function keepIgnoredFiles(
+  git: GitCommandRunner,
+  index: GitCommandOptions,
+  directory: string,
+  paths: readonly string[],
+) {
+  const created = await filesOnDisk(directory, paths);
+  if (created.length === 0) return;
+  const ignored = await runRepositoryGit(
+    git,
+    directory,
+    ["check-ignore", "-z", "--stdin"],
+    {
+      ...index,
+      input: created.map((path) => `./${path}\0`).join(""),
+      exitCodes: [0, 1],
+      literalPathspecs: false,
+    },
+  );
+  await pathspecGit(
+    git,
+    index,
+    directory,
+    ["add", "--force", "--intent-to-add"],
+    ignored
+      .split("\0")
+      .filter(Boolean)
+      .map((path) => path.slice("./".length)),
+  );
 }
 
 async function applyMutation(

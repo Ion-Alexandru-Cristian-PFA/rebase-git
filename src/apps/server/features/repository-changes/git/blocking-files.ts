@@ -65,7 +65,7 @@ export async function requireEditsSaved(
 ) {
   const selected = new Set(selection);
   const files = staged.filter(({ path }) => selected.has(path));
-  const originals = await onDisk(
+  const originals = await filesOnDisk(
     directory,
     files.flatMap(({ path, previousPath, status }) =>
       status === "D" ? [path] : previousPath === null ? [] : [previousPath],
@@ -90,7 +90,7 @@ export async function requireEditsSaved(
           `${path} would be overwritten. Move it first.`,
         );
   }
-  const [hidden] = await onDisk(
+  const [hidden] = await filesOnDisk(
     directory,
     (await hiddenFiles(git, directory)).filter((path) => selected.has(path)),
   );
@@ -101,7 +101,7 @@ export async function requireEditsSaved(
     );
 }
 
-async function onDisk(directory: string, paths: readonly string[]) {
+export async function filesOnDisk(directory: string, paths: readonly string[]) {
   const found = await changeIo(() =>
     mapConcurrently(paths, async (path) => {
       const entry = await worktreeEntry(directory, path);

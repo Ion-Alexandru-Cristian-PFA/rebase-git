@@ -920,6 +920,34 @@ describe("working changes through Git", () => {
       "large.bin",
     ]);
   });
+  it("keeps an ignored new file in Changes after it is unstaged", async () => {
+    const f = await fixture();
+    const ignored = "build output.log";
+    await writeFile(join(f.directory, ".gitignore"), "*.log\n");
+    await writeFile(join(f.directory, ignored), "log\n");
+    await writeFile(join(f.directory, "new.txt"), "new\n");
+    await f.git("add", "--force", ".");
+
+    const unstaged = await f.mutate("unstage", "staged");
+    expect(
+      unstaged.changes.unstaged.map(({ path, status }) => [status, path]),
+    ).toEqual([
+      ["A", ignored],
+      ["?", ".gitignore"],
+      ["?", "new.txt"],
+    ]);
+    const only: ChangeSelection = { _tag: "Files", paths: [ignored] };
+    const staged = await f.mutate("stage", "unstaged", only);
+    expect(staged.changes.staged.map(({ path }) => path)).toEqual([ignored]);
+    await f.mutate("unstage", "staged");
+    const discarded = await f.mutate("discard", "unstaged", only);
+
+    expect(discarded.changes.unstaged.map(({ path }) => path)).toEqual([
+      ".gitignore",
+      "new.txt",
+    ]);
+    await expect(access(join(f.directory, ignored))).rejects.toThrow();
+  });
   it("discards and restores a file marked with git add --intent-to-add", async () => {
     const f = await fixture();
     await writeFile(join(f.directory, "new.txt"), "new\n");
