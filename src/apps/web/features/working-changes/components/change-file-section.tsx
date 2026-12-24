@@ -25,6 +25,10 @@ import {
   useLargeFiles,
 } from "#web/features/large-files/large-files.tsx";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
+import {
+  isShortcut,
+  shortcutKeys,
+} from "#web/features/shortcuts/shortcuts.tsx";
 import { StashNameField } from "#web/features/stashes/stash-name-field.tsx";
 import {
   newStashAction,
@@ -227,7 +231,7 @@ export function ChangeFileSection({
         label: actionLabel,
         enabled: !disabled && (action === "unstage" || !blocked),
         ...(action === "stage" ? lfsReason(paths) : {}),
-        keys: [" "],
+        keys: shortcutKeys("stage"),
         run: () => void run(action),
       },
       ...(changes?.head == null
@@ -256,7 +260,7 @@ export function ChangeFileSection({
           ? {}
           : { reason: view.discardBlocked }),
         group: "delete",
-        keys: ["Delete", "Backspace"],
+        keys: shortcutKeys("discard"),
         run: () => void run("discard"),
       },
     ];
@@ -275,7 +279,7 @@ export function ChangeFileSection({
     rows: readonly ChangeRow[],
   ) => {
     const modified = event.ctrlKey || event.metaKey;
-    if (modified && !event.shiftKey && event.key.toLowerCase() === "a") {
+    if (isShortcut("selectAll", event)) {
       event.preventDefault();
       rowSelection.checkAll(shown);
       return;

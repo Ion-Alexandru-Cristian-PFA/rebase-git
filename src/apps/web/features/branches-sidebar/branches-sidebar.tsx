@@ -87,6 +87,7 @@ import {
 import type { PullRequests } from "#web/features/pull-requests/pull-requests.tsx";
 import type { RebaseActions } from "#web/features/rebase/rebase-actions.ts";
 import {
+  type RefAction,
   type RefActionRow,
   refActions,
   selectedRefActions,
@@ -111,6 +112,7 @@ import { useTagPush } from "#web/features/refs/tag-push.tsx";
 import { usePull } from "#web/features/remote-sync/use-pull.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import type { ResetActions } from "#web/features/reset/reset-actions.tsx";
+import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import {
   StashDropConfirmation,
   StashRow,
@@ -293,6 +295,21 @@ export function BranchesSidebar({
       errorToast.show("copy"),
     );
 
+  const historyActionFor = (
+    target: RepositoryRefTarget,
+  ): RefAction | undefined => {
+    const key = historyRefKey(target);
+    const shown = selectedHistoryRefKeys.has(key);
+    if (shown && !removableHistoryRefKeys.has(key)) return undefined;
+    return {
+      id: "toggleHistory",
+      label: shown ? "Remove from history" : "Add to history",
+      enabled: true,
+      keys: shortcutKeys("toggleHistory"),
+      run: () => onToggleHistoryRef(target),
+    };
+  };
+
   const refActionsFor = (row: RefActionRow) =>
     refs === undefined
       ? []
@@ -302,6 +319,7 @@ export function BranchesSidebar({
           { activeWorktreePath, writable: editing.writable, checkoutBlocked },
           {
             checkout: onSelectRef,
+            toggleHistory: historyActionFor,
             compare: compare.actionFor,
             merge: merge.actionFor,
             rebase: rebase.actionFor,

@@ -110,6 +110,7 @@ function RefLabelActions({
       },
       {
         checkout: ignored,
+        toggleHistory: ignored,
         compare: operations.compare.actionFor,
         merge: operations.merge.actionFor,
         rebase: operations.rebase.actionFor,
@@ -133,5 +134,5 @@ function RefLabelActions({
     (action) => () =>
       refIntents.emit({ _tag: "RunRefAction", target, id: action.id }),
   );
-  return <ActionMenuItems actions={actions} onRun={onRun} />;
+  return <ActionMenuItems actions={actions} keys={false} onRun={onRun} />;
 }

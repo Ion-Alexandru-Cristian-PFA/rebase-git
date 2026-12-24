@@ -102,6 +102,22 @@ describe("projects sidebar", () => {
     await expect.element(tile).toBeVisible();
   });
 
+  it("opens a project by its place in the list with the keyboard", async () => {
+    const { screen, selected } = await renderProjects({ count: 3 });
+    await expect
+      .element(screen.getByRole("button", { name: "project-2" }))
+      .toBeVisible();
+    const mod = navigator.platform.startsWith("Mac") ? "Meta" : "Control";
+
+    await userEvent.keyboard(`{${mod}>}{Alt>}9{/Alt}{/${mod}}`);
+    expect(selected).not.toHaveBeenCalled();
+    await userEvent.keyboard(`{${mod}>}{Alt>}3{/Alt}{/${mod}}`);
+
+    await expect
+      .poll(() => selected)
+      .toHaveBeenCalledWith("project-2", undefined);
+  });
+
   it("closes one project when its close button is double-clicked", async () => {
     const { screen } = await renderProjects({ count: 3 });
     await screen

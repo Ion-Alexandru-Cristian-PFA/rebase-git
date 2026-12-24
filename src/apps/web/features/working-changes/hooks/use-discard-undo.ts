@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent } from "react";
 import { z } from "zod";
 import { DiscardedChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { fileName } from "#web/features/file-diff/file-row-name.tsx";
+import { isShortcut, isTyping } from "#web/features/shortcuts/shortcuts.tsx";
 import { createStore, type Store } from "#web/platform/store/store.ts";
 import { createStoredStore } from "#web/platform/store/stored-store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
@@ -123,11 +124,8 @@ function useUndoKey(enabled: boolean, undo: () => void) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
-        !(event.ctrlKey || event.metaKey) ||
-        event.shiftKey ||
-        event.altKey ||
-        event.key.toLowerCase() !== "z" ||
-        editing(event.target)
+        !isShortcut("undo", event) ||
+        isTyping(event.target)
       )
         return;
       event.preventDefault();
@@ -136,14 +134,6 @@ function useUndoKey(enabled: boolean, undo: () => void) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [enabled]);
-}
-
-function editing(target: EventTarget | null) {
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable ||
-      target.closest("input, textarea, select") !== null)
-  );
 }
 
 function discardTitle({ paths, lines }: Discard) {

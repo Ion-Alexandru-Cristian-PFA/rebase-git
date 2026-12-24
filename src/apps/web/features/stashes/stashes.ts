@@ -14,6 +14,7 @@ import {
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
+import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { listenerBus } from "#web/lib/listener-bus.ts";
@@ -264,7 +265,7 @@ export function useStashCommands() {
       {
         id: "drop",
         label: "Drop…",
-        keys: ["Delete"],
+        keys: shortcutKeys("delete"),
         enabled: writable,
         group: "delete",
         run: () => setDropping(stash),

@@ -554,6 +554,14 @@ describe("branches sidebar", () => {
     await expect
       .element(screen.getByRole("button", { name: "Remove main from history" }))
       .toBeVisible();
+
+    await tree.getByRole("treeitem", { name: /^feature/ }).click();
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    await screen.getByRole("menuitem", { name: "Add to history" }).click();
+    expect(onToggleHistoryRef).toHaveBeenLastCalledWith({
+      _tag: "LocalBranch",
+      name: "feature",
+    });
   });
 
   it("offers no switch for a shown branch that cannot be removed", async () => {

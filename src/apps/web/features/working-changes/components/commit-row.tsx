@@ -17,6 +17,10 @@ import {
 } from "#web/features/remote-sync/push-target.ts";
 import { usePull } from "#web/features/remote-sync/use-pull.ts";
 import {
+  ShortcutKeys,
+  shortcutAria,
+} from "#web/features/shortcuts/shortcuts.tsx";
+import {
   AmendCheckbox,
   type CommitEditorView,
   CommitSubject,
@@ -108,7 +112,7 @@ export function CommitRow({
             />
           </RepositoryScopeProvider>
           <Button
-            aria-keyshortcuts="Control+Enter Meta+Enter"
+            aria-keyshortcuts={shortcutAria("submit")}
             className="disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
             disabled={!form.canCommit}
             onClick={view.commit}
@@ -116,6 +120,10 @@ export function CommitRow({
             {form.count === 0 && !view.amend && !view.committing
               ? "Commit"
               : form.label}
+            <ShortcutKeys
+              className="hidden @min-[44rem]/commit:inline"
+              name="submit"
+            />
           </Button>
         </div>
       </div>

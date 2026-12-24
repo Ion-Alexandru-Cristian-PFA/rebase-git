@@ -5,7 +5,7 @@ import {
   IconSearch,
   IconSelector,
 } from "@tabler/icons-react";
-import { type KeyboardEvent, useId, useState } from "react";
+import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { RepositoryBranchesApi } from "#contracts/repository-refs/repository-branches.contract.ts";
 import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { Input } from "#web/components/ui/input.tsx";
@@ -43,6 +43,11 @@ import {
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
 import { RepositoryLabel } from "#web/features/repository-catalog/repository-badge.tsx";
+import {
+  ShortcutKeys,
+  shortcutAria,
+  useShortcut,
+} from "#web/features/shortcuts/shortcuts.tsx";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
@@ -64,11 +69,14 @@ export function BranchPicker({
   const current = head === undefined ? "" : (branch ?? headLabel(head));
   const { checkingOut } = activation;
   const busy = checkingOut !== undefined;
+  const trigger = useRef<HTMLButtonElement>(null);
+  useShortcut("switchBranch", trigger);
   return (
     <Popover open={open} onOpenChange={(next) => setOpen(next && !busy)}>
       <PopoverTrigger
         aria-busy={busy}
         aria-disabled={busy || undefined}
+        aria-keyshortcuts={shortcutAria("switchBranch")}
         aria-label={
           busy
             ? `Switching to ${revisionName(checkingOut)}`
@@ -76,6 +84,7 @@ export function BranchPicker({
         }
         className="flex h-10 max-w-[min(25rem,100%-2.5rem)] shrink-[99] items-center gap-2.5 overflow-hidden rounded-control px-2.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-60 aria-expanded:bg-accent"
         disabled={refs === undefined}
+        ref={trigger}
         style={{ minWidth: `min(${minWidth}, 40%)` }}
       >
         <IconGitBranch
@@ -95,6 +104,10 @@ export function BranchPicker({
             ) : null}
           </span>
         </span>
+        <ShortcutKeys
+          className="hidden @min-[64rem]/workspace:inline"
+          name="switchBranch"
+        />
         {busy ? (
           <IconCircleFilled
             aria-hidden="true"

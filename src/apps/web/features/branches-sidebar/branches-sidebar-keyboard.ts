@@ -4,6 +4,7 @@ import {
   type BranchesSidebarExpandableRow as ExpandableRow,
   stepRow,
 } from "#web/features/branches-sidebar/branches-sidebar-state.ts";
+import { isShortcut } from "#web/features/shortcuts/shortcuts.tsx";
 
 export function isTreeKey(event: KeyboardEvent<HTMLElement>) {
   const { currentTarget: tree, target } = event;
@@ -42,11 +43,11 @@ export function treeKeyAction(
   const { activeRow, rows } = actions;
   const { key } = event;
   const modified = event.ctrlKey || event.metaKey;
-  if (modified && key.toLowerCase() === "a") {
+  if (isShortcut("selectAll", event)) {
     actions.selectSection();
     return true;
   }
-  if (modified && key.toLowerCase() === "c" && activeRow?.kind === "ref") {
+  if (isShortcut("copyName", event) && activeRow?.kind === "ref") {
     actions.copy(activeRow);
     return true;
   }

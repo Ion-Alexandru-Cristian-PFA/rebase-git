@@ -295,6 +295,7 @@ function Workspace({
             />
           }
           branches={branches}
+          focusGraph={() => graphRef.current?.focusSelection()}
           graph={
             <CommitGraph
               {...graphProps}

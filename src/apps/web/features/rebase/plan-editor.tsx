@@ -31,6 +31,11 @@ import {
   setAction,
 } from "#web/features/rebase/rebase-plan.ts";
 import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
+import {
+  isShortcut,
+  ShortcutKeys,
+  shortcutAria,
+} from "#web/features/shortcuts/shortcuts.tsx";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import type { RepositoryScope } from "#web/platform/query/repository-scope.tsx";
@@ -149,7 +154,7 @@ export function PlanEditor({
       tabIndex={-1}
       className="flex min-h-0 flex-1 flex-col outline-none"
       onKeyDown={(event) => {
-        if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        if (isShortcut("submit", event)) {
           event.preventDefault();
           void start();
         } else if (
@@ -253,11 +258,13 @@ export function PlanEditor({
             </Button>
           )}
           <Button
+            aria-keyshortcuts={shortcutAria("submit")}
             size="xs"
             disabled={status !== undefined || problem !== undefined}
             onClick={() => void start()}
           >
             Start rebase
+            <ShortcutKeys name="submit" />
           </Button>
         </footer>
       )}

@@ -19,6 +19,11 @@ import { DiffDisplayControls } from "#web/features/file-diff/diff-display-contro
 import { createChangeDiffModel } from "#web/features/file-diff/diff-model.ts";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import {
+  isShortcut,
+  ShortcutKeys,
+  shortcutAria,
+} from "#web/features/shortcuts/shortcuts.tsx";
+import {
   changeSectionLabels,
   focusAfterFiles,
 } from "#web/features/working-changes/components/change-file-row.tsx";
@@ -203,8 +208,9 @@ export default function ChangeDiffViewer({
       reveal(stepped.cursor);
       return;
     }
-    const discards = key === "Delete" || key === "Backspace";
-    if ((key !== " " && !discards) || lines.length === 0) return;
+    const discards = isShortcut("discard", event);
+    if ((!isShortcut("stage", event) && !discards) || lines.length === 0)
+      return;
     event.preventDefault();
     if (event.repeat || (discards ? discardDisabled : disabled)) return;
     void actOnLines(discards ? "discard" : action, lines, []);
@@ -213,8 +219,7 @@ export default function ChangeDiffViewer({
     const { target } = event;
     if (
       event.defaultPrevented ||
-      !event.altKey ||
-      (event.key !== "ArrowUp" && event.key !== "ArrowDown") ||
+      (!isShortcut("previous", event) && !isShortcut("next", event)) ||
       hunks.length === 0 ||
       !(target instanceof HTMLElement) ||
       target.closest("input, textarea") !== null ||
@@ -256,7 +261,7 @@ export default function ChangeDiffViewer({
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-keyshortcuts="Alt+ArrowUp"
+              aria-keyshortcuts={shortcutAria("previous")}
               aria-label="Previous hunk"
               disabled={current === 0}
               onClick={() => stepHunk(-1)}
@@ -276,7 +281,7 @@ export default function ChangeDiffViewer({
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-keyshortcuts="Alt+ArrowDown"
+              aria-keyshortcuts={shortcutAria("next")}
               aria-label="Next hunk"
               disabled={current === hunks.length - 1}
               onClick={() => stepHunk(1)}
@@ -370,6 +375,7 @@ export default function ChangeDiffViewer({
             onClick={() => actOnLines("discard", lines, [selectionId])}
           >
             Discard {scope}
+            <ShortcutKeys name="discard" />
           </Button>
           <Button
             size="xs"
@@ -379,6 +385,7 @@ export default function ChangeDiffViewer({
             onClick={() => actOnLines(action, lines, [selectionId])}
           >
             {label} {scope}
+            <ShortcutKeys name="stage" />
           </Button>
         </DiffBar>
       ) : null}

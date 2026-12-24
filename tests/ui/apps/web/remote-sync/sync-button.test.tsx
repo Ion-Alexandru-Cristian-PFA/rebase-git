@@ -39,6 +39,10 @@ import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { RemoteSync } from "#web/features/remote-sync/remote-sync.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
+const syncKeys = navigator.platform.startsWith("Mac")
+  ? "{Meta>}{Shift>}S{/Shift}{/Meta}"
+  : "{Control>}{Shift>}S{/Shift}{/Control}";
+
 beforeEach(() => saveNewUi(true));
 afterEach(() => saveNewUi(false));
 
@@ -260,6 +264,33 @@ describe("sync button", () => {
     await expect.poll(() => ran).toHaveBeenCalledWith("fetch");
     await expect.element(button).toHaveAttribute("aria-disabled", "false");
     await expect.element(button).toHaveFocus();
+  });
+
+  it("runs its step with the keyboard", async () => {
+    const ran = await fixture(remoteSyncRefs("topic", { ahead: 2 }));
+    await expect
+      .element(page.getByRole("button", { name: /^Push 2 commits/ }))
+      .toBeEnabled();
+
+    await userEvent.keyboard(syncKeys);
+
+    await expect
+      .poll(() => ran)
+      .toHaveBeenCalledWith("push", expect.anything());
+  });
+
+  it("asks what to do with the keyboard when the branch has diverged", async () => {
+    const ran = await fixture(remoteSyncRefs("topic", { ahead: 3, behind: 2 }));
+    await expect
+      .element(page.getByRole("button", { name: /^Diverged/ }))
+      .toBeEnabled();
+
+    await userEvent.keyboard(syncKeys);
+
+    await expect
+      .element(page.getByRole("menuitem", { name: "Force push…" }))
+      .toBeVisible();
+    expect(ran).not.toHaveBeenCalled();
   });
 
   it("says the server is unreachable instead of offering a step", async () => {

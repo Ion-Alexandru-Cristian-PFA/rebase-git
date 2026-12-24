@@ -39,6 +39,11 @@ import {
   staleLabel,
 } from "#web/features/remote-sync/sync-step.ts";
 import type { Pull } from "#web/features/remote-sync/use-pull.ts";
+import {
+  ShortcutKeys,
+  shortcutAria,
+  useShortcut,
+} from "#web/features/shortcuts/shortcuts.tsx";
 import { ageLabel, useNow } from "#web/lib/age-label.ts";
 import { focusWasLost } from "#web/lib/focus.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
@@ -108,6 +113,15 @@ export function SyncButton({
       push.reviewTrigger.current?.focus();
     lastShape.current = shape;
   }, [shape, push.reviewTrigger]);
+  const button = useRef<HTMLButtonElement>(null);
+  useShortcut("sync", button);
+  const keys = (
+    <ShortcutKeys
+      className="hidden @min-[64rem]/workspace:inline"
+      name="sync"
+    />
+  );
+  const main = { ref: button, "aria-keyshortcuts": shortcutAria("sync") };
   if (sync.scope?.connected === false)
     return (
       <Button disabled variant="outline" className="bg-transparent">
@@ -116,7 +130,9 @@ export function SyncButton({
       </Button>
     );
   if (sync.needsRemote)
-    return <AddRemote trigger={<Button variant="outline" />} />;
+    return (
+      <AddRemote trigger={<Button {...main} variant="outline" />} keys={keys} />
+    );
   if (!sync.hasRemotes) return null;
   const canPush =
     pushTarget?.tip !== undefined &&
@@ -222,7 +238,7 @@ export function SyncButton({
       <DropdownMenu>
         <DropdownMenuTrigger
           ref={push.reviewTrigger}
-          render={<Button variant="outline" />}
+          render={<Button {...main} variant="outline" />}
           aria-label={`Publish ${activeBranch}${stale ? staleLabel : ""}`}
         >
           {stale ? (
@@ -231,6 +247,7 @@ export function SyncButton({
             <IconCloudUp aria-hidden="true" />
           )}
           Publish
+          {keys}
           <IconChevronDown aria-hidden="true" className="size-3.5" />
         </DropdownMenuTrigger>
         {menu}
@@ -243,6 +260,7 @@ export function SyncButton({
           ref={push.reviewTrigger}
           render={
             <Button
+              {...main}
               variant="outline"
               className="border-warning/30 bg-warning-surface text-warning tabular-nums hover:bg-warning-surface hover:text-warning aria-expanded:bg-warning-surface aria-expanded:text-warning dark:bg-warning-surface dark:hover:bg-warning-surface"
             />
@@ -263,6 +281,7 @@ export function SyncButton({
             <IconArrowUp aria-hidden="true" className="size-3.5" />
             {upstream.ahead}
           </span>
+          {keys}
           <IconChevronDown aria-hidden="true" className="size-3.5" />
         </DropdownMenuTrigger>
         {menu}
@@ -271,6 +290,7 @@ export function SyncButton({
   return (
     <div className="flex shrink-0">
       <Button
+        {...main}
         variant="outline"
         className="rounded-r-none border-r-0 px-3 data-disabled:pointer-events-none data-disabled:opacity-40"
         aria-label={
@@ -288,6 +308,7 @@ export function SyncButton({
         {stale ? (
           <IconAlertTriangle aria-hidden="true" className="text-warning" />
         ) : null}
+        {keys}
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger

@@ -7,6 +7,7 @@ import {
   ContextMenuSubmenu,
   ContextMenuSubmenuTrigger,
 } from "#web/components/ui/context-menu.tsx";
+import { keyLabel } from "#web/lib/keys.ts";
 
 export interface Action<Id extends string = string> {
   readonly id: Id;
@@ -28,16 +29,19 @@ export interface Action<Id extends string = string> {
 
 export function ActionMenuItems({
   actions: listed,
+  keys = true,
   onRun,
 }: {
   readonly actions: readonly Action[] | (() => readonly Action[]);
+  readonly keys?: boolean;
   readonly onRun?: (action: Action) => void;
 }) {
   const actions = typeof listed === "function" ? listed() : listed;
   return actions.map((action, index) => {
     const previous = actions[index - 1];
     const hint = action.enabled
-      ? (action.detail ?? keyLabel(action.keys?.[0]))
+      ? (action.detail ??
+        (keys && action.keys?.[0] ? keyLabel(action.keys[0]) : undefined))
       : action.reason;
     const label = (
       <>
@@ -89,6 +93,7 @@ export function ActionMenuItems({
               {action.submenu.lead}
               <ActionMenuItems
                 actions={action.submenu.actions}
+                keys={keys}
                 {...(onRun === undefined ? {} : { onRun })}
               />
             </ContextMenuContent>
@@ -143,8 +148,4 @@ export function replaceRuns<Id extends string>(
       ? {}
       : { submenu: { actions: replaceRuns(action.submenu.actions, run) } }),
   }));
-}
-
-function keyLabel(key: string | undefined) {
-  return key === "Delete" ? "Del" : key === " " ? "Space" : key;
 }

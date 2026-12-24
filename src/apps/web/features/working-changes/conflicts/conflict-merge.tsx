@@ -17,6 +17,11 @@ import type {
 import { Button } from "#web/components/ui/button.tsx";
 import { Confirmation } from "#web/components/ui/confirmation.tsx";
 import {
+  isShortcut,
+  ShortcutKeys,
+  shortcutAria,
+} from "#web/features/shortcuts/shortcuts.tsx";
+import {
   ExcerptBlocks,
   ExcerptEditor,
 } from "#web/features/working-changes/conflicts/conflict-excerpt.tsx";
@@ -143,7 +148,7 @@ export function ConflictMerge({
           variant="ghost"
           size="icon-xs"
           aria-label="Previous conflict"
-          aria-keyshortcuts="Alt+ArrowUp"
+          aria-keyshortcuts={shortcutAria("previous")}
           disabled={blocks.count === 0}
           onClick={() => blocks.move(-1)}
         >
@@ -166,7 +171,7 @@ export function ConflictMerge({
           variant="ghost"
           size="icon-xs"
           aria-label="Next conflict"
-          aria-keyshortcuts="Alt+ArrowDown"
+          aria-keyshortcuts={shortcutAria("next")}
           disabled={blocks.count === 0}
           onClick={() => blocks.move(1)}
         >
@@ -175,11 +180,12 @@ export function ConflictMerge({
         <Button
           variant="ghost"
           size="xs"
-          aria-keyshortcuts="Control+Z Meta+Z"
+          aria-keyshortcuts={shortcutAria("undo")}
           disabled={disabled || undoable.length === 0}
           onClick={() => void undo()}
         >
           Undo
+          <ShortcutKeys name="undo" />
         </Button>
         <span className="flex-1" />
         <WholeFileMenu
@@ -329,9 +335,8 @@ function excerptHeight(excerpt: ConflictExcerpt | undefined) {
 }
 
 function keyAction(event: KeyboardEvent<HTMLElement>) {
-  if (event.altKey && event.key === "ArrowUp") return -1;
-  if (event.altKey && event.key === "ArrowDown") return 1;
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z")
-    return "undo";
+  if (isShortcut("previous", event)) return -1;
+  if (isShortcut("next", event)) return 1;
+  if (isShortcut("undo", event)) return "undo";
   return null;
 }

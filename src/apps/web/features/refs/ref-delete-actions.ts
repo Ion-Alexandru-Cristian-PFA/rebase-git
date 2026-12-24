@@ -12,6 +12,7 @@ import {
   upstreamBranches,
 } from "#web/features/refs/ref-deletion.ts";
 import { refTargetName } from "#web/features/refs/repository-refs.ts";
+import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 
 type RequestDeletion = (deletion: RefDeletion) => void;
 
@@ -63,7 +64,7 @@ export function branchDeleteMenu(
         id: "deleteLocal",
         label: "Local",
         reason: checkedOut,
-        keys: deleteKeys,
+        keys: shortcutKeys("delete"),
       },
       deletion(
         pairs.map(({ branch }) => {
@@ -120,7 +121,7 @@ export function remoteDeleteMenu(
         id: `deleteOn:${first.remote}`,
         label: "Delete",
         reason: readOnly,
-        keys: deleteKeys,
+        keys: shortcutKeys("delete"),
       },
       { kind: "branch", branches },
       request,
@@ -158,7 +159,10 @@ export function tagDeleteMenu(
     );
   const [only] = remotes;
   return deleteMenu([
-    remove({ id: "deleteLocal", label: "Local", keys: deleteKeys }, true),
+    remove(
+      { id: "deleteLocal", label: "Local", keys: shortcutKeys("delete") },
+      true,
+    ),
     ...remotes.map((remote) =>
       remove(
         { id: `deleteOn:${remote}`, label: `On ${remote}…` },
@@ -182,8 +186,6 @@ function deleteMenu(choices: readonly RefAction[]): readonly RefAction[] {
   if (choices.length === 1) return [{ ...first, label: "Delete" }];
   return [submenu({ id: "delete", label: "Delete", group: "delete" }, choices)];
 }
-
-const deleteKeys = ["Delete", "Backspace"];
 
 export interface ActionFields {
   readonly id: RefAction["id"];

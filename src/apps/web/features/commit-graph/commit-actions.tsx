@@ -35,6 +35,7 @@ import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import type { HistoryScopeQuery } from "#web/features/repository-history/history-view.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import type { ResetActions } from "#web/features/reset/reset-actions.tsx";
+import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 interface CommitAccess {
@@ -197,6 +198,7 @@ function commitActions(
     {
       id: "openDetails",
       label: "Open details",
+      keys: shortcutKeys("openDetails"),
       enabled: connected && readable,
       run: () => openDetails(oid),
     },
@@ -210,6 +212,7 @@ function commitActions(
       {
         id: "copySha",
         label: count === 1 ? "SHA" : `${count.toLocaleString()} SHAs`,
+        keys: shortcutKeys("copySha"),
         enabled: true,
         run: copyShas,
       },

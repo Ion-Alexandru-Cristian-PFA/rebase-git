@@ -7,16 +7,10 @@ import {
   IconPencil,
   type TablerIcon,
 } from "@tabler/icons-react";
-import {
-  type ReactNode,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { usePanelRef } from "react-resizable-panels";
-import type { Screens } from "#web/app/workspace/use-screens.ts";
+import type { ScreenName, Screens } from "#web/app/workspace/use-screens.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   ResizableHandle,
@@ -24,6 +18,11 @@ import {
   ResizablePanelGroup,
 } from "#web/components/ui/resizable.tsx";
 import { type RefIntent, refIntents } from "#web/features/refs/ref-intents.ts";
+import {
+  ShortcutKeys,
+  shortcutAria,
+  useShortcut,
+} from "#web/features/shortcuts/shortcuts.tsx";
 import { TerminalSplit } from "#web/features/terminal/terminal-panel.tsx";
 import type { Terminals } from "#web/features/terminal/use-terminals.ts";
 import { useChangedFileCount } from "#web/features/working-changes/hooks/use-working-changes.ts";
@@ -79,17 +78,7 @@ export function useBranchesPanel() {
     toggle();
     setHidden(false);
   });
-  const onShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (!isBranchesShortcut(event) || !toggleRef.current?.checkVisibility())
-      return;
-    event.preventDefault();
-    toggle();
-  });
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => onShortcut(event);
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  useShortcut("branches", toggleRef);
   return {
     content,
     hidden,
@@ -112,6 +101,7 @@ export function BranchesToggle({
   return (
     <Button
       aria-expanded={!sidebar.hidden}
+      aria-keyshortcuts={shortcutAria("branches")}
       aria-label={sidebar.hidden ? "Show branches" : "Hide branches"}
       className="border-0 bg-transparent shadow-none aria-expanded:bg-transparent"
       onClick={sidebar.toggle}
@@ -134,26 +124,12 @@ function opensNameField(intent: RefIntent) {
   );
 }
 
-function isBranchesShortcut(event: KeyboardEvent) {
-  const mac = navigator.platform.startsWith("Mac");
-  return (
-    event.code === "KeyB" &&
-    (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
-    !event.altKey &&
-    !event.shiftKey &&
-    !event.defaultPrevented &&
-    !(
-      event.target instanceof Element &&
-      event.target.closest("[data-terminal-pane]") !== null
-    )
-  );
-}
-
 export function ScreensLayout({
   sidebar,
   screens,
   topBar,
   branches,
+  focusGraph,
   graph,
   panel,
   terminals,
@@ -162,6 +138,7 @@ export function ScreensLayout({
   readonly screens: Screens;
   readonly topBar: ReactNode;
   readonly branches: ReactNode;
+  readonly focusGraph: () => void;
   readonly graph: ReactNode;
   readonly panel: WorkspacePanelTabsProps;
   readonly terminals: Terminals;
@@ -198,7 +175,11 @@ export function ScreensLayout({
             className="flex h-full min-h-0 flex-col border-sidebar-border/50 bg-sidebar data-hidden:border-r"
             data-hidden={sidebar.hidden || undefined}
           >
-            <ScreenList collapsed={sidebar.hidden} screens={screens} />
+            <ScreenList
+              collapsed={sidebar.hidden}
+              focusGraph={focusGraph}
+              screens={screens}
+            />
             <div
               className={cn("min-h-0 flex-1", sidebar.hidden && "hidden")}
               ref={sidebar.content}
@@ -360,9 +341,11 @@ function CommitsScreen({
 
 function ScreenList({
   collapsed,
+  focusGraph,
   screens,
 }: {
   readonly collapsed: boolean;
+  readonly focusGraph: () => void;
   readonly screens: Screens;
 }) {
   const changedFiles = useChangedFileCount();
@@ -376,6 +359,7 @@ function ScreenList({
         current={screens.screen === "changes"}
         Icon={IconPencil}
         label="Changes"
+        name="changes"
         onSelect={screens.showChanges}
       >
         {changedFiles === 0 ? null : (
@@ -389,7 +373,9 @@ function ScreenList({
         current={screens.screen === "commits"}
         Icon={IconGitCommit}
         label="Commits"
+        name="commits"
         onSelect={screens.showCommits}
+        onShown={focusGraph}
       />
     </nav>
   );
@@ -400,30 +386,42 @@ function ScreenButton({
   current,
   Icon,
   label,
+  name,
   onSelect,
+  onShown,
   children,
 }: {
   readonly collapsed: boolean;
   readonly current: boolean;
   readonly Icon: TablerIcon;
   readonly label: string;
+  readonly name: ScreenName;
   readonly onSelect: () => void;
+  readonly onShown?: () => void;
   readonly children?: ReactNode;
 }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useShortcut(name, button, () => {
+    flushSync(() => button.current?.click());
+    onShown?.();
+  });
   return (
     <button
       aria-current={current ? "page" : undefined}
+      aria-keyshortcuts={shortcutAria(name)}
       className={cn(
         "flex h-8 items-center gap-2.5 rounded-control text-left text-body text-muted-foreground outline-none hover:bg-sidebar-accent/75 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-sidebar-accent-foreground",
         collapsed ? "justify-center" : "px-2.5",
       )}
       onClick={onSelect}
+      ref={button}
       type="button"
     >
       <Icon aria-hidden="true" className="size-4 shrink-0" />
       <span className={collapsed ? "sr-only" : "contents"}>
         <span className="min-w-0 flex-1 truncate">{label}</span>
         {children}
+        <ShortcutKeys name={name} />
       </span>
     </button>
   );

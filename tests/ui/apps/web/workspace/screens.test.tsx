@@ -228,11 +228,7 @@ describe("screens", () => {
     const branches = page.getByRole("navigation", { name: "Branches" });
     await expect.element(branches).toBeVisible();
 
-    await userEvent.keyboard(
-      navigator.platform.startsWith("Mac")
-        ? "{Meta>}b{/Meta}"
-        : "{Control>}b{/Control}",
-    );
+    await userEvent.keyboard(withMod("b"));
     await expect.element(branches).not.toBeInTheDocument();
     await first.unmount();
 
@@ -244,6 +240,41 @@ describe("screens", () => {
 
     await page.getByRole("button", { name: "Show branches" }).click();
     await expect.element(branches).toBeVisible();
+  });
+
+  it("switches screens and opens the branch picker with the keyboard, but not from a field or an open dialog", async () => {
+    saveNewUi(true);
+    await renderWorkspace();
+    await expect.element(graph).toBeVisible();
+
+    await userEvent.keyboard(withMod("e"));
+    await expect.element(editor).toBeVisible();
+    await editor.getByRole("textbox", { name: "Commit subject" }).click();
+    await userEvent.keyboard(withMod("g"));
+    await expect.element(editor).toBeVisible();
+
+    await screens.getByRole("button", { name: /^Changes/ }).click();
+    await userEvent.keyboard(withMod("g"));
+    await expect.element(graph).toHaveFocus();
+
+    await userEvent.keyboard(withMod("k"));
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+    await userEvent.keyboard(withMod("e"));
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect.element(graph).toBeVisible();
+  });
+
+  it("opens Changes with the keyboard in the current interface and leaves the other keys alone", async () => {
+    await renderWorkspace();
+    await expect.element(graph).toBeVisible();
+
+    await userEvent.keyboard(withMod("k"));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await userEvent.keyboard(withMod("e"));
+
+    await expect.element(editor).toBeVisible();
   });
 
   it("keeps the whole top bar inside a phone-sized window", async () => {
@@ -264,6 +295,12 @@ describe("screens", () => {
       .toBeLessThanOrEqual(340);
   });
 });
+
+function withMod(key: string) {
+  return navigator.platform.startsWith("Mac")
+    ? `{Meta>}${key}{/Meta}`
+    : `{Control>}${key}{/Control}`;
+}
 
 function sidebarWidth() {
   return screens.element().getBoundingClientRect().right;

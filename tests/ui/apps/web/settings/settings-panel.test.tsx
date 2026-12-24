@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import type {
   DesktopUpdateSnapshot,
@@ -8,6 +15,7 @@ import type {
 import { cliUpdate, fakeRequests } from "#tests-support/fake-requests.ts";
 import { desktopUpdates } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
+import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { SettingsPanel } from "#web/features/settings/settings-panel.tsx";
 import type { SettingsSectionId } from "#web/features/settings/settings-sections.ts";
 
@@ -73,6 +81,21 @@ describe("settings panel", () => {
     await expect
       .element(settings.getByRole("button", { name: "General", exact: true }))
       .toHaveAttribute("aria-current", "page");
+  });
+
+  it("lists the shortcuts of the interface in use", async () => {
+    onTestFinished(() => saveNewUi(false));
+    await renderSettings(vi.fn());
+    await page.getByRole("button", { name: "Shortcuts" }).click();
+    await expect.element(page.getByText("Search history")).toBeVisible();
+    await expect.element(page.getByText("Stage or unstage")).toBeVisible();
+    await expect
+      .element(page.getByText("Switch branch"))
+      .not.toBeInTheDocument();
+
+    saveNewUi(true);
+
+    await expect.element(page.getByText("Switch branch")).toBeVisible();
   });
 
   it("shows a failed update check as a notification and keeps the update state", async () => {

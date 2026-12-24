@@ -28,6 +28,7 @@ import {
   resolveRefActivation,
 } from "#web/features/refs/repository-refs.ts";
 import type { ResetActionId } from "#web/features/reset/reset-actions.tsx";
+import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import {
   worktreeDrafts,
   worktreeName,
@@ -42,6 +43,7 @@ export interface RefActionRow {
 
 export type RefAction = Action<
   | "checkout"
+  | "toggleHistory"
   | "compare"
   | "merge"
   | `merge.${MergeMode}`
@@ -75,6 +77,9 @@ export interface RefActionAccess {
 
 export interface RefActionHandlers {
   readonly checkout: (target: RepositoryRefTarget) => void;
+  readonly toggleHistory: (
+    target: RepositoryRefTarget,
+  ) => RefAction | undefined;
   readonly compare: (target: RepositoryRefTarget) => RefAction | undefined;
   readonly merge: (target: RepositoryRefTarget) => RefAction | undefined;
   readonly rebase: (target: RepositoryRefTarget) => RefAction | undefined;
@@ -106,6 +111,7 @@ export function refActions(
   { activeWorktreePath, writable, checkoutBlocked }: RefActionAccess,
   {
     checkout,
+    toggleHistory,
     compare,
     merge,
     rebase,
@@ -125,6 +131,7 @@ export function refActions(
   const mergeAction = merge(target);
   const rebaseAction = rebase(target);
   const resetAction = reset(target);
+  const historyAction = toggleHistory(target);
   const compareAction = compare(target);
   const pullRequestActions = pullRequests(target);
   const { request } = editing.deletion;
@@ -148,9 +155,11 @@ export function refActions(
               activation._tag === "Checkout"
                 ? (readOnly ?? checkoutBlocked)
                 : undefined,
+            keys: shortcutKeys("checkout"),
             run: () => checkout(target),
           }),
         ]),
+    ...(historyAction === undefined ? [] : [historyAction]),
     ...(compareAction === undefined ? [] : [compareAction]),
     ...(pull === undefined ||
     target._tag !== "LocalBranch" ||
@@ -223,7 +232,7 @@ export function refActions(
       label: "Rename…",
       group: "edit",
       reason: readOnly ?? elsewhere,
-      keys: ["F2"],
+      keys: shortcutKeys("rename"),
       run: () => editing.startRename(branch, row.id),
     }),
     ...(refs.remoteBranches.length === 0 && branch.upstream === undefined
@@ -301,7 +310,7 @@ function copyNameAction(
     ...action({
       id: "copyName",
       label: targets.length === 1 ? "Copy name" : "Copy names",
-      detail: copyKeys,
+      keys: shortcutKeys("copyName"),
       group: "edit",
       run: () => copyNames(targets.map(refTargetName)),
     }),
@@ -438,8 +447,6 @@ export function createRefActions(
 }
 
 const maxRefsPerCommand = 1_000;
-
-const copyKeys = navigator.platform.startsWith("Mac") ? "⌘C" : "Ctrl+C";
 
 const createHere: readonly {
   readonly kind: RefKind;

@@ -12,7 +12,6 @@ import {
   type ReactNode,
   Suspense,
   useEffect,
-  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -31,6 +30,10 @@ import {
   TabsTrigger,
 } from "#web/components/ui/tabs.tsx";
 import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
+import {
+  shortcutAria,
+  useShortcut,
+} from "#web/features/shortcuts/shortcuts.tsx";
 import type { Terminals } from "#web/features/terminal/use-terminals.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { distinctLabels } from "#web/lib/distinct-labels.ts";
@@ -42,15 +45,6 @@ const TerminalView = lazy(() =>
     default: module.TerminalView,
   })),
 );
-
-export function isTerminalShortcut(event: KeyboardEvent) {
-  return (
-    event.code === "Backquote" &&
-    event.ctrlKey &&
-    !event.altKey &&
-    !event.metaKey
-  );
-}
 
 export function TerminalSplit({
   terminals,
@@ -201,6 +195,7 @@ function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
         </TabsList>
         {collapsed ? (
           <Button
+            aria-keyshortcuts={shortcutAria("newTerminal")}
             aria-label="New terminal"
             variant="ghost"
             size="icon-sm"
@@ -212,6 +207,7 @@ function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
           </Button>
         ) : (
           <Button
+            aria-keyshortcuts={shortcutAria("newTerminal")}
             variant="ghost"
             size="sm"
             className="justify-start gap-2 px-2 font-normal text-muted-foreground"
@@ -299,23 +295,12 @@ export function TerminalToggle({
     }
     wasOpen.current = open;
   }, [open]);
-  const onShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (!isTerminalShortcut(event)) return;
-    event.preventDefault();
-    if (event.shiftKey) {
-      terminals.create();
-      return;
-    }
-    toggle();
-  });
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => onShortcut(event);
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, []);
+  useShortcut("terminal", button);
+  useShortcut("newTerminal", button, terminals.create);
   return (
     <Button
       ref={button}
+      aria-keyshortcuts={shortcutAria("terminal")}
       aria-label={open ? "Hide terminal" : "Show terminal"}
       aria-expanded={open}
       variant="ghost"

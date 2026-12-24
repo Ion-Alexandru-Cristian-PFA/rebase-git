@@ -4,6 +4,10 @@ import {
   FileListToolbar,
 } from "#web/features/file-diff/file-list-toolbar.tsx";
 import {
+  shortcutAria,
+  shortcutLabel,
+} from "#web/features/shortcuts/shortcuts.tsx";
+import {
   ChangeFileSection,
   type ChangeFileSectionView,
 } from "#web/features/working-changes/components/change-file-section.tsx";
@@ -21,8 +25,6 @@ import type {
 type FileTreeView = ChangeFileSectionView &
   ConflictFileSectionView &
   Pick<WorkingChangesView, "choosePreferences" | "discardNotice">;
-
-const undoKeys = navigator.platform.startsWith("Mac") ? "⌘Z" : "Ctrl+Z";
 
 export function ChangeFileTree({
   view,
@@ -112,11 +114,11 @@ export function DiscardUndo({
           ,{" "}
           <button
             type="button"
-            aria-keyshortcuts="Control+Z Meta+Z"
+            aria-keyshortcuts={shortcutAria("undo")}
             className="rounded-control font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
             onClick={notice.undo}
           >
-            {undoKeys} to undo
+            {shortcutLabel("undo")} to undo
           </button>
         </>
       ) : (

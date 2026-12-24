@@ -58,7 +58,7 @@ describe("commit graph commands", () => {
     await expect
       .element(screen.getByRole("menu"))
       .toHaveTextContent(
-        "Open detailsCreate branch here…Create worktree here…Create tag here…Copy",
+        "Open detailsEnterCreate branch here…Create worktree here…Create tag here…Copy",
       );
     await userEvent.keyboard("{Escape}");
 
@@ -74,7 +74,7 @@ describe("commit graph commands", () => {
       .click({ button: "right" });
     await expect
       .element(screen.getByRole("menu"))
-      .toHaveTextContent("Open detailsCopy");
+      .toHaveTextContent("Open detailsEnterCopy");
     await expect
       .element(screen.getByRole("menuitem", { name: "Create tag here…" }))
       .not.toBeInTheDocument();
@@ -206,7 +206,7 @@ describe("commit graph commands", () => {
     await screen.getByRole("menuitem", { name: "Copy" }).click();
     await expect
       .element(screen.getByRole("menu").last())
-      .toHaveTextContent("SHASubjectmainv1.0.0");
+      .toMatchTextContent(/^SHA(Ctrl\+C|⌘C)Subjectmainv1\.0\.0$/);
     await screen.getByRole("menuitem", { name: "v1.0.0" }).click();
 
     expect(copy).toHaveBeenLastCalledWith("v1.0.0");

@@ -15,15 +15,16 @@ import {
   openContextMenuAt,
 } from "#web/components/ui/context-menu.tsx";
 import { folds, type PlanRow } from "#web/features/rebase/rebase-plan.ts";
+import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import { cn } from "#web/lib/utils.ts";
 
-const planActions: readonly (readonly [PlanAction, string, string])[] = [
-  ["pick", "Pick", "P"],
-  ["reword", "Reword", "R"],
-  ["edit", "Edit", "E"],
-  ["squash", "Squash", "S"],
-  ["fixup", "Fixup", "F"],
-  ["drop", "Drop", "D"],
+const planActions: readonly (readonly [PlanAction, string])[] = [
+  ["pick", "Pick"],
+  ["reword", "Reword"],
+  ["edit", "Edit"],
+  ["squash", "Squash"],
+  ["fixup", "Fixup"],
+  ["drop", "Drop"],
 ];
 
 const rowHeight = 28;
@@ -86,18 +87,17 @@ export function PlanList({
   const rowActions = (index: number): readonly Action[] => {
     const editable = rows[index]?.merge === false && !disabled;
     return [
-      ...planActions.map(([id, label, key]) => ({
+      ...planActions.map(([id, label]) => ({
         id,
         label,
-        keys: [key],
+        keys: shortcutKeys(id),
         enabled: editable,
         run: () => apply(index, id),
       })),
       {
         id: "up",
         label: "Move up",
-        keys: ["Alt+ArrowUp"],
-        detail: "Alt+↑",
+        keys: shortcutKeys("moveUp"),
         group: "edit" as const,
         enabled: editable && index > 0,
         run: () => move(index, index - 1),
@@ -105,8 +105,7 @@ export function PlanList({
       {
         id: "down",
         label: "Move down",
-        keys: ["Alt+ArrowDown"],
-        detail: "Alt+↓",
+        keys: shortcutKeys("moveDown"),
         group: "edit" as const,
         enabled: editable && index < rows.length - 1,
         run: () => move(index, index + 1),

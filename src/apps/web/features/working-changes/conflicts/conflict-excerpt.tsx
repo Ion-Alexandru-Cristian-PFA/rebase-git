@@ -12,6 +12,11 @@ import {
   diffSurfaceCSS,
   diffThemes,
 } from "#web/features/file-diff/diff-content.tsx";
+import {
+  isShortcut,
+  ShortcutKeys,
+  shortcutAria,
+} from "#web/features/shortcuts/shortcuts.tsx";
 import { useTheme } from "#web/features/theme/theme.ts";
 import type { ShownBlocks } from "#web/features/working-changes/conflicts/use-conflict-blocks.ts";
 import {
@@ -178,11 +183,12 @@ export function ExcerptEditor({
         </Button>
         <Button
           size="xs"
-          aria-keyshortcuts="Control+Enter Meta+Enter"
+          aria-keyshortcuts={shortcutAria("submit")}
           disabled={disabled || excerpt === undefined}
           onClick={save}
         >
           Save
+          <ShortcutKeys name="submit" />
         </Button>
       </div>
       <textarea
@@ -198,8 +204,7 @@ export function ExcerptEditor({
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
           if (event.key === "Escape" && unchanged) onCancel();
-          else if (event.key === "Enter" && (event.ctrlKey || event.metaKey))
-            save();
+          else if (isShortcut("submit", event)) save();
           else return;
           event.preventDefault();
           event.stopPropagation();

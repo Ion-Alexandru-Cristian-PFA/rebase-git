@@ -359,6 +359,7 @@ function pullAction(
 }
 
 const handlers: RefActionHandlers = {
+  toggleHistory: () => undefined,
   checkout: () => undefined,
   compare: () => undefined,
   merge: () => undefined,

@@ -25,6 +25,7 @@ import {
 import type { FarEdgeEnd } from "#web/features/repository-history/commit-lanes.ts";
 import type { HistoryScopeQuery } from "#web/features/repository-history/history-view.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
+import { isShortcut } from "#web/features/shortcuts/shortcuts.tsx";
 
 export interface ResidentRows {
   readonly oidAt: (index: number) => string | undefined;
@@ -360,7 +361,7 @@ export function useCommitGraphSelection({
       onSelectionIntent?.();
       begin();
       update({ ...current.current, selectedOids: [], span: undefined });
-    } else if (modifier && event.key.toLowerCase() === "a") {
+    } else if (isShortcut("selectAll", event)) {
       event.preventDefault();
       if (total === 0) return;
       onSelectionIntent?.();

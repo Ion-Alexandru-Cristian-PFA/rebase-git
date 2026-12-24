@@ -20,6 +20,10 @@ import {
   refNameProblem,
 } from "#web/features/refs/ref-kinds.ts";
 import { upstreamLabel } from "#web/features/refs/repository-refs.ts";
+import {
+  isShortcut,
+  shortcutLabel,
+} from "#web/features/shortcuts/shortcuts.tsx";
 
 function RefNameField({
   choices,
@@ -149,8 +153,7 @@ function RefNameField({
             setFailure(undefined);
           }}
           onKeyDown={(event) => {
-            if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey))
-              return;
+            if (!isShortcut("submit", event)) return;
             event.preventDefault();
             void submit();
           }}
@@ -169,7 +172,9 @@ function RefNameField({
             </span>{" "}
             tag on {tagged.label}
           </span>
-          <span>{annotation.trim().length === 0 ? "Enter" : "Ctrl+Enter"}</span>
+          <span>
+            {annotation.trim().length === 0 ? "Enter" : shortcutLabel("submit")}
+          </span>
         </p>
       ) : null}
       {message === undefined ? null : (

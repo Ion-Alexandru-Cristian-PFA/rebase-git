@@ -21,6 +21,7 @@ import {
   ProjectList,
   type ProjectListProps,
 } from "#web/features/project-navigation/project-list.tsx";
+import { useShortcut } from "#web/features/shortcuts/shortcuts.tsx";
 import { useRefocus } from "#web/lib/focus.ts";
 import {
   type EnvironmentStatus,
@@ -72,6 +73,11 @@ export function ProjectsSidebar({
   const openProjectRef = useRef<HTMLButtonElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   useRefocus(collapsed, () => toggleRef.current?.focus());
+  const disabled = environmentStatus.availability === "unavailable";
+  useShortcut("project", toggleRef, (index) => {
+    const project = projects[index];
+    if (project !== undefined && !disabled) selectRepository(project);
+  });
   const frame = {
     environmentStatus,
     list: {
@@ -91,7 +97,7 @@ export function ProjectsSidebar({
         (navigation.workspaceView === "repository"
           ? navigation.selectedRepositoryId
           : undefined),
-      disabled: environmentStatus.availability === "unavailable",
+      disabled,
       focusWhenEmpty: () => openProjectRef.current?.focus(),
       projects,
     },

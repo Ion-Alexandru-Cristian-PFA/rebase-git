@@ -23,6 +23,7 @@ import {
   TabsTrigger,
 } from "#web/components/ui/tabs.tsx";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
+import { ShortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import { WorkspacePanelLauncher } from "#web/features/workspace-panel/components/workspace-panel-launcher.tsx";
 import {
   launchablePanels,
@@ -325,6 +326,7 @@ function WorkspacePanelEmptyState({
                     className="size-2 rounded-full bg-primary"
                   />
                 ) : null}
+                {kind === "changes" ? <ShortcutKeys name="changes" /> : null}
               </span>
               <span className="text-badge font-normal text-muted-foreground">
                 {definition.description}

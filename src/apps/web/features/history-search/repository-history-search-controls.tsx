@@ -6,14 +6,7 @@ import {
   IconSearch,
   IconX,
 } from "@tabler/icons-react";
-import {
-  type KeyboardEvent,
-  useEffect,
-  useEffectEvent,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, useId, useRef, useState } from "react";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   DropdownMenu,
@@ -35,6 +28,11 @@ import {
 } from "#web/features/history-search/use-history-search.ts";
 import type { HistorySnapshot } from "#web/features/repository-history/history-worker-protocol.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
+import {
+  ShortcutKeys,
+  shortcutAria,
+  useShortcut,
+} from "#web/features/shortcuts/shortcuts.tsx";
 
 const modes = [
   { value: "Commits", label: "Commits", Icon: IconSearch },
@@ -74,30 +72,10 @@ export function RepositoryHistorySearchControls({
     setOpened(false);
     input.current?.focus();
   };
-  const focusSearch = useEffectEvent((event: globalThis.KeyboardEvent) => {
-    const field = input.current;
-    if (
-      field === null ||
-      event.defaultPrevented ||
-      !(event.ctrlKey || event.metaKey) ||
-      event.shiftKey ||
-      event.altKey ||
-      event.key.toLowerCase() !== "f" ||
-      document.activeElement?.closest("[data-terminal-pane]") ||
-      field.closest("[inert], [aria-hidden=true]")
-    )
-      return;
-    field.focus();
-    if (document.activeElement !== field) return;
-    event.preventDefault();
-    field.select();
-    setOpened(true);
+  useShortcut("search", input, () => {
+    input.current?.select();
+    open();
   });
-  useEffect(() => {
-    const onShortcut = (event: globalThis.KeyboardEvent) => focusSearch(event);
-    window.addEventListener("keydown", onShortcut);
-    return () => window.removeEventListener("keydown", onShortcut);
-  }, []);
   const moveHighlight = (step: 1 | -1) => {
     const from = highlighted < 0 ? search.selected : highlighted;
     const index = Math.min(
@@ -159,7 +137,7 @@ export function RepositoryHistorySearchControls({
 
   return (
     <>
-      <div className="relative min-w-32 max-w-64 flex-1">
+      <div className="@container/search relative min-w-32 max-w-64 flex-1">
         <DropdownMenu
           onOpenChangeComplete={(menuOpen) => {
             if (!menuOpen) input.current?.focus();
@@ -204,6 +182,7 @@ export function RepositoryHistorySearchControls({
           aria-expanded={showPopup}
           aria-busy={busy || running}
           aria-haspopup="dialog"
+          aria-keyshortcuts={shortcutAria("search")}
           aria-label={placeholder}
           className={`h-7 pl-11 text-control ${codeMode && search.selected >= 0 ? "pr-16" : "pr-7"}`}
           maxLength={256}
@@ -226,7 +205,12 @@ export function RepositoryHistorySearchControls({
               {search.limited ? "+" : ""}
             </span>
           ) : null}
-          {search.text === "" && (!codeMode || search.path === "") ? null : (
+          {search.text === "" && (!codeMode || search.path === "") ? (
+            <ShortcutKeys
+              className="pointer-events-none hidden pr-2.5 text-muted-foreground @min-[13rem]/search:inline"
+              name="search"
+            />
+          ) : (
             <button
               type="button"
               aria-label="Clear history search"

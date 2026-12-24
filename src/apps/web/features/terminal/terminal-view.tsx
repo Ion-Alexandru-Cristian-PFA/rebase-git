@@ -10,7 +10,7 @@ import {
 } from "#contracts/terminal/terminal.contract.ts";
 import { writeClipboardText } from "#web/features/clipboard/write-clipboard-text.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
-import { isTerminalShortcut } from "#web/features/terminal/terminal-panel.tsx";
+import { isShortcut } from "#web/features/shortcuts/shortcuts.tsx";
 import { onThemeChange } from "#web/features/theme/theme.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { createStoredStore } from "#web/platform/store/stored-store.ts";
@@ -37,10 +37,9 @@ interface Surface {
 }
 
 function zoomStep(event: KeyboardEvent) {
-  if (!(event.ctrlKey || event.metaKey) || event.altKey) return undefined;
-  if (event.key === "=" || event.key === "+") return 1;
-  if (event.key === "-") return -1;
-  if (event.key === "0") return 0;
+  if (isShortcut("largerText", event)) return 1;
+  if (isShortcut("smallerText", event)) return -1;
+  if (isShortcut("resetText", event)) return 0;
   return undefined;
 }
 
@@ -55,16 +54,6 @@ function zoom(event: KeyboardEvent) {
       : Math.min(32, Math.max(6, fontSizeStore.getSnapshot() + step));
   fontSizeStore.set(size);
   return true;
-}
-
-function isCopyShortcut(event: KeyboardEvent) {
-  return (
-    event.key.toLowerCase() === "c" &&
-    event.ctrlKey &&
-    event.shiftKey &&
-    !event.altKey &&
-    !event.metaKey
-  );
 }
 
 function terminalColors(element: HTMLElement) {
@@ -101,7 +90,7 @@ export function TerminalView({
   const fontSize = useStore(fontSizeStore);
   const errorToast = useErrorToast();
   const copySelection = useEffectEvent((event: KeyboardEvent, text: string) => {
-    if (!isCopyShortcut(event)) return false;
+    if (!isShortcut("copyTerminal", event)) return false;
     event.preventDefault();
     if (event.type === "keydown" && text !== "")
       void writeClipboardText(text).catch(() => errorToast.show("copy"));
@@ -125,10 +114,7 @@ export function TerminalView({
     const fit = new FitAddon();
     xterm.loadAddon(fit);
     xterm.attachCustomKeyEventHandler(
-      (event) =>
-        !isTerminalShortcut(event) &&
-        !copySelection(event, xterm.getSelection()) &&
-        !zoom(event),
+      (event) => !copySelection(event, xterm.getSelection()) && !zoom(event),
     );
     xterm.open(element);
     setSurface({ xterm, fit });

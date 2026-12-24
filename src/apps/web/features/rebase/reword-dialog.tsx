@@ -8,6 +8,11 @@ import {
   DialogTitle,
 } from "#web/components/ui/dialog.tsx";
 import { MessageFields } from "#web/features/rebase/message-fields.tsx";
+import {
+  isShortcut,
+  ShortcutKeys,
+  shortcutAria,
+} from "#web/features/shortcuts/shortcuts.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
@@ -64,8 +69,7 @@ export function RewordDialog({
             submit();
           }}
           onKeyDown={(event) => {
-            if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey))
-              return;
+            if (!isShortcut("submit", event)) return;
             event.preventDefault();
             submit();
           }}
@@ -98,8 +102,14 @@ export function RewordDialog({
             >
               Cancel
             </Button>
-            <Button disabled={!ready} size="sm" type="submit">
+            <Button
+              aria-keyshortcuts={shortcutAria("submit")}
+              disabled={!ready}
+              size="sm"
+              type="submit"
+            >
               {running ? "Rewording" : "Reword"}
+              <ShortcutKeys name="submit" />
             </Button>
           </div>
         </form>

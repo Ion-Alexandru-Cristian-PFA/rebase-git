@@ -86,6 +86,7 @@ import {
   type RepositoryHistory,
 } from "#web/features/repository-history/repository-history.ts";
 import type { ResetActions } from "#web/features/reset/reset-actions.tsx";
+import { isShortcut } from "#web/features/shortcuts/shortcuts.tsx";
 import { useUncommittedChanges } from "#web/features/working-changes/hooks/use-working-changes.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
@@ -255,10 +256,7 @@ export function CommitGraph({
       return;
     const { activeOid } = navigation.selection;
     if (
-      (event.ctrlKey || event.metaKey) &&
-      !event.shiftKey &&
-      !event.altKey &&
-      event.key.toLowerCase() === "c" &&
+      isShortcut("copySha", event) &&
       document.getSelection()?.isCollapsed !== false
     ) {
       const commits = navigation.isSelectingAll()

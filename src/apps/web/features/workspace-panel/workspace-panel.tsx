@@ -12,6 +12,7 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "#web/components/ui/resizable.tsx";
+import { useShortcut } from "#web/features/shortcuts/shortcuts.tsx";
 import {
   WorkspacePanelTabs,
   type WorkspacePanelTabsProps,
@@ -153,6 +154,10 @@ function Controls({
 }) {
   const panel = useWorkspacePanel();
   const { open, expanded } = panel.state;
+  const toggle = useRef<HTMLButtonElement>(null);
+  useShortcut("changes", toggle, () =>
+    panel.dispatch({ type: "open", kind: "changes" }),
+  );
   return (
     <div
       data-workspace-panel-controls
@@ -177,6 +182,7 @@ function Controls({
       ) : null}
       {children}
       <Button
+        ref={toggle}
         aria-label={
           open
             ? "Hide side panel"

@@ -11,6 +11,11 @@ import {
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
 import { resolvePushTarget } from "#web/features/remote-sync/push-target.ts";
+import {
+  isShortcut,
+  ShortcutKeys,
+  shortcutAria,
+} from "#web/features/shortcuts/shortcuts.tsx";
 import { CommitProgress } from "#web/features/working-changes/components/commit-output.tsx";
 import {
   draftFromMessage,
@@ -96,12 +101,7 @@ export function useCommitForm(view: CommitEditorView, writable: boolean) {
         ? "Amend commit"
         : `Commit ${all && count > 1 ? "all " : ""}${count} ${count === 1 ? "file" : "files"}`,
     onFieldKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-      if (
-        event.nativeEvent.isComposing ||
-        event.key !== "Enter" ||
-        !(event.ctrlKey || event.metaKey)
-      )
-        return;
+      if (event.nativeEvent.isComposing || !isShortcut("submit", event)) return;
       event.preventDefault();
       if (canCommit) void view.commit();
     },
@@ -146,11 +146,12 @@ export function CommitEditor({
       )}
       <Button
         className="w-full shrink-0 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
-        aria-keyshortcuts="Control+Enter Meta+Enter"
+        aria-keyshortcuts={shortcutAria("submit")}
         disabled={!form.canCommit}
         onClick={view.commit}
       >
         {form.label}
+        <ShortcutKeys name="submit" />
       </Button>
     </section>
   );
