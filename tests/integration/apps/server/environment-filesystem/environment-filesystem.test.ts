@@ -42,10 +42,26 @@ describe("Environment filesystem", () => {
     const filesystem = createEnvironmentFilesystem(root);
 
     const { entries } = await filesystem.listDirectory();
+    const inside = await filesystem.listDirectory(
+      join(root, "upstream.git", "objects"),
+    );
 
     expect(entries.map(({ kind, name }) => ({ kind, name }))).toEqual([
       { kind: "Bare repository", name: "upstream.git" },
     ]);
+    expect(inside.repositoryPath).toBe(join(root, "upstream.git"));
+  });
+
+  it("names the repository, not its Git folder, inside that folder", async () => {
+    const root = await createTemporaryDirectory();
+    await createRepository(join(root, "storefront"));
+    const filesystem = createEnvironmentFilesystem(root);
+
+    const inside = await filesystem.listDirectory(
+      join(root, "storefront", ".git", "objects"),
+    );
+
+    expect(inside.repositoryPath).toBe(join(root, "storefront"));
   });
 
   it("lists the configured home with folders first and plain file kinds", async () => {

@@ -23,7 +23,10 @@ import {
   listedDirectories,
   RepositoryDirectoryList,
 } from "#web/features/repository-folder-picker/repository-directory-list.tsx";
-import { folderName } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
+import {
+  folderName,
+  isBareRepository,
+} from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 import {
   type FolderAction,
   type FolderPickerPurpose,
@@ -73,10 +76,15 @@ export function RepositoryFolderBrowser({
     if (directory?.parentPath !== undefined) navigate(directory.parentPath);
   };
 
+  const enter = (entry: EnvironmentDirectoryEntry) => {
+    if (purpose._tag === "Open" && isBareRepository(entry))
+      browser.select(entry.path);
+    else navigate(entry.path);
+  };
   const activate = (entry: EnvironmentDirectoryEntry) => {
     if (purpose._tag === "Open" && isRepository(entry))
       browser.open(entry.path);
-    else navigate(entry.path);
+    else enter(entry);
   };
   const moveSelection = (direction: -1 | 1) => {
     const nextIndex =
@@ -193,7 +201,7 @@ export function RepositoryFolderBrowser({
           browser.cancelNewFolder();
           filterRef.current?.focus();
         }}
-        onEnter={navigate}
+        onEnter={enter}
         onMove={moveSelection}
         onNameNewFolder={browser.nameNewFolder}
         onParent={openParent}

@@ -11,6 +11,7 @@ import {
   childPath,
   directoryListingError,
   filterDirectoryEntries,
+  isBareRepository,
   repositorySelectionError,
 } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
@@ -86,8 +87,7 @@ export function useFolderBrowser(
             directory?.repositoryPath === undefined)
         ? "Initialize"
         : "Open";
-  const bare =
-    purpose._tag === "Open" && selectedEntry?.kind === "Bare repository";
+  const bare = purpose._tag === "Open" && isBareRepository(selectedEntry);
   const targetPath =
     selectedPath === undefined || bare
       ? undefined

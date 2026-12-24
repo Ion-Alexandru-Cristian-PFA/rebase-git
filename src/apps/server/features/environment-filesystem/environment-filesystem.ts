@@ -1,7 +1,15 @@
 import { type Dirent, realpath } from "node:fs";
 import { access, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, extname, isAbsolute, join, parse } from "node:path";
+import {
+  basename,
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  parse,
+  sep,
+} from "node:path";
 import { promisify } from "node:util";
 import {
   type EnvironmentDirectory,
@@ -125,7 +133,11 @@ async function inspectEntries(
 }
 
 async function containingRepository(path: string): Promise<string | undefined> {
-  if (await holdsRepository(path)) return path;
+  if (
+    (await holdsRepository(path)) ||
+    (!path.split(sep).includes(".git") && (await isBareRepository(path)))
+  )
+    return path;
   const parent = dirname(path);
   return parent === path ? undefined : containingRepository(parent);
 }

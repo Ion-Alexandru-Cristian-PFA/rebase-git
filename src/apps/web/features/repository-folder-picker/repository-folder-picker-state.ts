@@ -36,6 +36,10 @@ export function filterDirectoryEntries(
   );
 }
 
+export function isBareRepository(entry: EnvironmentDirectoryEntry | undefined) {
+  return entry?.kind === "Bare repository";
+}
+
 export function modifiedDateLabel(
   modifiedAt: string | undefined,
   nowMilliseconds: number,

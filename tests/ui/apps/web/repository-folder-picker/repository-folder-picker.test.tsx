@@ -124,23 +124,37 @@ describe("repository folder picker", () => {
     await expect.poll(() => remembered).toEqual(["/home/alex/code/storefront"]);
   });
 
-  it("explains a bare repository instead of offering to initialize it", async () => {
-    await renderPicker();
-    const picker = page.getByRole("dialog", { name: "Choose repository" });
+  it.each(["click", "double-click", "Enter", "ArrowRight"])(
+    "explains a bare repository instead of going inside on %s",
+    async (how) => {
+      await renderPicker();
+      const picker = page.getByRole("dialog", { name: "Choose repository" });
+      const bare = picker.getByRole("button", {
+        name: /^upstream\.git Bare repository/,
+      });
 
-    await picker
-      .getByRole("button", { name: /^upstream\.git Bare repository/ })
-      .click();
+      if (how === "click") await bare.click();
+      else if (how === "double-click") await bare.dblClick();
+      else {
+        await picker
+          .getByRole("textbox", { name: "Filter current directory" })
+          .fill("upstream");
+        await userEvent.keyboard(`{ArrowDown}{${how}}`);
+      }
 
-    await expect
-      .element(
-        picker.getByText("This is a bare repository. It has no files to open."),
-      )
-      .toBeVisible();
-    await expect
-      .element(picker.getByRole("button", { name: "Open repository" }))
-      .toBeDisabled();
-  });
+      await expect
+        .element(
+          picker.getByText(
+            "This is a bare repository. It has no files to open.",
+          ),
+        )
+        .toBeVisible();
+      await expect.element(bare).toHaveAttribute("aria-pressed", "true");
+      await expect
+        .element(picker.getByRole("button", { name: "Open repository" }))
+        .toBeDisabled();
+    },
+  );
 
   it("clears a refused branch name's error once the name changes", async () => {
     await renderPicker();

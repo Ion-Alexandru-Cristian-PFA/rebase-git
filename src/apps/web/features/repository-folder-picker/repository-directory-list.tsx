@@ -37,7 +37,7 @@ export function RepositoryDirectoryList({
   readonly newFolder: string | undefined;
   readonly onActivate: (entry: EnvironmentDirectoryEntry) => void;
   readonly onCancelNewFolder: () => void;
-  readonly onEnter: (path: string) => void;
+  readonly onEnter: (entry: EnvironmentDirectoryEntry) => void;
   readonly onMove: (direction: -1 | 1) => void;
   readonly onNameNewFolder: (name: string) => void;
   readonly onSubmitNewFolder: () => void;
@@ -87,7 +87,7 @@ export function RepositoryDirectoryList({
         id={directoryOptionId(directories.indexOf(entry))}
         key={entry.path}
         onClick={() => onSelect(entry.path)}
-        onDoubleClick={() => onEnter(entry.path)}
+        onDoubleClick={() => onEnter(entry)}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
@@ -101,7 +101,7 @@ export function RepositoryDirectoryList({
           }
           if (event.key === "ArrowRight") {
             event.preventDefault();
-            onEnter(entry.path);
+            onEnter(entry);
           }
           if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
             event.preventDefault();
