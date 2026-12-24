@@ -9,6 +9,7 @@ import {
   type ApplyStash,
   RepositoryStashesApi,
   type SaveStash,
+  type StashRejected,
   type StashTarget,
 } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import { BranchesSidebarFixture } from "#tests-support/branches-sidebar-fixture.tsx";
@@ -79,7 +80,7 @@ describe("stashes", () => {
   });
 
   it("stashes the files selected in Changes into a stash or a new named one", async () => {
-    const { screen, saved, changeOutside } = await renderStashes();
+    const { screen, saved, changeOutside, rejectSave } = await renderStashes();
     await screen
       .getByRole("button", { name: "Unstaged a.ts", exact: true })
       .click();
@@ -133,6 +134,12 @@ describe("stashes", () => {
       .element(screen.getByText("Couldn't stash the changes"))
       .toBeVisible();
     await expect.element(name).toHaveFocus();
+    rejectSave({ _tag: "StashRejected", reason: "DoesNotFit" });
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .element(screen.getByText(/The unstaged edits in a\.ts change lines/))
+      .toBeVisible();
+    rejectSave(undefined);
     await userEvent.keyboard("{Enter}");
     await expect.element(name).not.toBeInTheDocument();
     expect(saved.at(-1)).toEqual(
@@ -172,6 +179,7 @@ async function renderStashes() {
   const saved: SaveStash[] = [];
   const opened = vi.fn<(oid: string) => void>();
   let revision = "r1";
+  let saveRejection: StashRejected | undefined;
   let applying = Promise.resolve();
   const requests = fakeRequests(
     idleOperation,
@@ -199,6 +207,7 @@ async function renderStashes() {
     respond(RepositoryStashesApi.save, async (command) => {
       if (command.revision !== revision)
         throw rejected(changesFailed("Stale", "The repository changed."));
+      if (saveRejection !== undefined) throw rejected(saveRejection);
       saved.push(command);
       return { oid: "3".repeat(40) };
     }),
@@ -243,6 +252,9 @@ async function renderStashes() {
     opened,
     changeOutside: () => {
       revision = "r2";
+    },
+    rejectSave: (rejection: StashRejected | undefined) => {
+      saveRejection = rejection;
     },
     holdApply: () => {
       const held = Promise.withResolvers<void>();

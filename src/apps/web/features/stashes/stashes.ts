@@ -8,6 +8,7 @@ import {
   type StashRejected,
 } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import { type Action, submenu } from "#web/components/ui/action-menu.tsx";
+import { fileName } from "#web/features/file-diff/file-row-name.tsx";
 import {
   useErrorToast,
   useStatusToast,
@@ -205,7 +206,13 @@ export function useStashCommands() {
       ...(name === undefined ? {} : { name }),
     });
     if (result._tag !== "Ok") {
-      errorToast.failure("stash", result, stashFailureMessages);
+      errorToast.failure("stash", result, {
+        ...stashFailureMessages,
+        StashRejected: ({ reason }) =>
+          reason === "DoesNotFit" && into === undefined
+            ? dependsOnStaged(selection.paths)
+            : rejectionMessage(reason),
+      });
       return false;
     }
     statusToast.success(
@@ -291,6 +298,15 @@ function rejectionMessage(reason: StashRejected["reason"]) {
     case "Unborn":
       return "Make a first commit before stashing.";
   }
+}
+
+function dependsOnStaged(paths: readonly string[]) {
+  const [only] = paths;
+  const subject =
+    paths.length === 1 && only !== undefined
+      ? `The unstaged edits in ${fileName(only)} change`
+      : "Some unstaged edits change";
+  return `${subject} lines that are also staged. Unstage those first to stash both together. Nothing was stashed.`;
 }
 
 function files(count: number) {
