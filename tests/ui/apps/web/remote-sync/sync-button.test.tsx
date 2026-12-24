@@ -83,6 +83,26 @@ describe("sync button", () => {
       .toContain(runs);
   });
 
+  it("offers no Publish before the first commit", async () => {
+    const unborn = remoteSyncRefs("main");
+    await fixture({
+      ...unborn,
+      branches: [],
+      remoteBranches: [],
+      worktrees: unborn.worktrees.map((worktree) => ({
+        ...worktree,
+        head: { branch: "main", commit: "0".repeat(40) },
+      })),
+    });
+
+    await page.getByRole("button", { name: "More sync actions" }).click();
+
+    await expect
+      .element(page.getByRole("menuitem", { name: "Fetch" }))
+      .toBeVisible();
+    await expect.element(page.getByText(/Publish/)).not.toBeInTheDocument();
+  });
+
   it("asks what to do when the branch has diverged", async () => {
     const ran = await fixture(remoteSyncRefs("topic", { ahead: 3, behind: 2 }));
 

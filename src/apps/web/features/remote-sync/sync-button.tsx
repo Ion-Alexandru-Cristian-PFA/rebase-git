@@ -21,6 +21,7 @@ import {
 } from "#web/components/ui/dropdown-menu.tsx";
 import { useWorktreeOperation } from "#web/features/operation-recovery/use-operation.ts";
 import {
+  isUnborn,
   useActiveHead,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
@@ -43,11 +44,14 @@ export function useBranchSync(pull: Pull, push: Push) {
     (recovery.busy ||
       recovery.checking ||
       (recovery.operation !== null && recovery.operation.kind !== "idle"));
-  const activeBranch = useActiveHead()?.branch;
+  const head = useActiveHead();
+  const activeBranch = head?.branch;
   const incoming =
     refs?.branches.find(({ name }) => name === activeBranch)?.upstream
       ?.behind ?? 0;
-  const pushTarget = resolvePushTarget(refs, activeBranch);
+  const pushTarget = isUnborn(head?.commit)
+    ? undefined
+    : resolvePushTarget(refs, activeBranch);
   const upstream = pushTarget?.upstream;
   const pullBranch = () => {
     if (push.review !== null && !push.running) push.cancel();
