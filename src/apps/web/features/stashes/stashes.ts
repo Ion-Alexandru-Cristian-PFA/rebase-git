@@ -75,13 +75,16 @@ export function useStashMenu(onNew: (selection: StashSelection) => void) {
   const stashes = useStashes();
   const commands = useStashCommands();
   const branch = useActiveHead()?.branch;
-  return (selection: StashSelection | undefined): Action => {
+  return (
+    selection: StashSelection | undefined,
+    reason: string | undefined,
+  ): Action => {
     const enabled = selection !== undefined && commands.writable;
     const store = (into: RepositoryStash | undefined) => {
       if (selection !== undefined) void commands.store(selection, into);
     };
     return submenu({ id: "stash", label: "Stash", group: "operation" }, [
-      newStashAction(selection, commands, onNew),
+      newStashAction(selection, commands, onNew, reason),
       ...stashesForMenu(stashes, branch).map(
         (stash): Action => ({
           id: `stash.${stash.oid}`,
@@ -99,11 +102,13 @@ export function newStashAction(
   selection: StashSelection | undefined,
   { writable }: Pick<StashCommands, "writable">,
   onNew: (selection: StashSelection) => void,
+  reason: string | undefined,
 ): Action {
   return {
     id: "stash.new",
     label: "New stash",
     enabled: selection !== undefined && writable,
+    ...(reason === undefined ? {} : { reason }),
     run: () => {
       if (selection !== undefined) onNew(selection);
     },

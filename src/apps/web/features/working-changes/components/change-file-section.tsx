@@ -6,7 +6,10 @@ import {
   IconTrash,
 } from "@tabler/icons-react";
 import { useMemo } from "react";
-import type { ChangeSection } from "#contracts/repository-changes/repository-changes.contract.ts";
+import type {
+  ChangeSection,
+  RepositoryChanges,
+} from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { Action } from "#web/components/ui/action-menu.tsx";
 import { Button } from "#web/components/ui/button.tsx";
 import { useBlameAction } from "#web/features/file-blame/file-blame.ts";
@@ -43,6 +46,7 @@ import type {
   ChangeAction,
   WorkingChangesView,
 } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
+import { useRefocus } from "#web/lib/focus.ts";
 import { useWorktreeState } from "#web/platform/query/repository-scope.tsx";
 
 export type ChangeFileSectionView = Pick<
@@ -55,6 +59,7 @@ export type ChangeFileSectionView = Pick<
   | "loading"
   | "ignore"
   | "scope"
+  | "discardBlocked"
 >;
 
 export const changeSectionLooks: Record<ChangeSection, SectionLook> = {
@@ -131,17 +136,53 @@ export function ChangeFileSection({
       focusAfterFiles(section, order, paths, from),
     );
   const disabled = !writable || busy || loading;
+  const discardDisabled = disabled || view.discardBlocked !== undefined;
   const label = changeSectionLabels[section];
   const action = section === "unstaged" ? "stage" : "unstage";
   const actionLabel = section === "unstaged" ? "Stage" : "Unstage";
   const ActionIcon = section === "unstaged" ? IconPlus : IconMinus;
   const newUi = useNewUi();
-  const [stashing, setStashing] = useWorktreeState<StashSelection>();
-  const stashMenu = useStashMenu(setStashing);
+  const stashBlocked =
+    view.discardBlocked ?? (view.scope.amend ? "Amend is on" : undefined);
+  const [stashing, setStashing] = useWorktreeState<
+    StashSelection & Pick<RepositoryChanges, "head" | "checkout">
+  >();
+  if (
+    stashing !== undefined &&
+    (stashBlocked !== undefined ||
+      (changes !== undefined &&
+        !loading &&
+        (changes.head !== stashing.head ||
+          changes.checkout !== stashing.checkout)))
+  )
+    setStashing(undefined);
+  useRefocus(stashing, () =>
+    document.getElementById(headerId(section))?.focus(),
+  );
+  const startStash = (selection: StashSelection) => {
+    if (changes !== undefined)
+      setStashing({
+        ...selection,
+        head: changes.head,
+        checkout: changes.checkout,
+      });
+  };
+  const stashMenu = useStashMenu(startStash);
   const stashCommands = useStashCommands();
   const fileHistory = useFileHistoryAction();
   const blame = useBlameAction();
   const statusOf = (path: string) => byPath.get(path)?.status;
+  const stashable = (paths: readonly string[]): StashSelection | undefined =>
+    changes === undefined ||
+    disabled ||
+    stashBlocked !== undefined ||
+    paths.length === 0 ||
+    !paths.every((path) => {
+      const status = statusOf(path);
+      return status !== undefined && status !== "U";
+    })
+      ? undefined
+      : { revision: changes.revision, section, paths };
   const committed = (paths: readonly string[]) =>
     paths.filter((path) => {
       const status = statusOf(path);
@@ -155,12 +196,6 @@ export function ChangeFileSection({
     ignored: readonly string[],
   ): readonly Action[] => {
     const blocked = largeFiles.blocked(paths);
-    const stashable =
-      changes !== undefined &&
-      paths.every((path) => {
-        const status = statusOf(path);
-        return status !== undefined && status !== "U";
-      });
     const tracked = committed(paths);
     return [
       {
@@ -172,13 +207,7 @@ export function ChangeFileSection({
       },
       ...(changes?.head == null
         ? []
-        : [
-            stashMenu(
-              stashable && !disabled
-                ? { revision: changes.revision, section, paths }
-                : undefined,
-            ),
-          ]),
+        : [stashMenu(stashable(paths), stashBlocked)]),
       ...fileHistory(tracked),
       ...blame(
         tracked.filter((path) => statusOf(path) !== "D"),
@@ -192,8 +221,11 @@ export function ChangeFileSection({
           paths.length === 1
             ? "Discard 1 file"
             : `Discard ${paths.length} files`,
-        enabled: !disabled && !blocked,
+        enabled: !discardDisabled && !blocked,
         ...lfsReason(paths),
+        ...(view.discardBlocked === undefined
+          ? {}
+          : { reason: view.discardBlocked }),
         group: "delete",
         run: () => actOn("discard", paths),
       },
@@ -217,15 +249,10 @@ export function ChangeFileSection({
       ),
   };
   const stashAll = newStashAction(
-    changes === undefined || disabled || view.scope.amend || shown.length === 0
-      ? undefined
-      : {
-          revision: changes.revision,
-          section,
-          paths: shown,
-        },
+    stashable(shown),
     stashCommands,
-    setStashing,
+    startStash,
+    stashBlocked,
   );
   return (
     <FileListSection
@@ -304,7 +331,7 @@ export function ChangeFileSection({
               <Button
                 size="xs"
                 variant="ghost"
-                disabled={disabled || largeFiles.blocked(selected)}
+                disabled={discardDisabled || largeFiles.blocked(selected)}
                 onClick={() => actOn("discard", selected)}
               >
                 Discard
@@ -395,7 +422,7 @@ export function ChangeFileSection({
                     variant="ghost"
                     size={several ? "xs" : "icon-xs"}
                     aria-label={`Discard ${several ? "" : `${label.toLowerCase()} `}${target}`}
-                    disabled={disabled || blocked}
+                    disabled={discardDisabled || blocked}
                     onClick={() => actOnRow("discard")}
                   >
                     <IconTrash />

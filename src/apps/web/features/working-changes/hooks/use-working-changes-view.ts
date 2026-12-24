@@ -12,6 +12,7 @@ import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
+import { useOperationInProgress } from "#web/features/operation-recovery/use-operation.ts";
 import {
   splitConflicts,
   useConflicts,
@@ -142,6 +143,7 @@ export function useWorkingChangesView({
   const focusAfter = useLostFocus(busy);
   const moveLostFocus = (candidates: readonly string[]) =>
     focusAfter([...candidates, rootId]);
+  const discardBlocked = useOperationInProgress();
   const ignore = useIgnorePaths(actions.ignore, {
     amend: scope.amend,
     ...viewing(selection),
@@ -167,6 +169,7 @@ export function useWorkingChangesView({
         : "Failed";
     },
     active,
+    discardBlocked,
   );
   const begin = (): RepositoryChanges | undefined => {
     if (changes === undefined || busy || loading) return undefined;
@@ -243,6 +246,7 @@ export function useWorkingChangesView({
     busy,
     committing: actions.commit.running,
     loading,
+    discardBlocked,
     discardNotice: discardUndo.notice,
     amendNotice: draft.notice && {
       ...draft.notice,

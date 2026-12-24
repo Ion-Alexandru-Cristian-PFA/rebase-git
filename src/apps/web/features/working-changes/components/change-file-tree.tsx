@@ -96,15 +96,22 @@ export function DiscardUndo({
       role="status"
       className="mx-2 mb-2 shrink-0 rounded-control border border-border bg-muted/40 px-2 py-1.5 text-meta text-muted-foreground"
     >
-      {notice.title},{" "}
-      <button
-        type="button"
-        aria-keyshortcuts="Control+Z Meta+Z"
-        className="rounded-control font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
-        onClick={notice.undo}
-      >
-        {undoKeys} to undo
-      </button>
+      {notice.title}
+      {notice.blocked === undefined ? (
+        <>
+          ,{" "}
+          <button
+            type="button"
+            aria-keyshortcuts="Control+Z Meta+Z"
+            className="rounded-control font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
+            onClick={notice.undo}
+          >
+            {undoKeys} to undo
+          </button>
+        </>
+      ) : (
+        `. ${notice.blocked}`
+      )}
     </p>
   );
 }

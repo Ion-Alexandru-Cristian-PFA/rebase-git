@@ -16,8 +16,13 @@ import {
   changesFailed,
   type MutateChanges,
   RepositoryChangesApi,
+  type TakenFromCommit,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
+import {
+  type OperationStarted,
+  RepositoryOperationsApi,
+} from "#contracts/repository-operations/repository-operations.contract.ts";
 import {
   type PullBranch,
   RepositoryPullApi,
@@ -33,7 +38,6 @@ import {
 } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import {
   fakeRequests,
-  idleOperation,
   rejected,
   respond,
 } from "#tests-support/fake-requests.ts";
@@ -41,17 +45,21 @@ import {
   branchUpToDate,
   changeDiff,
   changedFile,
+  discardedChanges,
   fetchStatus,
   mainPath,
   remoteBranchUpdated,
   remoteSyncRefs,
   repositoryChanges,
   repositoryId,
+  repositoryOperation,
   repositoryScope,
+  takenFromCommit,
   upstream,
 } from "#tests-support/fixtures.ts";
-import { render } from "#tests-support/render.tsx";
+import { render, testChanges } from "#tests-support/render.tsx";
 import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
+import { useOperationStart } from "#web/features/operation-recovery/use-operation.ts";
 import { WorkingChanges } from "#web/features/working-changes/working-changes.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
@@ -133,6 +141,97 @@ describe("changes screen", () => {
         }),
       );
   });
+
+  it("offers no whole-file buttons while the diff shown is out of date", async () => {
+    const f = await fixture({
+      diff: { kind: "partial", before: null, after: null, patch: firstHunk },
+    });
+    const discard = page.getByRole("button", { name: "Discard file" });
+    const stage = page.getByRole("button", { name: "Stage file" });
+    await expect.element(discard).toBeEnabled();
+
+    const showDiff = f.editOutside();
+
+    await expect.element(discard).toBeDisabled();
+    await expect.element(stage).toBeDisabled();
+    showDiff();
+    await expect.element(discard).toBeEnabled();
+    await expect.element(stage).toBeEnabled();
+  });
+
+  it("offers to stage, but not to discard or stash, during a merge", async () => {
+    const f = await fixture();
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await button(`Discard unstaged ${path}`).click();
+    await expect
+      .element(page.getByRole("button", { name: /to undo$/ }))
+      .toBeVisible();
+
+    f.startMerge();
+
+    await expect
+      .element(page.getByRole("status").filter({ hasText: "Discarded" }))
+      .toMatchTextContent(`Discarded ${path}. Merge in progress`);
+    for (const name of [
+      `Discard unstaged ${path}`,
+      "Discard hunk 1",
+      "Stash unstaged files",
+    ])
+      await expect.element(button(name)).toBeDisabled();
+    for (const name of [`Stage ${path}`, "Stage hunk 1", "Stage all"])
+      await expect.element(button(name)).toBeEnabled();
+    const row = button(`Unstaged ${path}`);
+    await row.click();
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await row.click({ button: "right" });
+    for (const name of ["Discard 1 file", "Stash"]) {
+      const item = page.getByRole("menuitem", { name });
+      await expect.element(item).toHaveAttribute("aria-disabled", "true");
+      await expect.element(item).toMatchTextContent("Merge in progress");
+    }
+    expect(f.undone).not.toHaveBeenCalled();
+  });
+
+  it("closes a stash being named when Amend starts and offers none until it ends", async () => {
+    await fixture();
+    const amend = page.getByRole("checkbox", { name: "Amend" });
+    const name = page.getByRole("textbox", { name: "Stash name" });
+    await page.getByRole("button", { name: "Stash unstaged files" }).click();
+    await expect.element(name).toBeVisible();
+
+    await amend.click();
+
+    await expect.element(name).not.toBeInTheDocument();
+    await page
+      .getByRole("button", { name: `Unstaged ${path}`, exact: true })
+      .click({ button: "right" });
+    const stash = page.getByRole("menuitem", { name: "Stash" });
+    await expect.element(stash).toHaveAttribute("aria-disabled", "true");
+    await expect.element(stash).toMatchTextContent("Amend is on");
+    await userEvent.keyboard("{Escape}");
+    await amend.click();
+    await expect.element(name).not.toBeInTheDocument();
+  });
+
+  it.each(["Staged", "Stopped"] as const)(
+    "leaves Amend when an operation started elsewhere ends as %s",
+    async (outcome) => {
+      const f = await fixture({ outcome });
+      const amend = page.getByRole("checkbox", { name: "Amend" });
+      const start = page.getByRole("button", { name: "Start revert" });
+      await amend.click();
+      await page.getByRole("button", { name: "Unstage staged.txt" }).click();
+      await expect.poll(() => f.mutated).toHaveBeenCalled();
+
+      await start.click();
+
+      await expect.element(amend).not.toBeChecked();
+      expect(f.amendLeft).toHaveBeenCalledWith(takenFromCommit("staged.txt"));
+      await amend.click();
+      await expect.element(amend).toBeChecked();
+    },
+  );
 
   it("stages and stashes from the header only the files the filter shows", async () => {
     const f = await fixture({ otherPaths: ["src/other.ts"] });
@@ -347,6 +446,23 @@ describe("changes screen", () => {
   });
 });
 
+function StartRevert() {
+  const { run } = useOperationStart("Reverting…");
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        run({
+          expectedHead: committedOid,
+          operation: { _tag: "Revert", commits: [committedOid], commit: false },
+        })
+      }
+    >
+      Start revert
+    </button>
+  );
+}
+
 async function fixture({
   commitFailures = [] as RouteFailure<typeof RepositoryChangesApi.commit>[],
   behind = 0,
@@ -360,7 +476,9 @@ async function fixture({
   head = "a".repeat(40) as string | null,
   diff = {} as Partial<ChangeDiff>,
   height = 700,
+  outcome = undefined as OperationStarted["outcome"] | undefined,
 } = {}) {
+  const amendLeft = vi.fn<(taken: TakenFromCommit) => void>();
   const mutated = vi.fn<(command: MutateChanges) => void>();
   const stashed = vi.fn<(command: SaveStash) => void>();
   const committed = vi.fn<(message: string) => void>();
@@ -368,13 +486,18 @@ async function fixture({
   const pulled = vi.fn<(command: PullBranch) => void>();
   const fetched =
     vi.fn<(command: RouteInput<typeof RepositoryPullApi.fetch>) => void>();
-  const changes = repositoryChanges({
+  const undone = vi.fn<() => void>();
+  const { queryClient, publish } = testChanges();
+  let operation = repositoryOperation();
+  let diffGate = Promise.resolve();
+  let changes = repositoryChanges({
     head,
     unstaged: [path, ...otherPaths].map((path) => changedFile(path)),
+    staged: outcome === undefined ? [] : [changedFile("staged.txt")],
   });
   let refs = remoteSyncRefs("topic", { ahead: 0, behind });
   const requests = fakeRequests(
-    idleOperation,
+    respond(RepositoryOperationsApi.read, () => operation),
     respond(RepositoryRefsApi.read, async (query) =>
       query.repositoryId === repositoryId ? refs : remoteSyncRefs("elsewhere"),
     ),
@@ -388,19 +511,40 @@ async function fixture({
       return branchUpToDate;
     }),
     respond(RepositoryChangesApi.read, () => changes),
-    respond(RepositoryChangesApi.diff, () =>
-      changeDiff(path, {
+    respond(RepositoryChangesApi.diff, async () => {
+      await diffGate;
+      return changeDiff(path, {
         kind: "text",
         before,
         after,
         ...diff,
         patch: `--- a/${path}\n+++ b/${path}\n${diff.patch ?? firstHunk + lastHunk}`,
-      }),
-    ),
+      });
+    }),
+    respond(RepositoryChangesApi.leaveAmend, ({ taken }) => {
+      amendLeft(taken);
+      return { changes, diff: null };
+    }),
+    respond(RepositoryOperationsApi.start, () => ({
+      outcome: outcome ?? "UpToDate",
+      operation,
+    })),
+    respond(RepositoryChangesApi.undoDiscard, () => {
+      undone();
+      return { changes, diff: null, taken: null };
+    }),
     respond(RepositoryChangesApi.mutate, async (command) => {
       mutated(command);
       await writeGate;
-      return { changes, diff: null, discarded: null, taken: null };
+      return {
+        changes,
+        diff: null,
+        discarded: command.action === "discard" ? discardedChanges() : null,
+        taken:
+          command.amend && command.section === "staged"
+            ? takenFromCommit("staged.txt")
+            : null,
+      };
     }),
     respond(RepositoryStashesApi.save, (command) => {
       stashed(command);
@@ -459,13 +603,28 @@ async function fixture({
           }}
           writable
         />
+        {outcome === undefined ? null : <StartRevert />}
       </RepositoryScopeProvider>
     </div>
   );
   const view = await render(screen(opened ? repositoryId : undefined), {
     environment: { requests },
+    queryClient,
   });
   return {
+    amendLeft,
+    undone,
+    editOutside: () => {
+      const held = Promise.withResolvers<void>();
+      diffGate = held.promise;
+      changes = { ...changes, revision: "edited" };
+      publish([repositoryId], "Index");
+      return held.resolve;
+    },
+    startMerge: () => {
+      operation = repositoryOperation({ kind: "merge", phase: "ready" });
+      publish([repositoryId], "Index");
+    },
     mutated,
     stashed,
     committed,

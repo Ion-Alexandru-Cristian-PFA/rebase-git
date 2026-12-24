@@ -39,6 +39,7 @@ type DiffView = Pick<
   | "busy"
   | "loading"
   | "ignore"
+  | "discardBlocked"
 >;
 
 export interface HunkChoice {
@@ -150,6 +151,7 @@ export default function ChangeDiffViewer({
   const action = section === "unstaged" ? "stage" : "unstage";
   const label = section === "unstaged" ? "Stage" : "Unstage";
   const disabled = !writable || view.busy || loading;
+  const discardDisabled = disabled || view.discardBlocked !== undefined;
   const scope = current === null ? "lines" : "hunk";
   const actionId = (name: string | number) =>
     `change-action-${section}-${encodeURIComponent(file?.path ?? "")}-${name}`;
@@ -240,7 +242,7 @@ export default function ChangeDiffViewer({
           <Button
             size="xs"
             variant="destructive"
-            disabled={disabled}
+            disabled={discardDisabled}
             onClick={() =>
               actOnLines("discard", lines, [actionId("selection")])
             }
@@ -328,6 +330,7 @@ export default function ChangeDiffViewer({
                         hunk={wholeFile ? null : index + 1}
                         label={label}
                         disabled={disabled || outdated}
+                        discardDisabled={discardDisabled || outdated}
                         onDiscard={() => run("discard")}
                         onAct={() => run(action)}
                       />
@@ -357,6 +360,7 @@ function HunkActions({
   hunk,
   label,
   disabled,
+  discardDisabled,
   onDiscard,
   onAct,
 }: {
@@ -364,6 +368,7 @@ function HunkActions({
   readonly hunk: number | null;
   readonly label: string;
   readonly disabled: boolean;
+  readonly discardDisabled: boolean;
   readonly onDiscard: () => void;
   readonly onAct: () => void;
 }) {
@@ -375,7 +380,7 @@ function HunkActions({
         aria-label={`Discard ${target}`}
         size="xs"
         variant="outline"
-        disabled={disabled}
+        disabled={discardDisabled}
         onClick={onDiscard}
       >
         Discard{shown}

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import {
   changesFailed,
+  type RepositoryChanges,
   RepositoryChangesApi,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
@@ -161,6 +162,31 @@ describe("stashes", () => {
     );
   });
 
+  it.each([
+    { name: "another branch", moved: { checkout: "refs/heads/topic" } },
+    { name: "another commit", moved: { head: "c".repeat(40) } },
+  ])(
+    "drops the stash being named when the worktree moves to $name",
+    async ({ moved }) => {
+      const { screen, saved, moveOutside } = await renderStashes();
+      await screen
+        .getByRole("button", { name: "Unstaged a.ts", exact: true })
+        .click({ button: "right" });
+      await screen.getByRole("menuitem", { name: "Stash" }).click();
+      await screen.getByRole("menuitem", { name: "New stash" }).click();
+      const name = screen.getByRole("textbox", { name: "Stash name" });
+      await expect.element(name).toHaveFocus();
+
+      moveOutside(moved);
+
+      await expect.element(name).not.toBeInTheDocument();
+      await expect
+        .element(screen.getByRole("button", { name: "Collapse unstaged" }))
+        .toHaveFocus();
+      expect(saved).toEqual([]);
+    },
+  );
+
   it("applies a stash once while the server is still applying it", async () => {
     const { screen, applied, holdApply } = await renderStashes();
     const release = holdApply();
@@ -188,6 +214,8 @@ async function renderStashes() {
   const saved: SaveStash[] = [];
   const opened = vi.fn<(oid: string) => void>();
   let revision = "r1";
+  let checkedOut: Partial<Pick<RepositoryChanges, "head" | "checkout">> = {};
+  const { queryClient, publish } = testChanges();
   let saveRejection: StashRejected | undefined;
   let applying = Promise.resolve();
   const requests = fakeRequests(
@@ -222,6 +250,7 @@ async function renderStashes() {
     }),
     respond(RepositoryChangesApi.read, async () =>
       repositoryChanges({
+        ...checkedOut,
         revision,
         unstaged: [changedFile("a.ts"), changedFile("b.ts")],
       }),
@@ -251,7 +280,7 @@ async function renderStashes() {
         </div>
       </div>
     </RepositoryScopeProvider>,
-    { environment: { requests }, queryClient: testChanges().queryClient },
+    { environment: { requests }, queryClient },
   );
   return {
     screen,
@@ -261,6 +290,11 @@ async function renderStashes() {
     opened,
     changeOutside: () => {
       revision = "r2";
+    },
+    moveOutside: (moved: typeof checkedOut) => {
+      revision = "moved";
+      checkedOut = moved;
+      publish([repositoryId], "Index");
     },
     rejectSave: (rejection: StashRejected | undefined) => {
       saveRejection = rejection;

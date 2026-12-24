@@ -19,6 +19,7 @@ export type RestoreOutcome = "Restored" | "Changed" | "Failed";
 export interface DiscardNotice {
   readonly title: string;
   readonly undo: () => void;
+  readonly blocked: string | undefined;
 }
 
 interface DiscardHistory {
@@ -33,6 +34,7 @@ export function useDiscardUndo(
   checkout: string | undefined,
   restore: (discarded: DiscardedChanges) => Promise<RestoreOutcome>,
   active: boolean,
+  blocked: string | undefined,
 ) {
   const { discards, restoring } = discardHistory(worktreeKey);
   const here = (discard: Discard) => discard.discarded.checkout === checkout;
@@ -60,12 +62,16 @@ export function useDiscardUndo(
     if (queue.length === 0) void drain();
   };
   const next = offered.at(-1);
-  useUndoKey(active && next !== undefined, undo);
+  useUndoKey(active && next !== undefined && blocked === undefined, undo);
   return {
     notice:
       next === undefined
         ? null
-        : ({ title: discardTitle(next), undo } satisfies DiscardNotice),
+        : ({
+            title: discardTitle(next),
+            undo,
+            blocked,
+          } satisfies DiscardNotice),
     add: (discard: Discard) =>
       discards.set([...discards.getSnapshot(), discard]),
   };
