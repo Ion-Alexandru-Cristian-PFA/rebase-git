@@ -108,6 +108,7 @@ async function fixture(
   const view = await render(tree(scope.worktreePath), {
     environment: { requests },
     queryClient,
+    notifications: { currentRepositoryId: scope.repositoryId },
   });
   return {
     pushed,

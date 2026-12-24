@@ -89,6 +89,10 @@ export function NotificationStack({
                     ? undefined
                     : repository
                 }
+                offers={
+                  toast.data?.place === undefined ||
+                  toast.data.repositoryId === currentRepositoryId
+                }
                 openRepository={openRepository}
               />
             );
@@ -102,14 +106,15 @@ export function NotificationStack({
 function Notice({
   toast,
   elsewhere,
+  offers,
   openRepository,
 }: {
   readonly toast: NoticeObject;
   readonly elsewhere: NotifiedRepository | undefined;
+  readonly offers: boolean;
   readonly openRepository: (repositoryId: string) => void;
 }) {
   const { notice, filled } = usePacedNotice(toast);
-  const offers = elsewhere === undefined || notice.data?.place === undefined;
   return (
     <Toast.Root
       toast={toast}

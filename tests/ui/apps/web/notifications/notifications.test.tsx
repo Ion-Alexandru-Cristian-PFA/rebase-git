@@ -233,10 +233,18 @@ describe("notifications", () => {
   it("names the repository a notification came from and opens it", async () => {
     const openRepository = vi.fn<(repositoryId: string) => void>();
     await render(
-      <RepositoryScopeProvider scope={repositoryScope({ repositoryId: "api" })}>
-        <Failure />
-        <Diverged />
-      </RepositoryScopeProvider>,
+      <>
+        <RepositoryScopeProvider
+          scope={repositoryScope({ repositoryId: "api" })}
+        >
+          <Failure />
+        </RepositoryScopeProvider>
+        <RepositoryScopeProvider
+          scope={repositoryScope({ repositoryId: "closed" })}
+        >
+          <Diverged />
+        </RepositoryScopeProvider>
+      </>,
       {
         notifications: {
           currentRepositoryId: "web",

@@ -236,7 +236,10 @@ describe("repository pull", () => {
       <RepositoryScopeProvider scope={repositoryScope({ repositoryId })}>
         <RemoteSync>{(actions) => actions}</RemoteSync>
       </RepositoryScopeProvider>,
-      { environment: { requests } },
+      {
+        environment: { requests },
+        notifications: { currentRepositoryId: repositoryId },
+      },
     );
 
     await page.getByRole("button", { name: /Diverged/ }).click();
@@ -515,6 +518,7 @@ async function fixture({
   const view = await render(tree("/repo"), {
     environment: { requests },
     queryClient,
+    notifications: { currentRepositoryId: repositoryId },
   });
   return {
     fetch,
