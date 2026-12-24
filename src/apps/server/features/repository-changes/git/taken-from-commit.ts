@@ -73,17 +73,7 @@ export async function trackTaken(
               was,
               now,
               wasLeft,
-              overlapping:
-                committed === null || command.action === "discard"
-                  ? await mergeEntries(
-                      git,
-                      directory,
-                      was,
-                      now,
-                      wasLeft,
-                      "ours",
-                    )
-                  : wasLeft,
+              discarding: command.action === "discard",
             });
       return [{ path, after: now, left, wasLeft }];
     });
@@ -121,16 +111,25 @@ async function linesPutBack(
     was,
     now,
     wasLeft,
-    overlapping,
+    discarding,
   }: Readonly<Record<"committed" | "was" | "now" | "wasLeft", IndexEntry>> & {
-    readonly overlapping: MergedEntry;
+    readonly discarding: boolean;
   },
 ) {
-  const kept = await mergeEntries(git, directory, was, now, committed);
-  const to = await mergeEntries(git, directory, kept, now, committed);
-  const left = await mergeEntries(git, directory, was, wasLeft, to);
+  const merge = (base: MergedEntry, ours: MergedEntry, theirs: MergedEntry) =>
+    mergeEntries(
+      git,
+      directory,
+      base,
+      ours,
+      theirs,
+      discarding ? "ours" : "conflict",
+    );
+  const kept = await merge(was, committed, now);
+  const to = await merge(kept, now, committed);
+  const left = await merge(was, to, wasLeft);
   if (left !== "conflict") return left;
-  return overlapping === "conflict" ? now : overlapping;
+  return discarding || committed === null ? now : wasLeft;
 }
 
 export async function putBackTaken(

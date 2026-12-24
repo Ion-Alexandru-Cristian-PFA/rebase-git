@@ -1235,7 +1235,7 @@ describe("taking changes out of the last commit through Git", () => {
     };
     const lines = async (
       action: "unstage" | "discard",
-      line: number,
+      line: number | readonly number[],
       path = "file.txt",
     ) => {
       const { revision, before } = await f.diff("staged", true, path);
@@ -1246,7 +1246,11 @@ describe("taking changes out of the last commit through Git", () => {
           _tag: "Lines",
           path,
           revision,
-          lines: before === null ? [`+${line}`] : [`-${line}`, `+${line}`],
+          lines: [line]
+            .flat()
+            .flatMap((number) =>
+              before === null ? [`+${number}`] : [`-${number}`, `+${number}`],
+            ),
         },
         true,
       );
@@ -1643,22 +1647,28 @@ describe("taking changes out of the last commit through Git", () => {
   });
   it("puts the other lines back when a fresh staged edit of the last commit's line was discarded", async () => {
     const f = await amendFixture();
-    await f.stage({ ...committed, 15: "NEWER" });
+    await f.stage({ ...committed, 19: "THIRD" });
+    await f.git("commit", "--amend", "--no-edit");
+    await f.stage({ ...committed, 15: "NEWER", 19: "THIRD" });
     await f.lines("unstage", 2);
-    await f.lines("discard", 15);
+    await f.lines("discard", [15, 19]);
 
     await f.leaveAmend();
 
-    expect(await f.index()).toBe(numbered({ 2: "FIRST" }));
+    expect(await f.index()).toBe(numbered({ 2: "FIRST", 19: "THIRD" }));
   });
   it("offers Continue at a rebase stop only once Amend is left, and aborting ends Amend", async () => {
     const f = await amendFixture();
     const tip = await f.commit();
-    const todo = join(f.directory, ".git", "edit-todo.sh");
-    await writeFile(todo, `#!/bin/sh\nprintf "edit ${tip}\\n" > "$1"\n`, {
-      mode: 0o755,
-    });
-    await f.git("config", "sequence.editor", `sh '${todo}'`);
+    const todo = ".git/edit-todo.sh";
+    await writeFile(
+      join(f.directory, todo),
+      `#!/bin/sh\nprintf "edit ${tip}\\n" > "$1"\n`,
+      {
+        mode: 0o755,
+      },
+    );
+    await f.git("config", "sequence.editor", `sh ${todo}`);
     await f.git("rebase", "-i", "HEAD~");
     const operations = f.routes(RepositoryOperationsApi);
     await f.whole("unstage");
