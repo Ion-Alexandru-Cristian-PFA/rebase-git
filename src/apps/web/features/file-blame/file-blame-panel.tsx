@@ -1,4 +1,7 @@
+import { IconArrowLeft } from "@tabler/icons-react";
+import { useState } from "react";
 import { FileBlameApi } from "#contracts/file-blame/file-blame.contract.ts";
+import { Button } from "#web/components/ui/button.tsx";
 import { QueryStatus } from "#web/components/ui/query-status.tsx";
 import { CommitRefPill } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
 import {
@@ -22,6 +25,7 @@ export function FileBlamePanel(handlers: BlameHandlers) {
   const feature = usePanelFeature();
   const scope = useRepositoryScope();
   const input = isBlameInput(feature?.input) ? feature.input : null;
+  const [opened] = useState(input);
   if (input === null || scope === undefined) return null;
   return (
     <DiffWorkerPool>
@@ -29,6 +33,7 @@ export function FileBlamePanel(handlers: BlameHandlers) {
         key={`${input.revision}:${input.path}`}
         scope={scope}
         input={input}
+        stepped={input !== opened}
         {...handlers}
       />
     </DiffWorkerPool>
@@ -38,10 +43,12 @@ export function FileBlamePanel(handlers: BlameHandlers) {
 function FileBlame({
   scope,
   input,
+  stepped,
   ...handlers
 }: BlameHandlers & {
   readonly scope: RepositoryScope;
   readonly input: BlameInput;
+  readonly stepped: boolean;
 }) {
   const feature = usePanelFeature();
   const head = useActiveHead();
@@ -59,6 +66,7 @@ function FileBlame({
       keepPrevious: true,
     },
   );
+  const { from } = input;
   const folder = input.path.slice(0, Math.max(0, input.path.lastIndexOf("/")));
   const revision =
     input.revision === null
@@ -71,6 +79,19 @@ function FileBlame({
   return (
     <section aria-label="Blame" className="flex h-full min-h-0 flex-col">
       <header className="flex h-9 shrink-0 items-center gap-2 border-border border-b px-3">
+        {from === undefined ? null : (
+          <Button
+            aria-label={`Back to blame at ${from.revision?.slice(0, 8) ?? "the working tree"}`}
+            className="-ml-1.5"
+            onClick={() =>
+              feature?.dispatch({ type: "open", kind: "blame", input: from })
+            }
+            size="icon-xs"
+            variant="ghost"
+          >
+            <IconArrowLeft aria-hidden="true" />
+          </Button>
+        )}
         <span className="min-w-0 flex-1 truncate text-left text-meta text-muted-foreground [direction:rtl]">
           <bdi>{folder}</bdi>
         </span>
@@ -90,9 +111,9 @@ function FileBlame({
         </p>
       ) : (
         <BlameLines
-          path={input.path}
+          input={input}
+          takesFocus={stepped}
           text={blame.data.text}
-          line={input.line}
           ranges={blame.data.ranges}
           commits={blame.data.commits}
           {...handlers}

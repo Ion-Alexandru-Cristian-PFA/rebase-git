@@ -6,6 +6,7 @@ export interface BlameInput {
   readonly path: string;
   readonly revision: string | null;
   readonly line?: number;
+  readonly from?: BlameInput;
 }
 
 export function isBlameInput(input: unknown): input is BlameInput {
@@ -19,15 +20,18 @@ export function isBlameInput(input: unknown): input is BlameInput {
     input.path !== "" &&
     "revision" in input &&
     (input.revision === null || typeof input.revision === "string") &&
-    (!("line" in input) || Number.isInteger(input.line))
+    (!("line" in input) || Number.isInteger(input.line)) &&
+    (!("from" in input) || isBlameInput(input.from))
   );
 }
 
 export function blameTab(input: unknown) {
   if (!isBlameInput(input)) return undefined;
+  let first = input;
+  while (first.from !== undefined) first = first.from;
   const parts = input.path.split("/");
   return {
-    key: `${input.revision ?? "working"}:${input.path}`,
+    key: `${first.revision ?? "working"}:${first.path}`,
     title: parts.at(-1) ?? input.path,
     context: input.revision?.slice(0, 8) ?? parts.at(-2) ?? "",
   };
