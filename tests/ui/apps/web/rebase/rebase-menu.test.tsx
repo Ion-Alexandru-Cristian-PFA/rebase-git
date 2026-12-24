@@ -69,7 +69,7 @@ describe("rebase from the graph menu", () => {
     const f = await fixture();
     await f.openMenu("Topic one");
     await page
-      .getByRole("menuitem", { name: "Interactive rebase from here" })
+      .getByRole("menuitem", { name: "Rebase topic interactively from here" })
       .click();
     expect(f.planned).toHaveBeenLastCalledWith({
       ref: null,
