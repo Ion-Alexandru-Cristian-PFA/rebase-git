@@ -18,7 +18,6 @@ import {
   worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
 import { readCommitFiles } from "#server/features/commit-inspection/commit-inspection.ts";
-import { requireNothingTaken } from "#server/features/repository-changes/git/amend-record.ts";
 import { saveStash } from "#server/features/repository-stashes/save-stash.ts";
 import {
   dropEntry,
@@ -106,7 +105,6 @@ export async function applyStash(git: GitCommandRunner, command: ApplyStash) {
       "Incompatible",
       "Resolve the conflicted files before applying a stash.",
     );
-  await requireNothingTaken(git, worktreePath);
   return uninterruptible(() => restoreEntry(git, command));
 }
 

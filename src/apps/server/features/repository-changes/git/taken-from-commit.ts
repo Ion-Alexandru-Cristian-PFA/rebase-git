@@ -5,13 +5,6 @@ import type {
   RepositoryChanges,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
-import {
-  dropAmendRecord,
-  readTaken,
-  saveTaken,
-  type TakenFile,
-  type TakenFiles,
-} from "#server/features/repository-changes/git/amend-record.ts";
 import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
 import {
   blockedPaths,
@@ -22,9 +15,13 @@ import {
   writeIndexEntries,
 } from "#server/features/repository-changes/git/index-entries.ts";
 import {
-  readCheckout,
-  readHead,
-} from "#server/features/repository-changes/git/read-head.ts";
+  dropAmendRecord,
+  readTaken,
+  saveTaken,
+  type TakenFile,
+  type TakenFiles,
+} from "#server/repository/amend-record.ts";
+import { readCheckout, readHead } from "#server/repository/read-head.ts";
 
 export async function trackTaken(
   git: GitCommandRunner,
@@ -35,14 +32,19 @@ export async function trackTaken(
     taken,
   }: { readonly snapshot: RepositoryChanges; readonly taken: TakenFiles },
   touched: readonly string[],
-): Promise<() => Promise<DiscardedChanges["left"]>> {
+): Promise<
+  () => Promise<{
+    readonly left: DiscardedChanges["left"];
+    readonly forget: () => Promise<void>;
+  }>
+> {
   const directory = command.worktreePath;
   const { head } = snapshot;
   if (!command.amend || command.section !== "staged" || head === null)
-    return async () => {
-      await saveTaken(indexFile, snapshot, taken);
-      return [];
-    };
+    return async () => ({
+      left: [],
+      forget: await saveTaken(indexFile, head, taken),
+    });
   const inHead = await treeEntries(git, directory, head, touched);
   const readIndex = () =>
     readIndexEntries(git, directory, indexFile, head, inHead);
@@ -69,6 +71,10 @@ export async function trackTaken(
               was,
               now,
               wasLeft,
+              overlapping:
+                committed === null || command.action === "discard"
+                  ? now
+                  : wasLeft,
             });
       return [{ path, after: now, left, wasLeft }];
     });
@@ -77,12 +83,14 @@ export async function trackTaken(
       if (sameEntry(after, left)) next.delete(path);
       else next.set(path, { path, after, left });
     }
-    await saveTaken(indexFile, snapshot, next);
-    return files.flat().map(({ path, left, wasLeft }) => ({
-      path,
-      before: wasLeft,
-      after: left,
-    }));
+    return {
+      left: files.flat().map(({ path, left, wasLeft }) => ({
+        path,
+        before: wasLeft,
+        after: left,
+      })),
+      forget: await saveTaken(indexFile, head, next),
+    };
   };
 }
 
@@ -104,13 +112,15 @@ async function linesPutBack(
     was,
     now,
     wasLeft,
-  }: Readonly<Record<"committed" | "was" | "now" | "wasLeft", IndexEntry>>,
+    overlapping,
+  }: Readonly<
+    Record<"committed" | "was" | "now" | "wasLeft" | "overlapping", IndexEntry>
+  >,
 ) {
   const kept = await mergeEntries(git, directory, was, now, committed);
   const to = await mergeEntries(git, directory, kept, now, committed);
   const left = await mergeEntries(git, directory, was, wasLeft, to);
-  if (left !== "conflict") return left;
-  return committed === null ? now : wasLeft;
+  return left === "conflict" ? overlapping : left;
 }
 
 export async function putBackTaken(
@@ -118,11 +128,8 @@ export async function putBackTaken(
   directory: string,
   indexFile: string,
 ) {
-  const [head, checkout] = await Promise.all([
-    readHead(git, directory),
-    readCheckout(git, directory),
-  ]);
-  const taken = await readTaken(indexFile, { head, checkout });
+  const head = await readHead(git, directory);
+  const taken = await readTaken(indexFile, head);
   if (head !== null && taken.size > 0) {
     const index = await readIndexEntries(
       git,

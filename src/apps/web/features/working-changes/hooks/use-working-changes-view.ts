@@ -107,7 +107,10 @@ export function useWorkingChangesView({
   };
   const leaveAmend = async () => {
     if (shown.changes?.amending) {
-      const result = await actions.leaveAmend.run(viewing(selection));
+      const result = await actions.leaveAmend.run({
+        ...viewing(selection),
+        revision: shown.changes.revision,
+      });
       if (result._tag !== "Ok") {
         errorToast.failure("leaveAmend", result);
         return;

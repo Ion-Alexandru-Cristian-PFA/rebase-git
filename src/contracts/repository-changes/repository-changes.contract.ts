@@ -116,6 +116,7 @@ export const UndoDiscard = z.object({
 export type UndoDiscard = z.infer<typeof UndoDiscard>;
 export const LeaveAmend = z.object({
   ...WorktreeScope.shape,
+  revision: Revision,
   viewed: ViewedChange.exactOptional(),
 });
 export type LeaveAmend = z.infer<typeof LeaveAmend>;

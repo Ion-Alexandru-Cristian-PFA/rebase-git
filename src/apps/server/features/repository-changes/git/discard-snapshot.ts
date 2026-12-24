@@ -10,10 +10,6 @@ import {
   type GitCommandRunner,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
-import {
-  readTaken,
-  saveTaken,
-} from "#server/features/repository-changes/git/amend-record.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
 import { copyIndex } from "#server/features/repository-changes/git/change-index.ts";
@@ -26,15 +22,13 @@ import {
   writeIndexEntries,
 } from "#server/features/repository-changes/git/index-entries.ts";
 import {
-  readCheckout,
-  readHead,
-} from "#server/features/repository-changes/git/read-head.ts";
-import {
   changedSinceDiscard,
   planRestore,
   readWorktree,
 } from "#server/features/repository-changes/git/restore-worktree.ts";
 import { entryWithoutAmend } from "#server/features/repository-changes/git/taken-from-commit.ts";
+import { readTaken, saveTaken } from "#server/repository/amend-record.ts";
+import { readCheckout, readHead } from "#server/repository/read-head.ts";
 
 export async function snapshotChanges(
   git: GitCommandRunner,
@@ -118,8 +112,8 @@ export async function restoreDiscarded(
     before.index,
     new Map(changed.map(({ path, to }) => [path, to])),
   );
-  const position = { head: await readHead(git, directory), checkout };
-  const taken = new Map(await readTaken(indexFile, position));
+  const head = await readHead(git, directory);
+  const taken = new Map(await readTaken(indexFile, head));
   const left = new Map(discarded.left.map((file) => [file.path, file]));
   const next = new Map<string, IndexEntry>();
   const undo = async (
@@ -167,7 +161,7 @@ export async function restoreDiscarded(
       ],
       { indexFile, input: `${intentToAdd.join("\0")}\0` },
     );
-  await saveTaken(indexFile, position, taken);
+  return saveTaken(indexFile, head, taken);
 }
 
 export async function putBack(

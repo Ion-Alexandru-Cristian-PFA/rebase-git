@@ -78,12 +78,11 @@ export function useAmendHead(
   useEffect(() => {
     if (settled === undefined) return;
     const { head, checkout, amending } = settled;
-    if (!amend.on) {
-      if (amending) setAmend({ on: true, at: { head, checkout } });
-    } else if (amend.at === undefined)
+    const at = amend.on ? amend.at : undefined;
+    if (head === at?.head && checkout === at.checkout) return;
+    if (amending || (amend.on && at === undefined))
       setAmend({ on: true, at: { head, checkout } });
-    else if (head !== amend.at.head || checkout !== amend.at.checkout)
-      headMoved(head === amend.at.head);
+    else if (at !== undefined) headMoved(head === at.head);
   }, [amend, settled, setAmend, headMoved]);
 }
 

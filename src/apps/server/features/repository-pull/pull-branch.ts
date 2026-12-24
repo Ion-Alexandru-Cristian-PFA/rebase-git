@@ -20,7 +20,6 @@ import {
   runRepositoryGit,
   runRepositoryGitOutput,
 } from "#server/adapters/local-git/git-commands.ts";
-import { requireNothingTaken } from "#server/features/repository-changes/git/amend-record.ts";
 import {
   fetchLargeFiles,
   type GitLfs,
@@ -134,7 +133,6 @@ async function integrate(
 ): Promise<BranchPulled> {
   const expected = { worktreePath: directory, expectedHead: tracked.target };
   const upstream = { ref: tracked.upstream, commit: upstreamTarget };
-  if (kind === "merge") await requireNothingTaken(git, directory);
   try {
     const { started, autostashConflict } =
       kind === "merge"

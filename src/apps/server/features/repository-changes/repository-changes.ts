@@ -26,7 +26,6 @@ import {
   runRepositoryGit,
   worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
-import { dropAmendRecord } from "#server/features/repository-changes/git/amend-record.ts";
 import {
   mapConcurrently,
   removeEmptyFolders,
@@ -53,6 +52,7 @@ import {
   trackTaken,
 } from "#server/features/repository-changes/git/taken-from-commit.ts";
 import type { GitLfs } from "#server/features/repository-lfs/git-lfs.ts";
+import { dropAmendRecord } from "#server/repository/amend-record.ts";
 import { atRebaseEditStop } from "#server/repository/repository-coordination.ts";
 
 export async function readRepositoryChanges(
@@ -84,7 +84,7 @@ export async function mutateRepositoryChanges(
   return { ...written, discarded } satisfies ChangesMutated;
 }
 
-export function applyChanges(
+export async function applyChanges(
   command: MutateChanges,
   git: GitCommandRunner,
   lfs: GitLfs,
@@ -92,6 +92,7 @@ export function applyChanges(
 ) {
   const directory = command.worktreePath;
   let recover = async () => {};
+  let forget = async () => {};
   const mutate = async (indexFile: string) => {
     const current = await verifyChanges(git, command);
     const unchanged = () => verifyChangedFiles(directory, current.files);
@@ -112,7 +113,7 @@ export function applyChanges(
     if (!undoable) {
       await apply(unchanged);
       if (command.action !== "discard") await unchanged();
-      await recordTaken();
+      ({ forget } = await recordTaken());
       return null;
     }
     if (command.section === "unstaged")
@@ -131,15 +132,21 @@ export function applyChanges(
       };
     });
     const after = await capture();
+    const taken = await recordTaken();
+    forget = taken.forget;
     return {
       checkout: current.snapshot.checkout,
       before,
       after,
       intentToAdd,
-      left: await recordTaken(),
+      left: taken.left,
     };
   };
-  return withChangeIndex(git, directory, mutate, () => recover());
+  const discarded = await withChangeIndex(git, directory, mutate, () =>
+    recover(),
+  );
+  await forget();
+  return discarded;
 }
 
 export async function requireDiscardable(
@@ -163,9 +170,10 @@ export async function undoRepositoryDiscard(
   command: UndoDiscard,
   git: GitCommandRunner,
 ) {
-  await withChangeIndex(git, command.worktreePath, (indexFile) =>
+  const forget = await withChangeIndex(git, command.worktreePath, (indexFile) =>
     restoreDiscarded(git, indexFile, command),
   );
+  await forget();
   return readWritten(git, command, command.viewed);
 }
 
@@ -173,8 +181,13 @@ export async function leaveRepositoryAmend(
   command: LeaveAmend,
   git: GitCommandRunner,
 ) {
-  const forget = await withChangeIndex(git, command.worktreePath, (indexFile) =>
-    putBackTaken(git, command.worktreePath, indexFile),
+  const forget = await withChangeIndex(
+    git,
+    command.worktreePath,
+    async (indexFile) => {
+      await verifyChanges(git, { ...command, amend: true });
+      return putBackTaken(git, command.worktreePath, indexFile);
+    },
   );
   await forget();
   return readWritten(git, { ...command, amend: false }, command.viewed);
@@ -195,36 +208,41 @@ export async function commitRepositoryChanges(
   git: GitCommandRunner,
   lfs: GitLfs,
 ) {
-  await withChangeIndex(git, command.worktreePath, async (indexFile) => {
-    const current = await verifyChanges(git, command);
-    requireCommittable(command, current.snapshot);
-    if (!command.amend && current.snapshot.staged.length === 0)
-      await stageEverything(
-        git,
-        indexFile,
-        command,
-        current,
-        await lfs.installed(),
-      );
-    await uninterruptible(() =>
-      runRepositoryGit(
-        git,
-        command.worktreePath,
-        [
-          "commit",
-          ...(command.amend ? ["--amend", "--allow-empty"] : []),
-          "--file=-",
-        ],
-        {
-          globalArguments: ["-c", "user.useConfigOnly=true"],
+  const forget = await withChangeIndex(
+    git,
+    command.worktreePath,
+    async (indexFile) => {
+      const current = await verifyChanges(git, command);
+      requireCommittable(command, current.snapshot);
+      if (!command.amend && current.snapshot.staged.length === 0)
+        await stageEverything(
+          git,
           indexFile,
-          input: command.message,
-          timeoutMilliseconds: worktreeTimeoutMilliseconds,
-        },
-      ),
-    );
-    await dropAmendRecord(indexFile);
-  });
+          command,
+          current,
+          await lfs.installed(),
+        );
+      await uninterruptible(() =>
+        runRepositoryGit(
+          git,
+          command.worktreePath,
+          [
+            "commit",
+            ...(command.amend ? ["--amend", "--allow-empty"] : []),
+            "--file=-",
+          ],
+          {
+            globalArguments: ["-c", "user.useConfigOnly=true"],
+            indexFile,
+            input: command.message,
+            timeoutMilliseconds: worktreeTimeoutMilliseconds,
+          },
+        ),
+      );
+      return () => dropAmendRecord(indexFile);
+    },
+  );
+  if (command.amend) await forget().catch(() => undefined);
   return readWritten(git, { ...command, amend: false }, command.viewed);
 }
 
@@ -362,7 +380,10 @@ export function repositoryChangesFeature(
           duringOperation:
             input.action === "discard"
               ? "block"
-              : { allowWhen: (operation) => operation.kind !== "unknown" },
+              : input.amend && input.section === "staged"
+                ? atRebaseEditStop
+                : { allowWhen: (operation) => operation.kind !== "unknown" },
+          duringAmend: "proceed",
         }),
         (input, git) => mutateRepositoryChanges(input, git, dependencies.lfs),
       ),
@@ -372,6 +393,7 @@ export function repositoryChangesFeature(
           name: "undo the discard",
           locks: ["worktree"],
           duringOperation: "block",
+          duringAmend: "proceed",
         }),
         undoRepositoryDiscard,
       ),
@@ -383,6 +405,7 @@ export function repositoryChangesFeature(
           duringOperation: {
             allowWhen: (operation) => operation.kind !== "unknown",
           },
+          duringAmend: "proceed",
         }),
         leaveRepositoryAmend,
       ),
@@ -394,6 +417,7 @@ export function repositoryChangesFeature(
           duringOperation: {
             allowWhen: (operation) => operation.kind !== "unknown",
           },
+          duringAmend: "proceed",
         }),
         ignoreRepositoryPaths,
       ),
@@ -403,6 +427,7 @@ export function repositoryChangesFeature(
           name: input.amend ? "amend" : "commit",
           locks: ["refs", "worktree"],
           duringOperation: atRebaseEditStop,
+          duringAmend: input.amend ? "proceed" : "block",
         }),
         (input, git) => commitRepositoryChanges(input, git, dependencies.lfs),
       ),

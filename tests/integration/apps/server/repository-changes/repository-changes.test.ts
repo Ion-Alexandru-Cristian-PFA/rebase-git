@@ -32,6 +32,7 @@ import {
 import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
 import { RepositoryPullApi } from "#contracts/repository-pull/repository-pull.contract.ts";
 import { RepositoryReflogApi } from "#contracts/repository-reflog/repository-reflog.contract.ts";
+import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryStashesApi } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import type { GitCommand } from "#server/adapters/local-git/git-commands.ts";
 import { createRepository, fastImport, git } from "#tests-support/git.ts";
@@ -102,7 +103,8 @@ async function fixture(
     target: IgnorePaths["target"] = "repository",
     untrack = false,
   ) => service.ignore({ ...scope, target, paths, untrack });
-  const leaveAmend = () => service.leaveAmend(scope);
+  const leaveAmend = async () =>
+    service.leaveAmend({ ...scope, revision: (await read(true)).revision });
   return {
     directory,
     git,
@@ -1440,14 +1442,11 @@ describe("taking changes out of the last commit through Git", () => {
 
     expect((await f.git("show", ":folder")).stdout).toBe("a file now\n");
   });
-  it.each([
-    { name: "another branch at the same commit", args: ["switch", "-c", "x"] },
-    { name: "another commit", args: ["commit", "-m", "Outside"] },
-  ])("leaves the index alone on $name", async ({ args }) => {
+  it("leaves the index alone on another commit", async () => {
     const f = await amendFixture();
     const before = await f.read(true);
     await f.whole("unstage");
-    await f.git(...args);
+    await f.git("commit", "-m", "Outside");
     expect((await f.read(true)).revision).not.toBe(before.revision);
     await f.stage({ 9: "NEWER" });
     await writeFile(f.file, numbered({ 9: "NEWER STILL" }));
@@ -1530,6 +1529,15 @@ describe("taking changes out of the last commit through Git", () => {
         }),
     },
     {
+      name: "checking out another branch",
+      prepare: (f) => f.git("branch", "older", "HEAD~"),
+      run: (f) =>
+        f.routes(RepositoryRefsApi).checkout({
+          ...f.scope,
+          target: { _tag: "LocalBranch", name: "older" },
+        }),
+    },
+    {
       name: "a reset",
       run: async (f) =>
         f.routes(RepositoryReflogApi).reset({
@@ -1562,33 +1570,6 @@ describe("taking changes out of the last commit through Git", () => {
           strategy: { kind: "merge", upstream: await f.commit("upstream") },
         }),
     },
-    {
-      name: "continuing a staged cherry-pick",
-      prepare: async (f) => {
-        const created = join(f.directory, "created.txt");
-        await f.git("switch", "-c", "picked");
-        await writeFile(created, "theirs\n");
-        await f.git("commit", "-am", "Conflict");
-        await writeFile(f.file, numbered());
-        await f.git("commit", "-am", "Undo");
-        await f.git("switch", "main");
-        await writeFile(created, "ours\n");
-        await f.git("commit", "-a", "--amend", "--no-edit");
-        await startOperation(f, {
-          _tag: "CherryPick",
-          commits: [await f.commit("picked~"), await f.commit("picked")],
-          mainline: null,
-          result: "stage",
-        });
-        await f.git("checkout", "--ours", "created.txt");
-        await f.git("add", "created.txt");
-      },
-      run: async (f) => {
-        const operations = f.routes(RepositoryOperationsApi);
-        const { revision } = await operations.read(f.scope);
-        return operations.execute({ ...f.scope, revision, action: "continue" });
-      },
-    },
   ])("refuses $name until Amend is left", async ({ prepare, run }) => {
     const f = await amendFixture();
     await prepare?.(f);
@@ -1605,6 +1586,37 @@ describe("taking changes out of the last commit through Git", () => {
     expect(await f.index()).toBe(numbered(committed));
     await run(f);
   });
+  it("does not continue a cherry-pick that was staged elsewhere until Amend is left", async () => {
+    const f = await amendFixture();
+    const created = join(f.directory, "created.txt");
+    await f.git("switch", "-c", "picked");
+    await writeFile(created, "theirs\n");
+    await f.git("commit", "-am", "Conflict");
+    await writeFile(f.file, numbered());
+    await f.git("commit", "-am", "Undo");
+    await f.git("switch", "main");
+    await writeFile(created, "ours\n");
+    await f.git("commit", "-a", "--amend", "--no-edit");
+    await f.whole("unstage");
+    await expect(
+      f.git("cherry-pick", "--no-commit", "picked~", "picked"),
+    ).rejects.toBeDefined();
+    await f.git("checkout", "--ours", "created.txt");
+    await f.git("add", "created.txt");
+    const operations = f.routes(RepositoryOperationsApi);
+    const proceed = async () => {
+      const { revision } = await operations.read(f.scope);
+      return operations.execute({ ...f.scope, revision, action: "continue" });
+    };
+
+    await expect(proceed()).rejects.toMatchObject({
+      detail: "Commit or turn off Amend first.",
+    });
+
+    await f.leaveAmend();
+    await proceed();
+    expect(await f.index()).toBe(numbered());
+  });
   it("stages the whole revert of the last commit once Amend is left", async () => {
     const f = await amendFixture();
     await f.whole("unstage");
@@ -1619,14 +1631,46 @@ describe("taking changes out of the last commit through Git", () => {
     ]);
     expect(amending).toBe(false);
   });
-  it("starts an operation on another branch without bringing the old record back", async () => {
+  it("can still leave Amend after another branch at the same commit was checked out", async () => {
     const f = await amendFixture();
     await f.whole("unstage");
     await f.git("switch", "-c", "other");
-    await revertStaged(f);
-    await f.git("switch", "main");
 
-    expect((await f.read()).amending).toBe(false);
+    await f.leaveAmend();
+
+    expect(await f.index()).toBe(numbered(committed));
+  });
+  it("does not leave an Amend that changed since it was shown", async () => {
+    const f = await amendFixture();
+    await f.whole("unstage");
+    const { revision } = await f.read(true);
+    await f.leaveAmend();
+    await f.whole("unstage", "created.txt");
+
+    await expect(
+      f.service.leaveAmend({ ...f.scope, revision }),
+    ).rejects.toMatchObject({ reason: "Stale" });
+
+    expect((await f.read()).amending).toBe(true);
+  });
+  it("does not take files out of the last commit while a merge is in progress", async () => {
+    const f = await amendFixture();
+    const created = join(f.directory, "created.txt");
+    await f.git("switch", "-c", "theirs");
+    await writeFile(created, "theirs\n");
+    await f.git("commit", "-am", "Theirs");
+    await f.git("switch", "main");
+    await writeFile(created, "ours\n");
+    await f.git("commit", "-a", "--amend", "--no-edit");
+    await expect(f.git("merge", "theirs")).rejects.toBeDefined();
+    await writeFile(created, "resolved\n");
+    await f.git("add", "created.txt");
+
+    await expect(f.whole("unstage")).rejects.toMatchObject({
+      detail: "Cannot unstage while merge is in progress.",
+    });
+
+    expect(await f.index()).toBe(numbered(committed));
   });
   it("notices another branch at the same commit", async () => {
     const f = await fixture();

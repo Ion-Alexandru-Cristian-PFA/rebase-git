@@ -136,6 +136,7 @@ const resolve: RepositoryWritePolicy = {
     allowWhen: (operation) =>
       operation.phase === "conflicts" || operation.phase === "ready",
   },
+  duringAmend: "proceed",
 };
 
 export function repositoryConflictsFeature(

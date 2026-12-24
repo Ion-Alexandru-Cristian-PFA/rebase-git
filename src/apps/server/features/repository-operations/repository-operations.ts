@@ -14,7 +14,6 @@ import {
   uninterruptible,
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
-import { requireNothingTaken } from "#server/features/repository-changes/git/amend-record.ts";
 import { continueStagedCherryPick } from "#server/features/repository-operations/cherry-pick.ts";
 import {
   operationError,
@@ -59,11 +58,12 @@ export function repositoryOperationsFeature(
       query(api.read, (input) => coordination.operation(input.worktreePath)),
       command(
         api.execute,
-        {
+        ({ action }) => ({
           name: "recover",
           locks: ["refs", "worktree"],
           duringOperation: "proceed",
-        },
+          duringAmend: action === "continue" ? "block" : "proceed",
+        }),
         (input, git) =>
           uninterruptible(() =>
             recoverRepositoryOperation(git, coordination, input),
@@ -80,10 +80,7 @@ export function repositoryOperationsFeature(
               : ["refs", "worktree"],
           duringOperation: "block",
         }),
-        async (input, git) => {
-          await requireNothingTaken(git, input.worktreePath);
-          return startOperation(git, coordination, input);
-        },
+        (input, git) => startOperation(git, coordination, input),
       ),
     ],
   };
