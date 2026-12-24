@@ -20,7 +20,7 @@ export function HistoryScopeStrip({
   selections,
 }: {
   readonly onRemove: (target: HistorySelection) => void;
-  readonly onReset: (() => void) | undefined;
+  readonly onReset: () => void;
   readonly removableRefKeys: ReadonlySet<string>;
   readonly roots: readonly RepositoryHistoryRefTarget[];
   readonly scope: HistoryScope;
@@ -93,7 +93,7 @@ export function HistoryScopeStrip({
           />
         ) : null}
       </div>
-      {scope._tag !== "Custom" || onReset === undefined ? null : (
+      {scope._tag !== "Custom" ? null : (
         <button
           type="button"
           onClick={onReset}

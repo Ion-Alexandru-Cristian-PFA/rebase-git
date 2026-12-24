@@ -202,8 +202,13 @@ describe("commit graph states", () => {
     expect(getComputedStyle(removePill.element()).opacity).toBe("1");
     await userEvent.keyboard("{Enter}");
     expect(remove).toHaveBeenCalledWith(selection);
-    await screen.getByRole("button", { name: "Reset filters" }).click();
+    const grid = screen.getByRole("grid");
+    await expect.element(grid).toHaveFocus();
+    const resetButton = screen.getByRole("button", { name: "Reset filters" });
+    (resetButton.element() as HTMLButtonElement).focus();
+    await userEvent.keyboard("{Enter}");
     expect(reset).toHaveBeenCalledOnce();
+    await expect.element(grid).toHaveFocus();
   });
 
   it("offers no removal for a filter that would come straight back", async () => {

@@ -339,8 +339,14 @@ export function CommitGraph({
         remoteProviders={remoteProviders}
       >
         <HistoryScopeStrip
-          onRemove={historyScope.toggleRef}
-          onReset={historyScope.reset}
+          onRemove={(target) => {
+            historyScope.toggleRef(target);
+            scrollRef.current?.focus();
+          }}
+          onReset={() => {
+            historyScope.reset?.();
+            scrollRef.current?.focus();
+          }}
           removableRefKeys={historyScope.removableRefKeys}
           roots={roots ?? []}
           scope={historyScope.scope}
