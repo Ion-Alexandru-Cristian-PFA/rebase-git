@@ -2,6 +2,7 @@ import type {
   ChangedFile,
   ChangedLines,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
+import { MiddleCutName } from "#web/components/ui/middle-cut-name.tsx";
 import type { ChangeTreeRow } from "#web/features/file-diff/file-tree.ts";
 import { compactCount } from "#web/lib/compact-count.ts";
 import { cn } from "#web/lib/utils.ts";
@@ -29,8 +30,6 @@ const statusLabels: Record<FileStatus, string> = {
   T: "Type changed",
   "?": "Untracked",
 };
-
-const keptEnd = 10;
 
 export function FileRowName<File extends NamedFile>({
   row,
@@ -76,26 +75,6 @@ export function FileRowName<File extends NamedFile>({
         </span>
       )}
     </>
-  );
-}
-
-function MiddleCutName({
-  name,
-  className,
-}: {
-  readonly name: string;
-  readonly className: string | undefined;
-}) {
-  const letters = [...name];
-  return (
-    <span className="flex min-w-0 whitespace-pre">
-      <span className={cn("truncate", className)}>
-        {letters.slice(0, -keptEnd).join("")}
-      </span>
-      <span className={cn("shrink-0", className)}>
-        {letters.slice(-keptEnd).join("")}
-      </span>
-    </span>
   );
 }
 

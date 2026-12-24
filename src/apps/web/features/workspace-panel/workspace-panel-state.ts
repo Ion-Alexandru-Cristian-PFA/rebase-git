@@ -13,7 +13,7 @@ import type {
 } from "#web/features/workspace-panel/workspace-panel-model.ts";
 
 export const widthLimits = {
-  sidebar: { initial: 16, min: 12, max: 26 },
+  sidebar: { initial: 16, min: 12, max: 40 },
   panel: { initial: 36, min: 20, max: Number.POSITIVE_INFINITY },
   graph: { min: 26 },
 };
