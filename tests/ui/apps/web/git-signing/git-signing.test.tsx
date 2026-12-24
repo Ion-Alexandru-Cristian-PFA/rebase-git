@@ -105,6 +105,26 @@ describe("Git signing", () => {
     ]);
   });
 
+  it("says there is no key to sign with instead of offering only Off", async () => {
+    await render(<ServerSigningRow />, {
+      environment: {
+        requests: fakeRequests(
+          respond(GitSigningApi.read, async () => ({ _tag: "Off" as const })),
+          respond(GitSigningApi.keys, async () => []),
+        ),
+      },
+    });
+
+    await expect
+      .element(
+        page.getByText(
+          "No signing keys found. Create a GPG or SSH key to sign commits.",
+        ),
+      )
+      .toBeVisible();
+    expect(page.getByRole("combobox").elements()).toHaveLength(0);
+  });
+
   it("goes back to the saved choice and says why when the server cannot save it", async () => {
     await render(<ServerSigningRow />, {
       environment: {

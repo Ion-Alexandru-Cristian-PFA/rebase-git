@@ -28,20 +28,19 @@ export function ServerSigningRow() {
   const signing = useSetting(GitSigningApi.read, undefined, GitSigningApi.save);
   const errorToast = useErrorToast();
   const data = signing.data;
+  if (data === undefined)
+    return <SettingsRow description={signing.error} title={title} />;
   return (
-    <SettingsRow description={signing.error} title={title}>
-      {data === undefined ? null : (
-        <SigningSelect
-          configured={data}
-          disabled={signing.busy}
-          onChoose={async (choice) => {
-            if (choice !== null)
-              errorToast.failure("saveSigning", await signing.save(choice));
-          }}
-          value={signing.pending === undefined ? data : signing.pending.value}
-        />
-      )}
-    </SettingsRow>
+    <SigningRow
+      configured={data}
+      disabled={signing.busy}
+      error={signing.error}
+      onChoose={async (choice) => {
+        if (choice !== null)
+          errorToast.failure("saveSigning", await signing.save(choice));
+      }}
+      value={signing.pending === undefined ? data : signing.pending.value}
+    />
   );
 }
 
@@ -57,33 +56,32 @@ export function RepositorySigningRow({
   );
   const errorToast = useErrorToast();
   const data = signing.data;
+  if (data === undefined)
+    return <SettingsRow description={signing.error} title={title} />;
   return (
-    <SettingsRow description={signing.error} title={title}>
-      {data === undefined ? null : (
-        <SigningSelect
-          configured={data.local ?? data.inherited}
-          disabled={signing.busy}
-          inherited={data.inherited}
-          onChoose={async (choice) =>
-            errorToast.failure("saveSigning", await signing.save(choice))
-          }
-          value={
-            signing.pending === undefined ? data.local : signing.pending.value
-          }
-        />
-      )}
-    </SettingsRow>
+    <SigningRow
+      configured={data.local ?? data.inherited}
+      disabled={signing.busy}
+      error={signing.error}
+      inherited={data.inherited}
+      onChoose={async (choice) =>
+        errorToast.failure("saveSigning", await signing.save(choice))
+      }
+      value={signing.pending === undefined ? data.local : signing.pending.value}
+    />
   );
 }
 
-function SigningSelect({
+function SigningRow({
   configured,
+  error,
   inherited,
   value,
   disabled,
   onChoose,
 }: {
   readonly configured: Signing;
+  readonly error: string | undefined;
   readonly inherited?: Signing;
   readonly value: SigningChoice | null;
   readonly disabled: boolean;
@@ -91,7 +89,22 @@ function SigningSelect({
 }) {
   const keys = useEnvironmentQuery(GitSigningApi.keys, undefined, {
     changes: "none",
+    refetchOnWindowFocus: "always",
   });
+  if (
+    keys.data?.length === 0 &&
+    configured._tag === "Off" &&
+    inherited?._tag !== "Key"
+  )
+    return (
+      <SettingsRow
+        description={
+          error ??
+          "No signing keys found. Create a GPG or SSH key to sign commits."
+        }
+        title={title}
+      />
+    );
   const listed = keys.data ?? [];
   const known =
     configured._tag === "Key" &&
@@ -116,16 +129,26 @@ function SigningSelect({
     })),
   ];
   return (
-    <SettingsSelect
-      disabled={disabled}
-      label={title}
-      onValueChange={(next) => {
-        const option = options.find((candidate) => candidate.value === next);
-        if (option !== undefined) onChoose(option.choice);
-      }}
-      options={options}
-      value={selected(options, value)}
-    />
+    <SettingsRow
+      description={
+        error ??
+        (keys.data === undefined && keys.isError
+          ? "Couldn't look for signing keys."
+          : undefined)
+      }
+      title={title}
+    >
+      <SettingsSelect
+        disabled={disabled}
+        label={title}
+        onValueChange={(next) => {
+          const option = options.find((candidate) => candidate.value === next);
+          if (option !== undefined) onChoose(option.choice);
+        }}
+        options={options}
+        value={selected(options, value)}
+      />
+    </SettingsRow>
   );
 }
 
