@@ -130,7 +130,7 @@ export function useResetActions(): ResetActions {
     };
     return {
       id: "reset",
-      label: "Reset",
+      label: `Reset ${branch ?? "HEAD"} to here`,
       group: "operation",
       enabled: reason === undefined,
       ...(reason === undefined ? {} : { reason }),

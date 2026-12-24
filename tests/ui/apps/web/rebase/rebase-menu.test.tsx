@@ -86,7 +86,7 @@ describe("rebase from the graph menu", () => {
     });
     await f.openMenu("Topic two");
     await page
-      .getByRole("menuitem", { name: "Interactive rebase from here" })
+      .getByRole("menuitem", { name: "Rebase topic interactively from here" })
       .click();
     expect(f.planned).toHaveBeenLastCalledWith({
       ref: null,
@@ -113,7 +113,9 @@ describe("rebase from the graph menu", () => {
 });
 
 function openRebase() {
-  return page.getByRole("menuitem", { name: "Rebase", exact: true }).click();
+  return page
+    .getByRole("menuitem", { name: "Rebase topic", exact: true })
+    .click();
 }
 
 async function fixture(failure?: OperationFailure) {

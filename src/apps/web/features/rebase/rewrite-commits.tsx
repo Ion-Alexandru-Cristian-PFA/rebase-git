@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import type { Action } from "#web/components/ui/action-menu.tsx";
 import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
+import { quotedSubject } from "#web/features/operation-recovery/operation-messages.ts";
 import {
   unpushedCount,
   useChangedFileCount,
@@ -136,10 +137,11 @@ export function useRewriteCommits(
         : [
             {
               id: "squash",
-              label:
+              label: `${
                 squashed === 1
                   ? "Squash into parent"
-                  : `Squash ${squashed} commits`,
+                  : `Squash ${squashed} commits`
+              }${squash._tag === "Ready" && squash.pushed ? "…" : ""}`,
               ...availability(blocked(squash) ?? message.reason),
               run: () => {
                 const { text } = message;
@@ -170,7 +172,7 @@ export function useRewriteCommits(
         : [
             {
               id: "drop",
-              label: count === 1 ? "Drop commit" : `Drop ${count} commits`,
+              label: count === 1 ? "Drop commit…" : `Drop ${count} commits…`,
               ...availability(blocked(drop)),
               run: () => {
                 if (drop._tag === "Ready" && branch !== undefined)
@@ -273,6 +275,7 @@ export function RewriteConfirmation({
   const count = plan.selected.length;
   const drops = pending.kind === "drop";
   const verb = drops ? "Drop" : "Squash";
+  const subject = quotedSubject(plan.selected[0]?.subject ?? "");
   return (
     <ConfirmNotice
       notice="rebase"
@@ -283,8 +286,8 @@ export function RewriteConfirmation({
       title={
         count === 1
           ? drops
-            ? "Drop this commit?"
-            : "Squash this commit into its parent?"
+            ? `Drop ${subject} from ${branch}?`
+            : `Squash ${subject} into its parent?`
           : `${verb} ${count} commits ${drops ? "from" : "on"} ${branch}?`
       }
     >

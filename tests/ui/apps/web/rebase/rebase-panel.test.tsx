@@ -62,8 +62,19 @@ describe("interactive rebase tab", () => {
     await expect
       .element(plan.getByRole("option").first())
       .toMatchTextContent(/fixup.*fixup! Add tests/);
-    await plan.getByRole("option", { name: /wip/ }).click();
-    await userEvent.keyboard("s");
+    await expect.element(plan).toHaveFocus();
+    await expect
+      .element(
+        f.screen.getByRole("heading", {
+          name: "Rebase 4 commits of topic onto main",
+        }),
+      )
+      .toBeVisible();
+    await plan
+      .getByRole("option", { name: /wip/ })
+      .getByRole("button", { name: "pick" })
+      .click();
+    await f.screen.getByRole("menuitem", { name: /Squash/ }).click();
     await expect
       .element(f.screen.getByLabelText("Message body"))
       .toHaveValue("Engine body\n\nwip");
@@ -385,7 +396,7 @@ describe("interactive rebase tab", () => {
       }),
     );
     await expect
-      .element(f.screen.getByRole("button", { name: "Continue rebase" }))
+      .element(f.screen.getByRole("button", { name: "Continue" }))
       .toBeVisible();
     await expect
       .element(f.screen.getByRole("listitem").nth(1))
@@ -431,7 +442,7 @@ describe("interactive rebase tab", () => {
       }),
     );
     await expect
-      .element(f.screen.getByRole("button", { name: "Continue merge" }))
+      .element(f.screen.getByRole("button", { name: "Continue" }))
       .toBeVisible();
     await expect.element(f.screen.getByText("Merge in progress")).toBeVisible();
   });

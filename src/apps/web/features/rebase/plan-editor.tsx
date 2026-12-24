@@ -154,6 +154,8 @@ export function PlanEditor({
         {loaded._tag === "Loading" ? "Loading commits…" : loaded.text}
       </p>
     );
+  const before = rows.filter((row) => !row.merge).length;
+  const after = planCount(rows);
   return (
     <section
       ref={root}
@@ -179,14 +181,17 @@ export function PlanEditor({
       }}
     >
       <header className="flex min-h-10 shrink-0 items-center gap-2 border-border border-b px-3">
-        <h2 className="font-semibold">
+        <h2 className="min-w-0 truncate font-semibold">
+          Rebase {commitCount(before)} of {head.branch ?? "HEAD"}
           {target.from
-            ? "From here"
-            : `Onto ${target.ref ?? target.commit.slice(0, 8)}`}
+            ? null
+            : ` onto ${target.ref ?? target.commit.slice(0, 8)}`}
         </h2>
-        <span className="text-muted-foreground">
-          {rows.filter((row) => !row.merge).length} → {planCount(rows)}
-        </span>
+        {after === before ? null : (
+          <span className="shrink-0 text-muted-foreground">
+            → {commitCount(after)}
+          </span>
+        )}
       </header>
       <PlanList
         rows={rows}
@@ -207,7 +212,9 @@ export function PlanEditor({
           }
         }}
         apply={(index, action) => save(setAction(rows, index, action))}
-        openMessage={() => subject.current?.focus()}
+        openMessage={
+          ownerCommit === undefined ? undefined : () => subject.current?.focus()
+        }
       />
       {ownerCommit === undefined ? null : (
         <section
@@ -278,6 +285,10 @@ export function PlanEditor({
       )}
     </section>
   );
+}
+
+function commitCount(count: number) {
+  return `${count} ${count === 1 ? "commit" : "commits"}`;
 }
 
 function usePlanMessages(
