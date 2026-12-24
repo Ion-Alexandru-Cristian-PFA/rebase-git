@@ -28,6 +28,7 @@ import {
   repositoryScope,
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
+import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import { RemoteSync } from "#web/features/remote-sync/remote-sync.tsx";
 import type { RequestOptions } from "#web/platform/query/environment-context.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
@@ -37,6 +38,11 @@ const divergedRefs = remoteSyncRefs("feature/444-push", {
   behind: 2,
 });
 const scope = { repositoryId, worktreePath: "/repo" };
+const remoteAhead: PushRejected = {
+  _tag: "PushRejected",
+  reason: "NonFastForward",
+  detail: "Updates were rejected because the remote contains work.",
+};
 
 async function reviewForcePush() {
   const diverged = page.getByRole("button", {
@@ -96,6 +102,7 @@ async function fixture(
       scope={repositoryScope({ ...scope, worktreePath })}
     >
       <RemoteSync>{(actions) => (toolbar ? actions : null)}</RemoteSync>
+      <ShownBranch />
     </RepositoryScopeProvider>
   );
   const view = await render(tree(scope.worktreePath), {
@@ -115,11 +122,16 @@ async function fixture(
       };
       publish([repositoryId], "Refs");
     },
+    shownBranch: () => page.getByTestId("branch").element().textContent,
     pulled,
     fetched,
     closeToolbar: () => view.rerender(tree(scope.worktreePath, false)),
     switchWorktree: (worktreePath: string) => view.rerender(tree(worktreePath)),
   };
+}
+
+function ShownBranch() {
+  return <p data-testid="branch">{useActiveHead()?.branch}</p>;
 }
 
 describe("repository push", () => {
@@ -161,9 +173,9 @@ describe("repository push", () => {
 
     await expect
       .element(
-        page.getByText("The remote branch moved since your last fetch.", {
-          exact: true,
-        }),
+        page.getByText(
+          "The remote branch of feature/444-push moved since your last fetch.",
+        ),
       )
       .toBeVisible();
     expect(f.pushed).toHaveBeenCalledOnce();
@@ -213,6 +225,11 @@ describe("repository push", () => {
       .click();
     const failure = page.getByRole("dialog", { name: "Couldn't push" });
     await expect
+      .element(failure)
+      .toMatchTextContent(
+        "The remote has commits feature/444-push doesn't have.",
+      );
+    await expect
       .element(failure.getByRole("button", { name: "Pull" }))
       .toBeVisible();
     await expect.poll(() => f.fetched).toHaveBeenCalledWith("feature/444-push");
@@ -225,6 +242,47 @@ describe("repository push", () => {
     await expect.element(failure).not.toBeInTheDocument();
   });
 
+  it("closes the offer to Pull when another branch is checked out", async () => {
+    const f = await fixture(
+      remoteSyncRefs("feature/444-push", { ahead: 1 }),
+      async () => remoteAhead,
+    );
+    await page
+      .getByRole("button", { name: "Push 1 commits to origin/main" })
+      .click();
+    const failure = page.getByRole("dialog", { name: "Couldn't push" });
+    await expect.element(failure).toBeVisible();
+
+    f.moveHead("main", commitId);
+
+    await expect.element(failure).not.toBeInTheDocument();
+  });
+
+  it("still reports a push rejected after another branch was checked out", async () => {
+    const answered = Promise.withResolvers<PushRejected>();
+    const f = await fixture(
+      remoteSyncRefs("feature/444-push", { ahead: 1 }),
+      () => answered.promise,
+    );
+    await page
+      .getByRole("button", { name: "Push 1 commits to origin/main" })
+      .click();
+    await expect.poll(() => f.pushed).toHaveBeenCalledOnce();
+    f.moveHead("spike", commitId);
+    await expect.poll(() => f.shownBranch()).toBe("spike");
+    answered.resolve(remoteAhead);
+
+    const failure = page.getByRole("dialog", { name: "Couldn't push" });
+    await expect
+      .element(failure)
+      .toMatchTextContent(
+        "The remote has commits feature/444-push doesn't have.",
+      );
+    await expect
+      .element(failure.getByRole("button", { name: "Pull" }))
+      .not.toBeInTheDocument();
+  });
+
   it("offers no Pull when a branch without an upstream is rejected", async () => {
     await fixture(remoteSyncRefs("spike"), async () => ({
       _tag: "PushRejected",
@@ -235,7 +293,7 @@ describe("repository push", () => {
     await page.getByRole("button", { name: "Push spike" }).click();
 
     await expect
-      .element(page.getByText("The remote has commits you don't have."))
+      .element(page.getByText("The remote has commits spike doesn't have."))
       .toBeVisible();
     await expect
       .element(

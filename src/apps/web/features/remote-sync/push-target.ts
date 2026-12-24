@@ -156,9 +156,13 @@ export function describePushed({ mode }: PushSummary) {
   return mode._tag === "ForceWithLease" ? "Force pushed" : "Pushed";
 }
 
-export const pushFailureMessages: FailureMessages<
-  RouteFailure<typeof RepositoryPushApi.push>
-> = { PushRejected: describePushRejection };
+export function pushFailureMessages(
+  branch: string,
+): FailureMessages<RouteFailure<typeof RepositoryPushApi.push>> {
+  return {
+    PushRejected: (failure) => describePushRejection(failure, branch),
+  };
+}
 
 export function remoteMoved(
   failure: RouteFailure<typeof RepositoryPushApi.push> | undefined,
@@ -169,12 +173,15 @@ export function remoteMoved(
   );
 }
 
-function describePushRejection({ reason, detail }: PushRejected) {
+function describePushRejection(
+  { reason, detail }: PushRejected,
+  branch: string,
+) {
   switch (reason) {
     case "NonFastForward":
-      return "The remote has commits you don't have.";
+      return `The remote has commits ${branch} doesn't have.`;
     case "LeaseRejected":
-      return "The remote branch moved since your last fetch.";
+      return `The remote branch of ${branch} moved since your last fetch.`;
     case "SourceMoved":
       return "Your branch changed since you reviewed it. Nothing was pushed.";
     case "HookDeclined":

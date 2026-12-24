@@ -25,7 +25,10 @@ import {
   pushFailureMessages,
   remoteMoved,
 } from "#web/features/remote-sync/push-target.ts";
-import type { Pull } from "#web/features/remote-sync/use-pull.ts";
+import {
+  type Pull,
+  useBranchNotice,
+} from "#web/features/remote-sync/use-pull.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import {
   describeFailure,
@@ -57,6 +60,7 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
       );
     },
   });
+  const pullOffer = useBranchNotice("push");
   const reviewTrigger = useRef<HTMLButtonElement>(null);
   const [review, setReview] = useState<ForcePushReview | null>(null);
   const [pushing, setPushing] = useState(false);
@@ -118,6 +122,7 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
     pushed = refs,
   ) => {
     if (!command.canRun || running) return;
+    pullOffer.settle();
     largeFiles.current = false;
     title.current = null;
     if (reviewed) setPushing(true);
@@ -133,11 +138,18 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
       else if (result._tag === "Cancelled") void verify(request, pushed);
       else if (!request.setUpstream && remoteMoved(rejection(result))) {
         pull.fetch(request.branch);
-        errorToast.show("push", describeFailure(result, pushFailureMessages), {
-          label: "Pull",
-          run: () => void pull.pull(request.branch),
-        });
-      } else errorToast.failure("push", result, pushFailureMessages);
+        errorToast.show(
+          "push",
+          describeFailure(result, pushFailureMessages(request.branch)),
+          pullOffer.follow(request.branch)
+            ? {
+                label: "Pull",
+                run: () => void pull.pull(request.branch),
+              }
+            : undefined,
+        );
+      } else
+        errorToast.failure("push", result, pushFailureMessages(request.branch));
       if (!reviewed) return;
       setPushing(false);
       setReview(null);
