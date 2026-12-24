@@ -38,8 +38,10 @@ export function useScreens(history: RepositoryHistory | undefined) {
     if (history === undefined) return;
     const hideDetails = () => {
       if (history.getSnapshot().synchronization !== "paused") return;
+      const closed = detailsClosed.getSnapshot();
       selection.current = undefined;
       store.dispatch({ type: "close", tab: "commit" });
+      detailsClosed.set(closed);
     };
     hideDetails();
     return history.subscribe(hideDetails);

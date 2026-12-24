@@ -560,7 +560,10 @@ async function renderRepositoryWorkspace() {
     <div style={{ height: 720, width: 1280 }}>
       <RepositoryScopeProvider scope={repositoryScope()}>
         <WorkspacePanel.Sessions>
-<RepositoryWorkspace onRemoved={() => {}} repositoryName="rebase-test" />
+          <RepositoryWorkspace
+            onRemoved={() => {}}
+            repositoryName="rebase-test"
+          />
         </WorkspacePanel.Sessions>
       </RepositoryScopeProvider>
     </div>,
