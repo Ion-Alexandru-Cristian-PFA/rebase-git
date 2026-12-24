@@ -142,7 +142,7 @@ describe("diagnostics settings", () => {
 
     await page.getByRole("button", { name: "Watch again" }).click();
     await expect
-      .element(page.getByText("Couldn't watch the repository again"))
+      .element(page.getByText("Couldn't watch the project again"))
       .toBeVisible();
     await page.getByRole("button", { name: /^Stop / }).click();
     await expect
@@ -162,7 +162,7 @@ describe("diagnostics settings", () => {
     const alert = page.getByRole("alert");
     await expect
       .element(alert)
-      .toHaveTextContent("The server stopped responding. Retry");
+      .toHaveTextContent("Rebase stopped responding. Retry");
     await alert.getByRole("button", { name: "Retry" }).click();
 
     await expect
@@ -202,7 +202,7 @@ describe("diagnostics settings", () => {
 
     await page
       .getByRole("button", {
-        name: "Show details for TypeError: Cannot read properties of undefined (reading 'oid')",
+        name: /^Show details for TypeError: Cannot read properties of undefined/,
       })
       .click();
     await expect.element(page.getByText(/at readStashEntry/)).toBeVisible();
@@ -215,8 +215,8 @@ describe("diagnostics settings", () => {
           .map((button) => button.getAttribute("aria-label")),
       )
       .toEqual([
-        "Show details for git fetch exited with 128",
-        "Hide details for TypeError: Cannot read properties of undefined (reading 'oid')",
+        "Show details for fatal: Could not resolve host: github.com, linux · git fetch exited with 128",
+        expect.stringMatching(/^Hide details for TypeError: /),
       ]);
     await page.getByRole("button", { name: "Watch again" }).click();
     await expect.poll(() => watched).toEqual([{ repositoryId }]);

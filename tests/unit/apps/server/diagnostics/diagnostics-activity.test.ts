@@ -107,7 +107,7 @@ describe("diagnostics activity", () => {
     git(["fetch", "origin"], 10, {
       exitCode: 128,
       stderr:
-        "fatal: unable to access 'https://github.com/x.git/': Could not resolve host: github.com\n",
+        "remote: Counting objects\nfatal: unable to access 'https://github.com/x.git/': Could not resolve host: github.com\n",
     });
     git(["log"], 10, {
       reason: "Timeout",

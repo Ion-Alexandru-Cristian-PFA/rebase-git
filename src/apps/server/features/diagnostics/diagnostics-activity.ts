@@ -107,7 +107,9 @@ export function createDiagnosticsActivity(
   const errorListeners = new Set<() => void>();
 
   const reportError = (error: ReportedError) => {
-    const key = `${error.kind}\u0000${error.title}\u0000${error.where}`;
+    const key = [error.kind, error.title, error.where, error.repositoryId].join(
+      "\u0000",
+    );
     const previous = errors.get(key);
     errors.delete(key);
     const recorded = {
@@ -243,13 +245,15 @@ function gitError(
 ): ReportedError {
   const detail =
     outcome._tag === "Exited" ? outcome.stderr.trim() : outcome.detail;
+  const lines = detail.split("\n").map((line) => line.trim());
+  const reason = lines.find((line) => /^(fatal|error):/.test(line)) ?? lines[0];
   return {
     kind: "Git",
     title:
       outcome._tag === "Exited"
         ? `${name} exited with ${outcome.exitCode}`
         : `${name} ${failureVerbs[outcome.reason] ?? "failed"}`,
-    where: detail.split("\n")[0]?.trim() || basename(run.directory),
+    where: reason || basename(run.directory),
     detail,
     ...(run.repositoryId === undefined
       ? {}
