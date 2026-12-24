@@ -39,6 +39,7 @@ import {
   useQueuedSearch,
 } from "#web/features/worktree-files/worktree-search.tsx";
 import { WorktreeTree } from "#web/features/worktree-files/worktree-tree.tsx";
+import { formatBytes } from "#web/lib/format-bytes.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 
 const lineHeight = 20;
@@ -323,10 +324,4 @@ function Notice({ children }: { readonly children: ReactNode }) {
       {children}
     </p>
   );
-}
-
-function formatBytes(bytes: number) {
-  if (bytes < 1_024) return `${bytes} B`;
-  if (bytes < 1_048_576) return `${(bytes / 1_024).toFixed(1)} KB`;
-  return `${(bytes / 1_048_576).toFixed(1)} MB`;
 }

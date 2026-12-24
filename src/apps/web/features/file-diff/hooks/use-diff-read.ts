@@ -1,4 +1,4 @@
-import { type SkipToken, skipToken } from "@tanstack/react-query";
+import { hashKey, type SkipToken, skipToken } from "@tanstack/react-query";
 import { useState } from "react";
 import type { z } from "zod";
 import type {
@@ -6,6 +6,7 @@ import type {
   RouteInput,
 } from "#contracts/environment-connection/environment-route.contract.ts";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
+import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
 import {
   type EnvironmentQueryOptions,
   useEnvironmentFetch,
@@ -18,7 +19,10 @@ import {
 
 type DiffRoute = EnvironmentRoute<
   string,
-  z.ZodType<{ readonly whole?: boolean | undefined }>,
+  z.ZodType<{
+    readonly whole?: boolean | undefined;
+    readonly ignoreWhitespace?: boolean | undefined;
+  }>,
   z.ZodType<ChangeDiff>,
   z.ZodType<TaggedFailure>
 >;
@@ -32,13 +36,21 @@ export interface DiffRead {
   readonly expanded: boolean;
   readonly expand: (expanded: boolean) => void;
   readonly loadWhole: (() => Promise<ChangeDiff>) | undefined;
+  readonly showWhole: () => void;
 }
 
 export function useDiffRead<Route extends DiffRoute>(
   route: Route,
-  input: RouteInput<Route> | SkipToken,
+  requested: RouteInput<Route> | SkipToken,
   options: EnvironmentQueryOptions<ChangeDiff>,
 ): DiffRead {
+  const [{ hideWhitespace }] = useDiffPreferences();
+  const input: RouteInput<Route> | SkipToken =
+    requested === skipToken || !hideWhitespace
+      ? requested
+      : { ...requested, ignoreWhitespace: true };
+  const file = requested === skipToken ? null : hashKey([requested]);
+  const [shownWhole, setShownWhole] = useState<string | null>(null);
   const [expandedRevision, setExpandedRevision] = useState<string | null>(null);
   const read = useEnvironmentQuery(route, input, options);
   const fetchDiff = useEnvironmentFetch(route, options);
@@ -47,18 +59,17 @@ export function useDiffRead<Route extends DiffRoute>(
   const whole = useEnvironmentQuery(
     route,
     input !== skipToken &&
-      expanded &&
-      !read.isPlaceholderData &&
-      read.data?.kind === "partial"
+      ((file === shownWhole && read.data?.kind === "large") ||
+        (expanded && !read.isPlaceholderData && read.data?.kind === "partial"))
       ? { ...input, whole: true }
       : skipToken,
-    { ...options, keepPrevious: false },
+    options,
   );
   const failed = whole.isError ? whole : read;
   return {
     value: whole.data ?? read.data,
     loading: read.isLoading || whole.isLoading,
-    outdated: read.isPlaceholderData,
+    outdated: read.isPlaceholderData || whole.isPlaceholderData,
     error: failed.isError ? describeFailure(failed.error) : null,
     retry: () => void failed.refetch(),
     expanded,
@@ -67,5 +78,6 @@ export function useDiffRead<Route extends DiffRoute>(
       input === skipToken
         ? undefined
         : () => fetchDiff({ ...input, whole: true }),
+    showWhole: () => setShownWhole(file),
   };
 }

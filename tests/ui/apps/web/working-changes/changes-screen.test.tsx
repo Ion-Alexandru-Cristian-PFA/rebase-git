@@ -15,6 +15,7 @@ import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import {
   changesFailed,
   type MutateChanges,
+  type ReadChangeDiff,
   RepositoryChangesApi,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
@@ -123,29 +124,34 @@ describe("changes screen", () => {
       );
   });
 
-  it("offers whole-file buttons when the diff is only a part of the file", async () => {
+  it("stages a hunk by its real lines when the diff is only a part of the file", async () => {
     const f = await fixture({
-      diff: { kind: "partial", before: null, after: null, patch: firstHunk },
+      diff: { kind: "partial", before: null, after: null },
     });
-
-    await page.getByRole("button", { name: "Stage file" }).click();
+    await page.getByRole("button", { name: "Stage hunk 2" }).click();
 
     await expect
       .poll(() => f.mutated)
       .toHaveBeenCalledWith(
         expect.objectContaining({
           action: "stage",
-          selection: { _tag: "Files", paths: [path] },
+          selection: expect.objectContaining({
+            _tag: "Lines",
+            lines: ["-11", "+11"],
+          }),
         }),
       );
   });
 
-  it("offers no whole-file buttons while the diff shown is out of date", async () => {
-    const f = await fixture({
-      diff: { kind: "partial", before: null, after: null, patch: firstHunk },
+  it("offers a file's buttons in a folder diff only while the diff shown is current", async () => {
+    const inFolder = "src/other.ts";
+    const f = await fixture({ otherPaths: [inFolder] });
+    await page.getByRole("button", { name: "Folder src/" }).click();
+    const article = page.getByRole("article", { name: inFolder });
+    const discard = article.getByRole("button", {
+      name: `Discard ${inFolder}`,
     });
-    const discard = page.getByRole("button", { name: "Discard file" });
-    const stage = page.getByRole("button", { name: "Stage file" });
+    const stage = article.getByRole("button", { name: `Stage ${inFolder}` });
     await expect.element(discard).toBeEnabled();
 
     const showDiff = f.editOutside();
@@ -154,7 +160,72 @@ describe("changes screen", () => {
     await expect.element(stage).toBeDisabled();
     showDiff();
     await expect.element(discard).toBeEnabled();
-    await expect.element(stage).toBeEnabled();
+    await stage.click();
+    await expect
+      .poll(() => f.mutated)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "stage",
+          selection: { _tag: "Files", paths: [inFolder] },
+        }),
+      );
+  });
+
+  it("selects changed lines and steps hunks with the keyboard", async () => {
+    const f = await fixture();
+    const lines = page.getByRole("listbox", { name: "Changed lines" });
+    await expect.element(lines).toBeVisible();
+    lines.element().focus();
+
+    await userEvent.keyboard("{ArrowDown}{Shift>}{ArrowDown}{/Shift}");
+    await expect.element(page.getByText("2 lines selected")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect
+      .element(page.getByText("2 lines selected"))
+      .not.toBeInTheDocument();
+    await userEvent.keyboard("{Alt>}{ArrowDown}{ArrowDown}{/Alt}");
+    await expect.element(page.getByText("Hunk 2 of 2")).toBeInTheDocument();
+    await userEvent.keyboard("{ArrowDown} ");
+
+    await expect
+      .poll(() => f.mutated)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "stage",
+          selection: expect.objectContaining({ lines: ["-11"] }),
+        }),
+      );
+  });
+
+  it("stages no hunks while whitespace is hidden", async () => {
+    await fixture();
+    const stage = page.getByRole("button", { name: "Stage hunk 1" });
+    await expect.element(stage).toBeVisible();
+
+    await page.getByRole("button", { name: "Hide whitespace" }).click();
+    await expect.element(stage).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Show whitespace" }).click();
+
+    await expect.element(stage).toBeVisible();
+  });
+
+  it("shows a long file on request and a mode change by itself", async () => {
+    const f = await fixture({
+      diff: {
+        kind: "large",
+        before: null,
+        after: null,
+        showable: true,
+        mode: { before: "100644", after: "100755" },
+      },
+    });
+    await expect.element(page.getByText(/^Mode changed/)).toBeVisible();
+
+    await page.getByRole("button", { name: "Show anyway" }).click();
+
+    await expect
+      .poll(() => f.read)
+      .toHaveBeenCalledWith(expect.objectContaining({ path, whole: true }));
   });
 
   it("offers to stage, but not to discard or stash, during a merge", async () => {
@@ -475,6 +546,7 @@ async function fixture({
   outcome = undefined as OperationStarted["outcome"] | undefined,
 } = {}) {
   const mutated = vi.fn<(command: MutateChanges) => void>();
+  const read = vi.fn<(command: ReadChangeDiff) => void>();
   const stashed = vi.fn<(command: SaveStash) => void>();
   const committed = vi.fn<(message: string) => void>();
   const pushed = vi.fn<(command: PushBranch) => void>();
@@ -506,9 +578,10 @@ async function fixture({
       return branchUpToDate;
     }),
     respond(RepositoryChangesApi.read, () => changes),
-    respond(RepositoryChangesApi.diff, async () => {
+    respond(RepositoryChangesApi.diff, async (command) => {
+      read(command);
       await diffGate;
-      return changeDiff(path, {
+      return changeDiff(command.path, {
         kind: "text",
         before,
         after,
@@ -613,6 +686,7 @@ async function fixture({
       publish([repositoryId], "Index");
     },
     mutated,
+    read,
     stashed,
     committed,
     pushed,

@@ -5,12 +5,14 @@ export interface DiffPreferences {
   readonly split: boolean;
   readonly wrap: boolean;
   readonly tree: boolean;
+  readonly hideWhitespace: boolean;
 }
 
 export const defaultDiffPreferences: DiffPreferences = {
   split: false,
   wrap: false,
   tree: true,
+  hideWhitespace: false,
 };
 
 const preferencesStore = createStoredStore(
@@ -30,5 +32,10 @@ function decodeDiffPreferences(saved: unknown): DiffPreferences {
     const stored: unknown = Reflect.get(saved, key);
     return typeof stored === "boolean" ? stored : defaultDiffPreferences[key];
   };
-  return { split: read("split"), wrap: read("wrap"), tree: read("tree") };
+  return {
+    split: read("split"),
+    wrap: read("wrap"),
+    tree: read("tree"),
+    hideWhitespace: read("hideWhitespace"),
+  };
 }

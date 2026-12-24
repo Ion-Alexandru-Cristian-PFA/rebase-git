@@ -1,37 +1,64 @@
 import { useVirtualizer, Virtualizer } from "@pierre/diffs/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   ChangedFile,
   ChangeSection,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
-import { FileIcon } from "#web/components/ui/file-icon.tsx";
 import {
   DiffContent,
   diffVirtualizerConfig,
 } from "#web/features/file-diff/diff-content.tsx";
 import { DiffDisplayControls } from "#web/features/file-diff/diff-display-controls.tsx";
 import { createChangeDiffModel } from "#web/features/file-diff/diff-model.ts";
+import { FileHeader } from "#web/features/file-diff/file-preview.tsx";
 import { LineCounts } from "#web/features/file-diff/file-row-name.tsx";
 import { fileFilter } from "#web/features/file-diff/file-tree.ts";
-import { changeSectionLabels } from "#web/features/working-changes/components/change-file-section.tsx";
+import type { useLargeFiles } from "#web/features/large-files/large-files.tsx";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
+import {
+  changeSectionLabels,
+  focusAfterFiles,
+} from "#web/features/working-changes/components/change-file-section.tsx";
+import {
+  changeActionId,
+  DiscardAndAct,
+  hunkAnnotations,
+  useDiffHunks,
+} from "#web/features/working-changes/components/hunk-actions.tsx";
 import {
   type FolderSelection,
   inFolder,
 } from "#web/features/working-changes/hooks/use-change-selection.ts";
 import { useChangeDiff } from "#web/features/working-changes/hooks/use-working-changes.ts";
-import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
+import type {
+  ChangeAction,
+  WorkingChangesView,
+} from "#web/features/working-changes/hooks/use-working-changes-view.ts";
 
 type FolderView = Pick<
   WorkingChangesView,
-  "changes" | "preferences" | "choosePreferences" | "scope" | "active"
+  | "changes"
+  | "preferences"
+  | "choosePreferences"
+  | "scope"
+  | "active"
+  | "busy"
+  | "loading"
+  | "discardBlocked"
 >;
 
 export default function FolderDiff({
   view,
   folder,
   filter,
+  writable,
+  blocked,
+  act,
 }: {
   readonly view: FolderView;
+  readonly writable: boolean;
+  readonly blocked: ReturnType<typeof useLargeFiles>["blocked"];
+  readonly act: ChangeAction;
   readonly folder: FolderSelection;
   readonly filter: string;
 }) {
@@ -67,6 +94,9 @@ export default function FolderDiff({
             view={view}
             section={folder.section}
             file={file}
+            order={files}
+            writable={writable && !blocked([file.path])}
+            act={act}
           />
         ))}
       </Virtualizer>
@@ -78,10 +108,16 @@ function FolderFile({
   view,
   section,
   file,
+  order,
+  writable,
+  act,
 }: {
   readonly view: FolderView;
   readonly section: ChangeSection;
   readonly file: ChangedFile;
+  readonly order: readonly ChangedFile[];
+  readonly writable: boolean;
+  readonly act: ChangeAction;
 }) {
   const virtualizer = useVirtualizer();
   const article = useRef<HTMLElement>(null);
@@ -105,32 +141,86 @@ function FolderFile({
     observer.observe(article.current);
     return () => observer.disconnect();
   }, [near, virtualizer]);
-  const { metadata } = createChangeDiffModel(
-    diff.value ?? null,
-    file.previousPath,
+  const shown = diff.value ?? null;
+  const { metadata } = useMemo(
+    () => createChangeDiffModel(shown, file.previousPath),
+    [shown, file.previousPath],
   );
+  const hunks = useDiffHunks(shown, metadata);
+  const newUi = useNewUi();
+  const disabled = !writable || view.busy || view.loading || diff.outdated;
+  const discardDisabled = disabled || view.discardBlocked !== undefined;
+  const fileAction = (path: string) => changeActionId(section, path, "file");
+  const paths = order.map(({ path }) => path);
+  const index = paths.indexOf(file.path);
+  const focusAfter = [
+    ...[file.path, paths[index + 1], paths[index - 1]].flatMap((path) =>
+      path === undefined ? [] : [fileAction(path)],
+    ),
+    ...focusAfterFiles(section, paths, [file.path], file.path),
+  ];
   return (
     <article
       aria-label={file.path}
       ref={article}
       className="border-border border-b"
     >
-      {diff.value === undefined ? (
-        <div
-          className="flex items-start gap-2 px-3 pt-2.5 text-body text-muted-foreground"
-          style={{ height: estimatedHeight(file) }}
-        >
-          <FileIcon path={file.path} />
-          <span className="min-w-0 truncate">{file.path}</span>
-          <LineCounts lines={file.lines} className="ml-auto" />
+      {shown === null ? (
+        <div style={{ height: estimatedHeight(file) }}>
+          <FileHeader
+            path={file.path}
+            previousPath={file.previousPath}
+            note={changeSectionLabels[section]}
+            actions={<LineCounts lines={file.lines} />}
+          />
         </div>
       ) : (
         <DiffContent
-          diff={diff.value}
+          diff={shown}
+          read={diff}
+          previousPath={file.previousPath}
           metadata={metadata}
           pathNote={changeSectionLabels[section]}
           preferences={view.preferences}
-          expandContext={false}
+          headerActions={
+            <DiscardAndAct
+              id={fileAction(file.path)}
+              section={section}
+              target={file.path}
+              disabled={disabled}
+              discardDisabled={discardDisabled}
+              onAct={(action) =>
+                void act(
+                  action,
+                  section,
+                  { _tag: "Files", paths: [file.path] },
+                  focusAfter,
+                )
+              }
+            />
+          }
+          hunkAnnotations={
+            newUi && !view.preferences.hideWhitespace
+              ? hunkAnnotations(hunks, {
+                  section,
+                  path: file.path,
+                  disabled,
+                  discardDisabled,
+                  run: (action, lines, focusNext) =>
+                    void act(
+                      action,
+                      section,
+                      {
+                        _tag: "Lines",
+                        path: file.path,
+                        revision: shown.revision,
+                        lines,
+                      },
+                      [...focusNext, ...focusAfter],
+                    ),
+                })
+              : undefined
+          }
         />
       )}
     </article>
@@ -138,5 +228,5 @@ function FolderFile({
 }
 
 function estimatedHeight({ lines }: ChangedFile) {
-  return 36 + 20 * (lines === null ? 4 : lines.added + lines.removed + 6);
+  return 44 + 20 * (lines === null ? 4 : lines.added + lines.removed + 6);
 }

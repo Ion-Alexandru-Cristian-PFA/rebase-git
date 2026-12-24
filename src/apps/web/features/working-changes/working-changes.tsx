@@ -100,6 +100,9 @@ export function WorkingChanges({
             view={view}
             folder={selection}
             filter={filter}
+            writable={writable}
+            blocked={largeFiles.blocked}
+            act={view.act}
           />
         ) : (
           <ChangeDiffViewer

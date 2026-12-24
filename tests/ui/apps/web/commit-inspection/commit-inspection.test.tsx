@@ -788,7 +788,7 @@ describe("commit inspection", () => {
       .element(screen.getByRole("button", { name: /second.bin/ }))
       .toBeVisible();
     await screen.getByRole("button", { name: /second.bin/ }).click();
-    await expect.element(screen.getByText("10 → 222 bytes")).toBeVisible();
+    await expect.element(screen.getByText("10 B → 222 B")).toBeVisible();
     resolveDetails(details());
     resolveDiff(diff("src/first.bin", 999));
     await expect.poll(() => completed).toBe(2);
@@ -797,7 +797,7 @@ describe("commit inspection", () => {
       .toMatchTextContent(`Message ${historyOid(1)}`);
     await expect
       .element(screen.getByRole("region", { name: "Commit file diff" }))
-      .toMatchTextContent("10 → 222 bytes");
+      .toMatchTextContent("10 B → 222 B");
     await expect
       .element(screen.getByText("10 → 999 bytes"))
       .not.toBeInTheDocument();

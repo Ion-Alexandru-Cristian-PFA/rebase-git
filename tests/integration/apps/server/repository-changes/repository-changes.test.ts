@@ -40,7 +40,7 @@ import { createRepository, fastImport, git } from "#tests-support/git.ts";
 import { openTestEnvironment } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 import { createChangeDiffModel } from "#web/features/file-diff/diff-model.ts";
-import { hunkLines } from "#web/features/working-changes/components/change-diff-viewer.tsx";
+import { hunkLines } from "#web/features/working-changes/components/diff-lines.ts";
 
 const exec = promisify(execFile);
 async function fixture(

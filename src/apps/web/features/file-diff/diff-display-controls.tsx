@@ -3,6 +3,7 @@ import {
   IconArrowAutofitHeight,
   IconLayoutColumns,
   IconLayoutRows,
+  IconSpaceOff,
   IconTextWrap,
 } from "@tabler/icons-react";
 import type { ReactNode, RefObject } from "react";
@@ -47,6 +48,12 @@ export function DiffDisplayControls({
       Icon: IconTextWrap,
       pressed: prefs.wrap,
       onChange: (wrap) => onPreferences({ ...prefs, wrap }),
+    },
+    {
+      label: "Hide whitespace",
+      Icon: IconSpaceOff,
+      pressed: prefs.hideWhitespace,
+      onChange: (hideWhitespace) => onPreferences({ ...prefs, hideWhitespace }),
     },
     ...(onExpand
       ? [
