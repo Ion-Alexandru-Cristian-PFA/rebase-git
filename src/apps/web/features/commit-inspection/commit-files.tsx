@@ -211,7 +211,6 @@ export function CommitFiles({
         name="Changed files"
         title="Changed files"
         look={{ Icon: IconFileDiff, className: "text-sidebar-foreground" }}
-        grow
         files={files}
         tree={tree}
         filter={filter}

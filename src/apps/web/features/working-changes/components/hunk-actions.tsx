@@ -3,7 +3,7 @@ import type {
   DiffLineAnnotation,
   FileDiffMetadata,
 } from "@pierre/diffs";
-import { useMemo } from "react";
+import { type ComponentProps, useMemo } from "react";
 import type {
   ChangeSection,
   MutateChanges,
@@ -11,6 +11,7 @@ import type {
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import type { HunkAnnotations } from "#web/features/file-diff/diff-content.tsx";
+import { ShortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import {
   fileHunks,
   hunkAnchorLine,
@@ -70,12 +71,14 @@ export function hunkAnnotations(
   {
     section,
     path,
+    marked,
     disabled,
     discardDisabled,
     run,
   }: {
     readonly section: ChangeSection;
     readonly path: string;
+    readonly marked?: number | null;
     readonly disabled: boolean;
     readonly discardDisabled: boolean;
     readonly run: (
@@ -95,6 +98,7 @@ export function hunkAnnotations(
           id={id(index)}
           section={section}
           target={`hunk ${index + 1}`}
+          keys={index === marked}
           disabled={disabled}
           discardDisabled={discardDisabled}
           onAct={(action) =>
@@ -110,6 +114,7 @@ export function DiscardAndAct({
   id,
   section,
   target,
+  keys = false,
   disabled,
   discardDisabled,
   onAct,
@@ -117,6 +122,7 @@ export function DiscardAndAct({
   readonly id?: string;
   readonly section: ChangeSection;
   readonly target: string;
+  readonly keys?: boolean;
   readonly disabled: boolean;
   readonly discardDisabled: boolean;
   readonly onAct: (action: SectionAction) => void;
@@ -124,15 +130,15 @@ export function DiscardAndAct({
   const { action, label } = sectionActions[section];
   return (
     <div className="flex gap-1.5 font-sans">
-      <Button
+      <DiscardButton
         aria-label={`Discard ${target}`}
         size="xs"
-        variant="outline"
         disabled={discardDisabled}
-        onClick={() => onAct("discard")}
+        onDiscard={() => onAct("discard")}
       >
         Discard
-      </Button>
+        {keys ? <ShortcutKeys name="discard" /> : null}
+      </DiscardButton>
       <Button
         id={id}
         aria-label={`${label} ${target}`}
@@ -142,7 +148,28 @@ export function DiscardAndAct({
         onClick={() => onAct(action)}
       >
         {label}
+        {keys ? <ShortcutKeys name="stage" /> : null}
       </Button>
     </div>
+  );
+}
+
+export function DiscardButton({
+  onDiscard,
+  ...props
+}: Omit<ComponentProps<typeof Button>, "variant" | "onClick"> & {
+  readonly onDiscard: () => void;
+}) {
+  return (
+    <Button
+      {...props}
+      variant="ghost"
+      onKeyDown={(event) => {
+        if (event.repeat && event.key === "Enter") event.preventDefault();
+      }}
+      onClick={(event) => {
+        if (event.detail <= 1) onDiscard();
+      }}
+    />
   );
 }

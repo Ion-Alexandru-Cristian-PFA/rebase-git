@@ -13,6 +13,7 @@ import {
 } from "#web/features/file-diff/file-row-name.tsx";
 import { LockMark } from "#web/features/large-files/large-files.tsx";
 import {
+  DiscardButton,
   type SectionAction,
   sectionActions,
 } from "#web/features/working-changes/components/hunk-actions.tsx";
@@ -69,32 +70,35 @@ export function ChangeFileRow({
       : several
         ? `${paths.length} selected files`
         : row.key;
+  const onHover =
+    file === undefined
+      ? "hidden group-has-[:focus-visible]:block group-hover:block"
+      : "opacity-0 group-has-[:focus-visible]:opacity-100 group-hover:opacity-100";
   const ActionIcon = action === "stage" ? IconPlus : IconMinus;
-  const actions = (
-    <>
-      <Button
-        variant="ghost"
-        size={several ? "xs" : "icon-xs"}
-        aria-label={`Discard ${file && !several ? `${label.toLowerCase()} ` : ""}${target}`}
-        disabled={discardDisabled}
-        onClick={() => onAct("discard")}
-        tabIndex={-1}
-      >
-        <IconTrash />
-        {several ? paths.length : null}
-      </Button>
-      <Button
-        variant="ghost"
-        size={several ? "xs" : "icon-xs"}
-        aria-label={`${actionLabel} ${target}`}
-        disabled={disabled}
-        onClick={() => onAct(action)}
-        tabIndex={-1}
-      >
-        <ActionIcon />
-        {several ? paths.length : null}
-      </Button>
-    </>
+  const discard = (
+    <DiscardButton
+      size={several ? "xs" : "icon-xs"}
+      aria-label={`Discard ${file && !several ? `${label.toLowerCase()} ` : ""}${target}`}
+      disabled={discardDisabled}
+      onDiscard={() => onAct("discard")}
+      tabIndex={-1}
+    >
+      <IconTrash />
+      {several ? paths.length : null}
+    </DiscardButton>
+  );
+  const act = (
+    <Button
+      variant="ghost"
+      size={several ? "xs" : "icon-xs"}
+      aria-label={`${actionLabel} ${target}`}
+      disabled={disabled}
+      onClick={() => onAct(action)}
+      tabIndex={-1}
+    >
+      <ActionIcon />
+      {several ? paths.length : null}
+    </Button>
   );
   return (
     <>
@@ -128,26 +132,16 @@ export function ChangeFileRow({
           statusId={statusId(section, row.key)}
         />
       </button>
-      <span className="relative flex shrink-0 items-center justify-end">
-        {file === undefined ? null : (
-          <span className="transition-opacity group-has-[:focus-visible]:opacity-0 group-hover:opacity-0">
-            {lock === undefined ? (
-              <LineCounts lines={file.lines} />
-            ) : (
-              <LockMark lock={lock} />
-            )}
-          </span>
+      <span className="flex shrink-0 items-center gap-1">
+        <span className={onHover}>{discard}</span>
+        {file === undefined ? (
+          <span className={cn("w-6", onHover)} />
+        ) : lock === undefined ? (
+          <LineCounts className="min-w-0 pr-0" lines={file.lines} />
+        ) : (
+          <LockMark lock={lock} />
         )}
-        <span
-          className={cn(
-            "items-center",
-            file === undefined
-              ? "hidden group-has-[:focus-visible]:flex group-hover:flex"
-              : "absolute right-0 flex opacity-0 group-has-[:focus-visible]:opacity-100 group-hover:opacity-100",
-          )}
-        >
-          {actions}
-        </span>
+        <span className={onHover}>{act}</span>
       </span>
     </>
   );
@@ -157,7 +151,7 @@ export function headerId(section: ChangeSection) {
   return `change-section-${section}`;
 }
 
-function rowId(section: ChangeSection, path: string) {
+export function rowId(section: ChangeSection, path: string) {
   return `change-row-${section}-${encodeURIComponent(path)}`;
 }
 

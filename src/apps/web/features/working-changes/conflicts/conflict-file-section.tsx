@@ -20,10 +20,12 @@ export function ConflictFileSection({
   view,
   filter,
   writable,
+  onOpen,
 }: {
   readonly view: ConflictFileSectionView;
   readonly filter: string;
   readonly writable: boolean;
+  readonly onOpen: () => void;
 }) {
   const { conflicts } = view;
   if (conflicts.rows.length === 0) return null;
@@ -37,7 +39,6 @@ export function ConflictFileSection({
         Icon: IconAlertTriangle,
         className: "text-destructive",
       }}
-      grow
       files={conflicts.rows}
       tree={view.preferences.tree}
       filter={filter}
@@ -75,7 +76,10 @@ export function ConflictFileSection({
               className="flex h-full min-w-20 flex-1 items-center gap-2 text-left outline-none"
               aria-label={`Conflict ${path}`}
               aria-pressed={chosen(path)}
-              onClick={() => view.select({ section: "conflicts", path })}
+              onClick={() => {
+                view.select({ section: "conflicts", path });
+                onOpen();
+              }}
             >
               <RowLead row={row} collapsed={collapsed} />
               <span className="truncate">{row.name}</span>

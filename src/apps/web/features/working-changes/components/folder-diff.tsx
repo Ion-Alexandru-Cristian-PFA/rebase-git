@@ -83,11 +83,6 @@ export default function FolderDiff({
         className="min-h-0 flex-1 overflow-auto"
         config={diffVirtualizerConfig}
       >
-        {files.length === 0 ? (
-          <p className="p-4 text-body text-muted-foreground">
-            No matching files
-          </p>
-        ) : null}
         {files.map((file, index) => (
           <FolderFile
             key={file.path}

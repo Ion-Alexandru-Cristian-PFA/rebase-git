@@ -1,5 +1,6 @@
 import { IconAlertTriangle, IconCopy, IconX } from "@tabler/icons-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button, buttonVariants } from "#web/components/ui/button.tsx";
 import { IconSwitch } from "#web/components/ui/icon-switch.tsx";
 import {
@@ -60,9 +61,12 @@ export function WorkingChanges({
   readonly writable: boolean;
 }) {
   const newUi = useNewUi();
-  const view = useWorkingChangesView(target);
+  const { requested } = target;
+  const [typed, setTyped] = useState({ filter: "", requested });
+  const filter = typed.requested === requested ? typed.filter : "";
+  const setFilter = (filter: string) => setTyped({ filter, requested });
+  const view = useWorkingChangesView(target, filter);
   const [area, setArea] = useState<"diff" | "files">("diff");
-  const [filter, setFilter] = useState("");
   const changed = useMemo(
     () => [...(view.changes?.unstaged ?? []), ...(view.changes?.staged ?? [])],
     [view.changes],
@@ -73,6 +77,7 @@ export function WorkingChanges({
   >(null);
   const { selection } = view;
   const root = useRef<HTMLElement>(null);
+  const clicked = useRef<Element>(null);
   const resolving = view.conflicts.rows.length > 0;
   useEffect(() => {
     if (!resolving && focusWasLost()) root.current?.focus();
@@ -118,6 +123,7 @@ export function WorkingChanges({
             }
             act={view.act}
             ignoreRule={ignoreRule}
+            filtered={filter !== ""}
             hunk={hunk?.file === file ? hunk : null}
             onHunk={(next, instead) =>
               setHunk((chosen) =>
@@ -135,6 +141,10 @@ export function WorkingChanges({
       view={view}
       filter={filter}
       onFilter={setFilter}
+      onOpen={() => {
+        flushSync(() => setArea("diff"));
+        if (focusWasLost()) root.current?.focus();
+      }}
       writable={writable}
       act={view.act}
     />
@@ -151,6 +161,16 @@ export function WorkingChanges({
       className="@container-size/changes flex h-full min-h-0 flex-col outline-none"
       aria-label="Working changes"
       aria-busy={view.busy}
+      onClickCapture={(event) => {
+        const button =
+          event.target instanceof Element
+            ? event.target.closest("button")
+            : null;
+        if (event.detail > 1 && button !== clicked.current) {
+          event.preventDefault();
+          event.stopPropagation();
+        } else clicked.current = button;
+      }}
     >
       <OperationHeader scope={target} />
       {view.active && view.amendNotice && (
@@ -200,7 +220,7 @@ export function WorkingChanges({
             "min-h-0 flex-1",
             area === "diff"
               ? "@max-[35rem]/changes:[&>#change-files]:hidden!"
-              : "@max-[35rem]/changes:[&>#change-diff]:hidden!",
+              : "@max-[35rem]/changes:grid! @max-[35rem]/changes:grid-rows-[minmax(0,1fr)_auto]",
           )}
         >
           <ResizablePanel
@@ -218,7 +238,14 @@ export function WorkingChanges({
           />
           <ResizablePanel id="change-diff" minSize="16rem">
             <div className="flex h-full min-h-0 flex-col">
-              <div className="min-h-0 flex-1 overflow-hidden">{diff}</div>
+              <div
+                className={cn(
+                  "min-h-0 flex-1 overflow-hidden",
+                  area === "files" && "@max-[35rem]/changes:hidden",
+                )}
+              >
+                {diff}
+              </div>
               {failure}
               <CommitRow view={view} writable={writable} />
             </div>

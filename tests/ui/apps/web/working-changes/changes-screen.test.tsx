@@ -193,6 +193,9 @@ describe("changes screen", () => {
       .not.toBeInTheDocument();
     await userEvent.keyboard("{Alt>}{ArrowDown}{ArrowDown}{/Alt}");
     await expect.element(page.getByText("Hunk 2 of 2")).toBeInTheDocument();
+    await expect
+      .element(page.getByText("2 lines selected"))
+      .not.toBeInTheDocument();
     await userEvent.keyboard("{ArrowDown} ");
 
     await expect
@@ -224,6 +227,25 @@ describe("changes screen", () => {
           selection: expect.objectContaining({ _tag: "Lines" }),
         }),
       );
+  });
+
+  it("opens the diff of a file clicked in a narrow file list and commits from both", async () => {
+    await fixture({ width: 500, otherPaths: ["src/other.ts"] });
+    const diff = page.getByRole("region", { name: "File diff" });
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    await page.getByRole("radio", { name: "Files" }).click();
+    await expect.element(diff).not.toBeInTheDocument();
+    await expect.element(subject).toBeVisible();
+
+    await page
+      .getByRole("button", { name: `Unstaged ${path}`, exact: true })
+      .click();
+
+    await expect.element(diff).toBeVisible();
+    await expect.element(subject).toBeVisible();
+    await expect
+      .element(page.getByRole("region", { name: "Working changes" }))
+      .toHaveFocus();
   });
 
   it("stages no hunks while whitespace is hidden", async () => {
@@ -267,7 +289,7 @@ describe("changes screen", () => {
       page.getByRole("button", { name, exact: true });
     await button(`Discard unstaged ${path}`).click();
     await expect
-      .element(page.getByRole("button", { name: /to undo$/ }))
+      .element(page.getByRole("button", { name: "Undo discard" }))
       .toBeVisible();
 
     f.startMerge();
@@ -787,6 +809,7 @@ async function fixture({
   checkout = "refs/heads/main",
   diff = {} as Partial<ChangeDiff>,
   height = 700,
+  width = 1100,
   outcome = undefined as OperationStarted["outcome"] | undefined,
 } = {}) {
   const mutated = vi.fn<(command: MutateChanges) => void>();
@@ -933,7 +956,7 @@ async function fixture({
   );
   const draftKey = crypto.randomUUID();
   const screen = (selected: string | undefined) => (
-    <div style={{ height, width: 1100 }}>
+    <div style={{ height, width }}>
       <RepositoryScopeProvider
         scope={
           selected === undefined

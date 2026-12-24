@@ -9,6 +9,7 @@ import type {
   RepositoryChanges,
   RepositoryChangesApi,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
+import { comparePaths } from "#web/features/file-diff/file-tree.ts";
 import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
 import {
   useErrorToast,
@@ -68,13 +69,16 @@ export type ChangeAction = (
   focusNext: readonly string[],
 ) => Promise<ChangesWritten | undefined>;
 
-export function useWorkingChangesView({
-  repositoryId,
-  worktreePath,
-  draftKey,
-  active,
-  requested,
-}: WorkingChangesTarget) {
+export function useWorkingChangesView(
+  {
+    repositoryId,
+    worktreePath,
+    draftKey,
+    active,
+    requested,
+  }: WorkingChangesTarget,
+  filter: string,
+) {
   const [amend, setAmend] = useState<Amend>(amendOff);
   const startAmend = useCallback(() => setAmend({ on: true }), []);
   const errorToast = useErrorToast();
@@ -83,11 +87,12 @@ export function useWorkingChangesView({
   const undoMove = useUndoMove();
   const scope: ChangesScope = { repositoryId, worktreePath, amend: amend.on };
   const read = useWorkingChanges(scope, active);
-  const shown = useMemo(() => splitConflicts(read.data), [read.data]);
+  const shown = useMemo(() => inPathOrder(read.data), [read.data]);
   const changes = read.isPlaceholderData ? undefined : shown.changes;
   const [selection, select] = useChangeSelection(
     shown.changes,
     shown.conflicted,
+    filter,
     changes === undefined ? undefined : requested,
   );
   const diff = useChangeDiff(scope, viewedChange(selection), changes, active);
@@ -154,13 +159,9 @@ export function useWorkingChangesView({
   const moveLostFocus = (candidates: readonly string[]) =>
     focusAfter([...candidates, rootId]);
   const discardBlocked = useOperationInProgress();
-  const ignore = useIgnorePaths(actions.ignore, {
-    amend: scope.amend,
-    ...viewing(selection),
-  });
   const discardUndo = useDiscardUndo(
     draftKey,
-    shown.changes?.checkout,
+    shown.changes,
     async (discarded) => {
       const result = await actions.undoDiscard.run({
         amend: scope.amend,
@@ -168,6 +169,7 @@ export function useWorkingChangesView({
         discarded,
       });
       errorToast.failure("undoDiscard", result);
+      moveLostFocus([]);
       if (result._tag === "Ok") return "Restored";
       const failure = rejection(result);
       if (failure?._tag !== "ChangesFailed" || failure.reason === "Stale")
@@ -176,6 +178,11 @@ export function useWorkingChangesView({
     },
     active,
     discardBlocked,
+  );
+  const ignore = useIgnorePaths(
+    actions.ignore,
+    { amend: scope.amend, ...viewing(selection) },
+    discardUndo.otherWrite,
   );
   const begin = (): RepositoryChanges | undefined => {
     if (changes === undefined || busy || loading) return undefined;
@@ -199,13 +206,13 @@ export function useWorkingChangesView({
       errorToast.failure(action, result);
       return undefined;
     }
-    const { discarded } = result.value;
-    if (discarded !== null)
-      discardUndo.add({
-        discarded,
-        paths,
-        lines: selected._tag === "Lines",
-      });
+    const { discarded, changes } = result.value;
+    if (discarded === null) discardUndo.otherWrite();
+    else
+      discardUndo.add(
+        { discarded, paths, lines: selected._tag === "Lines" },
+        changes.head,
+      );
     return result.value;
   };
 
@@ -329,7 +336,13 @@ export function useWorkingChangesView({
     identityAsked,
     loading,
     discardBlocked,
-    discardNotice: discardUndo.notice,
+    discardNotice: discardUndo.notice && {
+      ...discardUndo.notice,
+      dismiss: () => {
+        discardUndo.notice?.dismiss();
+        moveLostFocus([]);
+      },
+    },
     amendNotice: draft.notice && {
       ...draft.notice,
       title: headMovedMessage,
@@ -362,6 +375,18 @@ function rejectedBecause(result: CommitResult) {
 
 function describeOutput(result: CommitResult) {
   return result._tag === "Rejected" ? result.failure.detail : "";
+}
+
+function inPathOrder(read: RepositoryChanges | undefined) {
+  const { changes, conflicted } = splitConflicts(read);
+  return {
+    changes: changes && {
+      ...changes,
+      unstaged: changes.unstaged.toSorted(comparePaths),
+      staged: changes.staged.toSorted(comparePaths),
+    },
+    conflicted,
+  };
 }
 
 function viewing(selection: SelectedChange | null) {
