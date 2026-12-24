@@ -217,6 +217,12 @@ export function RepositoryFolderBrowser({
         truncated={directory?.truncated ?? false}
       />
 
+      <p
+        aria-live="polite"
+        className="shrink-0 px-4 text-meta whitespace-pre-line wrap-anywhere text-destructive not-empty:py-2"
+      >
+        {browser.selectionError}
+      </p>
       <footer className="flex h-14 shrink-0 items-center gap-2 border-t border-border px-3">
         {purpose._tag === "Open" ? (
           <Button
@@ -253,12 +259,7 @@ export function RepositoryFolderBrowser({
             Initialize repository
           </Button>
         ) : null}
-        <p
-          aria-live="polite"
-          className="min-w-0 flex-1 text-meta whitespace-pre-line text-destructive"
-        >
-          {browser.selectionError}
-        </p>
+        <span className="flex-1" />
         {browser.initializes ? (
           <div className="relative w-32 shrink-0">
             <IconGitBranch
