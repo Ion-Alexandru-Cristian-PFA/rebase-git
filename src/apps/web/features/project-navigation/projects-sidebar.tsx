@@ -21,6 +21,7 @@ import {
   ProjectList,
   type ProjectListProps,
 } from "#web/features/project-navigation/project-list.tsx";
+import { distinctInitials } from "#web/features/repository-catalog/repository-badge.tsx";
 import { useShortcut } from "#web/features/shortcuts/shortcuts.tsx";
 import { useRefocus } from "#web/lib/focus.ts";
 import {
@@ -99,6 +100,7 @@ export function ProjectsSidebar({
           : undefined),
       disabled,
       focusWhenEmpty: () => openProjectRef.current?.focus(),
+      initials: distinctInitials(projects.map(({ label }) => label)),
       projects,
     },
     openProject,
