@@ -153,16 +153,19 @@ export function FileListSection<File extends { readonly path: string }>({
       )}
     >
       <look.Icon aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className="min-w-0 truncate">
-        {title} ({files.length})
+      <span className="flex min-w-0">
+        <span className="truncate">{title}</span>
+        <span className="shrink-0 whitespace-pre">{` (${files.length})`}</span>
       </span>
-      <span
-        aria-hidden="true"
-        className="h-px min-w-3 flex-1 bg-current opacity-40"
-      />
+      {headerActions ? null : (
+        <span
+          aria-hidden="true"
+          className="h-px min-w-3 flex-1 bg-current opacity-40"
+        />
+      )}
       <IconChevronDown
         aria-hidden="true"
-        className={`size-3.5 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+        className={`ml-auto size-3.5 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
       />
     </button>
   );

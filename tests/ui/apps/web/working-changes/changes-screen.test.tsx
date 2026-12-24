@@ -108,6 +108,16 @@ describe("changes screen", () => {
       .toHaveBeenCalledWith(expect.objectContaining({ paths: [path] }));
   });
 
+  it("keeps the whole file count readable beside the header buttons", async () => {
+    await fixture({
+      otherPaths: Array.from({ length: 900 }, (_, i) => `file-${i}.txt`),
+    });
+    const count = page.getByText("(901)");
+    await expect.element(count).toBeVisible();
+    const { scrollWidth, clientWidth } = count.element();
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+  });
+
   it("offers no stash before the first commit", async () => {
     await fixture({ head: null });
     await page
