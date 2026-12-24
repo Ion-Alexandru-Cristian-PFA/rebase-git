@@ -1,4 +1,6 @@
 import {
+  IconArrowsDiagonal,
+  IconArrowsDiagonalMinimize2,
   IconGitCommit,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
@@ -249,8 +251,12 @@ function CommitsScreen({
   readonly panel: WorkspacePanelTabsProps;
 }) {
   const details = usePanelRef();
-  const { launcherRef, settleFocus } = useWorkspacePanel();
+  const { dispatch, launcherRef, settleFocus, store } = useWorkspacePanel();
   const closed = panel.shown === null;
+  const expanded =
+    useStore(store, (state) => state.expanded === true) && !closed;
+  const toggleExpanded = () =>
+    dispatch({ type: "expand", expanded: !expanded });
   const wasClosed = useRef(closed);
   useLayoutEffect(() => {
     if (
@@ -266,6 +272,7 @@ function CommitsScreen({
   });
   return (
     <ResizablePanelGroup
+      className="relative"
       onLayoutChanged={(_, { isUserInteraction }) => {
         const height = details.current?.getSize().asPercentage;
         if (isUserInteraction && height !== undefined)
@@ -274,7 +281,11 @@ function CommitsScreen({
       orientation="vertical"
     >
       <ResizablePanel id="commit-graph" minSize="15%">
-        <div className="flex h-full flex-col">
+        <div
+          aria-hidden={expanded}
+          className="flex h-full flex-col"
+          inert={expanded}
+        >
           <div className="min-h-0 flex-1">{graph}</div>
           {closed ? (
             <div className="flex h-8 shrink-0 items-center border-border border-t bg-background px-2">
@@ -285,18 +296,43 @@ function CommitsScreen({
       </ResizablePanel>
       {closed ? null : (
         <>
-          <ResizableHandle
-            aria-label="Resize details"
-            className="z-10 focus-visible:ring-primary/40"
-          />
+          {expanded ? null : (
+            <ResizableHandle
+              aria-label="Resize details"
+              className="z-10 after:h-2 focus-visible:ring-primary/40"
+              disableDoubleClick
+              onDoubleClick={toggleExpanded}
+            />
+          )}
           <ResizablePanel
             defaultSize={`${detailsHeight.getSnapshot()}%`}
             id="commit-details"
             minSize="18rem"
             panelRef={details}
           >
-            <aside aria-label="Details" className="h-full min-h-0">
-              <WorkspacePanelTabs {...panel} />
+            <aside
+              aria-label="Details"
+              className={expanded ? "absolute inset-0 z-20" : "h-full min-h-0"}
+            >
+              <WorkspacePanelTabs
+                {...panel}
+                status={
+                  <Button
+                    data-workspace-panel-controls
+                    aria-label={expanded ? "Restore details" : "Expand details"}
+                    aria-pressed={expanded}
+                    onClick={toggleExpanded}
+                    size="icon-xs"
+                    variant="ghost"
+                  >
+                    {expanded ? (
+                      <IconArrowsDiagonalMinimize2 aria-hidden="true" />
+                    ) : (
+                      <IconArrowsDiagonal aria-hidden="true" />
+                    )}
+                  </Button>
+                }
+              />
             </aside>
           </ResizablePanel>
         </>

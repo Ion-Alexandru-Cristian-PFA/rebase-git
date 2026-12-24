@@ -210,6 +210,7 @@ function Workspace({
           onOpenDetails={openDetails}
           onShowInGraph={async (oid) => {
             if (newUi) screens.keepTab(oid);
+            dispatch({ type: "expand", expanded: false });
             await graphRef.current?.navigateToOid(oid);
           }}
         />
