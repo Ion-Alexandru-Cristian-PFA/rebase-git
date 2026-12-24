@@ -179,7 +179,7 @@ function CommitsScreen({
           <ResizablePanel
             defaultSize={`${detailsHeight.getSnapshot()}%`}
             id="commit-details"
-            minSize="15%"
+            minSize="18rem"
             panelRef={details}
           >
             <aside aria-label="Details" className="h-full min-h-0">

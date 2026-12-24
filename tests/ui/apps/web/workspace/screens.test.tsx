@@ -120,6 +120,20 @@ describe("screens", () => {
     await expect.element(graph).toHaveFocus();
   });
 
+  it("keeps a changed file in view when the details are made as small as possible", async () => {
+    saveNewUi(true);
+    await renderWorkspace();
+    await graph.getByRole("row", { name: /^Commit 0,/ }).click();
+    const file = details.getByRole("button", { name: "src/changed.ts" });
+    await expect.element(file).toBeVisible();
+
+    const handle = page.getByRole("separator", { name: "Resize details" });
+    (handle.element() as HTMLElement).focus();
+    await userEvent.keyboard("{End}");
+
+    await expect.element(file).toBeInViewport({ ratio: 1 });
+  });
+
   it("keeps focus in the search box when Enter leaves Changes and reopens the details", async () => {
     saveNewUi(true);
     await renderWorkspace();
@@ -164,6 +178,7 @@ async function renderWorkspace(settings: ReactNode = null) {
     respond(CommitInspectionApi.inspect, (command) =>
       commitInspection({
         oid: command.oid,
+        files: [changedFile("src/changed.ts")],
         message: `Inspected ${[0, 1, 2].findIndex((index) => historyOid(index) === command.oid)}`,
       }),
     ),
