@@ -1,5 +1,5 @@
 import { skipToken } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 import {
   type ChangesScope,
   type ChangesWritten,
@@ -9,6 +9,7 @@ import {
   TakenFromCommit,
   type ViewedChange,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
+import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
 import { useDiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
 import { splitConflicts } from "#web/features/working-changes/conflicts/use-conflicts.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
@@ -97,6 +98,29 @@ export function useAmendHead(
     else if (head !== amend.at.head || checkout !== amend.at.checkout)
       headMoved(head === amend.at.head);
   }, [amend, settled, setAmend, headMoved]);
+}
+
+const seenOperations = new Map<string, number>();
+
+export function useStagedOperation(
+  target: CommandTarget,
+  onStarted: () => void,
+) {
+  const { latest } = useCommand(RepositoryOperationsApi.start, { target });
+  const result = latest?.result;
+  const startedAt =
+    result?._tag === "Ok" &&
+    (result.value.outcome === "Staged" || result.value.outcome === "Stopped")
+      ? latest?.submittedAt
+      : undefined;
+  const worktree = JSON.stringify(target);
+  const started = useEffectEvent(onStarted);
+  useEffect(() => {
+    if (startedAt === undefined || seenOperations.get(worktree) === startedAt)
+      return;
+    seenOperations.set(worktree, startedAt);
+    started();
+  }, [worktree, startedAt]);
 }
 
 export function useChangeDiff(

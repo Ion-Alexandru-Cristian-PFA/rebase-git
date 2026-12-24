@@ -30,6 +30,7 @@ import {
   useAmendHead,
   useChangeActions,
   useChangeDiff,
+  useStagedOperation,
   useWorkingChanges,
 } from "#web/features/working-changes/hooks/use-working-changes.ts";
 import { useIgnorePaths } from "#web/features/working-changes/ignore-paths.tsx";
@@ -126,11 +127,15 @@ export function useWorkingChangesView({
     stopAmend();
     return true;
   };
+  const endAmend = async () => {
+    if (await leaveAmend()) draft.stopAmend();
+  };
   useAmendHead(amend, setAmend, settled ? changes : undefined, (sameCommit) => {
     if (sameCommit || !draft.edited())
       statusToast.warning("commit", headMovedMessage);
     stopAmend();
   });
+  useStagedOperation({ repositoryId, worktreePath }, () => void endAmend());
   const loading = changes === undefined || (amend.on && amend.at === undefined);
   const busy = actions.busy || conflicts.busy;
   const rootId = useId();
@@ -231,10 +236,7 @@ export function useWorkingChangesView({
     amend: amend.on,
     toggleAmend: (on: boolean) => {
       if (!on) {
-        if (!busy)
-          void leaveAmend().then((left) => {
-            if (left) draft.stopAmend();
-          });
+        if (!busy) void endAmend();
       } else if (begin() !== undefined) setAmend({ on: true });
     },
     draft: draft.text,
