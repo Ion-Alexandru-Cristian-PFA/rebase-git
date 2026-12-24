@@ -111,7 +111,10 @@ export function useConflictActions(
   };
   const stage = useCommand(RepositoryConflictsApi.stage, options);
   const choose = useCommand(RepositoryConflictsApi.choose, options);
-  const [markers, setMarkers] = useState<string | null>(null);
+  const [markers, setMarkers] = useState<{
+    readonly path: string;
+    readonly revision: string;
+  } | null>(null);
   const errorToast = useErrorToast();
   const settled = (
     path: string,
@@ -129,7 +132,10 @@ export function useConflictActions(
   const cancel = () => setMarkers(null);
   return {
     busy: stage.running || choose.running,
-    confirming: markers,
+    confirming:
+      markers !== null && revision(markers.path) === markers.revision
+        ? markers.path
+        : null,
     resolve: async (path: string, allowMarkers: boolean) => {
       const request = input(path);
       if (request === undefined) return;
@@ -137,7 +143,7 @@ export function useConflictActions(
       const result = await stage.run({ ...request, allowMarkers });
       const markersRemain =
         result._tag !== "Ok" && conflictReason(result) === "Markers";
-      if (!allowMarkers && markersRemain) setMarkers(path);
+      if (!allowMarkers && markersRemain) setMarkers(request);
       else settled(path, result);
     },
     choose: async (path: string, choice: WholeFileChoice) => {

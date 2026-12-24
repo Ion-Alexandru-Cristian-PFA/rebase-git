@@ -331,6 +331,26 @@ describe("conflicts in the Changes tab", () => {
       .toHaveAttribute("aria-pressed", "true");
   });
 
+  it("asks about remaining markers again once the file changed outside the app", async () => {
+    const f = await fixture();
+    const resolve = page.getByRole("button", {
+      name: `Mark ${conflicted} resolved`,
+    });
+    const anyway = page.getByRole("button", { name: "Mark resolved anyway" });
+    await resolve.click();
+    await expect.element(anyway).toBeVisible();
+
+    f.editOutside("app-2", {});
+
+    await expect.element(anyway).not.toBeInTheDocument();
+    await resolve.click();
+    await expect.element(anyway).toBeVisible();
+    expect(f.stages.map(({ allowMarkers }) => allowMarkers)).toEqual([
+      false,
+      false,
+    ]);
+  });
+
   it("keeps a block resolution and its undo when whole-file replacement is cancelled", async () => {
     const f = await fixture();
     await page.getByRole("button", { name: "Accept incoming change" }).click();
