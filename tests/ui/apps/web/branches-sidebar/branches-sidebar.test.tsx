@@ -372,10 +372,12 @@ describe("branches sidebar", () => {
   });
 
   it("adds and removes refs from history with pointer and keyboard", async () => {
+    const shown = new Set([
+      historyRefKey({ _tag: "LocalBranch", name: "main" }),
+    ]);
     const { onToggleHistoryRef, screen } = await renderSidebar({
-      selectedHistoryRefKeys: new Set([
-        historyRefKey({ _tag: "LocalBranch", name: "main" }),
-      ]),
+      removableHistoryRefKeys: shown,
+      selectedHistoryRefKeys: shown,
     });
 
     await screen
@@ -397,6 +399,21 @@ describe("branches sidebar", () => {
     await expect
       .element(screen.getByRole("button", { name: "Remove main from history" }))
       .toBeVisible();
+  });
+
+  it("offers no switch for a shown branch that cannot be removed", async () => {
+    const { screen } = await renderSidebar({
+      selectedHistoryRefKeys: new Set([
+        historyRefKey({ _tag: "LocalBranch", name: "main" }),
+      ]),
+    });
+
+    await expect
+      .element(screen.getByRole("img", { name: "main is shown in history" }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: /main (from|to) history/ }))
+      .not.toBeInTheDocument();
   });
 
   it("filters rows and switches ref scopes", async () => {
@@ -770,12 +787,14 @@ function pullRequests() {
 async function renderSidebar({
   refs: initial = refs(),
   routes = [],
-  selectedHistoryRefKeys,
+  removableHistoryRefKeys = new Set(),
+  selectedHistoryRefKeys = new Set(),
   stash = "none",
   switchWorktree,
 }: {
   readonly refs?: RepositoryRefs;
   readonly routes?: readonly FakeRoute[];
+  readonly removableHistoryRefKeys?: ReadonlySet<string>;
   readonly selectedHistoryRefKeys?: ReadonlySet<string>;
   readonly stash?: RepositoryCheckedOut["stash"];
   readonly switchWorktree?: (worktreePath: string) => void;
@@ -806,9 +825,8 @@ async function renderSidebar({
       <div style={{ height: 480, width: 320 }}>
         <BranchesSidebarFixture
           onToggleHistoryRef={onToggleHistoryRef}
-          {...(selectedHistoryRefKeys === undefined
-            ? {}
-            : { selectedHistoryRefKeys })}
+          removableHistoryRefKeys={removableHistoryRefKeys}
+          selectedHistoryRefKeys={selectedHistoryRefKeys}
         />
       </div>
     </RepositoryScopeProvider>,

@@ -25,6 +25,7 @@ export type HistoryScope =
 export interface ResolvedHistoryScope {
   readonly roots: readonly RepositoryHistoryRefTarget[];
   readonly scope: HistoryScope;
+  readonly removableRefKeys: ReadonlySet<string>;
   readonly selectedRefKeys: ReadonlySet<string>;
   readonly selections: readonly HistorySelection[];
 }
@@ -45,6 +46,7 @@ export function resolveHistoryScope(
       selections,
       resolveAutomaticHistoryRoots(refs, activeWorktreePath),
       refs,
+      selections,
     );
   }
 
@@ -64,6 +66,7 @@ export function resolveHistoryScope(
     selections,
     selections.flatMap((selection) => selectionRoots(selection, refs)),
     refs,
+    resolveAutomaticHistorySelections(refs, activeWorktreePath),
   );
 }
 
@@ -75,16 +78,13 @@ export function toggleHistoryRef(
 ): HistoryScope {
   const current = resolveHistoryScope(scope, refs, activeWorktreePath);
   const targetKey = historyRefKey(target);
-  const retained = current.selections.filter(
-    (selection) =>
-      !selectionTargets(selection, refs).some(
-        (candidate) => historyRefKey(candidate) === targetKey,
-      ),
-  );
-  const next =
-    retained.length === current.selections.length
-      ? [...current.selections, target]
-      : retained;
+  const shown = current.selectedRefKeys.has(targetKey);
+  if (shown && !current.removableRefKeys.has(targetKey)) return scope;
+  const next = shown
+    ? current.selections.filter(
+        (selection) => !selectionKeys(selection, refs).includes(targetKey),
+      )
+    : [...current.selections, target];
   const automatic = resolveAutomaticHistorySelections(refs, activeWorktreePath);
   const keys = new Set(next.map(historyRefKey));
   return next.length === 0 ||
@@ -128,15 +128,24 @@ function resolved(
   selections: readonly HistorySelection[],
   roots: readonly RepositoryHistoryRefTarget[],
   refs: RepositoryRefs,
+  automatic: readonly HistorySelection[],
 ): ResolvedHistoryScope {
+  const keysOf = (selection: HistorySelection) =>
+    selectionKeys(selection, refs);
+  const shown = selections.map(keysOf);
+  const restored = new Set(automatic.flatMap(keysOf));
   return {
+    removableRefKeys: new Set(
+      selections
+        .map(historyRefKey)
+        .filter(
+          (key) =>
+            !restored.has(key) || shown.some((keys) => !keys.includes(key)),
+        ),
+    ),
     roots: uniqueRoots(roots),
     scope,
-    selectedRefKeys: new Set(
-      selections.flatMap((selection) =>
-        selectionTargets(selection, refs).map(historyRefKey),
-      ),
-    ),
+    selectedRefKeys: new Set(shown.flat()),
     selections,
   };
 }
@@ -155,6 +164,10 @@ function selectionExists(selection: HistorySelection, refs: RepositoryRefs) {
     case "Tag":
       return refs.tags.some((tag) => tag.name === selection.name);
   }
+}
+
+function selectionKeys(selection: HistorySelection, refs: RepositoryRefs) {
+  return selectionTargets(selection, refs).map(historyRefKey);
 }
 
 function selectionTargets(

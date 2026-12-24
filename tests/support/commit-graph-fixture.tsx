@@ -98,6 +98,7 @@ export function CommitGraphFixture({
         identity: graphHistoryIdentity,
         roots,
         scope: automaticHistoryScope,
+        removableRefKeys: new Set(),
         selections: [],
         toggleRef: () => undefined,
         reset: undefined,

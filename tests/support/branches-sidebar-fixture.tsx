@@ -25,6 +25,7 @@ export function BranchesSidebarFixture(
       onToggleHistoryRef={ignored}
       onShowReflog={ignored}
       onOpenStash={ignored}
+      removableHistoryRefKeys={new Set()}
       selectedHistoryRefKeys={new Set()}
       {...props}
     />

@@ -167,6 +167,7 @@ function Workspace({
       onShowReflog={showReflog}
       onOpenStash={openStash}
       onToggleHistoryRef={toggleHistoryRef}
+      removableHistoryRefKeys={resolved?.removableRefKeys ?? noRefKeys}
       selectedHistoryRefKeys={resolved?.selectedRefKeys ?? noRefKeys}
     />
   );
@@ -230,6 +231,7 @@ function Workspace({
       },
       roots: resolved?.roots,
       scope: resolved?.scope ?? automaticHistoryScope,
+      removableRefKeys: resolved?.removableRefKeys ?? noRefKeys,
       selections: resolved?.selections ?? [],
       toggleRef: historyScope.toggleRef,
       reset: historyScope.reset,

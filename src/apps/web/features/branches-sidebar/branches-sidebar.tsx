@@ -127,6 +127,7 @@ export function BranchesSidebar({
   onToggleHistoryRef,
   onShowReflog,
   onOpenStash,
+  removableHistoryRefKeys,
   selectedHistoryRefKeys,
 }: {
   readonly history: Pick<RepositoryHistory, "ask"> | undefined;
@@ -142,6 +143,7 @@ export function BranchesSidebar({
   readonly onToggleHistoryRef: (target: RepositoryRefTarget) => void;
   readonly onShowReflog: (branch: string) => void;
   readonly onOpenStash: (oid: string) => void;
+  readonly removableHistoryRefKeys: ReadonlySet<string>;
   readonly selectedHistoryRefKeys: ReadonlySet<string>;
 }): JSX.Element {
   const activeWorktreePath = useRepositoryScope()?.worktreePath ?? "";
@@ -544,6 +546,9 @@ export function BranchesSidebar({
             ? pullRequests.forBranch(row.name)
             : noPullRequests
         }
+        removableFromHistory={removableHistoryRefKeys.has(
+          historyRefKey(row.target),
+        )}
         row={row}
         selected={selectedRows.has(row.id)}
         selectedInHistory={selectedHistoryRefKeys.has(

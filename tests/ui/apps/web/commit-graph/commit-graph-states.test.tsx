@@ -10,6 +10,7 @@ import {
 } from "#tests-support/commit-graph-fixture.tsx";
 import { render } from "#tests-support/render.tsx";
 import { graphRowHeight } from "#web/features/commit-graph/layout/graph-geometry.ts";
+import { historyRefKey } from "#web/features/commit-graph/scope/history-scope.ts";
 
 describe("commit graph states", () => {
   beforeEach(async () => {
@@ -153,6 +154,7 @@ describe("commit graph states", () => {
           historyScope={{
             scope: { _tag: "Custom", selections: [selection] },
             selections: [selection],
+            removableRefKeys: new Set([historyRefKey(selection)]),
             toggleRef: remove,
             reset,
           }}
@@ -202,6 +204,30 @@ describe("commit graph states", () => {
     expect(remove).toHaveBeenCalledWith(selection);
     await screen.getByRole("button", { name: "Reset filters" }).click();
     expect(reset).toHaveBeenCalledOnce();
+  });
+
+  it("offers no removal for a filter that would come straight back", async () => {
+    const reader = historyReader({ commits: history(3), status: "ready" });
+    const screen = await render(
+      <div style={{ height: 520, width: 900 }}>
+        <CommitGraphFixture
+          reader={reader}
+          repositoryName="rebase-test"
+          roots={[{ name: "main", oid: historyOid(0), type: "branch" }]}
+          historyScope={{ selections: [{ _tag: "LocalBranch", name: "main" }] }}
+        />
+      </div>,
+    );
+    const strip = screen.getByRole("group", {
+      name: "Automatic history scope",
+    });
+
+    await expect
+      .element(strip.getByRole("button", { name: "Copy main", exact: true }))
+      .toBeVisible();
+    await expect
+      .element(strip.getByRole("button", { name: "Remove main from history" }))
+      .not.toBeInTheDocument();
   });
 
   it("keeps many filters on one line that scrolls sideways", async () => {

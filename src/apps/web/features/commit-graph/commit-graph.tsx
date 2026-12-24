@@ -103,6 +103,7 @@ export interface CommitGraphScope {
   };
   readonly roots: readonly RepositoryHistoryRefTarget[] | undefined;
   readonly scope: HistoryScope;
+  readonly removableRefKeys: ReadonlySet<string>;
   readonly selections: readonly HistorySelection[];
   readonly toggleRef: (target: HistorySelection) => void;
   readonly reset: (() => void) | undefined;
@@ -340,6 +341,7 @@ export function CommitGraph({
         <HistoryScopeStrip
           onRemove={historyScope.toggleRef}
           onReset={historyScope.reset}
+          removableRefKeys={historyScope.removableRefKeys}
           roots={roots ?? []}
           scope={historyScope.scope}
           selections={historyScope.selections}

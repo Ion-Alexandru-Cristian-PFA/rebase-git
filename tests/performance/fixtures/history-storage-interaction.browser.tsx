@@ -174,6 +174,7 @@ function StorageGraph({
               },
               roots,
               scope: automaticHistoryScope,
+              removableRefKeys: new Set(),
               selections: [],
               toggleRef: () => {},
               reset: undefined,
