@@ -52,7 +52,10 @@ export function WorktreeSwitcher() {
         open={open}
         onOpenChange={(next, details) => {
           if (!next && insideMenu(details.event)) return details.cancel();
-          if (next) setOpen(true);
+          if (details.reason === "escape-key" && draft !== undefined) {
+            details.cancel();
+            setDraft(undefined);
+          } else if (next) setOpen(true);
           else close();
         }}
       >
@@ -123,14 +126,22 @@ function RemoveConfirmation({
       busy={busy ? "Removing" : undefined}
       onCancel={cancel}
       onConfirm={confirm}
-      title={`Remove ${row.worktree.path}?`}
+      title={`Remove worktree ${row.name}?`}
     >
       {changed && "The worktree changed. "}
-      {review === undefined
-        ? "Checking for changes…"
-        : review.count === 0
-          ? "This deletes the folder, including any ignored files."
-          : "This deletes the folder, including uncommitted changes and ignored files."}
+      {review === undefined ? (
+        "Checking for changes…"
+      ) : (
+        <span className="wrap-anywhere">
+          This deletes {row.worktree.path}, including{" "}
+          {review.count === 0
+            ? "any ignored files."
+            : "uncommitted changes and ignored files."}
+          {row.worktree.head.branch === undefined
+            ? null
+            : ` The branch ${row.worktree.head.branch} stays.`}
+        </span>
+      )}
       {review !== undefined && review.count > 0 && (
         <p className="mt-1 wrap-anywhere">
           {review.paths.join(", ")}

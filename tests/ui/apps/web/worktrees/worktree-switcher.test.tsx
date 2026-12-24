@@ -47,9 +47,13 @@ describe("worktree switcher", () => {
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
     await screen.getByRole("menuitem", { name: "Remove…" }).click();
     const dialog = screen.getByRole("alertdialog", {
-      name: `Remove ${cleanPath}?`,
+      name: "Remove worktree clean?",
     });
-    await expect.element(dialog.getByText(/ignored files/)).toBeVisible();
+    await expect
+      .element(dialog)
+      .toMatchTextContent(
+        `This deletes ${cleanPath}, including any ignored files. The branch clean stays.`,
+      );
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect.element(dialog).not.toBeInTheDocument();
     expect(removed).toEqual([]);
@@ -68,7 +72,7 @@ describe("worktree switcher", () => {
     });
     await screen.getByRole("menuitem", { name: "Remove…" }).click();
     const dialog = screen.getByRole("alertdialog", {
-      name: `Remove ${topicPath}?`,
+      name: "Remove worktree topic?",
     });
     await expect.element(dialog.getByText(/notes.md/)).toBeVisible();
     await dialog.getByRole("button", { name: "Remove" }).click();
@@ -138,13 +142,14 @@ describe("worktree switcher", () => {
     await userEvent.keyboard("topic");
     await expect.element(screen.getByText("Open in topic")).toBeInTheDocument();
     await userEvent.clear(screen.getByRole("combobox", { name: "Branch" }));
-    await userEvent.keyboard("feature/x");
+    await userEvent.keyboard("feature/x y");
     await expect
       .element(screen.getByRole("textbox", { name: "Folder" }))
-      .toHaveValue("/trees/feature-x");
+      .toHaveValue("/trees/feature-x-y");
     await expect
-      .element(screen.getByText("New branch from main"))
+      .element(screen.getByText("New branch feature/x-y from main"))
       .toBeInTheDocument();
+    await screen.getByRole("textbox", { name: "Folder" }).click();
     await userEvent.keyboard("{Enter}");
 
     await vi.waitFor(() =>
@@ -152,12 +157,16 @@ describe("worktree switcher", () => {
         {
           repositoryId,
           worktreePath: mainPath,
-          path: "/trees/feature-x",
-          start: { _tag: "NewBranch", name: "feature/x", startPoint: commitId },
+          path: "/trees/feature-x-y",
+          start: {
+            _tag: "NewBranch",
+            name: "feature/x-y",
+            startPoint: commitId,
+          },
         },
       ]),
     );
-    expect(switched).toHaveBeenCalledWith("/trees/feature-x");
+    expect(switched).toHaveBeenCalledWith("/trees/feature-x-y");
   });
 
   it("checks out a remote branch from origin with tracking unless a local branch has the name", async () => {
@@ -190,6 +199,8 @@ describe("worktree switcher", () => {
     const { screen, created } = await renderSwitcher();
 
     await screen.getByRole("button", { name: "Worktree repo" }).click();
+    await screen.getByRole("option", { name: "New worktree…" }).click();
+    await userEvent.keyboard("{Escape}");
     await screen.getByRole("option", { name: "New worktree…" }).click();
     await userEvent.keyboard("beta");
     await expect

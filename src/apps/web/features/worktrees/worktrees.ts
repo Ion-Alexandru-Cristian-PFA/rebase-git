@@ -172,7 +172,10 @@ export function useWorktrees(wanted: boolean) {
       ),
     switchTo: (row: WorktreeRow) => switchWorktree(row.worktree.path),
     confirmation: {
-      row: confirming?.row,
+      row:
+        rows.find(
+          ({ worktree }) => worktree.path === confirming?.row.worktree.path,
+        ) ?? confirming?.row,
       review: confirming?.review,
       changed: confirming?.changed,
       busy: confirming?.review !== undefined && remove.running,

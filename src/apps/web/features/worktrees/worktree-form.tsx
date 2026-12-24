@@ -9,7 +9,7 @@ import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
 import { branchChoices } from "#web/features/branch-picker/branch-choices.tsx";
 import { BranchNameInput } from "#web/features/branch-picker/branch-name-input.tsx";
-import type { StartPoint } from "#web/features/refs/ref-kinds.ts";
+import { refNameFrom, type StartPoint } from "#web/features/refs/ref-kinds.ts";
 import {
   resolveWorktree,
   type WorktreeDraft,
@@ -45,7 +45,7 @@ export function WorktreeForm({
     name: branch,
     start,
     plan,
-  } = resolveWorktree(refs, name.trim(), draft.start, fallback);
+  } = resolveWorktree(refs, refNameFrom(name), draft.start, fallback);
   const rename = (next: string) => {
     setName(next);
     setError(undefined);
@@ -72,7 +72,7 @@ export function WorktreeForm({
           ? `Checks out ${branch}`
           : start?.track?.name === branch
             ? `Checks out ${start.label}`
-            : `New branch from ${start?.label}`;
+            : `New branch ${branch} from ${start?.label}`;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (plan._tag === "Switch") {
@@ -124,7 +124,7 @@ export function WorktreeForm({
       </div>
       <p
         aria-live="polite"
-        className={`min-h-4 text-meta ${plan._tag === "Invalid" ? "text-destructive" : "text-muted-foreground"}`}
+        className={`min-h-4 text-meta wrap-anywhere ${plan._tag === "Invalid" ? "text-destructive" : "text-muted-foreground"}`}
         id={`${id}-hint`}
       >
         {hint}
@@ -132,14 +132,21 @@ export function WorktreeForm({
       {plan._tag === "Switch" ? null : (
         <label className="flex flex-col gap-1" htmlFor={`${id}-folder`}>
           <span className="text-meta text-muted-foreground">Folder</span>
-          <Input
+          <textarea
             autoComplete="off"
-            className="h-7 text-control sm:h-7"
+            className="max-h-40 min-h-7 w-full min-w-0 resize-none rounded-control border border-input bg-field px-[calc(--spacing(3)-1px)] py-1 text-control leading-snug break-all outline-none field-sizing-content focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
             id={`${id}-folder`}
             onChange={(event) => {
-              setFolder(event.target.value);
+              setFolder(event.target.value.replaceAll(/[\r\n]+/g, ""));
               setError(undefined);
             }}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing)
+                return;
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }}
+            rows={1}
             spellCheck={false}
             value={path}
           />

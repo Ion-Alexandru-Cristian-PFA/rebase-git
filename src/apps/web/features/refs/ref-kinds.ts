@@ -47,6 +47,10 @@ export function commitStartPoint(oid: string): StartPoint {
 
 export const unbornProblem = "Make a first commit before creating a branch.";
 
+export function refNameFrom(text: string) {
+  return text.trim().replaceAll(/\s+/g, "-");
+}
+
 export function refNameProblem(
   kind: RefKind,
   name: string,
