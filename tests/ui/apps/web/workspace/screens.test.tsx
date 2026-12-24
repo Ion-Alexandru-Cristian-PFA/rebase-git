@@ -54,7 +54,7 @@ const editor = page.getByRole("region", { name: "Commit editor" });
 
 describe("screens", () => {
   it("replaces the interface when New UI is turned on and brings it back when turned off", async () => {
-    await renderWorkspace(<ExperimentalSettings />);
+    await renderWorkspace({ settings: <ExperimentalSettings /> });
     const uncommitted = graph.getByRole("row", { name: /uncommitted/i });
     await expect.element(uncommitted).toBeVisible();
     await expect.element(screens).not.toBeInTheDocument();
@@ -122,7 +122,7 @@ describe("screens", () => {
     await history.ask({ _tag: "Storage", action: "clear" });
 
     await expect
-      .element(page.getByText("History sync is paused."))
+      .element(page.getByText("This project's history was cleared."))
       .toBeVisible();
     await expect.element(details).not.toBeInTheDocument();
     await screens.getByRole("button", { name: /^Changes/ }).click();
@@ -135,6 +135,17 @@ describe("screens", () => {
     await graph.getByRole("row", { name: /^Commit 1,/ }).click();
 
     await expect.element(details).toMatchTextContent("Inspected 1");
+  });
+
+  it("opens Changes in a repository without commits until another screen is chosen", async () => {
+    saveNewUi(true);
+    await renderWorkspace({ unborn: true });
+    await expect.element(editor).toBeVisible();
+
+    await screens.getByRole("button", { name: "Commits" }).click();
+
+    await expect.element(graph).toBeVisible();
+    await expect.element(editor).not.toBeInTheDocument();
   });
 
   it("shows the next commit as the selection moves through the graph", async () => {
@@ -319,7 +330,7 @@ describe("screens", () => {
 
   it("keeps the whole top bar inside a phone-sized window", async () => {
     saveNewUi(true);
-    await renderWorkspace(null, 340);
+    await renderWorkspace({ width: 340 });
     await expect
       .element(page.getByRole("button", { name: /^Push/ }).first())
       .toBeVisible();
@@ -378,7 +389,15 @@ function pickerOverhang() {
   return Math.abs(picker.getBoundingClientRect().right - sidebarWidth());
 }
 
-async function renderWorkspace(settings: ReactNode = null, width = 1280) {
+async function renderWorkspace({
+  settings = null,
+  width = 1280,
+  unborn = false,
+}: {
+  readonly settings?: ReactNode;
+  readonly width?: number;
+  readonly unborn?: boolean;
+} = {}) {
   const environmentId = crypto.randomUUID();
   const repositoryId = crypto.randomUUID();
   const oid = historyOid(10);
@@ -395,17 +414,23 @@ async function renderWorkspace(settings: ReactNode = null, width = 1280) {
     respond(RepositoryRefsApi.read, async () =>
       repositoryRefs({
         repositoryId,
-        branches: [
-          {
-            name: "main",
-            target: oid,
-            upstream: upstream("origin/main", { ahead: 2 }),
-            worktreePath: mainPath,
-          },
-        ],
+        branches: unborn
+          ? []
+          : [
+              {
+                name: "main",
+                target: oid,
+                upstream: upstream("origin/main", { ahead: 2 }),
+                worktreePath: mainPath,
+              },
+            ],
         remoteProviders: [{ remote: "origin", provider: "git" }],
         worktrees: [
-          { head: { branch: "main", commit: oid }, main: true, path: mainPath },
+          {
+            head: { branch: "main", commit: unborn ? "0".repeat(40) : oid },
+            main: true,
+            path: mainPath,
+          },
           {
             head: { branch: "topic", commit: oid },
             main: false,

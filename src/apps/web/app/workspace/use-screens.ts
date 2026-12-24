@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { commitInputOid } from "#web/features/commit-inspection/commit-input.ts";
 import { usesNewUi } from "#web/features/new-ui/new-ui.tsx";
+import { isUnborn } from "#web/features/refs/repository-refs.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import type {
   WorkspacePanelState,
@@ -101,6 +102,15 @@ export function useScreens(history: RepositoryHistory | undefined) {
         store.dispatch({ type: "input", kind: "commit", input: oid });
     },
   };
+}
+
+export function useFirstCommitScreen(head: string | undefined) {
+  const { store } = useWorkspacePanel();
+  const unborn = isUnborn(head);
+  useEffect(() => {
+    if (unborn && store.getSnapshot().tabs.length === 0)
+      store.dispatch({ type: "open", kind: "changes" });
+  }, [store, unborn]);
 }
 
 function hasDetails(state: WorkspacePanelState) {

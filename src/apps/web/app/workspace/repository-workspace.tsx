@@ -5,7 +5,10 @@ import {
 } from "#web/app/workspace/screens-layout.tsx";
 import { TopBar } from "#web/app/workspace/top-bar.tsx";
 import { useCommitInspection } from "#web/app/workspace/use-commit-inspection.ts";
-import { useScreens } from "#web/app/workspace/use-screens.ts";
+import {
+  useFirstCommitScreen,
+  useScreens,
+} from "#web/app/workspace/use-screens.ts";
 import { BranchesSidebar } from "#web/features/branches-sidebar/branches-sidebar.tsx";
 import { useCherryPick } from "#web/features/cherry-pick/cherry-pick-menu.tsx";
 import { CommitGraph } from "#web/features/commit-graph/commit-graph.tsx";
@@ -32,7 +35,10 @@ import {
   RewriteConfirmation,
   useRewriteCommits,
 } from "#web/features/rebase/rewrite-commits.tsx";
-import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
+import {
+  activeHead,
+  useScopedRepositoryRefs,
+} from "#web/features/refs/repository-refs.ts";
 import { RemoteSync } from "#web/features/remote-sync/remote-sync.tsx";
 import { RepositoryFolder } from "#web/features/repository-catalog/repository-folder.tsx";
 import { useRepositoryHistory } from "#web/features/repository-history/repository-history.ts";
@@ -173,6 +179,7 @@ function Workspace({
   } = useCommitInspection(scope.connected);
   const newUi = useNewUi();
   const screens = useScreens(history);
+  useFirstCommitScreen(refs && activeHead(refs, worktreePath)?.commit);
   const sidebar = useBranchesPanel();
   const followCommit = (oid: string) => {
     if (newUi) screens.keepTab(oid);
