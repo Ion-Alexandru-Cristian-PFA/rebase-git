@@ -95,6 +95,7 @@ export async function restoreDiscarded(
       "Stale",
       `These changes were made on ${checkout.replace("refs/heads/", "")}. Switch back to it to undo.`,
     );
+  await requireKept(git, directory, [before, after]);
   const restore = await planRestore(
     git,
     directory,
@@ -162,6 +163,25 @@ export async function restoreDiscarded(
       { indexFile, input: `${intentToAdd.join("\0")}\0` },
     );
   return saveTaken(indexFile, head, taken);
+}
+
+async function requireKept(
+  git: GitCommandRunner,
+  directory: string,
+  snapshots: readonly DiscardedChanges["before"][],
+) {
+  const trees = snapshots.flatMap(({ index, worktree }) => [index, worktree]);
+  const types = await runRepositoryGit(
+    git,
+    directory,
+    ["cat-file", "--batch-check=%(objecttype)"],
+    { input: `${trees.join("\n")}\n` },
+  );
+  if (types.includes(" missing"))
+    throw changesFailed(
+      "Gone",
+      "Git has cleaned up these changes, so they can't be restored.",
+    );
 }
 
 export async function putBack(

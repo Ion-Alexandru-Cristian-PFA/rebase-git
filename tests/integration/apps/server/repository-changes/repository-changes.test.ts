@@ -580,6 +580,15 @@ describe("working changes through Git", () => {
     expect(undone.changes.unstaged).toEqual([]);
     expect(await readFile(file)).toEqual(edited);
   });
+  it("says that a discard can't be undone once Git has cleaned it up", async () => {
+    const f = await fixture();
+    await writeFile(join(f.directory, "fresh.txt"), "fresh\n");
+    const discarded = await f.mutate("discard", "unstaged");
+    await f.git("gc", "--prune=now");
+
+    await expect(f.undo(discarded)).rejects.toMatchObject({ reason: "Gone" });
+  });
+
   it("discards a folder that was replaced by a file only together with that file", async () => {
     const f = await fixture();
     const folder = join(f.directory, "folder");

@@ -1371,9 +1371,9 @@ describe("working changes", () => {
     await expect.element(undo).not.toBeInTheDocument();
     const loadAgain = () => {
       const draftKey = crypto.randomUUID();
-      sessionStorage.setItem(
+      localStorage.setItem(
         discardsKey(draftKey),
-        sessionStorage.getItem(discardsKey(f.draftKey)) ?? "",
+        localStorage.getItem(discardsKey(f.draftKey)) ?? "",
       );
       return fixture([], { draftKey });
     };
@@ -1387,9 +1387,35 @@ describe("working changes", () => {
     await loaded.view.unmount();
     release();
     await expect
-      .poll(() => sessionStorage.getItem(discardsKey(f.draftKey)))
+      .poll(() => localStorage.getItem(discardsKey(f.draftKey)))
       .toBe("[]");
     await loadAgain();
+    await expect.element(undo).not.toBeInTheDocument();
+  });
+  it("offers a stored discard again after a restart for a week", async () => {
+    const day = 24 * 60 * 60 * 1_000;
+    const undo = page.getByRole("button", { name: /to undo$/ });
+    const openWithDiscard = (days: number) => {
+      const draftKey = crypto.randomUUID();
+      localStorage.setItem(
+        discardsKey(draftKey),
+        JSON.stringify([
+          {
+            discarded: discardedChanges("1"),
+            paths: [path],
+            lines: false,
+            at: Date.now() - days * day,
+          },
+        ]),
+      );
+      return fixture([], { draftKey });
+    };
+
+    const recent = await openWithDiscard(6);
+    await expect.element(undo).toBeVisible();
+    await recent.view.unmount();
+
+    await openWithDiscard(8);
     await expect.element(undo).not.toBeInTheDocument();
   });
   it("undoes a discard in its own worktree while another one is being restored", async () => {

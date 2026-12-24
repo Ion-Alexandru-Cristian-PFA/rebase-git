@@ -10,11 +10,14 @@ const Discard = z.object({
   discarded: DiscardedChanges,
   paths: z.array(z.string()).readonly(),
   lines: z.boolean(),
+  at: z.number(),
 });
-export type Discard = z.infer<typeof Discard>;
+type Discard = z.infer<typeof Discard>;
 const Discards = z.array(Discard).readonly();
 
-export type RestoreOutcome = "Restored" | "Changed" | "Failed";
+const keptMilliseconds = 7 * 24 * 60 * 60 * 1_000;
+
+type RestoreOutcome = "Restored" | "Changed" | "Gone" | "Failed";
 
 export interface DiscardNotice {
   readonly title: string;
@@ -72,8 +75,10 @@ export function useDiscardUndo(
             undo,
             blocked,
           } satisfies DiscardNotice),
-    add: (discard: Discard) =>
-      discards.set([...discards.getSnapshot(), discard]),
+    add: (discard: Omit<Discard, "at">) =>
+      discards.set(
+        recent([...discards.getSnapshot(), { ...discard, at: Date.now() }]),
+      ),
   };
 }
 
@@ -84,7 +89,7 @@ function discardHistory(worktreeKey: string) {
     discards: createStoredStore(
       `rebase:discards:v1:${worktreeKey}`,
       decodeDiscards,
-      { session: true },
+      { followOtherWindows: true },
     ),
     restoring: createStore<readonly Discard[]>([]),
   };
@@ -96,12 +101,19 @@ function notRestoring(
   discards: readonly Discard[],
   restoring: readonly Discard[],
 ) {
-  return discards.filter((discard) => !restoring.includes(discard));
+  return discards.filter(
+    (discard) => !restoring.some(({ at }) => at === discard.at),
+  );
+}
+
+function recent(discards: readonly Discard[]) {
+  const oldest = Date.now() - keptMilliseconds;
+  return discards.filter(({ at }) => at > oldest);
 }
 
 function decodeDiscards(saved: unknown): readonly Discard[] {
   const discards = Discards.safeParse(saved);
-  return discards.success ? discards.data : [];
+  return discards.success ? recent(discards.data) : [];
 }
 
 function useUndoKey(enabled: boolean, undo: () => void) {

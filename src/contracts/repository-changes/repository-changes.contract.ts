@@ -168,7 +168,7 @@ export const IgnoreRule = z.object({
 export type IgnoreRule = z.infer<typeof IgnoreRule>;
 export const ChangesFailure = z.object({
   _tag: z.literal("ChangesFailed"),
-  reason: z.enum(["Stale", "Conflict", "Unsupported"]),
+  reason: z.enum(["Stale", "Conflict", "Unsupported", "Gone"]),
   detail: z.string().max(2048),
 });
 export type ChangesFailure = z.infer<typeof ChangesFailure>;
