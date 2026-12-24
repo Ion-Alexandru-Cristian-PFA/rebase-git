@@ -6,17 +6,27 @@ import {
   TerminalsApi,
   type WriteTerminal,
 } from "#contracts/terminal/terminal.contract.ts";
-import type { TerminalProcess } from "#server/features/terminal/terminal-sessions.ts";
-import { respond } from "#tests-support/fake-requests.ts";
+import type { TerminalProcess } from "#server/features/terminal/terminal-process.ts";
+import { rejected, respond } from "#tests-support/fake-requests.ts";
 import type { EnvironmentSubscriptions } from "#web/platform/query/environment-context.tsx";
 
 export function fakeTerminalProcess() {
   const dataListeners = new Set<(data: string) => void>();
   const exitListeners = new Set<() => void>();
+  let running: string | undefined;
+  let directory: string | undefined;
   const process = {
     writes: [] as string[],
     sizes: [] as (readonly [number, number])[],
     killed: false,
+    command: async () => running,
+    folder: async () => directory,
+    runs: (command: string) => {
+      running = command;
+    },
+    moves: (folder: string) => {
+      directory = folder;
+    },
     write: (data: string) => {
       process.writes.push(data);
     },
@@ -46,6 +56,7 @@ export function fakeTerminalServer() {
   >();
   const writes: WriteTerminal[] = [];
   const sizes: ResizeTerminal[] = [];
+  const running = new Map<string, string>();
   let gate = Promise.resolve();
   let openGate = Promise.resolve();
   let opened = 0;
@@ -94,7 +105,10 @@ export function fakeTerminalServer() {
         terminals.push(terminal);
         return terminal;
       }),
-      respond(TerminalsApi.close, ({ id }) => {
+      respond(TerminalsApi.close, ({ id, stop }) => {
+        const command = running.get(id);
+        if (command !== undefined && command !== stop)
+          throw rejected({ _tag: "TerminalBusy", command });
         remove(id);
         return {};
       }),
@@ -111,6 +125,7 @@ export function fakeTerminalServer() {
     subscribe,
     writes,
     sizes,
+    running,
     terminals,
     attached: (id: string) => stream(id).accept.size > 0,
     emit: (id: string, data: string, replayed = false) => {

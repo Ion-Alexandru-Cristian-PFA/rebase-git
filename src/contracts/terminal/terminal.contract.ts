@@ -5,7 +5,10 @@ import {
   route,
   streamRoute,
 } from "#contracts/environment-connection/environment-route.contract.ts";
-import { WorktreeScope } from "#contracts/git/git-values.contract.ts";
+import {
+  RepositoryPath,
+  WorktreeScope,
+} from "#contracts/git/git-values.contract.ts";
 
 export const terminalWriteLimit = 65_536;
 
@@ -20,6 +23,7 @@ export type TerminalSize = z.infer<typeof TerminalSize>;
 export const Terminal = z.object({
   id: TerminalId,
   number: z.int().gt(0),
+  folder: RepositoryPath.exactOptional(),
 });
 export type Terminal = z.infer<typeof Terminal>;
 
@@ -37,6 +41,7 @@ export type OpenTerminal = z.infer<typeof OpenTerminal>;
 export const CloseTerminal = z.object({
   ...WorktreeScope.shape,
   id: TerminalId,
+  stop: z.string().exactOptional(),
 });
 export type CloseTerminal = z.infer<typeof CloseTerminal>;
 
@@ -81,6 +86,12 @@ export const TerminalUnavailable = z.object({
 });
 export type TerminalUnavailable = z.infer<typeof TerminalUnavailable>;
 
+export const TerminalBusy = z.object({
+  _tag: z.literal("TerminalBusy"),
+  command: z.string(),
+});
+export type TerminalBusy = z.infer<typeof TerminalBusy>;
+
 export const TerminalsApi = {
   list: repositoryQuery("terminals/list", {
     request: WorktreeScope,
@@ -94,6 +105,7 @@ export const TerminalsApi = {
   close: repositoryCommand("terminals/close", {
     request: CloseTerminal,
     success: z.object({}),
+    failure: TerminalBusy,
   }),
   write: route("terminals/write", {
     request: WriteTerminal,

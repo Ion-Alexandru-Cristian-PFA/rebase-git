@@ -65,6 +65,7 @@ export function acquireProcessMonitor(
       : { _tag: "Starting" };
   let failed = false;
   let closed = false;
+  let sampling: Promise<ProcessSnapshot | undefined> | undefined;
   const stopHelper = () => {
     helper?.child.kill();
     helper = undefined;
@@ -85,20 +86,25 @@ export function acquireProcessMonitor(
     return { ...parsed, monitorPid: child.pid ?? 0 };
   };
 
+  const sample = async () => {
+    if (path === undefined || failed || closed) return undefined;
+    try {
+      return await readSample(path);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      stopHelper();
+      failed = true;
+      status = { _tag: "Unavailable", detail };
+      onFailure(detail);
+      return undefined;
+    }
+  };
+
   return {
-    sample: async () => {
-      if (path === undefined || failed || closed) return undefined;
-      try {
-        return await readSample(path);
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-        stopHelper();
-        failed = true;
-        status = { _tag: "Unavailable", detail };
-        onFailure(detail);
-        return undefined;
-      }
-    },
+    sample: () =>
+      (sampling ??= sample().finally(() => {
+        sampling = undefined;
+      })),
     status: () => status,
     retry: () => {
       failed = false;

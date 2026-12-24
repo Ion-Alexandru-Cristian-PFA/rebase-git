@@ -1,50 +1,38 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
 import type {
   CloseTerminal,
   OpenTerminal,
   Terminal,
+  TerminalBusy,
   TerminalOutput,
   Terminals,
   TerminalUnavailable,
 } from "#contracts/terminal/terminal.contract.ts";
-import { environmentWithoutRepository } from "#server/adapters/local-git/git-environment.ts";
+import type {
+  SpawnShell,
+  TerminalProcess,
+} from "#server/features/terminal/terminal-process.ts";
 
 const historyLimit = 1_048_576;
 const frameLimit = 65_536;
 const exited: TerminalOutput = { _tag: "Exited" };
 
-export interface TerminalProcess {
-  readonly write: (data: string) => void;
-  readonly resize: (cols: number, rows: number) => void;
-  readonly kill: () => void;
-  readonly onData: (listener: (data: string) => void) => unknown;
-  readonly onExit: (listener: () => void) => unknown;
-}
-
-export type SpawnShell = (options: {
-  readonly cwd: string;
-  readonly cols: number;
-  readonly rows: number;
-}) => Promise<TerminalProcess>;
-
-interface TerminalSession extends Terminal, WorktreeScope {
+interface TerminalSession extends WorktreeScope {
+  readonly id: string;
+  readonly number: number;
   readonly process: TerminalProcess;
   readonly history: TerminalHistory;
   readonly listeners: Set<() => void>;
   delivered: number;
   exited: boolean;
+  folder: string | undefined;
+  typing: boolean;
+  moving: boolean;
+  reading: boolean;
 }
 
 export type TerminalSessions = ReturnType<typeof createTerminalSessions>;
-
-export function acquireTerminalSessions(
-  changed: (repositoryId: string) => void,
-) {
-  return createTerminalSessions(spawnShell, changed);
-}
 
 export function createTerminalSessions(
   spawn: SpawnShell,
@@ -63,6 +51,19 @@ export function createTerminalSessions(
     for (const wake of session.listeners) wake();
     changed(session.repositoryId);
   };
+  const followFolder = async (session: TerminalSession) => {
+    session.moving = true;
+    if (session.reading) return;
+    session.reading = true;
+    while (session.moving && !session.exited) {
+      session.moving = false;
+      const folder = await session.process.folder();
+      if (folder === undefined || folder === session.folder) continue;
+      session.folder = folder;
+      changed(session.repositoryId);
+    }
+    session.reading = false;
+  };
   const start = (
     { cols, rows, ...worktree }: OpenTerminal,
     process: TerminalProcess,
@@ -79,11 +80,16 @@ export function createTerminalSessions(
       listeners: new Set(),
       delivered: 0,
       exited: false,
+      folder: undefined,
+      typing: false,
+      moving: false,
+      reading: false,
     };
     sessions.set(session.id, session);
     process.onData((data) => {
       session.history.append(data);
       for (const wake of session.listeners) wake();
+      if (!session.typing) void followFolder(session);
     });
     process.onExit(() => finish(session));
     changed(worktree.repositoryId);
@@ -92,7 +98,11 @@ export function createTerminalSessions(
   return {
     busy: () => sessions.size > 0,
     list: (worktree: WorktreeScope): Terminals => ({
-      terminals: inWorktree(worktree).map(({ id, number }) => ({ id, number })),
+      terminals: inWorktree(worktree).map(({ id, number, folder }) => ({
+        id,
+        number,
+        ...(folder === undefined ? {} : { folder }),
+      })),
     }),
     open: async (input: OpenTerminal) => {
       let process: TerminalProcess;
@@ -110,11 +120,20 @@ export function createTerminalSessions(
       }
       return start(input, process);
     },
-    write: (id: string, data: string) =>
-      ignoreClosed(() => sessions.get(id)?.process.write(data)),
+    write: (id: string, data: string) => {
+      const session = sessions.get(id);
+      if (session === undefined) return;
+      session.typing = !data.includes("\r");
+      ignoreClosed(() => session.process.write(data));
+    },
     resize: (id: string, cols: number, rows: number) =>
       ignoreClosed(() => sessions.get(id)?.process.resize(cols, rows)),
-    closeTerminal: ({ id, repositoryId, worktreePath }: CloseTerminal) => {
+    closeTerminal: async ({
+      id,
+      repositoryId,
+      worktreePath,
+      stop,
+    }: CloseTerminal) => {
       const session = sessions.get(id);
       if (
         session === undefined ||
@@ -122,6 +141,9 @@ export function createTerminalSessions(
         session.worktreePath !== worktreePath
       )
         return;
+      const command = await session.process.command();
+      if (command !== undefined && command !== stop)
+        throw { _tag: "TerminalBusy", command } satisfies TerminalBusy;
       finish(session);
       ignoreClosed(() => session.process.kill());
     },
@@ -244,53 +266,6 @@ export function terminalHistory(limit: number, frameLimit: number) {
       };
     },
   };
-}
-
-const spawnShell: SpawnShell = async ({ cwd, cols, rows }) => {
-  const { spawn } = await import("@lydell/node-pty");
-  const shell = defaultShell();
-  const environment: Record<string, string | undefined> = {
-    ...environmentWithoutRepository(),
-    TERM: "xterm-256color",
-    COLORTERM: "truecolor",
-  };
-  delete environment.ELECTRON_RUN_AS_NODE;
-  return spawn(shell.file, shell.args, {
-    name: "xterm-256color",
-    cwd,
-    cols,
-    rows,
-    env: environment,
-  });
-};
-
-function defaultShell(): { readonly file: string; readonly args: string[] } {
-  if (process.platform === "win32") {
-    const powershell = [
-      join(
-        process.env.ProgramFiles ?? "C:\\Program Files",
-        "PowerShell",
-        "7",
-        "pwsh.exe",
-      ),
-      join(
-        process.env.SystemRoot ?? "C:\\Windows",
-        "System32",
-        "WindowsPowerShell",
-        "v1.0",
-        "powershell.exe",
-      ),
-    ].find((candidate) => existsSync(candidate));
-    return powershell === undefined
-      ? { file: process.env.ComSpec ?? "cmd.exe", args: [] }
-      : { file: powershell, args: ["-NoLogo"] };
-  }
-  const shell =
-    [process.env.SHELL, "/bin/zsh", "/bin/bash"].find(
-      (candidate): candidate is string =>
-        candidate !== undefined && candidate !== "" && existsSync(candidate),
-    ) ?? "/bin/sh";
-  return { file: shell, args: process.platform === "darwin" ? ["-l"] : [] };
 }
 
 function ignoreClosed(action: () => void) {

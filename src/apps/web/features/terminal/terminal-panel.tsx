@@ -30,7 +30,10 @@ import {
   TabsList,
   TabsTrigger,
 } from "#web/components/ui/tabs.tsx";
+import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
 import type { Terminals } from "#web/features/terminal/use-terminals.ts";
+import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
+import { distinctLabels } from "#web/lib/distinct-labels.ts";
 import { useRefocus } from "#web/lib/focus.ts";
 import { cn } from "#web/lib/utils.ts";
 
@@ -108,7 +111,14 @@ export function TerminalSplit({
 }
 
 function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
-  const { active, collapsed, focusing, open } = terminals;
+  const { active, busy, collapsed, focusing, open } = terminals;
+  const labels = distinctLabels(
+    terminals.terminals.flatMap(({ folder }) =>
+      folder === undefined
+        ? []
+        : [{ name: worktreeName(folder), path: folder }],
+    ),
+  );
   const count = terminals.terminals.length;
   useRefocus(count, (previous) => {
     if (open && count < previous && active !== undefined)
@@ -123,6 +133,16 @@ function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
       }}
       className="h-full flex-row bg-repository"
     >
+      {busy === undefined ? null : (
+        <ConfirmNotice
+          key={busy.command}
+          action="Close terminal"
+          notice="closeTerminal"
+          onCancel={terminals.keep}
+          onConfirm={() => void terminals.close(busy.id, busy.command)}
+          title={`${busy.command} is still running. Close anyway?`}
+        />
+      )}
       <section aria-label="Terminal" className="relative min-w-0 flex-1">
         {terminals.terminals.map(({ id }) => (
           <TabsContent
@@ -167,10 +187,11 @@ function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
           aria-label="Terminals"
           className="flex-col items-stretch gap-0.5"
         >
-          {terminals.terminals.map(({ id, number }) => (
+          {terminals.terminals.map(({ id, number, folder = "" }) => (
             <TerminalTab
               key={id}
               id={id}
+              folder={labels.get(folder)}
               number={number}
               collapsed={collapsed}
               onSelect={() => terminals.select(id)}
@@ -208,18 +229,23 @@ function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
 
 function TerminalTab({
   id,
+  folder,
   number,
   collapsed,
   onSelect,
   onClose,
 }: {
   readonly id: string;
+  readonly folder: string | undefined;
   readonly number: number;
   readonly collapsed: boolean;
   readonly onSelect: () => void;
   readonly onClose: () => void;
 }) {
-  const label = `Terminal ${number}`;
+  const label =
+    folder === undefined
+      ? `Terminal ${number}`
+      : `Terminal ${number} ${folder}`;
   if (collapsed)
     return (
       <TabsTrigger
@@ -235,11 +261,14 @@ function TerminalTab({
     <div className="group/tab relative flex">
       <TabsTrigger
         value={id}
+        aria-label={label}
         onClick={onSelect}
-        className="h-7 flex-1 justify-start rounded-control pr-7 pl-2 text-body hover:bg-accent/60 hover:text-foreground data-active:bg-accent"
+        className="h-7 min-w-0 flex-1 justify-start rounded-control pr-7 pl-2 text-body hover:bg-accent/60 hover:text-foreground data-active:bg-accent"
       >
-        <IconTerminal aria-hidden="true" className="size-3.5" />
-        {label}
+        <IconTerminal aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="truncate">
+          {folder === undefined ? label : `${number} ${folder}`}
+        </span>
       </TabsTrigger>
       <Button
         aria-label={`Close ${label}`}
