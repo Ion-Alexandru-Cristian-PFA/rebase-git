@@ -69,7 +69,8 @@ export function RewordDialog({
             submit();
           }}
           onKeyDown={(event) => {
-            if (!isShortcut("submit", event)) return;
+            if (event.nativeEvent.isComposing || !isShortcut("submit", event))
+              return;
             event.preventDefault();
             submit();
           }}

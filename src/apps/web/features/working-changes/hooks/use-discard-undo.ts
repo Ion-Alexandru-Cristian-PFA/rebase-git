@@ -2,7 +2,11 @@ import { useEffect, useEffectEvent } from "react";
 import { z } from "zod";
 import { DiscardedChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { fileName } from "#web/features/file-diff/file-row-name.tsx";
-import { isShortcut, isTyping } from "#web/features/shortcuts/shortcuts.tsx";
+import {
+  isInPopup,
+  isShortcut,
+  isTyping,
+} from "#web/features/shortcuts/shortcuts.tsx";
 import { createStore, type Store } from "#web/platform/store/store.ts";
 import { createStoredStore } from "#web/platform/store/stored-store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
@@ -124,12 +128,14 @@ function useUndoKey(enabled: boolean, undo: () => void) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
+        event.isComposing ||
         !isShortcut("undo", event) ||
-        isTyping(event.target)
+        isTyping(event.target) ||
+        isInPopup(event.target)
       )
         return;
       event.preventDefault();
-      onUndo();
+      if (!event.repeat) onUndo();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

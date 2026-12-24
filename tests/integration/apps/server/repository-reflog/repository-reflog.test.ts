@@ -114,31 +114,39 @@ describe("repository reflog", () => {
     });
   });
 
-  it("asks before a mixed reset drops staged edits that are nowhere else", async () => {
-    const path = await temporaryRepository();
-    const head = await commitFile(path, "one\n");
-    await writeFile(join(path, "file.txt"), "staged\n");
-    await git(path, "add", "file.txt");
-    await writeFile(join(path, "file.txt"), "newer\n");
-    const reflog = await reflogClient(path);
-    const reset = (discard?: string) =>
-      reflog.reset({
-        target: head,
-        mode: "mixed",
-        expectedHead: head,
-        ...(discard && { discard }),
+  it.each([
+    { shown: "that are nowhere else", hidden: false },
+    { shown: "whose later edits Git hides", hidden: true },
+  ])(
+    "asks before a mixed reset drops staged edits $shown",
+    async ({ hidden }) => {
+      const path = await temporaryRepository();
+      const head = await commitFile(path, "one\n");
+      await writeFile(join(path, "file.txt"), "staged\n");
+      await git(path, "add", "file.txt");
+      if (hidden)
+        await git(path, "update-index", "--assume-unchanged", "file.txt");
+      await writeFile(join(path, "file.txt"), "newer\n");
+      const reflog = await reflogClient(path);
+      const reset = (discard?: string) =>
+        reflog.reset({
+          target: head,
+          mode: "mixed",
+          expectedHead: head,
+          ...(discard && { discard }),
+        });
+
+      const warning = await discardWarning(reset());
+
+      expect(warning).toMatchObject({ paths: ["file.txt"], count: 1 });
+      expect(await git(path, "show", ":file.txt")).toBe("staged");
+      await reset(warning.fingerprint);
+      expect(await state(path)).toMatchObject({
+        staged: "",
+        content: "newer\n",
       });
-
-    const warning = await discardWarning(reset());
-
-    expect(warning).toMatchObject({ paths: ["file.txt"], count: 1 });
-    expect(await git(path, "show", ":file.txt")).toBe("staged");
-    await reset(warning.fingerprint);
-    expect(await state(path)).toMatchObject({
-      staged: "",
-      content: "newer\n",
-    });
-  });
+    },
+  );
 
   it("requires fresh confirmation for ignored files and untracked paths blocking a hard reset", async () => {
     const path = await temporaryRepository();

@@ -64,7 +64,7 @@ export function StashNameField({
       className="flex min-w-0 shrink-0 flex-col gap-1.5 px-2 py-1.5 [@container_changes_(max-height:28rem)]:flex-row"
       onKeyDown={(event) => {
         event.stopPropagation();
-        if (event.key !== "Escape") return;
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
         event.preventDefault();
         close();
       }}
@@ -76,7 +76,7 @@ export function StashNameField({
         className="h-7 text-control sm:h-7"
         onChange={(event) => setName(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
           event.preventDefault();
           void submit();
         }}

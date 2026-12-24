@@ -2153,14 +2153,16 @@ describe("ignoring paths through Git", () => {
       ".gitignore",
     ]);
   });
-  it.each(["changed again", "deleted"])(
+  it.each(["changed again", "deleted", "hidden from Git and deleted"])(
     "refuses to untrack a file with staged edits that was %s on disk",
     async (kind) => {
       const f = await fixture();
       const path = join(f.directory, "file.txt");
       await writeFile(path, "staged\n");
       await f.git("add", "file.txt");
-      await (kind === "deleted" ? rm(path) : writeFile(path, "newer\n"));
+      if (kind.startsWith("hidden"))
+        await f.git("update-index", "--assume-unchanged", "file.txt");
+      await (kind === "changed again" ? writeFile(path, "newer\n") : rm(path));
 
       await expect(
         f.ignore(["file.txt"], "repository", true),

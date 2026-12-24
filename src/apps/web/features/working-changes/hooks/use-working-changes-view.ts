@@ -212,22 +212,27 @@ export function useWorkingChangesView({
   const undoCommit = (
     { head, checkout }: Pick<RepositoryChanges, "head" | "checkout">,
     to: string,
-    restoreDraft: () => void,
+    restoreDraft: (() => void) | undefined,
   ) => {
     if (head === null) return;
     undoMove(
       { branch: checkedOutBranch(checkout), from: head, to },
       "soft",
       () => {
-        restoreDraft();
+        restoreDraft?.();
         if (amend.on) setAmend({ on: true });
         document.getElementById(commitSubjectId)?.focus();
       },
     );
   };
 
-  const committed = (from: RepositoryChanges, head: string) => {
-    const restoreDraft = draft.clear();
+  const committed = (
+    from: RepositoryChanges,
+    head: string,
+    message: string,
+  ) => {
+    const restoreDraft =
+      draft.message() === message ? draft.clear() : undefined;
     setAmend(amendOff);
     statusToast.success(
       "commit",
@@ -266,10 +271,10 @@ export function useWorkingChangesView({
       if (
         now?.head &&
         now.head !== current.head &&
-        now.checkout === current.checkout &&
+        checkedOutBranch(now.checkout) === checkedOutBranch(current.checkout) &&
         (await committedMessage(now.head)) === message.trim()
       )
-        committed(current, now.head);
+        committed(current, now.head, message);
       return undefined;
     }
     const rejected = rejectedBecause(result);
@@ -284,7 +289,7 @@ export function useWorkingChangesView({
     else errorToast.failure("commit", result);
     if (result._tag !== "Ok" || result.value.changes.head === null)
       return undefined;
-    committed(current, result.value.changes.head);
+    committed(current, result.value.changes.head, message);
     return result.value.changes.head;
   };
   const latestCommit = actions.commit.latest;

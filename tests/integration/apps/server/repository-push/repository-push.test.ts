@@ -100,7 +100,8 @@ describe("pushing branches", () => {
         setUpstream: true,
         mode: { _tag: "FastForward", sourceOid },
       });
-    await commit(f.local, "made later");
+    const later = await commit(f.local, "made later");
+    await git(f.local, "update-ref", `refs/heads/${sourceOid}`, later);
 
     await publish();
 

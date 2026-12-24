@@ -17,6 +17,7 @@ import {
   isGitFailed,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
+import { hiddenFiles } from "#server/features/repository-changes/git/blocking-files.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
   argumentGroups,
@@ -43,7 +44,7 @@ export async function ignorePaths(
   if (first !== undefined && !command.untrack)
     throw ignoreTracked(first, tracked.length);
   const untracked = `${pathspecs.join("\0")}\0`;
-  if (await stagesMissingFiles(git, index, directory, tracked))
+  if (await stagesUnseenEdits(git, index, directory, tracked))
     throw stagedEditsLost();
   if (tracked.length > 0)
     await runRepositoryGit(git, directory, [...untrackArguments, "--dry-run"], {
@@ -88,7 +89,7 @@ function stagedEditsLost() {
   );
 }
 
-async function stagesMissingFiles(
+async function stagesUnseenEdits(
   git: GitCommandRunner,
   index: GitCommandOptions,
   directory: string,
@@ -115,8 +116,14 @@ async function stagesMissingFiles(
       );
     return outputs.flatMap((output) => output.split("\0")).filter(Boolean);
   };
-  const missing = await changed(tracked, "--diff-filter=D");
-  return (await changed(missing, "--cached")).length > 0;
+  if (tracked.length === 0) return false;
+  const listed = new Set(tracked);
+  const [missing, hidden] = await Promise.all([
+    changed(tracked, "--diff-filter=D"),
+    hiddenFiles(git, directory),
+  ]);
+  const unseen = [...missing, ...hidden.filter((path) => listed.has(path))];
+  return (await changed(unseen, "--cached")).length > 0;
 }
 
 export async function readIgnoreRule(

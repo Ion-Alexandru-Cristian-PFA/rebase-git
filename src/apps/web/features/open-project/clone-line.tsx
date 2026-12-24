@@ -164,7 +164,7 @@ export function CloneLine({
           id={cloneDestinationId(source.key)}
           onChange={(event) => chooseDestination(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Escape") {
+            if (event.key === "Escape" && !event.nativeEvent.isComposing) {
               event.preventDefault();
               onClose();
             }

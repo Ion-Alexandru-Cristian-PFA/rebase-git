@@ -205,6 +205,27 @@ describe("changes screen", () => {
       );
   });
 
+  it("discards the hunk it stepped to and not the focused file", async () => {
+    const f = await fixture();
+    await expect
+      .element(page.getByRole("listbox", { name: "Changed lines" }))
+      .toBeVisible();
+    await page
+      .getByRole("button", { name: `Unstaged ${path}`, exact: true })
+      .click();
+
+    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}{Delete}");
+
+    await expect
+      .poll(() => f.mutated)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "discard",
+          selection: expect.objectContaining({ _tag: "Lines" }),
+        }),
+      );
+  });
+
   it("stages no hunks while whitespace is hidden", async () => {
     await fixture();
     const stage = page.getByRole("button", { name: "Stage hunk 1" });
@@ -569,11 +590,18 @@ describe("changes screen", () => {
   it.each([
     { name: "keeps the message of", landsWhenCancelled: false, left: "note" },
     { name: "reports", landsWhenCancelled: true, left: "" },
+    {
+      name: "reports on a detached HEAD",
+      landsWhenCancelled: true,
+      left: "",
+      checkout: "a".repeat(40),
+    },
   ])(
     "$name a cancelled commit when it landed is $landsWhenCancelled, and pushes nothing",
-    async ({ landsWhenCancelled, left }) => {
+    async ({ landsWhenCancelled, left, checkout }) => {
       const f = await fixture({
         landsWhenCancelled,
+        ...(checkout && { checkout }),
         commitGate: new Promise(() => {}),
       });
       const subject = page.getByRole("textbox", { name: "Commit subject" });
@@ -591,6 +619,26 @@ describe("changes screen", () => {
       expect(f.pushed).not.toHaveBeenCalled();
     },
   );
+
+  it("keeps what is typed while a cancelled commit is checked", async () => {
+    const check = Promise.withResolvers<void>();
+    await fixture({
+      landsWhenCancelled: true,
+      commitGate: new Promise(() => {}),
+      messageGate: check.promise,
+    });
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    await subject.fill("note");
+    await page.getByRole("button", { name: "Commit and push" }).click();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(subject).not.toHaveAttribute("readonly");
+
+    await subject.fill("next");
+    check.resolve();
+
+    await expect.element(page.getByText(/^Committed/)).toBeVisible();
+    await expect.element(subject).toHaveValue("next");
+  });
 
   it.each([
     { on: "a branch", checkout: "refs/heads/main", branch: "main" },
@@ -724,6 +772,7 @@ async function fixture({
   upstreamAfterCommit = "origin/main",
   published = true,
   commitGate = Promise.resolve(),
+  messageGate = Promise.resolve(),
   writeGate = Promise.resolve(),
   remoteMoved = false,
   opened = true,
@@ -815,12 +864,13 @@ async function fixture({
       changes = { ...changes, head: command.from, message: "" };
       return { onUpstream: 0 };
     }),
-    respond(CommitInspectionApi.messages, ({ oids }) =>
-      oids.map((oid) => ({
+    respond(CommitInspectionApi.messages, async ({ oids }) => {
+      await messageGate;
+      return oids.map((oid) => ({
         oid,
         message: `${committed.mock.lastCall?.[0]}\n`,
-      })),
-    ),
+      }));
+    }),
     respond(GitIdentityApi.read, () => ({ email: "robin@example.test" })),
     respond(GitIdentityApi.save, ({ value }) => {
       identitySaved(value);
@@ -839,6 +889,7 @@ async function fixture({
             ...changes,
             revision: "landed",
             head: committedOid,
+            checkout: checkout === head ? committedOid : changes.checkout,
           };
         throw unanswered;
       }

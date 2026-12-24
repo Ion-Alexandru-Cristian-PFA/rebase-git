@@ -114,6 +114,7 @@ export default function ChangeDiffViewer({
   const revealRange = useRef<RevealRange>(undefined);
   const revealedRevision = useRef<string>(undefined);
   const region = useRef<HTMLElement>(null);
+  const changedLines = useRef<HTMLDivElement>(null);
   const pendingReveal = useRef<SelectedLineRange | null>(null);
   const reveal = (range: SelectedLineRange) => {
     pendingReveal.current = revealRange.current?.(range) ? null : range;
@@ -229,6 +230,7 @@ export default function ChangeDiffViewer({
       return;
     event.preventDefault();
     stepHunk(event.key === "ArrowDown" ? 1 : -1);
+    changedLines.current?.focus({ preventScroll: true });
   });
   useEffect(() => {
     if (!view.active) return;
@@ -339,7 +341,13 @@ export default function ChangeDiffViewer({
           selection={{
             range: selected,
             ...(partial
-              ? { edit: { onChange: selectLines, onKeyDown: handleLineKey } }
+              ? {
+                  edit: {
+                    onChange: selectLines,
+                    onKeyDown: handleLineKey,
+                    ref: changedLines,
+                  },
+                }
               : {}),
           }}
           onRender={(revealIn) => {

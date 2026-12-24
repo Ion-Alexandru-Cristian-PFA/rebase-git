@@ -217,6 +217,10 @@ export async function readIndexTree(git: GitCommandRunner, directory: string) {
   ).trim();
 }
 
+export function commitLines(commits: readonly string[]) {
+  return `${commits.join("\n")}\n`;
+}
+
 export function operationError(
   reason: OperationFailure["reason"],
   detail: string,

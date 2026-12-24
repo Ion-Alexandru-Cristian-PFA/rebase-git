@@ -97,7 +97,7 @@ function RefNameField({
     "aria-label": label,
     className: "h-7 text-control sm:h-7",
     onKeyDown: (event: KeyboardEvent) => {
-      if (event.key !== "Enter") return;
+      if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
       event.preventDefault();
       void submit();
     },
@@ -118,7 +118,7 @@ function RefNameField({
       }}
       onKeyDown={(event) => {
         event.stopPropagation();
-        if (event.key !== "Escape") return;
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
         event.preventDefault();
         onCancel();
       }}
@@ -153,7 +153,8 @@ function RefNameField({
             setFailure(undefined);
           }}
           onKeyDown={(event) => {
-            if (!isShortcut("submit", event)) return;
+            if (event.nativeEvent.isComposing || !isShortcut("submit", event))
+              return;
             event.preventDefault();
             void submit();
           }}

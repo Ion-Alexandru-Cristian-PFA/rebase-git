@@ -105,7 +105,7 @@ export function ReflogList({
     else if (target !== undefined) moveTo(target);
     else if (event.key === "ArrowRight") toggleGroup(active, true);
     else if (event.key === "ArrowLeft") toggleGroup(active, false);
-    else if (!runAction(keyAction(actionsFor(active), event.key))) return;
+    else if (!runAction(keyAction(actionsFor(active), event))) return;
     event.preventDefault();
   };
 

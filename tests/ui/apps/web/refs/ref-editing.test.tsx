@@ -119,6 +119,31 @@ describe("ref editing", () => {
       .toBeVisible();
   });
 
+  it("leaves Enter and Escape to an input method that is still composing", async () => {
+    const environment = await refsEnvironment();
+    const screen = await renderBranches(environment, spike);
+    await screen
+      .getByRole("button", { name: `Commit ${spike.slice(0, 7)}` })
+      .click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Create branch here…" }).click();
+    const field = screen.getByRole("textbox", {
+      name: `New branch from ${spike.slice(0, 7)}`,
+    });
+    await field.fill("feature/next");
+
+    for (const key of ["Enter", "Escape"])
+      field.element().dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key,
+          bubbles: true,
+          isComposing: true,
+        }),
+      );
+
+    await expect.element(field).toHaveValue("feature/next");
+    expect(environment.requested).not.toHaveBeenCalled();
+  });
+
   it("keeps the name field free of errors while the created branch shows up", async () => {
     const environment = await refsEnvironment();
     const screen = await renderBranches(environment, spike);

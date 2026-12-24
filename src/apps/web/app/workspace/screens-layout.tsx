@@ -7,7 +7,13 @@ import {
   IconPencil,
   type TablerIcon,
 } from "@tabler/icons-react";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { usePanelRef } from "react-resizable-panels";
 import type { ScreenName, Screens } from "#web/app/workspace/use-screens.ts";
@@ -144,6 +150,11 @@ export function ScreensLayout({
   readonly terminals: Terminals;
 }) {
   const groupRef = useRef<HTMLDivElement>(null);
+  const detailsRef = useRef<HTMLElement>(null);
+  const focusCommits = () => {
+    if (detailsRef.current?.dataset.expanded === undefined) focusGraph();
+    else detailsRef.current.focus();
+  };
   return (
     <div className="@container/workspace flex h-full min-h-0 flex-col">
       {topBar}
@@ -177,7 +188,7 @@ export function ScreensLayout({
           >
             <ScreenList
               collapsed={sidebar.hidden}
-              focusGraph={focusGraph}
+              focusCommits={focusCommits}
               screens={screens}
             />
             <div
@@ -200,6 +211,7 @@ export function ScreensLayout({
             >
               <Screen shown={screens.screen === "commits"}>
                 <CommitsScreen
+                  detailsRef={detailsRef}
                   graph={graph}
                   panel={{ ...panel, shown: screens.tab }}
                 />
@@ -242,9 +254,11 @@ function ChangesScreen() {
 }
 
 function CommitsScreen({
+  detailsRef,
   graph,
   panel,
 }: {
+  readonly detailsRef: RefObject<HTMLElement | null>;
   readonly graph: ReactNode;
   readonly panel: WorkspacePanelTabsProps;
 }) {
@@ -310,7 +324,10 @@ function CommitsScreen({
           >
             <aside
               aria-label="Details"
-              className={expanded ? "absolute inset-0 z-20" : "h-full min-h-0"}
+              className="h-full min-h-0 outline-none data-expanded:absolute data-expanded:inset-0 data-expanded:z-20"
+              data-expanded={expanded || undefined}
+              ref={detailsRef}
+              tabIndex={-1}
             >
               <WorkspacePanelTabs
                 {...panel}
@@ -341,11 +358,11 @@ function CommitsScreen({
 
 function ScreenList({
   collapsed,
-  focusGraph,
+  focusCommits,
   screens,
 }: {
   readonly collapsed: boolean;
-  readonly focusGraph: () => void;
+  readonly focusCommits: () => void;
   readonly screens: Screens;
 }) {
   const changedFiles = useChangedFileCount();
@@ -375,7 +392,7 @@ function ScreenList({
         label="Commits"
         name="commits"
         onSelect={screens.showCommits}
-        onShown={focusGraph}
+        onShown={focusCommits}
       />
     </nav>
   );

@@ -190,12 +190,18 @@ function isReachable(control: HTMLElement | null) {
 }
 
 function isTaken(name: GlobalShortcut, target: EventTarget | null) {
+  if (isInPopup(target)) return true;
   if (name in terminal || !(target instanceof Element)) return false;
-  if (target.closest("[data-terminal-pane]") !== null) return true;
   return (
-    !shortcuts[name].whileTyping &&
-    (isTyping(target) ||
-      target.closest("[role=dialog], [role=alertdialog], [role=menu]") !== null)
+    target.closest("[data-terminal-pane]") !== null ||
+    (!shortcuts[name].whileTyping && isTyping(target))
+  );
+}
+
+export function isInPopup(target: EventTarget | null) {
+  return (
+    target instanceof Element &&
+    target.closest("[role=dialog], [role=alertdialog], [role=menu]") !== null
   );
 }
 

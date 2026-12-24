@@ -8,6 +8,11 @@ import {
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import {
+  filesOfCommits,
+  requireIgnoredFilesKept,
+} from "#server/features/repository-operations/ignored-files.ts";
+import {
+  commitLines,
   exitCodeOf,
   hasStagedChanges,
   headMoved,
@@ -17,7 +22,7 @@ import {
   runChange,
   started,
 } from "#server/features/repository-operations/operation-outcome.ts";
-import { recordedSequence } from "#server/features/repository-operations/staged-sequence.ts";
+import { sequenceInput } from "#server/features/repository-operations/staged-sequence.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
 
 export async function startCherryPick(
@@ -58,15 +63,20 @@ export async function startCherryPick(
       "Incompatible",
       "Commit or unstage the staged changes first.",
     );
+  await requireIgnoredFilesKept(
+    git,
+    directory,
+    await filesOfCommits(git, directory, commits, "apply"),
+  );
   const exit = await runChange(git, {
     directory,
     arguments: [
       "cherry-pick",
       ...(result === "stage" ? ["--no-commit"] : []),
       ...(mainline === null ? [] : ["-m", String(mainline)]),
-      "--end-of-options",
-      ...(result === "stage" ? recordedSequence(commits) : commits),
+      "--stdin",
     ],
+    input: sequenceInput(commits, result === "stage"),
   });
   const state = await coordination.operation(directory);
   if (exitCodeOf(exit) !== 0 && state.kind === "cherry-pick")
@@ -87,13 +97,12 @@ export async function readParentCounts(
 ) {
   let output: string;
   try {
-    output = await runRepositoryGit(git, directory, [
-      "rev-list",
-      "--no-walk=unsorted",
-      "--parents",
-      "--end-of-options",
-      ...commits,
-    ]);
+    output = await runRepositoryGit(
+      git,
+      directory,
+      ["rev-list", "--no-walk=unsorted", "--parents", "--stdin"],
+      { input: commitLines(commits) },
+    );
   } catch (error) {
     if (!isGitFailed(error)) throw error;
     throw operationError(

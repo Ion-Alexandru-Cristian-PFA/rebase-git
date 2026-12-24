@@ -39,6 +39,7 @@ import {
 } from "#web/features/rebase/open-plan.tsx";
 import { RebasePanel } from "#web/features/rebase/rebase-panel.tsx";
 import type { RebasePlanTarget } from "#web/features/rebase/rebase-plan.ts";
+import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import { PanelFeatureContext } from "#web/features/workspace-panel/api.ts";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 import { createWorkspacePanelStore } from "#web/features/workspace-panel/workspace-panel-store.ts";
@@ -95,6 +96,16 @@ describe("interactive rebase tab", () => {
         }),
       );
     expect(f.closed).toHaveBeenCalled();
+  });
+
+  it("says so when the commits can't be read", async () => {
+    const f = await fixture(undefined, 0, undefined, () =>
+      Promise.reject({ _tag: "Unavailable" }),
+    );
+
+    await expect
+      .element(f.screen.getByText(/^The commits couldn't be read/))
+      .toBeVisible();
   });
 
   it("reorders a commit by dragging it and leaves the list focused", async () => {
@@ -435,6 +446,7 @@ async function fixture(
   operation = repositoryOperation(),
   extraCommits = 0,
   key = crypto.randomUUID(),
+  ask?: RepositoryHistory["ask"],
 ) {
   const head = historyOid(5 + extraCommits);
   const started = vi.fn<(command: StartOperation) => void | Promise<void>>();
@@ -514,7 +526,10 @@ async function fixture(
         }}
       >
         <div style={{ height: 520, width: 440 }}>
-          <RebasePanel history={history} onClose={closed} />
+          <RebasePanel
+            history={ask === undefined ? history : { ...history, ask }}
+            onClose={closed}
+          />
         </div>
       </PanelFeatureContext.Provider>
     );

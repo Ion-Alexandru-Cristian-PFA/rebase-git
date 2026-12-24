@@ -18,11 +18,18 @@ import {
   startCherryPick,
 } from "#server/features/repository-operations/cherry-pick.ts";
 import {
+  filesOfCommits,
+  filesOfMerge,
+  filesOfRebase,
+  requireIgnoredFilesKept,
+} from "#server/features/repository-operations/ignored-files.ts";
+import {
   movedFrom,
   readCheckedOut,
 } from "#server/features/repository-operations/moved-head.ts";
 import {
   autostashConflict,
+  commitLines,
   exitCodeOf,
   type GitExit,
   hasStagedChanges,
@@ -36,7 +43,7 @@ import {
   started,
 } from "#server/features/repository-operations/operation-outcome.ts";
 import { rebasePlanTodo } from "#server/features/repository-operations/rebase-plan.ts";
-import { recordedSequence } from "#server/features/repository-operations/staged-sequence.ts";
+import { sequenceInput } from "#server/features/repository-operations/staged-sequence.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
 
 export async function startOperation(
@@ -151,6 +158,15 @@ export async function mergeSource(
       "NotFastForward",
       `Can't fast-forward to ${revision}.`,
     );
+  await requireIgnoredFilesKept(
+    git,
+    directory,
+    await filesOfMerge(git, directory, {
+      head,
+      base: base.trim(),
+      source: source.commit,
+    }),
+  );
   const exit = await runMerge(git, directory, head, [
     autostash ? "--autostash" : "--no-autostash",
     "--no-stat",
@@ -225,6 +241,11 @@ export async function rebaseOnto(
           `${onto.commit}..${expectedHead}`,
           plan,
         );
+  await requireIgnoredFilesKept(
+    git,
+    directory,
+    await filesOfRebase(git, directory, head, onto.commit),
+  );
   const exit = await runChange(git, {
     directory,
     ...(todo === undefined
@@ -270,12 +291,12 @@ async function revertCommits(
 ) {
   if ((await readCommit(git, directory, "HEAD")) !== expectedHead)
     throw operationError("Stale", "HEAD moved. Try again.");
-  const outside = await runRepositoryGit(git, directory, [
-    "rev-list",
-    ...commits,
-    "--not",
-    "HEAD",
-  ]);
+  const outside = await runRepositoryGit(
+    git,
+    directory,
+    ["rev-list", "--stdin", "^HEAD"],
+    { input: commitLines(commits) },
+  );
   const foreign = commits.find((oid) => outside.includes(oid));
   if (foreign !== undefined)
     throw operationError(
@@ -302,6 +323,11 @@ async function revertCommits(
       "Incompatible",
       "Commit or unstage the staged changes first.",
     );
+  await requireIgnoredFilesKept(
+    git,
+    directory,
+    await filesOfCommits(git, directory, commits, "revert"),
+  );
   const exit = await uninterruptible(async () => {
     const reverted = await runChange(git, {
       directory,
@@ -309,8 +335,10 @@ async function revertCommits(
         "revert",
         "--no-edit",
         ...(mainline === null ? [] : ["--mainline", String(mainline)]),
-        ...(commit ? commits : ["--no-commit", ...recordedSequence(commits)]),
+        ...(commit ? [] : ["--no-commit"]),
+        "--stdin",
       ],
+      input: sequenceInput(commits, !commit),
     });
     if (!commit && exitCodeOf(reverted) === 0)
       await runRepositoryGit(git, directory, ["revert", "--quit"]);

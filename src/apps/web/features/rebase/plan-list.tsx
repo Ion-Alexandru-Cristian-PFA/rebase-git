@@ -120,20 +120,17 @@ export function PlanList({
       return;
     }
     if (event.ctrlKey || event.metaKey) return;
-    const key = event.altKey
-      ? `Alt+${event.key}`
-      : event.key.length === 1
-        ? event.key.toUpperCase()
-        : event.key;
-    const target = {
-      ArrowUp: selected - 1,
-      ArrowDown: selected + 1,
-      Home: 0,
-      End: rows.length - 1,
-    }[key];
+    const target = event.altKey
+      ? undefined
+      : {
+          ArrowUp: selected - 1,
+          ArrowDown: selected + 1,
+          Home: 0,
+          End: rows.length - 1,
+        }[event.key];
     if (target !== undefined) select(target);
-    else if (key === "Enter") openMessage();
-    else if (!runAction(keyAction(rowActions(selected), key))) return;
+    else if (event.key === "Enter") openMessage();
+    else if (!runAction(keyAction(rowActions(selected), event))) return;
     event.preventDefault();
   };
   return (

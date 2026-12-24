@@ -103,6 +103,7 @@ function RefOptions({
       ?.scrollIntoView({ block: "nearest" });
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "ArrowDown") move(1);
     else if (event.key === "ArrowUp") move(-1);
     else if (event.key === "Enter" && highlighted !== undefined)

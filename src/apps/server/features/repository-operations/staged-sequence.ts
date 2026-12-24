@@ -5,6 +5,7 @@ import {
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import {
+  commitLines,
   exitCodeOf,
   readIndexTree,
   requireLanded,
@@ -30,9 +31,9 @@ export async function continueStagedSequence(
       kind,
       "--no-commit",
       ...(mainline === null ? [] : ["-m", mainline]),
-      "--end-of-options",
-      ...recordedSequence(remaining),
+      "--stdin",
     ],
+    input: sequenceInput(remaining, true),
   });
   if (exitCodeOf(exit) !== 0 && (await hasUnmergedPaths(git, directory)))
     return true;
@@ -45,8 +46,9 @@ export async function continueStagedSequence(
   return true;
 }
 
-export function recordedSequence(commits: readonly string[]) {
-  return commits.length === 1 ? [...commits, ...commits] : commits;
+export function sequenceInput(commits: readonly string[], recorded: boolean) {
+  const alone = recorded && commits.length === 1;
+  return commitLines(alone ? [...commits, ...commits] : commits);
 }
 
 async function readStagedSequencer(git: GitCommandRunner, directory: string) {

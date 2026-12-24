@@ -7,7 +7,7 @@ import {
   ContextMenuSubmenu,
   ContextMenuSubmenuTrigger,
 } from "#web/components/ui/context-menu.tsx";
-import { keyLabel } from "#web/lib/keys.ts";
+import { isPressed, keyLabel } from "#web/lib/keys.ts";
 
 export interface Action<Id extends string = string> {
   readonly id: Id;
@@ -124,8 +124,13 @@ export function runAction(action: Action | undefined): boolean {
   return action !== undefined;
 }
 
-export function keyAction(actions: readonly Action[], key: string) {
-  return everyAction(actions).find((action) => action.keys?.includes(key));
+export function keyAction(
+  actions: readonly Action[],
+  event: Parameters<typeof isPressed>[1],
+) {
+  return everyAction(actions).find((action) =>
+    action.keys?.some((keys) => isPressed(keys, event)),
+  );
 }
 
 export function everyAction<Id extends string>(

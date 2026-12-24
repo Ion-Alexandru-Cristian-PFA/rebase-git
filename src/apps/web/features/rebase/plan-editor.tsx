@@ -71,9 +71,16 @@ export function PlanEditor({
   useEffect(() => {
     if (target.draft) return;
     let live = true;
-    void loadPlan(history, head.commit, target).then((result) => {
-      if (live) setInitial(result);
-    });
+    void loadPlan(history, head.commit, target)
+      .catch(
+        (): LoadedPlan => ({
+          _tag: "Unavailable",
+          text: "The commits couldn't be read. Close this and try again.",
+        }),
+      )
+      .then((result) => {
+        if (live) setInitial(result);
+      });
     return () => {
       live = false;
     };
@@ -154,6 +161,7 @@ export function PlanEditor({
       tabIndex={-1}
       className="flex min-h-0 flex-1 flex-col outline-none"
       onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
         if (isShortcut("submit", event)) {
           event.preventDefault();
           void start();

@@ -195,8 +195,9 @@ async function requireOverwriteConfirmed(
 ) {
   const statuses: string[][] = [];
   const marked: string[][] = [];
-  for (const chunk of argumentGroups(checked)) {
-    const pathspecs = chunk.map((path) => `:(literal,icase)${path}`);
+  for (const pathspecs of argumentGroups(
+    checked.map((path) => `:(literal,icase)${path}`),
+  )) {
     const [status, hiddenPaths] = await Promise.all([
       runRepositoryGit(
         git,

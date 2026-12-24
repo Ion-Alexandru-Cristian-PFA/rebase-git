@@ -19,7 +19,10 @@ import {
   runRepositoryGit,
   worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
-import { blockingPaths } from "#server/features/repository-changes/git/blocking-files.ts";
+import {
+  blockingPaths,
+  hiddenFiles,
+} from "#server/features/repository-changes/git/blocking-files.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
 import {
@@ -199,8 +202,12 @@ async function readStagedOnly(git: GitCommandRunner, directory: string) {
         maxOutputBytes: 64 * 1_048_576,
       },
     );
-  const [staged, unstaged] = await Promise.all([read("--cached"), read()]);
-  const edited = rawChanges(unstaged);
+  const [staged, unstaged, hidden] = await Promise.all([
+    read("--cached"),
+    read(),
+    hiddenFiles(git, directory),
+  ]);
+  const edited = new Set([...rawChanges(unstaged).keys(), ...hidden]);
   const lost = [...rawChanges(staged)].filter(([path]) => edited.has(path));
   return {
     paths: lost.map(([path]) => path),

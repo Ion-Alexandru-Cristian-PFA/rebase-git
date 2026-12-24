@@ -145,6 +145,7 @@ export function RepositoryDirectoryList({
                 className="h-7 w-64 min-w-0 rounded-control border border-ring bg-transparent px-2 text-control text-foreground outline-none"
                 onChange={(event) => onNameNewFolder(event.target.value)}
                 onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return;
                   if (event.key === "Enter") {
                     event.preventDefault();
                     onSubmitNewFolder();

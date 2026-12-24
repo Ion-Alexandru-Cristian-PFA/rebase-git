@@ -298,7 +298,7 @@ export function ChangeFileSection({
         const written = await actOnRow(chosen, row, paths, rows);
         if (written === undefined) followFocus.current = false;
       }),
-      event.key,
+      event,
     );
     if (chosen === undefined) return;
     event.preventDefault();

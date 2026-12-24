@@ -88,12 +88,13 @@ export default function FolderDiff({
             No matching files
           </p>
         ) : null}
-        {files.map((file) => (
+        {files.map((file, index) => (
           <FolderFile
             key={file.path}
             view={view}
             section={folder.section}
             file={file}
+            index={index}
             order={files}
             writable={writable && !blocked([file.path])}
             act={act}
@@ -108,6 +109,7 @@ function FolderFile({
   view,
   section,
   file,
+  index,
   order,
   writable,
   act,
@@ -115,6 +117,7 @@ function FolderFile({
   readonly view: FolderView;
   readonly section: ChangeSection;
   readonly file: ChangedFile;
+  readonly index: number;
   readonly order: readonly ChangedFile[];
   readonly writable: boolean;
   readonly act: ChangeAction;
@@ -151,13 +154,16 @@ function FolderFile({
   const disabled = !writable || view.busy || view.loading || diff.outdated;
   const discardDisabled = disabled || view.discardBlocked !== undefined;
   const fileAction = (path: string) => changeActionId(section, path, "file");
-  const paths = order.map(({ path }) => path);
-  const index = paths.indexOf(file.path);
-  const focusAfter = [
-    ...[file.path, paths[index + 1], paths[index - 1]].flatMap((path) =>
-      path === undefined ? [] : [fileAction(path)],
+  const focusAfter = () => [
+    ...[file, order[index + 1], order[index - 1]].flatMap((near) =>
+      near === undefined ? [] : [fileAction(near.path)],
     ),
-    ...focusAfterFiles(section, paths, [file.path], file.path),
+    ...focusAfterFiles(
+      section,
+      order.map(({ path }) => path),
+      [file.path],
+      file.path,
+    ),
   ];
   return (
     <article
@@ -194,7 +200,7 @@ function FolderFile({
                   action,
                   section,
                   { _tag: "Files", paths: [file.path] },
-                  focusAfter,
+                  focusAfter(),
                 )
               }
             />
@@ -216,7 +222,7 @@ function FolderFile({
                         revision: shown.revision,
                         lines,
                       },
-                      [...focusNext, ...focusAfter],
+                      [...focusNext, ...focusAfter()],
                     ),
                 })
               : undefined

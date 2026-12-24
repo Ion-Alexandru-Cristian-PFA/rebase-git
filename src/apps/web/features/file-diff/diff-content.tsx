@@ -10,6 +10,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
   useCallback,
   useRef,
   useState,
@@ -56,6 +57,7 @@ interface DiffContentProps {
     readonly edit?: {
       readonly onChange: (range: SelectedLineRange | null) => void;
       readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+      readonly ref?: RefObject<HTMLDivElement | null>;
     };
   };
   readonly onRender?: (reveal: RevealRange) => void;
@@ -206,6 +208,7 @@ function DiffFile({
       tabIndex={0}
       className="outline-none focus-visible:ring-1 focus-visible:ring-ring/60 focus-visible:ring-inset"
       onKeyDown={edit.onKeyDown}
+      ref={edit.ref}
     >
       {content}
     </div>

@@ -82,6 +82,7 @@ export function clearFilterOnEscape(
     if (
       event.key !== "Escape" ||
       event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
       filter === "" ||
       !(event.target instanceof Node) ||
       !event.currentTarget.contains(event.target)

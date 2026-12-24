@@ -3,7 +3,7 @@ import {
   type RepositoryRejected,
   repositoryRejected,
 } from "#contracts/git/git-failures.contract.ts";
-import type { OperationFailure } from "#contracts/repository-operations/repository-operations.contract.ts";
+import { OperationFailure } from "#contracts/repository-operations/repository-operations.contract.ts";
 import type {
   BranchPulled,
   DivergedPull,
@@ -24,6 +24,10 @@ import {
   fetchLargeFiles,
   type GitLfs,
 } from "#server/features/repository-lfs/git-lfs.ts";
+import {
+  filesOfMerge,
+  requireIgnoredFilesKept,
+} from "#server/features/repository-operations/ignored-files.ts";
 import {
   isGitLocked,
   overwrittenPaths,
@@ -101,6 +105,13 @@ export async function pullBranch(
   );
   if (behind === 0) return { outcome: "UpToDate", stashKept: false };
   if (ahead === 0) {
+    if (checkedOut)
+      await requireFastForwardSafe(
+        git,
+        directory,
+        tracked.target,
+        upstreamTarget,
+      );
     return {
       outcome: "FastForwarded",
       ...(await uninterruptible(() =>
@@ -263,6 +274,25 @@ async function countDivergence(
   );
   const [ahead = 0, behind = 0] = output.trim().split(/\s+/).map(Number);
   return { ahead, behind };
+}
+
+async function requireFastForwardSafe(
+  git: GitCommandRunner,
+  directory: string,
+  head: string,
+  source: string,
+) {
+  const files = await filesOfMerge(git, directory, {
+    head,
+    base: head,
+    source,
+  });
+  await requireIgnoredFilesKept(git, directory, files).catch(
+    (error: unknown) => {
+      const failure = OperationFailure.safeParse(error);
+      throw failure.success ? integrationFailure(failure.data) : error;
+    },
+  );
 }
 
 async function mergeFastForward(

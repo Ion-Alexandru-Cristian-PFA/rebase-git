@@ -171,6 +171,19 @@ describe("screens", () => {
     await expect.element(graph).toHaveFocus();
   });
 
+  it("moves the keyboard to expanded details when Commits opens with its key", async () => {
+    saveNewUi(true);
+    await renderWorkspace();
+    await graph.getByRole("row", { name: /^Commit 0,/ }).click();
+    await details.getByRole("button", { name: "Expand details" }).click();
+    await userEvent.keyboard(withMod("e"));
+    await expect.element(editor).toBeVisible();
+
+    await userEvent.keyboard(withMod("g"));
+
+    await expect.element(details).toHaveFocus();
+  });
+
   it("keeps a changed file in view when the details are made as small as possible", async () => {
     saveNewUi(true);
     await renderWorkspace();
@@ -260,7 +273,11 @@ describe("screens", () => {
     await userEvent.keyboard(withMod("k"));
     await expect.element(page.getByRole("dialog")).toBeVisible();
     await userEvent.keyboard(withMod("e"));
+    await userEvent.keyboard("{Control>}{Shift>}[Backquote]{/Shift}{/Control}");
     await expect.element(page.getByRole("dialog")).toBeVisible();
+    await expect
+      .element(page.getByRole("region", { name: "Terminal" }))
+      .not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
     await expect.element(graph).toBeVisible();

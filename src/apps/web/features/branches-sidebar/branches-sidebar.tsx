@@ -553,7 +553,7 @@ export function BranchesSidebar({
     }
     if (
       activeRow !== undefined &&
-      runAction(keyAction(rowActionsFor(activeRow), event.key))
+      runAction(keyAction(rowActionsFor(activeRow), event))
     )
       event.preventDefault();
   };
