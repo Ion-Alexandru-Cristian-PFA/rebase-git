@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
+import type { Store } from "#web/platform/store/store.ts";
 import { createStoredStore } from "#web/platform/store/stored-store.ts";
 
 export interface GraphPlace {
@@ -7,17 +8,20 @@ export interface GraphPlace {
   readonly expanded: readonly (readonly [string, readonly string[]])[];
 }
 
-export function useGraphPlace(
-  key: string,
-  current: () => GraphPlace | undefined,
-) {
-  const store = useMemo(
+export function useGraphPlace(key: string): Store<GraphPlace | null> {
+  return useMemo(
     () =>
       createStoredStore(`rebase:graph-place:v1:${key}`, decodePlace, {
         session: true,
       }),
     [key],
   );
+}
+
+export function useSaveGraphPlace(
+  store: Store<GraphPlace | null>,
+  current: () => GraphPlace | undefined,
+) {
   const latest = useRef(current);
   useLayoutEffect(() => {
     const save = () => {
@@ -33,7 +37,6 @@ export function useGraphPlace(
   useLayoutEffect(() => {
     latest.current = current;
   });
-  return store.getSnapshot();
 }
 
 function decodePlace(saved: unknown): GraphPlace | null {

@@ -14,7 +14,10 @@ import { historyLabelTarget } from "#web/features/commit-graph/components/commit
 import { graphRowHeight } from "#web/features/commit-graph/layout/graph-geometry.ts";
 import type { HistorySelection } from "#web/features/commit-graph/scope/history-scope.ts";
 import { useCommitGraphSelection } from "#web/features/commit-graph/use-commit-graph-selection.ts";
-import { useGraphPlace } from "#web/features/commit-graph/use-graph-place.ts";
+import {
+  useGraphPlace,
+  useSaveGraphPlace,
+} from "#web/features/commit-graph/use-graph-place.ts";
 import { useGraphRows } from "#web/features/commit-graph/use-graph-rows.ts";
 import {
   isUnborn,
@@ -67,20 +70,8 @@ export function useCommitGraphView({
     historyIdentity.repositoryId,
     worktreePath,
   ]);
-  const place = useGraphPlace(placeKey, () => {
-    const index = Math.round(
-      (scrollRef.current?.scrollTop ?? 0) / graphRowHeight,
-    );
-    return worktreePath === undefined ||
-      windowRows.length === 0 ||
-      !navigation.arrived()
-      ? undefined
-      : {
-          selected: navigation.chosenOid(),
-          top: index === 0 ? undefined : oids[index - start],
-          expanded: [...expanded],
-        };
-  });
+  const savedPlace = useGraphPlace(placeKey);
+  const place = savedPlace.getSnapshot();
   const [shownPlace, setShownPlace] = useState(placeKey);
   const [expanded, setExpanded] = useState<
     ReadonlyMap<string, readonly string[]>
@@ -220,6 +211,20 @@ export function useCommitGraphView({
     revealIndex: (index) => viewportRef.current?.revealIndex(index),
     onSelectionIntent: () => beginNavigation(),
     onActiveCommitChange,
+  });
+  useSaveGraphPlace(savedPlace, () => {
+    const index = Math.round(
+      (scrollRef.current?.scrollTop ?? 0) / graphRowHeight,
+    );
+    return worktreePath === undefined ||
+      windowRows.length === 0 ||
+      !navigation.arrived()
+      ? undefined
+      : {
+          selected: navigation.chosenOid(),
+          top: index === 0 ? undefined : oids[index - start],
+          expanded: [...expanded],
+        };
   });
   useLayoutEffect(() => {
     activeOid.current = navigation.selection.activeOid;
