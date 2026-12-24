@@ -1,4 +1,5 @@
 import type { RepositoryHistoryRefTarget } from "#contracts/repository-history/repository-history.contract.ts";
+import type { RevisionTarget } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   HorizontalScrollButton,
   horizontalScrollViewport,
@@ -9,20 +10,21 @@ import {
   RefPillLabel,
 } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
 import {
+  allBranches,
   type HistoryScope,
   type HistorySelection,
   historyRefKey,
 } from "#web/features/commit-graph/scope/history-scope.ts";
 
 export function HistoryScopeStrip({
-  onRemove,
+  onToggle,
   onReset,
   removableRefKeys,
   roots,
   scope,
   selections,
 }: {
-  readonly onRemove: (target: HistorySelection) => void;
+  readonly onToggle: (target: HistorySelection) => void;
   readonly onReset: () => void;
   readonly removableRefKeys: ReadonlySet<string>;
   readonly roots: readonly RepositoryHistoryRefTarget[];
@@ -30,18 +32,19 @@ export function HistoryScopeStrip({
   readonly selections: readonly HistorySelection[];
 }) {
   const detachedHead = roots.find((root) => root.type === "head");
+  const everyBranch = selections.some(({ _tag }) => _tag === "AllBranches");
   const { viewport, content, edges, measure, scroll, onKeyDown } =
     useHorizontalScroll();
   return (
     <fieldset className="flex h-9 min-w-0 shrink-0 items-center gap-1.5 border-border/60 border-b bg-[var(--filters-background)] px-3 [--filters-background:color-mix(in_srgb,var(--muted)_20%,var(--repository))]">
       <legend className="sr-only">{scope._tag} history scope</legend>
       <span className="mr-1 shrink-0 text-body text-muted-foreground">
-        Filters
+        Showing
       </span>
       <div className="relative h-full min-w-0 flex-1">
         <section
           ref={viewport}
-          aria-label="Filters"
+          aria-label="Shown in history"
           className={horizontalScrollViewport}
           onKeyDown={onKeyDown}
           onScroll={measure}
@@ -51,27 +54,25 @@ export function HistoryScopeStrip({
             {detachedHead === undefined ? null : (
               <RefPillLabel label={detachedHead} />
             )}
-            {selections.map((selection) => (
-              <CommitRefPill
-                key={scopeSelectionKey(selection)}
-                label={{
-                  name: scopeSelectionName(selection),
-                  type:
-                    selection._tag === "RemoteBranch"
-                      ? "remote-branch"
-                      : selection._tag === "Tag"
-                        ? "tag"
-                        : selection._tag === "Commit"
-                          ? "commit"
-                          : "branch",
-                }}
-                onRemove={
-                  removableRefKeys.has(historyRefKey(selection))
-                    ? () => onRemove(selection)
-                    : undefined
-                }
-              />
-            ))}
+            {selections.map((selection) => {
+              const key = historyRefKey(selection);
+              const onRemove = removableRefKeys.has(key)
+                ? () => onToggle(selection)
+                : undefined;
+              return selection._tag === "AllBranches" ? (
+                <RefPillLabel
+                  key={key}
+                  label={{ name: "All branches", type: "all" }}
+                  onRemove={onRemove}
+                />
+              ) : (
+                <CommitRefPill
+                  key={key}
+                  label={selectionLabel(selection)}
+                  onRemove={onRemove}
+                />
+              );
+            })}
             {selections.length === 0 && detachedHead === undefined ? (
               <span className="text-body text-muted-foreground">No refs</span>
             ) : null}
@@ -80,7 +81,7 @@ export function HistoryScopeStrip({
         {edges.left ? (
           <HorizontalScrollButton
             direction={-1}
-            label="Scroll filters left"
+            label="Scroll left"
             background="bg-[var(--filters-background)]"
             onScroll={scroll}
           />
@@ -88,32 +89,45 @@ export function HistoryScopeStrip({
         {edges.right ? (
           <HorizontalScrollButton
             direction={1}
-            label="Scroll filters right"
+            label="Scroll right"
             background="bg-[var(--filters-background)]"
             onScroll={scroll}
           />
         ) : null}
       </div>
-      {scope._tag !== "Custom" ? null : (
+      {everyBranch ? null : (
         <button
           type="button"
-          onClick={onReset}
-          className="h-6 shrink-0 rounded-control px-2 text-body text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+          onClick={() => onToggle(allBranches)}
+          className={stripButton}
         >
-          Reset filters
+          Show all branches
+        </button>
+      )}
+      {scope._tag !== "Custom" ? null : (
+        <button type="button" onClick={onReset} className={stripButton}>
+          Reset
         </button>
       )}
     </fieldset>
   );
 }
 
-function scopeSelectionName(selection: HistorySelection) {
-  if (selection._tag === "Commit") return selection.oid.slice(0, 7);
-  return selection._tag === "RemoteBranch"
-    ? `${selection.remote}/${selection.name}`
-    : selection.name;
-}
+const stripButton =
+  "h-6 shrink-0 rounded-control px-2 text-body text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary";
 
-function scopeSelectionKey(selection: HistorySelection) {
-  return `${selection._tag}\0${scopeSelectionName(selection)}`;
+function selectionLabel(selection: RevisionTarget) {
+  switch (selection._tag) {
+    case "Commit":
+      return { name: selection.oid.slice(0, 7), type: "commit" as const };
+    case "LocalBranch":
+      return { name: selection.name, type: "branch" as const };
+    case "RemoteBranch":
+      return {
+        name: `${selection.remote}/${selection.name}`,
+        type: "remote-branch" as const,
+      };
+    case "Tag":
+      return { name: selection.name, type: "tag" as const };
+  }
 }

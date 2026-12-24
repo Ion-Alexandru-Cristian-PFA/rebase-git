@@ -70,6 +70,7 @@ function decodeScope(saved: unknown): HistoryScope {
 
 function isHistorySelection(value: unknown): value is HistorySelection {
   if (!isRecord(value)) return false;
+  if (value._tag === "AllBranches") return true;
   if (value._tag === "Commit")
     return typeof value.oid === "string" && /^[0-9a-f]{40,64}$/.test(value.oid);
   if (!isNonEmptyString(value.name)) return false;

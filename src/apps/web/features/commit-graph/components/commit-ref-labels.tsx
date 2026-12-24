@@ -63,6 +63,11 @@ export function GraphRefAppearance({
   return <Appearance value={value}>{children}</Appearance>;
 }
 
+interface RefPillFace {
+  readonly name: string;
+  readonly type: RepositoryHistoryRefTarget["type"] | "all";
+}
+
 function useGraphRefAppearance() {
   return useContext(Appearance);
 }
@@ -119,17 +124,7 @@ export function CommitRefPill({
       >
         {face.content}
       </CopyPill>
-      {onRemove === undefined ? null : (
-        <button
-          type="button"
-          aria-label={`Remove ${label.name} from history`}
-          className="pointer-events-none absolute inset-y-0 right-0 grid w-4 place-items-center rounded-r-control opacity-0 outline-none focus-visible:ring-1 focus-visible:ring-primary group-focus-within/ref:pointer-events-auto group-focus-within/ref:opacity-100 group-hover/ref:pointer-events-auto group-hover/ref:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
-          style={{ background: "inherit" }}
-          onClick={onRemove}
-        >
-          <IconX aria-hidden="true" className="size-3" />
-        </button>
-      )}
+      <RefPillRemove name={label.name} onRemove={onRemove} />
     </span>
   );
   const target = labelRefTarget(label);
@@ -144,8 +139,10 @@ export function CommitRefPill({
 
 export function RefPillLabel({
   label,
+  onRemove,
 }: {
-  readonly label: Pick<RepositoryHistoryRefTarget, "name" | "type">;
+  readonly label: RefPillFace;
+  readonly onRemove?: (() => void) | undefined;
 }) {
   const face = useRefPillFace(label);
   return (
@@ -153,7 +150,29 @@ export function RefPillLabel({
       <span className={`inline-flex items-center ${refPillContentClassName}`}>
         {face.content}
       </span>
+      <RefPillRemove name={label.name} onRemove={onRemove} />
     </span>
+  );
+}
+
+function RefPillRemove({
+  name,
+  onRemove,
+}: {
+  readonly name: string;
+  readonly onRemove: (() => void) | undefined;
+}) {
+  if (onRemove === undefined) return null;
+  return (
+    <button
+      type="button"
+      aria-label={`Remove ${name} from history`}
+      className="pointer-events-none absolute inset-y-0 right-0 grid w-4 place-items-center rounded-r-control opacity-0 outline-none focus-visible:ring-1 focus-visible:ring-primary group-focus-within/ref:pointer-events-auto group-focus-within/ref:opacity-100 group-hover/ref:pointer-events-auto group-hover/ref:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+      style={{ background: "inherit" }}
+      onClick={onRemove}
+    >
+      <IconX aria-hidden="true" className="size-3" />
+    </button>
   );
 }
 
@@ -162,25 +181,22 @@ const refPillClassName =
 const refPillContentClassName =
   "rounded-control px-1.5 py-0.5 outline-none focus-visible:ring-1 focus-visible:ring-primary";
 
-export function refLabelName({
-  name,
-  type,
-}: Pick<RepositoryHistoryRefTarget, "name" | "type">) {
+export function refLabelName({ name, type }: RefPillFace) {
   return type === "remote-branch" ? name.slice(name.indexOf("/") + 1) : name;
 }
 
-function useRefPillFace(
-  label: Pick<RepositoryHistoryRefTarget, "name" | "type">,
-) {
+function useRefPillFace(label: RefPillFace) {
   const { colors, currentBranch } = useGraphRefAppearance();
   const color =
     label.type === "tag"
       ? "var(--tag-label)"
-      : label.type === "head"
+      : label.type === "head" || label.type === "all"
         ? "var(--foreground)"
         : (colors.get(label.name) ??
           graphLaneColor(
-            graphBranchColorIndex(graphRefName({ ...label, oid: "" })),
+            graphBranchColorIndex(
+              graphRefName({ name: label.name, type: label.type, oid: "" }),
+            ),
           ));
   const local = label.type === "branch";
   const separator =

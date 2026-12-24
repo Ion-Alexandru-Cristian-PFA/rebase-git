@@ -387,7 +387,7 @@ export function CommitGraph({
         remoteProviders={remoteProviders}
       >
         <HistoryScopeStrip
-          onRemove={(target) => {
+          onToggle={(target) => {
             historyScope.toggleRef(target);
             scrollRef.current?.focus();
           }}
