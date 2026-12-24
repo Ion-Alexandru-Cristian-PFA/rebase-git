@@ -85,7 +85,7 @@ export function RepositoryDirectoryList({
         id={directoryOptionId(directories.indexOf(entry))}
         key={entry.path}
         onClick={() => onSelect(entry.path)}
-        onDoubleClick={() => onEnter(entry)}
+        onDoubleClick={() => onActivate(entry)}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();

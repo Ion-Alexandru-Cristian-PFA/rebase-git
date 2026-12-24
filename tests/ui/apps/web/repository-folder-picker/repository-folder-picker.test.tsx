@@ -21,11 +21,11 @@ import type { FolderStart } from "#web/features/repository-folder-picker/use-fol
 describe("repository folder picker", () => {
   it("clears the selection only when the filter hides the selected folder", async () => {
     await renderPicker();
-    const picker = page.getByRole("dialog", { name: "Choose repository" });
+    const picker = page.getByRole("dialog", { name: "Choose project" });
     const filter = picker.getByRole("textbox", {
       name: "Filter current directory",
     });
-    const open = picker.getByRole("button", { name: "Open repository" });
+    const open = picker.getByRole("button", { name: "Open project" });
 
     await picker
       .getByRole("button", { name: /^storefront Repository/ })
@@ -44,17 +44,21 @@ describe("repository folder picker", () => {
     await expect.element(open).toBeDisabled();
   });
 
-  it("initializes a selected folder that holds no repository on the default branch", async () => {
+  it("initializes a selected folder only after asking for it", async () => {
     const { initialized, opened } = await renderPicker();
-    const picker = page.getByRole("dialog", { name: "Choose repository" });
+    const picker = page.getByRole("dialog", { name: "Choose project" });
 
     await picker
       .getByRole("button", { name: /^storefront Repository/ })
       .click();
     await expect
-      .element(picker.getByRole("button", { name: "Open storefront" }))
-      .toBeEnabled();
+      .element(picker.getByRole("button", { name: "Initialize repository" }))
+      .toBeDisabled();
     await picker.getByRole("button", { name: /^notes-app Folder/ }).click();
+    await expect
+      .element(picker.getByRole("button", { name: "Open folder" }))
+      .toBeEnabled();
+    await picker.getByRole("button", { name: "Initialize repository" }).click();
     await expect
       .element(picker.getByRole("textbox", { name: "Initial branch" }))
       .toHaveValue("trunk");
@@ -68,7 +72,7 @@ describe("repository folder picker", () => {
 
   it("creates a repository in a new folder named in place", async () => {
     const { initialized } = await renderPicker();
-    const picker = page.getByRole("dialog", { name: "Choose repository" });
+    const picker = page.getByRole("dialog", { name: "Choose project" });
 
     await picker.getByRole("button", { name: "New repository" }).click();
     await userEvent.keyboard("billing-worker");
@@ -84,14 +88,15 @@ describe("repository folder picker", () => {
 
   it("offers to initialize the entered folder when it holds no repository", async () => {
     const { initialized } = await renderPicker();
-    const picker = page.getByRole("dialog", { name: "Choose repository" });
+    const picker = page.getByRole("dialog", { name: "Choose project" });
 
     await picker.getByRole("button", { name: /^notes-app Folder/ }).dblClick();
 
     await expect
       .element(picker.getByText("This folder is empty"))
       .toBeVisible();
-    await picker.getByRole("button", { name: "Initialize notes-app" }).click();
+    await picker.getByRole("button", { name: "Initialize repository" }).click();
+    await userEvent.keyboard("{Enter}");
 
     await expect
       .poll(() => initialized)
@@ -100,7 +105,7 @@ describe("repository folder picker", () => {
 
   it("starts near the given folder and lists hidden folders for a leading dot", async () => {
     const { listed } = await renderPicker({ folder: "/home/alex/gone" });
-    const picker = page.getByRole("dialog", { name: "Choose repository" });
+    const picker = page.getByRole("dialog", { name: "Choose project" });
 
     await picker
       .getByRole("textbox", { name: "Filter current directory" })
@@ -125,7 +130,7 @@ describe("repository folder picker", () => {
 
   it("opens the first match with Enter and keeps the keyboard in the filter between folders", async () => {
     const { opened, remembered } = await renderPicker();
-    const picker = page.getByRole("dialog", { name: "Choose repository" });
+    const picker = page.getByRole("dialog", { name: "Choose project" });
     const filter = picker.getByRole("textbox", {
       name: "Filter current directory",
     });
@@ -146,13 +151,25 @@ describe("repository folder picker", () => {
     expect(remembered).toEqual(["/home/alex/code/storefront"]);
   });
 
+  it("opens a repository with a double click", async () => {
+    const { opened, remembered } = await renderPicker();
+
+    await page
+      .getByRole("button", { name: /^storefront Repository/ })
+      .dblClick();
+
+    await expect.poll(() => opened.mock.calls.length).toBe(1);
+    expect(remembered).toEqual(["/home/alex/code/storefront"]);
+  });
+
   it("names the repository it opens when a folder inside it is selected", async () => {
     const { remembered } = await renderPicker();
-    const picker = page.getByRole("dialog", { name: "Choose repository" });
+    const picker = page.getByRole("dialog", { name: "Choose project" });
 
     await picker
       .getByRole("button", { name: /^storefront Repository/ })
-      .dblClick();
+      .click();
+    await userEvent.keyboard("{ArrowRight}");
     await picker.getByRole("button", { name: /^src Folder/ }).click();
     await picker.getByRole("button", { name: "Open storefront" }).click();
 
@@ -163,7 +180,7 @@ describe("repository folder picker", () => {
     "explains a bare repository instead of going inside on %s",
     async (how) => {
       await renderPicker();
-      const picker = page.getByRole("dialog", { name: "Choose repository" });
+      const picker = page.getByRole("dialog", { name: "Choose project" });
       const bare = picker.getByRole("button", {
         name: /^upstream\.git Bare repository/,
       });
@@ -186,17 +203,18 @@ describe("repository folder picker", () => {
         .toBeVisible();
       await expect.element(bare).toHaveAttribute("aria-pressed", "true");
       await expect
-        .element(picker.getByRole("button", { name: "Open repository" }))
+        .element(picker.getByRole("button", { name: "Open project" }))
         .toBeDisabled();
     },
   );
 
   it("clears a refused branch name's error once the name changes", async () => {
     await renderPicker();
-    const picker = page.getByRole("dialog", { name: "Choose repository" });
+    const picker = page.getByRole("dialog", { name: "Choose project" });
     const problem = picker.getByText("This isn't a valid branch name.");
 
     await picker.getByRole("button", { name: /^notes-app Folder/ }).click();
+    await picker.getByRole("button", { name: "Initialize repository" }).click();
     const branch = picker.getByRole("textbox", { name: "Initial branch" });
     await branch.fill("bad name");
     await picker.getByRole("button", { name: "Initialize notes-app" }).click();
@@ -208,7 +226,7 @@ describe("repository folder picker", () => {
 
   it("keeps the current folder in view at the end of a long path", async () => {
     await renderPicker();
-    const picker = page.getByRole("dialog", { name: "Choose repository" });
+    const picker = page.getByRole("dialog", { name: "Choose project" });
 
     await picker.getByRole("button", { name: /^notes-app Folder/ }).dblClick();
 

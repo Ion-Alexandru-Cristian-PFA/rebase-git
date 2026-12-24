@@ -98,7 +98,7 @@ async function measureCommitGraph(
     await page.goto(pairingUrl);
     await expect(page.getByRole("status")).toHaveText("Available");
     await page.getByRole("button", { name: "Browse files" }).click();
-    const picker = page.getByRole("dialog", { name: "Choose repository" });
+    const picker = page.getByRole("dialog", { name: "Choose project" });
     await picker
       .getByRole("button", { name: /^rebase-performance Repository/ })
       .click();

@@ -15,7 +15,6 @@ import {
   directoryListingError,
   filterDirectoryEntries,
   isBareRepository,
-  isRepository,
   repositorySelectionError,
   searchesHidden,
 } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
@@ -38,11 +37,17 @@ export interface FolderStart {
   readonly naming?: boolean;
 }
 
-export type FolderAction = "Open" | "Initialize" | "Create" | "Choose";
+export type FolderAction =
+  | "Open"
+  | "Enter"
+  | "Initialize"
+  | "Create"
+  | "Choose";
 
 type FolderSelection =
   | { readonly _tag: "Current" }
   | { readonly _tag: "Folder"; readonly path: string }
+  | { readonly _tag: "Initialize"; readonly path: string }
   | { readonly _tag: "NewFolder"; readonly name: string };
 
 const currentFolder: FolderSelection = { _tag: "Current" };
@@ -90,20 +95,14 @@ export function useFolderBrowser(
     : searchesHidden(query)
       ? (hidden.data ?? listing.data)
       : listing.data;
-  const initializable =
-    entered !== undefined &&
-    directory !== undefined &&
-    directory.repositoryPath === undefined &&
-    !directory.entries.some(isRepository);
   const selectedPath =
     directory === undefined
       ? undefined
-      : selection._tag === "Folder"
+      : selection._tag === "Folder" || selection._tag === "Initialize"
         ? selection.path
         : selection._tag === "Current" &&
             (purpose._tag === "Choose" ||
-              directory.repositoryPath !== undefined ||
-              initializable)
+              directory.repositoryPath !== undefined)
           ? directory.path
           : selection._tag === "NewFolder" && selection.name.trim() !== ""
             ? childPath(directory.path, selection.name.trim())
@@ -117,12 +116,12 @@ export function useFolderBrowser(
       ? "Choose"
       : selection._tag === "NewFolder"
         ? "Create"
-        : (selection._tag === "Current" && initializable) ||
-            (selectedEntry !== undefined &&
-              selectedEntry.kind === "Folder" &&
-              directory?.repositoryPath === undefined)
+        : selection._tag === "Initialize"
           ? "Initialize"
-          : "Open";
+          : selectedEntry?.kind === "Folder" &&
+              directory?.repositoryPath === undefined
+            ? "Enter"
+            : "Open";
   const initializes = action === "Create" || action === "Initialize";
   const bare = purpose._tag === "Open" && isBareRepository(selectedEntry);
   const targetPath =
@@ -162,6 +161,10 @@ export function useFolderBrowser(
       return;
     if (purpose._tag === "Choose") {
       purpose.onChosen(targetPath);
+      return;
+    }
+    if (action === "Enter") {
+      navigate(targetPath);
       return;
     }
     if (initializes) {
@@ -217,6 +220,13 @@ export function useFolderBrowser(
     open: (path: string) => {
       select(path);
       void open(path);
+    },
+    initializing: selection._tag === "Initialize",
+    startInitializing: () => {
+      const path = selectedPath ?? directory?.path;
+      if (path === undefined) return;
+      reset();
+      setSelection({ _tag: "Initialize", path });
     },
     nameNewFolder: (name: string) => {
       reset();

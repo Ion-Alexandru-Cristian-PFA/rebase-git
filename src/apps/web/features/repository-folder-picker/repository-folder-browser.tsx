@@ -1,5 +1,6 @@
 import {
   IconArrowUp,
+  IconBrandGit,
   IconFolderPlus,
   IconGitBranch,
   IconSearch,
@@ -36,7 +37,8 @@ import {
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 
 const actionLabels: Record<FolderAction, string> = {
-  Open: "Open repository",
+  Open: "Open project",
+  Enter: "Open folder",
   Initialize: "Initialize repository",
   Create: "Create repository",
   Choose: "Choose folder",
@@ -44,6 +46,7 @@ const actionLabels: Record<FolderAction, string> = {
 
 const runningLabels: Record<FolderAction, string> = {
   Open: "Opening…",
+  Enter: "Open folder",
   Initialize: "Initializing…",
   Create: "Creating…",
   Choose: "Choose folder",
@@ -122,7 +125,7 @@ export function RepositoryFolderBrowser({
           {title}
         </DialogTitle>
         <DialogDescription className="sr-only">
-          Browse folders on an Environment.
+          Browse folders and choose one.
         </DialogDescription>
         <DialogClose
           aria-label="Close"
@@ -232,6 +235,24 @@ export function RepositoryFolderBrowser({
             New repository
           </Button>
         ) : null}
+        {purpose._tag === "Open" ? (
+          <Button
+            className="text-control"
+            disabled={
+              directory === undefined ||
+              directory.repositoryPath !== undefined ||
+              browser.initializes ||
+              (selectedIndex >= 0 && browser.action !== "Enter")
+            }
+            onClick={browser.startInitializing}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            <IconBrandGit aria-hidden="true" />
+            Initialize repository
+          </Button>
+        ) : null}
         <p
           aria-live="polite"
           className="min-w-0 flex-1 text-meta whitespace-pre-line text-destructive"
@@ -246,8 +267,15 @@ export function RepositoryFolderBrowser({
             />
             <Input
               aria-label="Initial branch"
+              autoFocus={browser.initializing}
               className="h-8 pl-8 text-control sm:h-8"
               onChange={(event) => browser.setBranch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing)
+                  return;
+                event.preventDefault();
+                void browser.run();
+              }}
               value={browser.branch}
             />
           </div>
@@ -263,13 +291,16 @@ export function RepositoryFolderBrowser({
             loading ||
             (browser.initializes && browser.branch.trim() === "")
           }
-          onClick={() => void browser.run()}
+          onClick={() => {
+            void browser.run();
+            if (browser.action === "Enter") filterRef.current?.focus();
+          }}
           type="button"
         >
           <span className="truncate">
             {browser.running
               ? runningLabels[browser.action]
-              : browser.targetPath === undefined
+              : browser.targetPath === undefined || browser.action === "Enter"
                 ? actionLabels[browser.action]
                 : `${browser.action} ${folderName(browser.targetPath)}`}
           </span>
@@ -308,7 +339,7 @@ export function RepositoryFolderPicker({
           },
         }}
         start={start}
-        title="Choose repository"
+        title="Choose project"
       />
     </FolderDialog>
   );
