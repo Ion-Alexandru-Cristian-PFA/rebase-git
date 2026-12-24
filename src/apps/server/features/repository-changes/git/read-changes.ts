@@ -47,6 +47,7 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
       [
         "diff",
         "--cached",
+        "--ignore-submodules=none",
         "--find-renames",
         `-l${renameLimit}`,
         "--raw",

@@ -788,6 +788,7 @@ describe("working changes through Git", () => {
   );
   it("undoes a staged submodule update together with the files discarded with it", async () => {
     const f = await fixture();
+    await f.git("config", "diff.ignoreSubmodules", "all");
     const { stdout } = await f.git("rev-parse", "HEAD");
     const first = stdout.trim();
     await f.git("commit", "--allow-empty", "-m", "Second");
@@ -806,6 +807,10 @@ describe("working changes through Git", () => {
     await writeFile(join(f.directory, "file.txt"), "edited\n");
     await f.git("add", "file.txt");
     const before = await f.read();
+    expect(before.staged.map(({ path }) => path)).toEqual([
+      "file.txt",
+      "module",
+    ]);
 
     const discarded = await f.mutate("discard", "staged");
     expect(discarded.changes.staged).toEqual([]);

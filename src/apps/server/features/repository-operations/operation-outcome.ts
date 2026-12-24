@@ -191,7 +191,7 @@ export async function hasStagedChanges(
   const { exitCode } = await runRepositoryGitOutput(
     git,
     directory,
-    ["diff", "--cached", "--quiet"],
+    ["diff", "--cached", "--ignore-submodules=none", "--quiet"],
     { exitCodes: [0, 1] },
   );
   return exitCode === 1;
