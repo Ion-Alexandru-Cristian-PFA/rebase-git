@@ -14,6 +14,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   type Action,
   ActionMenuItems,
@@ -32,13 +33,15 @@ import {
   changeTree,
   changeTreeRows,
 } from "#web/features/file-diff/file-tree.ts";
+import { listKeyIndex } from "#web/lib/list-key-index.ts";
 import { cn } from "#web/lib/utils.ts";
 
-interface FileRowContext<File extends { readonly path: string }> {
+export interface FileRowContext<File extends { readonly path: string }> {
   readonly rows: readonly ChangeTreeRow<File>[];
   readonly index: number;
   readonly collapsed: ReadonlySet<string>;
   readonly toggle: (key: string) => void;
+  readonly tabIndex: 0 | -1;
 }
 
 export interface SectionLook {
@@ -65,6 +68,8 @@ export function FileListSection<File extends { readonly path: string }>({
   menu,
   onMenuClose,
   onMenuOpen,
+  onMove,
+  onRowKey,
   children,
 }: {
   readonly name: string;
@@ -85,6 +90,17 @@ export function FileListSection<File extends { readonly path: string }>({
   readonly menu?: ((row: ChangeTreeRow<File>) => readonly Action[]) | undefined;
   readonly onMenuClose?: (() => void) | undefined;
   readonly onMenuOpen?: ((row: ChangeTreeRow<File>) => void) | undefined;
+  readonly onMove: (
+    row: ChangeTreeRow<File>,
+    event: KeyboardEvent<HTMLElement>,
+    rows: readonly ChangeTreeRow<File>[],
+    index: number,
+  ) => void;
+  readonly onRowKey?: (
+    row: ChangeTreeRow<File>,
+    event: KeyboardEvent<HTMLElement>,
+    rows: readonly ChangeTreeRow<File>[],
+  ) => void;
   readonly children: (
     row: ChangeTreeRow<File>,
     context: FileRowContext<File>,
@@ -112,6 +128,12 @@ export function FileListSection<File extends { readonly path: string }>({
     setMenuKey(undefined);
     onMenuClose?.();
   });
+  const [focusedKey, setFocusedKey] = useState<string>();
+  const focusedIndex = rows.findIndex((row) => row.key === focusedKey);
+  const activeIndex =
+    focusedIndex >= 0
+      ? focusedIndex
+      : Math.max(rows.findIndex(current ?? chosen), 0);
   const virtualizer = useVirtualizer({
     count: open ? rows.length : 0,
     getScrollElement: () => scrollRef.current,
@@ -120,10 +142,12 @@ export function FileListSection<File extends { readonly path: string }>({
     overscan: 6,
     getItemKey: (index) => rows[index]?.key ?? index,
     rangeExtractor: (range) => {
-      const indexes = defaultRangeExtractor(range);
-      return menuIndex < 0 || indexes.includes(menuIndex)
-        ? indexes
-        : [...indexes, menuIndex].sort((left, right) => left - right);
+      const kept = [menuIndex, activeIndex].filter(
+        (index) => index >= 0 && index < range.count,
+      );
+      return [...new Set([...defaultRangeExtractor(range), ...kept])].sort(
+        (left, right) => left - right,
+      );
     },
   });
   const items = virtualizer.getVirtualItems();
@@ -141,6 +165,37 @@ export function FileListSection<File extends { readonly path: string }>({
       else next.add(key);
       return next;
     });
+  const moveTo = (index: number, event: KeyboardEvent<HTMLElement>) => {
+    const row = rows[index];
+    if (row === undefined || index === activeIndex) return;
+    flushSync(() => setFocusedKey(row.key));
+    virtualizer.scrollToIndex(index);
+    scrollRef.current
+      ?.querySelector<HTMLElement>(`[data-file-row][tabindex="0"]`)
+      ?.focus({ preventScroll: true });
+    onMove(row, event, rows, index);
+  };
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const row = rows[activeIndex];
+    if (
+      row === undefined ||
+      event.altKey ||
+      !(event.target instanceof HTMLElement) ||
+      !event.target.matches("[data-file-row]")
+    )
+      return;
+    if (menu !== undefined) openMenu(event);
+    if (event.defaultPrevented) return;
+    const plain = !event.ctrlKey && !event.metaKey;
+    const key = plain ? event.key : "";
+    const target =
+      listKeyIndex(key, activeIndex, rows.length) ??
+      treeKeyTarget(key, rows, activeIndex, collapsed);
+    if (target === undefined) return onRowKey?.(row, event, rows);
+    event.preventDefault();
+    if (target === "toggle") toggle(row.key);
+    else moveTo(target, event);
+  };
   const filled = grow && open && files.length > 0;
   const header = (
     <button
@@ -175,6 +230,11 @@ export function FileListSection<File extends { readonly path: string }>({
   return (
     <section
       aria-label={name}
+      onFocus={({ target }) => {
+        const key = target.dataset["fileRow"];
+        if (key !== undefined) setFocusedKey(key);
+      }}
+      onKeyDown={handleKeyDown}
       className={cn("flex min-h-0 flex-col", filled ? "flex-1" : "shrink")}
     >
       <div
@@ -237,6 +297,7 @@ export function FileListSection<File extends { readonly path: string }>({
                   index: item.index,
                   collapsed,
                   toggle,
+                  tabIndex: item.index === activeIndex ? 0 : -1,
                 })}
               </div>
             );
@@ -280,10 +341,30 @@ export function FileListSection<File extends { readonly path: string }>({
   );
 }
 
-export function openMenu(event: KeyboardEvent<HTMLElement>) {
+function treeKeyTarget<File extends { readonly path: string }>(
+  key: string,
+  rows: readonly ChangeTreeRow<File>[],
+  index: number,
+  collapsed: ReadonlySet<string>,
+) {
+  const row = rows[index];
+  if (row === undefined || (key !== "ArrowLeft" && key !== "ArrowRight"))
+    return undefined;
+  const folder = row.file === undefined;
+  const closed = collapsed.has(row.key);
+  if (key === "ArrowRight")
+    return folder ? (closed ? "toggle" : index + 1) : undefined;
+  if (folder && !closed) return "toggle";
+  const parent = rows
+    .slice(0, index)
+    .findLastIndex((entry) => entry.depth < row.depth);
+  return parent < 0 ? undefined : parent;
+}
+
+function openMenu(event: KeyboardEvent<HTMLElement>) {
   if (!isContextMenuKey(event)) return;
   event.preventDefault();
-  openContextMenuAt(event.currentTarget);
+  openContextMenuAt(event.target instanceof Element ? event.target : null);
 }
 
 export function RowLead<File extends { readonly path: string }>({

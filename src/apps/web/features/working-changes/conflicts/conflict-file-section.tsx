@@ -44,13 +44,19 @@ export function ConflictFileSection({
       filter={filter}
       chosen={(row) => chosen(row.key)}
       current={(row) => chosen(row.key)}
+      onMove={(row) => {
+        if (row.file !== undefined)
+          view.select({ section: "conflicts", path: row.key });
+      }}
     >
-      {(row, { collapsed, toggle }) => {
+      {(row, { collapsed, toggle, tabIndex }) => {
         const conflict = row.file;
         if (conflict === undefined)
           return (
             <button
               type="button"
+              data-file-row={row.key}
+              tabIndex={tabIndex}
               className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none"
               aria-label={`Folder ${row.key}`}
               aria-expanded={!collapsed.has(row.key)}
@@ -65,6 +71,8 @@ export function ConflictFileSection({
           <>
             <button
               type="button"
+              data-file-row={row.key}
+              tabIndex={tabIndex}
               className="flex h-full min-w-20 flex-1 items-center gap-2 text-left outline-none"
               aria-label={`Conflict ${path}`}
               aria-pressed={chosen(path)}
@@ -94,6 +102,7 @@ export function ConflictFileSection({
                   variant="ghost"
                   size="icon-xs"
                   aria-label={`Mark ${path} resolved`}
+                  tabIndex={tabIndex}
                   disabled={disabled || file === undefined}
                   onClick={() => void conflicts.resolve(path, false)}
                 >

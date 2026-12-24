@@ -18,7 +18,7 @@ import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import {
   changeSectionLabels,
   focusAfterFiles,
-} from "#web/features/working-changes/components/change-file-section.tsx";
+} from "#web/features/working-changes/components/change-file-row.tsx";
 import {
   changeActionId,
   DiscardAndAct,

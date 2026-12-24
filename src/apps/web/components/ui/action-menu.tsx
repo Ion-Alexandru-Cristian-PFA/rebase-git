@@ -146,5 +146,5 @@ export function replaceRuns<Id extends string>(
 }
 
 function keyLabel(key: string | undefined) {
-  return key === "Delete" ? "Del" : key;
+  return key === "Delete" ? "Del" : key === " " ? "Space" : key;
 }

@@ -1,5 +1,8 @@
 import { useRef } from "react";
-import { FileListToolbar } from "#web/features/file-diff/file-list-toolbar.tsx";
+import {
+  clearFilterOnEscape,
+  FileListToolbar,
+} from "#web/features/file-diff/file-list-toolbar.tsx";
 import {
   ChangeFileSection,
   type ChangeFileSectionView,
@@ -41,6 +44,7 @@ export function ChangeFileTree({
       className="flex h-full min-h-0 flex-col bg-sidebar"
       aria-label="Changed files"
       ref={list}
+      onKeyDown={clearFilterOnEscape(filter, onFilter)}
     >
       <FileListToolbar
         filter={filter}

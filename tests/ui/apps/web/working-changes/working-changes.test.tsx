@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import type { RepositoryFilesystemHost } from "#contracts/desktop-host/desktop-host.contract.ts";
 import {
   type RepositoryRejected,
   repositoryRejected,
@@ -33,6 +34,7 @@ import {
   repositoryChanges,
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
+import { RepositoryFilesystem } from "#web/features/file-paths/path-actions.ts";
 import { WorkingChanges } from "#web/features/working-changes/working-changes.tsx";
 
 const path = "src/read-status.ts";
@@ -86,6 +88,7 @@ async function fixture(
     openGitSettings = () => {},
     ignoreRules = {},
     width = 1100,
+    host,
   }: {
     readonly staged?: RepositoryChanges["staged"];
     readonly renamesLimited?: boolean;
@@ -99,6 +102,7 @@ async function fixture(
     readonly openGitSettings?: () => void;
     readonly ignoreRules?: Readonly<Record<string, IgnoreRule>>;
     readonly width?: number;
+    readonly host?: RepositoryFilesystemHost;
   } = {},
 ) {
   let snapshot = repositoryChanges({
@@ -213,16 +217,18 @@ async function fixture(
       className="dark text-foreground"
       style={{ width, maxWidth: "100%", height: 700 }}
     >
-      <WorkingChanges
-        target={{
-          repositoryId,
-          worktreePath,
-          draftKey:
-            worktreePath === "/repo" ? draftKey : draftKey + worktreePath,
-          active: true,
-        }}
-        writable
-      />
+      <RepositoryFilesystem value={host}>
+        <WorkingChanges
+          target={{
+            repositoryId,
+            worktreePath,
+            draftKey:
+              worktreePath === "/repo" ? draftKey : draftKey + worktreePath,
+            active: true,
+          }}
+          writable
+        />
+      </RepositoryFilesystem>
     </div>
   );
   const view = await render(tree("/repo"), {
@@ -344,7 +350,7 @@ describe("working changes", () => {
     await expect
       .element(page.getByText(`${source} → ${renamed}`))
       .toBeVisible();
-    await expect.element(page.getByText("Content unchanged.")).toBeVisible();
+    await expect.element(page.getByText("Content unchanged")).toBeVisible();
     await page.getByRole("radio", { name: "List view" }).click();
     await expect
       .element(row)
@@ -419,7 +425,7 @@ describe("working changes", () => {
       .element(diff.getByRole("article", { name: "README.md" }))
       .not.toBeInTheDocument();
     await folder.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Stage", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Stage\b/ }).click();
     await expect.poll(() => f.mutations.length).toBe(1);
     expect(f.mutations[0]?.selection).toEqual({
       _tag: "Files",
@@ -500,6 +506,174 @@ describe("working changes", () => {
     await expect.element(discard).toBeVisible();
   });
 
+  it("walks the files with the arrow keys as one tab stop and stages with Space", async () => {
+    const nestedPath = "src/nested/change.ts";
+    const f = await fixture([nestedPath, "src/z.ts"]);
+    const files = page.getByRole("region", { name: "Unstaged files" });
+    const row = (file: string) =>
+      files.getByRole("button", { name: `Unstaged ${file}`, exact: true });
+    await row(path).click();
+
+    await userEvent.keyboard("{ArrowUp}");
+    await expect.element(row(nestedPath)).toHaveFocus();
+    await expect
+      .element(row(nestedPath))
+      .toHaveAttribute("aria-current", "true");
+    await userEvent.keyboard("{ArrowDown}{Tab}");
+    expect(files.element().contains(document.activeElement)).toBe(false);
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    await expect.element(row(path)).toHaveFocus();
+    await userEvent.keyboard("{ArrowUp} ");
+
+    await expect
+      .poll(() => f.mutations)
+      .toMatchObject([
+        { action: "stage", selection: { _tag: "Files", paths: [nestedPath] } },
+      ]);
+    await expect.element(row(path)).toHaveFocus();
+    await expect.element(row(path)).toHaveAttribute("aria-current", "true");
+  });
+  it("selects every shown file with Control+A and discards them with Delete", async () => {
+    const f = await fixture(["src/other.ts", "README.md"]);
+    const row = (file: string) =>
+      page.getByRole("button", { name: `Unstaged ${file}`, exact: true });
+    await page
+      .getByRole("textbox", { name: "Filter changed files" })
+      .fill("src/");
+    await row(path).click();
+
+    await userEvent.keyboard("{Control>}a{/Control}");
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByText("2 selected")).not.toBeInTheDocument();
+    await expect.element(row("README.md")).not.toBeInTheDocument();
+    await userEvent.keyboard("{Control>}a{/Control}{Delete}");
+
+    await expect
+      .poll(() => f.mutations)
+      .toMatchObject([
+        {
+          action: "discard",
+          selection: { _tag: "Files", paths: [path, "src/other.ts"] },
+        },
+      ]);
+  });
+  it("clears the filter with Escape or its button", async () => {
+    await fixture();
+    const filter = page.getByRole("textbox", { name: "Filter changed files" });
+    await filter.fill("read");
+    await page
+      .getByRole("button", { name: `Unstaged ${path}`, exact: true })
+      .click();
+
+    await userEvent.keyboard("{Escape}");
+
+    await expect.element(filter).toHaveValue("");
+    await filter.fill("read");
+    await page.getByRole("button", { name: "Clear filter" }).click();
+    await expect.element(filter).toHaveValue("");
+    await expect.element(filter).toHaveFocus();
+  });
+  it("stages only the double-clicked file", async () => {
+    const f = await fixture(["src/other.ts"]);
+    const row = page.getByRole("button", {
+      name: `Unstaged ${path}`,
+      exact: true,
+    });
+    await row.click();
+    await userEvent.keyboard("{Control>}a{/Control}");
+
+    await row.dblClick();
+
+    await expect
+      .poll(() => f.mutations)
+      .toMatchObject([
+        { action: "stage", selection: { _tag: "Files", paths: [path] } },
+      ]);
+  });
+  it("stages the shown files of a folder with the button on its row", async () => {
+    const f = await fixture(["src/nested/change.ts", "README.md"]);
+    await page
+      .getByRole("textbox", { name: "Filter changed files" })
+      .fill("status");
+    await page
+      .getByRole("button", { name: "Folder src/", exact: true })
+      .hover();
+
+    await page.getByRole("button", { name: "Stage folder src/" }).click();
+
+    await expect
+      .poll(() => f.mutations)
+      .toMatchObject([
+        { action: "stage", selection: { _tag: "Files", paths: [path] } },
+      ]);
+  });
+  it("discards the whole section from its header menu", async () => {
+    const f = await fixture(["src/other.ts"]);
+
+    await page
+      .getByRole("button", { name: "Collapse unstaged" })
+      .click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Discard all" }).click();
+
+    await expect
+      .poll(() => f.mutations)
+      .toMatchObject([
+        { action: "discard", section: "unstaged", selection: { _tag: "All" } },
+      ]);
+  });
+  it("copies a file's path and shows the file in its folder", async () => {
+    const host = {
+      revealRepository: vi
+        .fn<RepositoryFilesystemHost["revealRepository"]>()
+        .mockResolvedValue(undefined),
+    };
+    const written = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue(undefined);
+    await fixture([], { host });
+    const row = page.getByRole("button", {
+      name: `Unstaged ${path}`,
+      exact: true,
+    });
+
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Copy" }).click();
+    await page.getByRole("menuitem", { name: "Path", exact: true }).click();
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Show in folder" }).click();
+
+    expect(written).toHaveBeenCalledWith(path);
+    expect(host.revealRepository).toHaveBeenCalledWith(`/repo/${path}`);
+  });
+  it.each([
+    { choice: "All .ts files", request: { paths: [path], extension: ".ts" } },
+    { choice: "This folder", request: { paths: ["src/"] } },
+  ])("ignores $choice from the menu of a file", async ({ choice, request }) => {
+    const f = await fixture();
+
+    await page
+      .getByRole("button", { name: `Unstaged ${path}`, exact: true })
+      .click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Ignore" }).click();
+    await page.getByRole("menuitem", { name: ".gitignore" }).click();
+    await page.getByRole("menuitem", { name: choice }).click();
+    await expect
+      .element(
+        page.getByText(
+          `${path} stays on your disk, but the next commit leaves it out of the repository.`,
+        ),
+      )
+      .toBeVisible();
+    await page.getByRole("button", { name: "Ignore and untrack" }).click();
+
+    await expect
+      .poll(() => f.ignores)
+      .toMatchObject([
+        { target: "repository", untrack: false, ...request },
+        { target: "repository", untrack: true, ...request },
+      ]);
+  });
   it("ignores a folder and untracks its tracked files only after confirmation", async () => {
     const f = await fixture(["src/nested/change.ts"]);
 
@@ -666,9 +840,7 @@ describe("working changes", () => {
       .fill("READ");
 
     await row.click({ button: "right" });
-    await page
-      .getByRole("menuitem", { name: "Discard 1 file", exact: true })
-      .click();
+    await page.getByRole("menuitem", { name: "Discard 1 file" }).click();
 
     await expect
       .poll(() => f.mutations[0]?.selection)
