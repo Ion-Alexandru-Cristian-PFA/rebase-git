@@ -279,7 +279,6 @@ function Workspace({
               onOpenCodeMatch={openCodeMatch}
               pullRequests={pullRequests}
               repositoryName={repositoryName}
-              roots={resolved?.roots}
               scope={scope}
               screens={screens}
               sidebar={sidebar}

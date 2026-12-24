@@ -223,6 +223,7 @@ export function RepositoryHistorySearchControls({
           {codeMode && search.selected >= 0 ? (
             <span className="text-meta text-muted-foreground">
               {search.selected + 1}/{search.commits.length}
+              {search.limited ? "+" : ""}
             </span>
           ) : null}
           {search.text === "" && (!codeMode || search.path === "") ? null : (
@@ -301,12 +302,14 @@ export function RepositoryHistorySearchControls({
                   search.cursor === undefined &&
                   search.commits.length === 0 ? (
                     <p className="px-2 py-3 text-body text-muted-foreground">
-                      {codeMode || search.complete
-                        ? "No matches."
-                        : snapshot.synchronization === "syncing" ||
-                            snapshot.synchronization === "complete"
-                          ? "No matches yet. Still loading history…"
-                          : "No matches in the history loaded so far."}
+                      {codeMode && /\p{Lu}/u.test(search.text)
+                        ? "No matches. Capitals must match exactly."
+                        : codeMode || search.complete
+                          ? "No matches."
+                          : snapshot.synchronization === "syncing" ||
+                              snapshot.synchronization === "complete"
+                            ? "No matches yet. Still loading history…"
+                            : "No matches in the history loaded so far."}
                     </p>
                   ) : null}
                   {search.error === undefined ? null : (
@@ -347,14 +350,16 @@ export function RepositoryHistorySearchControls({
                     </Button>
                   </div>
                 )}
-                {!codeMode && (offline || partial) ? (
+                {search.limited || (!codeMode && (offline || partial)) ? (
                   <div className="border-border border-t px-3 py-2 text-body text-muted-foreground">
-                    {[
-                      offline ? "Offline" : undefined,
-                      partial ? "Partial results" : undefined,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    {search.limited
+                      ? `First ${search.commits.length.toLocaleString()} matches`
+                      : [
+                          offline ? "Offline" : undefined,
+                          partial ? "Partial results" : undefined,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                   </div>
                 ) : null}
               </Popover.Popup>

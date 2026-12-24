@@ -62,10 +62,11 @@ async function* searchCommits(
   { worktreePath, roots, text, path }: SearchCode,
   signal: AbortSignal,
 ): AsyncGenerator<CodeSearchUpdate> {
-  const pathspec = path === undefined ? [] : [path];
+  const pathspec = path === undefined ? [] : pathsNamed(path);
   const walks = new AbortController();
   const revisions = {
     input: `${roots.join("\n")}\n`,
+    literalPathspecs: false,
     timeoutMilliseconds: searchTimeoutMilliseconds,
     signal: AbortSignal.any([signal, walks.signal]),
   };
@@ -96,12 +97,14 @@ async function* searchCommits(
       "--no-ext-diff",
       "--no-textconv",
       `--format=${commitMarker}%H`,
+      ...(text === text.toLowerCase() ? ["--regexp-ignore-case"] : []),
       `-G${escapeRegularExpression(text)}`,
       "--",
       ...pathspec,
     ],
     {
       input: withProgressMarkers(oids, total),
+      literalPathspecs: false,
       timeoutMilliseconds: searchTimeoutMilliseconds,
       signal,
     },
@@ -205,6 +208,13 @@ function createCodeMatchParser() {
       return [...read(last), ...flush(), finished];
     },
   };
+}
+
+function pathsNamed(path: string) {
+  const name = path.replace(/^(\.?\/)+|\/+$/g, "").replace(/[[\]\\]/g, "\\$&");
+  return name === ""
+    ? []
+    : [`:(glob,icase)**/${name}`, `:(glob,icase)**/${name}/**`];
 }
 
 function escapeRegularExpression(text: string) {

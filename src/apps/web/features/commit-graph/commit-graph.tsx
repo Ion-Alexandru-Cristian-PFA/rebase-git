@@ -370,9 +370,8 @@ export function CommitGraph({
               snapshot={snapshot}
               onNavigate={navigateToOid}
               code={{
-                roots: [...new Set((roots ?? []).map((root) => root.oid))],
                 open: async (oid, match, signal) => {
-                  await navigateToOid(oid, signal, { follow: true });
+                  await navigateToOid(oid, signal, { keepFocus: true });
                   onOpenCodeMatch(oid, match);
                 },
               }}

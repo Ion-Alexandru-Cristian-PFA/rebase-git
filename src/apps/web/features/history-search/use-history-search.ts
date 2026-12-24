@@ -9,6 +9,7 @@ import type { RepositoryRejected } from "#contracts/git/git-failures.contract.ts
 import {
   type CodeMatch,
   HistorySearchApi,
+  maximumCodeMatches,
 } from "#contracts/history-search/history-search.contract.ts";
 import type { RepositoryCommit } from "#contracts/repository-history/repository-history.contract.ts";
 import type { CodeMatchTarget } from "#web/features/commit-inspection/commit-input.ts";
@@ -32,7 +33,6 @@ const searchFailed = "Could not search cached history.";
 export type SearchMode = "Commits" | "Code";
 
 export interface CodeSearchScope {
-  readonly roots: readonly string[];
   readonly open: (
     oid: string,
     match: CodeMatchTarget,
@@ -59,6 +59,7 @@ interface HistorySearchState {
   readonly selected: number;
   readonly progress: number | undefined;
   readonly stopped: boolean;
+  readonly limited: boolean;
   readonly error: string | undefined;
 }
 
@@ -77,12 +78,13 @@ const emptySearch: HistorySearchState = {
   selected: -1,
   progress: undefined,
   stopped: false,
+  limited: false,
   error: undefined,
 };
 
 export function useHistorySearch(
   history: RepositoryHistory,
-  { revision, synchronization }: HistorySnapshot,
+  { revision, synchronization, refTargets }: HistorySnapshot,
   opened: boolean,
   onNavigate: OpenCommitResult,
   code: CodeSearchScope,
@@ -96,13 +98,13 @@ export function useHistorySearch(
   const running = useRef<AbortController | undefined>(undefined);
   const selectedOid = useRef<string | undefined>(undefined);
   const navigate = useRef(onNavigate);
-  const scope = useRef({ code, repository, subscribe });
+  const scope = useRef({ code, repository, subscribe, refTargets });
   const currentRevision = useRef(revision);
   const searched = useRef({ history, revision });
   const shownRevision = useRef(revision);
   useLayoutEffect(() => {
     navigate.current = onNavigate;
-    scope.current = { code, repository, subscribe };
+    scope.current = { code, repository, subscribe, refTargets };
     currentRevision.current = revision;
   });
   const publish = useCallback((next: HistorySearchState) => {
@@ -119,13 +121,15 @@ export function useHistorySearch(
   const searchCode = useCallback(
     (signal: AbortSignal) => {
       const { text, path } = latest.current;
-      const { code, repository, subscribe } = scope.current;
-      if (repository === undefined || code.roots.length === 0) {
+      const { repository, subscribe, refTargets } = scope.current;
+      const roots = [...new Set(refTargets.map((ref) => ref.oid))];
+      if (repository === undefined || roots.length === 0) {
         publish({ ...latest.current, loading: false, progress: undefined });
         return;
       }
       let order = Promise.resolve();
       let queued = false;
+      let found = 0;
       let pending: CodeMatch[] = [];
       let progress = latest.current.progress;
       let failed = false;
@@ -165,12 +169,15 @@ export function useHistorySearch(
           repositoryId: repository.repositoryId,
           worktreePath: repository.worktreePath,
           text,
-          roots: code.roots,
+          roots,
           ...(path.trim() === "" ? {} : { path: path.trim() }),
         },
         (update) => {
           if (update._tag === "CodeSearchProgress") progress = update.percent;
-          else for (const match of update.matches) pending.push(match);
+          else {
+            pending.push(...update.matches);
+            found += update.matches.length;
+          }
           if (queued) return;
           queued = true;
           order = order
@@ -183,7 +190,12 @@ export function useHistorySearch(
       ).then(
         () =>
           order.then(() =>
-            show({ loading: false, complete: true, progress: undefined }),
+            show({
+              loading: false,
+              complete: true,
+              progress: undefined,
+              limited: found >= maximumCodeMatches,
+            }),
           ),
         (error: unknown) =>
           fail(describeFailure(requestFailure<RepositoryRejected>(error))),

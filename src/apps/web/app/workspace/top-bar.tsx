@@ -1,5 +1,4 @@
 import type { ReactNode, RefObject } from "react";
-import type { RepositoryHistoryRefTarget } from "#contracts/repository-history/repository-history.contract.ts";
 import {
   type BranchesPanel,
   BranchesToggle,
@@ -24,7 +23,6 @@ import { useStore } from "#web/platform/store/use-store.ts";
 
 interface HistorySearchProps {
   readonly graphRef: RefObject<CommitGraphHandle | null>;
-  readonly roots: readonly RepositoryHistoryRefTarget[] | undefined;
   readonly scope: RepositoryScope;
   readonly screens: Screens;
   readonly onOpenCodeMatch: (oid: string, match: CodeMatchTarget) => void;
@@ -82,7 +80,6 @@ export function TopBar({
 function HistorySearch({
   graphRef,
   history,
-  roots,
   scope,
   screens,
   onOpenCodeMatch,
@@ -97,11 +94,10 @@ function HistorySearch({
         await graphRef.current?.navigateToOid(oid, signal, options);
       }}
       code={{
-        roots: [...new Set((roots ?? []).map((root) => root.oid))],
         open: async (oid, match, signal) => {
           screens.showCommits();
           await graphRef.current?.navigateToOid(oid, signal, {
-            follow: true,
+            keepFocus: true,
           });
           onOpenCodeMatch(oid, match);
         },

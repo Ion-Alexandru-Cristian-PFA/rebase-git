@@ -16,6 +16,8 @@ describe("code search", () => {
     const everywhere = await search({ text: "needle" });
     const plainText = await search({ text: "needle(" });
     const inSource = await search({ text: "needle", path: "src" });
+    const inNamedFile = await search({ text: "const", path: "SEARCH.ts" });
+    const capitals = await search({ text: "Needle" });
 
     expect(everywhere.matches).toEqual([
       { oid: commits[0], paths: ["docs/needle notes.md"] },
@@ -30,6 +32,12 @@ describe("code search", () => {
       commits[1],
       commits[3],
     ]);
+    expect(inNamedFile.matches.map((match) => match.oid)).toEqual([
+      commits[1],
+      commits[2],
+      commits[3],
+    ]);
+    expect(capitals.matches).toEqual([]);
   });
 });
 

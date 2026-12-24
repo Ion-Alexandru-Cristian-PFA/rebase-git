@@ -144,13 +144,13 @@ export async function createCodeSearchRepository(parent = tmpdir()) {
         "refs/heads/main",
         "add other line",
         undefined,
-        files({ "src/search.ts": "const needle = 1;\nconst other = 2;\n" }),
+        files({ "src/search.ts": "const needle = 1;\nCONST other = 2;\n" }),
       ) +
       commit(
         "refs/heads/main",
         "change needle line",
         undefined,
-        files({ "src/search.ts": "const needle = 3;\nconst other = 2;\n" }),
+        files({ "src/search.ts": "const needle = 3;\nCONST other = 2;\n" }),
       ) +
       commit(
         "refs/heads/main",
