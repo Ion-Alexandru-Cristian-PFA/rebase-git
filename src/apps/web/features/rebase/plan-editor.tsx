@@ -4,9 +4,10 @@ import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspect
 import type { RepositoryHead } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { Confirmation } from "#web/components/ui/confirmation.tsx";
-import { Input } from "#web/components/ui/input.tsx";
+import { MessageFields } from "#web/features/rebase/message-fields.tsx";
 import { PlanList } from "#web/features/rebase/plan-list.tsx";
 import {
+  unpushedCount,
   useChangedFileCount,
   useRebaseStart,
 } from "#web/features/rebase/rebase-actions.ts";
@@ -141,7 +142,6 @@ export function PlanEditor({
         {loaded._tag === "Loading" ? "Loading commits…" : loaded.text}
       </p>
     );
-  const [messageSubject = "", ...messageBody] = (message ?? "").split("\n");
   return (
     <section
       ref={root}
@@ -201,31 +201,11 @@ export function PlanEditor({
           aria-label="Message"
           className="flex shrink-0 flex-col gap-2 border-border border-t p-3"
         >
-          <Input
+          <MessageFields
             ref={subject}
-            aria-label="Message subject"
-            value={messageSubject}
+            message={message}
             readOnly={readOnly}
-            disabled={message === undefined}
-            maxLength={2000}
-            onChange={(event) =>
-              editMessage([event.target.value, ...messageBody].join("\n"))
-            }
-          />
-          <textarea
-            aria-label="Message body"
-            className="h-24 w-full resize-none rounded-control border border-input bg-field p-2 text-control text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-            value={messageBody.join("\n").replace(/^\n/, "")}
-            readOnly={readOnly}
-            disabled={message === undefined}
-            maxLength={28000}
-            onChange={(event) =>
-              editMessage(
-                event.target.value
-                  ? `${messageSubject}\n\n${event.target.value}`
-                  : messageSubject,
-              )
-            }
+            onChange={editMessage}
           />
         </section>
       )}
@@ -247,6 +227,11 @@ export function PlanEditor({
               {problem.text}
             </p>
           )}
+          {rows.length > unpushedCount(refs, head.branch) ? (
+            <p className="basis-full text-meta text-muted-foreground">
+              Includes pushed commits, so you may need to force-push afterwards.
+            </p>
+          ) : null}
           <span
             role="status"
             className="min-w-0 flex-1 truncate text-meta text-muted-foreground"

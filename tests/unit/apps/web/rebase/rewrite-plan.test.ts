@@ -61,6 +61,12 @@ describe("rewrite plan", () => {
     expect(await plan(linear, ["c"], 2)).toMatchObject({ pushed: true });
   });
 
+  it("says a force-push is needed when a commit is squashed into one on the upstream", async () => {
+    const into = (unpushed: number) => plan(linear, ["d"], unpushed, "squash");
+    expect(await into(3)).toMatchObject({ pushed: false });
+    expect(await into(2)).toMatchObject({ pushed: true });
+  });
+
   it("hides the drop for commits that are not on the current branch", async () => {
     const side = [
       commit("e", ["d"], 5),

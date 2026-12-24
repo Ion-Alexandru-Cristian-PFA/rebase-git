@@ -29,7 +29,7 @@ import {
 } from "#web/features/rebase/open-plan.tsx";
 import { useRebaseActions } from "#web/features/rebase/rebase-actions.ts";
 import {
-  DropConfirmation,
+  RewriteConfirmation,
   useRewriteCommits,
 } from "#web/features/rebase/rewrite-commits.tsx";
 import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
@@ -358,7 +358,7 @@ function Workspace({
       />
       <ResetConfirmation reset={reset} />
       <ReplacePlanConfirmation plan={rebasePlan} />
-      <DropConfirmation drop={rewrite} />
+      <RewriteConfirmation rewrite={rewrite} />
       {layout}
     </>
   );

@@ -7,7 +7,7 @@ import { maximumPlanCommits } from "#web/features/rebase/rebase-plan.ts";
 import type { HistoryScopeQuery } from "#web/features/repository-history/history-view.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 
-export type Rewrite = Extract<PlanAction, "drop" | "squash">;
+export type Rewrite = Extract<PlanAction, "drop" | "reword" | "squash">;
 
 export type RewritePlan =
   | {
@@ -30,7 +30,7 @@ export async function rewritePlan(
   history: Pick<RepositoryHistory, "ask">,
   scope: HistoryScopeQuery,
   head: string,
-  rewrite: Rewrite,
+  rewrite: Exclude<Rewrite, "reword">,
   oids: readonly string[],
   unpushed: number,
 ): Promise<RewritePlan | undefined> {
@@ -113,7 +113,7 @@ export async function rewritePlan(
     selected,
     head,
     onto,
-    pushed: chain.findLastIndex(({ oid }) => rewritten.has(oid)) >= unpushed,
+    pushed: chain.length > unpushed,
     steps,
   };
 }
