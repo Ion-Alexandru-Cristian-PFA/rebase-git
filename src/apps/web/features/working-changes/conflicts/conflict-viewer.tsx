@@ -1,28 +1,16 @@
-import { IconFileDiff } from "@tabler/icons-react";
-import { Fragment, useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent } from "react";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
-import type {
-  ConflictFile,
-  ConflictSide,
-  ConflictSides,
-} from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
+import type { ConflictFile } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
 import { ConflictMerge } from "#web/features/working-changes/conflicts/conflict-merge.tsx";
+import {
+  ConflictVersions,
+  RenameChoices,
+} from "#web/features/working-changes/conflicts/conflict-versions.tsx";
 import { WholeFileMenu } from "#web/features/working-changes/conflicts/whole-file-menu.tsx";
 import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 
-type ConflictView = Pick<
-  WorkingChangesView,
-  "conflicts" | "selection" | "select" | "busy" | "loading"
->;
-
-const sides = ["current", "incoming", "base"] as const;
-
-const sideNames: Record<ConflictSide, string> = {
-  base: "Base",
-  current: "Current",
-  incoming: "Incoming",
-};
+type ConflictView = Pick<WorkingChangesView, "conflicts" | "busy" | "loading">;
 
 export function ConflictViewer({
   view,
@@ -33,9 +21,8 @@ export function ConflictViewer({
   readonly scope: WorktreeScope;
   readonly writable: boolean;
 }) {
-  const { conflicts, selection } = view;
-  const path = selection?.section === "conflicts" ? selection.path : null;
-  const file = conflicts.rows.find((row) => row.path === path)?.file;
+  const { conflicts } = view;
+  const { path, file, rename } = conflicts.selected ?? {};
   const document =
     conflicts.document?.file.path === path ? conflicts.document : undefined;
   useExpandedWhile(file !== undefined && mergesInline(file));
@@ -47,6 +34,16 @@ export function ConflictViewer({
         input={{ ...scope, path: document.file.path }}
         document={document}
         writable={writable}
+      />
+    );
+  if (rename !== undefined)
+    return (
+      <RenameChoices
+        key={rename.revision}
+        rename={rename}
+        sides={conflicts.sides}
+        disabled={!writable || view.busy || view.loading}
+        onChoose={(choice) => void conflicts.chooseRename(rename, choice)}
       />
     );
   return (
@@ -74,28 +71,7 @@ export function ConflictViewer({
       ) : null}
       {file !== undefined &&
       (conflicts.wholeFileOnly || conflicts.documentProblem !== null) ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center text-muted-foreground">
-          <IconFileDiff className="size-8" />
-          <dl className="grid grid-cols-[auto_auto] gap-x-4 gap-y-1 text-meta">
-            {sides.map((side) => {
-              const stage = file.stages.find(
-                (candidate) => candidate.side === side,
-              );
-              return (
-                <Fragment key={side}>
-                  <dt className="text-left font-mono">
-                    {versionLabel(side, conflicts.sides)}
-                  </dt>
-                  <dd className="text-right">
-                    {stage === undefined
-                      ? "No file"
-                      : `${stage.binary ? "Binary · " : ""}${stage.bytes.toLocaleString()} bytes`}
-                  </dd>
-                </Fragment>
-              );
-            })}
-          </dl>
-        </div>
+        <ConflictVersions file={file} scope={scope} sides={conflicts.sides} />
       ) : conflicts.documentProblem !== null ? null : (
         <div className="flex flex-1 items-center justify-center text-control text-muted-foreground">
           Loading conflict…
@@ -123,9 +99,4 @@ function mergesInline(file: ConflictFile) {
     present.has("incoming") &&
     file.stages.every((stage) => !stage.binary)
   );
-}
-
-function versionLabel(side: ConflictSide, sides: ConflictSides | undefined) {
-  const identity = sides?.[side].commit?.slice(0, 8) ?? sides?.[side].ref;
-  return identity ? `${sideNames[side]} ${identity}` : sideNames[side];
 }

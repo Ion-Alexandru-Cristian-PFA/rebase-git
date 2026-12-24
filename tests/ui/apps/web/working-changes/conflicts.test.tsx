@@ -6,10 +6,13 @@ import {
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   type ChooseConflict,
+  type ChooseRename,
   type ConflictFile,
+  type ConflictImages,
   type ConflictList,
   type EditConflict,
   RepositoryConflictsApi,
+  type RestoreConflict,
   type StageConflict,
 } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
 import {
@@ -31,6 +34,8 @@ const base = "b".repeat(40);
 const conflicted = "src/app.ts";
 const removed = "src/removed.ts";
 const logo = "assets/logo.png";
+const pixel =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 const sides = {
   base: { ref: null, commit: base, subject: null },
@@ -51,7 +56,7 @@ const app = conflictDocument(
   ["export const status = 1;", ...marker, ""].join("\n"),
   "app-1",
 );
-const files: readonly ConflictFile[] = [
+const conflictedFiles: readonly ConflictFile[] = [
   app.file,
   {
     ...app.file,
@@ -73,8 +78,12 @@ const files: readonly ConflictFile[] = [
 
 async function fixture({
   waitForStage = async () => {},
+  files = conflictedFiles,
+  renames = [],
 }: {
   readonly waitForStage?: () => Promise<void>;
+  readonly files?: readonly ConflictFile[];
+  readonly renames?: ConflictList["renames"];
 } = {}) {
   const { queryClient, publish } = testChanges();
   let tooLarge = false;
@@ -108,8 +117,13 @@ async function fixture({
     files: files
       .filter((file) => unresolved.has(file.path))
       .map((file) => (file.path === conflicted ? saved.file : file)),
-    renames: [],
-    resolved: [],
+    renames: renames.filter(({ from }) => unresolved.has(from)),
+    resolved: files
+      .filter((file) => !unresolved.has(file.path))
+      .map(({ path, revision }) => ({
+        path,
+        revision: `resolved-${revision}`,
+      })),
   });
   const document = (path: string) => {
     if (path !== conflicted)
@@ -126,7 +140,30 @@ async function fixture({
       });
     return saved;
   };
+  const repositoryId = crypto.randomUUID();
+  const renameChoices: ChooseRename[] = [];
+  const restores: RestoreConflict[] = [];
   const requests = fakeRequests(
+    respond(RepositoryConflictsApi.images, (): ConflictImages => ({
+      mime: "image/png",
+      sides: [
+        { side: "base", content: null },
+        { side: "current", content: pixel },
+        { side: "incoming", content: pixel },
+      ],
+    })),
+    respond(RepositoryConflictsApi.chooseRename, (command) => {
+      renameChoices.push(command);
+      for (const { from, current, incoming } of renames)
+        for (const path of [from, current, incoming]) unresolved.delete(path);
+      return list();
+    }),
+    respond(RepositoryConflictsApi.restore, (command) => {
+      restores.push(command);
+      unresolved.add(command.path);
+      publish([repositoryId], "Index");
+      return list();
+    }),
     respond(RepositoryChangesApi.read, () => changes()),
     respond(RepositoryChangesApi.mutate, (command) => {
       mutations.push(command);
@@ -173,7 +210,6 @@ async function fixture({
       return list();
     }),
   );
-  const repositoryId = crypto.randomUUID();
   await render(
     <div className="dark text-foreground" style={{ width: 1100, height: 700 }}>
       <WorkingChanges
@@ -194,6 +230,8 @@ async function fixture({
   return {
     stages,
     choices,
+    renameChoices,
+    restores,
     mutations,
     edits,
     editOutside: (
@@ -417,6 +455,102 @@ describe("conflicts in the Changes tab", () => {
     await expect
       .poll(() => f.edits.at(-1)?.text)
       .toBe(`${marker.join("\n")}\n`);
+  });
+
+  it("restores the conflict of a resolved file after asking and opens it", async () => {
+    const f = await fixture();
+    await row(removed).click();
+    await page.getByRole("button", { name: "Whole file" }).click();
+    await page.getByRole("menuitem", { name: "Use incoming" }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Use incoming" })
+      .click();
+    await expect.element(row(removed)).not.toBeInTheDocument();
+
+    await page
+      .getByRole("region", { name: "Resolved files" })
+      .getByRole("button", { name: `Restore conflict in ${removed}` })
+      .click();
+    expect(f.restores).toEqual([]);
+    await page
+      .getByRole("button", { name: "Restore conflict", exact: true })
+      .click();
+
+    await expect.element(row(removed)).toHaveAttribute("aria-pressed", "true");
+    expect(f.restores).toEqual([
+      expect.objectContaining({
+        path: removed,
+        revision: "resolved-removed-1",
+      }),
+    ]);
+    await expect
+      .element(page.getByRole("region", { name: "Resolved files" }))
+      .not.toBeInTheDocument();
+  });
+
+  it("shows a file renamed on both sides as one conflict with one choice", async () => {
+    const renamed = (
+      path: string,
+      kind: ConflictFile["kind"],
+      side: ConflictFile["stages"][number]["side"],
+    ): ConflictFile => ({
+      ...app.file,
+      path,
+      kind,
+      revision: path,
+      openRegions: 0,
+      stages: app.file.stages.filter((stage) => stage.side === side),
+    });
+    const f = await fixture({
+      files: [
+        renamed("ours.txt", "added-in-current", "current"),
+        renamed("theirs.txt", "added-in-incoming", "incoming"),
+        renamed("was.txt", "both-deleted", "base"),
+      ],
+      renames: [
+        {
+          from: "was.txt",
+          current: "ours.txt",
+          incoming: "theirs.txt",
+          revision: "rename-1",
+        },
+      ],
+    });
+    await expect
+      .element(page.getByRole("region", { name: "Conflicted files" }))
+      .toMatchTextContent("Conflicts (1)");
+    await expect
+      .element(row("was.txt"))
+      .toHaveAttribute("aria-pressed", "true");
+
+    await page.getByRole("button", { name: "Use incoming name" }).click();
+    const prompt = page.getByRole("alertdialog");
+    await expect.element(prompt).toMatchTextContent("Delete ours.txt");
+    await prompt.getByRole("button", { name: "Use incoming name" }).click();
+
+    await expect.element(row("was.txt")).not.toBeInTheDocument();
+    expect(f.renameChoices).toEqual([
+      expect.objectContaining({
+        path: "was.txt",
+        revision: "rename-1",
+        choice: "incoming",
+      }),
+    ]);
+  });
+
+  it("shows both versions of a conflicted image with the branch they come from", async () => {
+    await fixture();
+    await row(logo).click();
+    for (const [side, branch] of [
+      ["Current", "main"],
+      ["Incoming", "topic"],
+    ]) {
+      await expect.element(page.getByText(`${side} · ${branch}`)).toBeVisible();
+      await expect
+        .element(page.getByRole("img", { name: `${side} version of ${logo}` }))
+        .toBeVisible();
+    }
   });
 
   it("confirms before marking a file with markers resolved", async () => {

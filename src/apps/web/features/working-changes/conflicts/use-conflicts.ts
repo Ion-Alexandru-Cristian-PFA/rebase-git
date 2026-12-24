@@ -11,10 +11,14 @@ import {
   type ConflictFailure,
   type ConflictFile,
   type ConflictList,
+  type ConflictRename,
+  type RenameChoice,
   RepositoryConflictsApi,
+  type ResolvedConflict,
   type WholeFileChoice,
 } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
+import { useOperation } from "#web/features/operation-recovery/use-operation.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import {
   describeFailure,
@@ -34,6 +38,7 @@ type ConflictRequestFailure = RequestFailure<
 export interface ConflictRow {
   readonly path: string;
   readonly file: ConflictFile | undefined;
+  readonly rename: ConflictRename | undefined;
 }
 
 interface ConflictActionOptions {
@@ -52,6 +57,8 @@ export interface MergeProgress {
   readonly revision: string;
   readonly steps: readonly ConflictEdit[];
 }
+
+const noneResolved: ConflictList["resolved"] = [];
 
 const fresh = {
   changes: "index",
@@ -111,6 +118,8 @@ export function useConflictActions(
   };
   const stage = useCommand(RepositoryConflictsApi.stage, options);
   const choose = useCommand(RepositoryConflictsApi.choose, options);
+  const chooseRename = useCommand(RepositoryConflictsApi.chooseRename, options);
+  const restore = useCommand(RepositoryConflictsApi.restore, options);
   const [markers, setMarkers] = useState<{
     readonly path: string;
     readonly revision: string;
@@ -119,7 +128,9 @@ export function useConflictActions(
   const settled = (
     path: string,
     result: CommandResult<
-      typeof RepositoryConflictsApi.stage | typeof RepositoryConflictsApi.choose
+      | typeof RepositoryConflictsApi.stage
+      | typeof RepositoryConflictsApi.choose
+      | typeof RepositoryConflictsApi.chooseRename
     >,
   ) => {
     if (result._tag === "Ok") onResolved(path, result.value);
@@ -131,7 +142,11 @@ export function useConflictActions(
   };
   const cancel = () => setMarkers(null);
   return {
-    busy: stage.running || choose.running,
+    busy:
+      stage.running ||
+      choose.running ||
+      chooseRename.running ||
+      restore.running,
     confirming:
       markers !== null && revision(markers.path) === markers.revision
         ? markers.path
@@ -151,6 +166,15 @@ export function useConflictActions(
       if (request === undefined) return;
       cancel();
       settled(path, await choose.run({ ...request, choice }));
+    },
+    chooseRename: async (
+      { from: path, revision }: ConflictRename,
+      choice: RenameChoice,
+    ) => settled(path, await chooseRename.run({ path, revision, choice })),
+    restore: async (file: ResolvedConflict) => {
+      const result = await restore.run(file);
+      errorToast.failure("restoreConflict", result);
+      return result._tag === "Ok";
     },
     cancel,
   };
@@ -202,10 +226,20 @@ export function useConflicts(
   scope: WorktreeScope,
   conflicted: readonly string[],
   selected: string | null,
-  advance: (from: string, to: string) => void,
+  show: (path: string, from?: string) => void,
   active: boolean,
 ) {
-  const list = useConflictList(conflicted.length > 0 ? scope : null, active);
+  const operation = useOperation(active ? scope : undefined).data;
+  const paused = operation !== undefined && operation.kind !== "idle";
+  const list = useConflictList(
+    conflicted.length > 0 || paused ? scope : null,
+    active,
+  );
+  const [restored, setRestored] = useState<string>();
+  if (restored !== undefined && conflicted.includes(restored)) {
+    setRestored(undefined);
+    show(restored);
+  }
   const rows = useMemo(
     () => conflictRows(conflicted, list.data),
     [conflicted, list.data],
@@ -219,12 +253,17 @@ export function useConflicts(
   );
   const progress = useMergeProgress(conflicted, document.data);
   const showNext = (path: string, left: ConflictList) => {
+    const rename = rows.find((row) => row.path === path)?.rename;
     const after = conflicted.indexOf(path) + 1;
     const next = conflictRows(
-      [...conflicted.slice(after), ...conflicted.slice(0, after)],
+      [
+        ...(rename === undefined ? [] : [rename.current, rename.incoming]),
+        ...conflicted.slice(after),
+        ...conflicted.slice(0, after),
+      ],
       left,
     ).find(({ file }) => file !== undefined);
-    if (next !== undefined) advance(path, next.path);
+    if (next !== undefined) show(next.path, path);
   };
   const actions = useConflictActions(scope, {
     revision: (path) => rows.find((row) => row.path === path)?.file?.revision,
@@ -238,6 +277,16 @@ export function useConflicts(
       document.data?.file.revision;
   return {
     ...actions,
+    restore: async (file: ResolvedConflict) => {
+      if (await actions.restore(file)) setRestored(file.path);
+    },
+    resolved: list.data?.resolved ?? noneResolved,
+    selected: rows.find(
+      ({ path, rename }) =>
+        path === selected ||
+        (rename !== undefined &&
+          (rename.current === selected || rename.incoming === selected)),
+    ),
     progress,
     showNext,
     rows,
@@ -269,7 +318,17 @@ function conflictRows(
   list: ConflictList | undefined,
 ): readonly ConflictRow[] {
   const files = new Map(list?.files.map((file) => [file.path, file]));
-  return conflicted.map((path) => ({ path, file: files.get(path) }));
+  const renames = new Map(list?.renames.map((rename) => [rename.from, rename]));
+  const renamed = new Set(
+    list?.renames.flatMap(({ current, incoming }) => [current, incoming]),
+  );
+  return conflicted
+    .filter((path) => !renamed.has(path))
+    .map((path) => ({
+      path,
+      file: files.get(path),
+      rename: renames.get(path),
+    }));
 }
 
 function isConflicted(file: ChangedFile) {

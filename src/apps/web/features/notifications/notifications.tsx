@@ -70,6 +70,7 @@ const errorTitles = {
   removeWorktree: "Couldn't remove the worktree",
   unlockWorktree: "Couldn't unlock the worktree",
   resolveConflict: "Couldn't resolve the conflict",
+  restoreConflict: "Couldn't restore the conflict",
   continue: "Couldn't continue the operation",
   skip: "Couldn't skip the commit",
   abort: "Couldn't abort the operation",

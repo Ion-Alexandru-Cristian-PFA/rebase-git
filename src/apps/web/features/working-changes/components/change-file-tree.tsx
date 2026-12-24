@@ -11,6 +11,7 @@ import {
   ConflictFileSection,
   type ConflictFileSectionView,
 } from "#web/features/working-changes/conflicts/conflict-file-section.tsx";
+import { ResolvedFileSection } from "#web/features/working-changes/conflicts/resolved-file-section.tsx";
 import { useCheckedFiles } from "#web/features/working-changes/hooks/use-change-row-selection.ts";
 import type {
   ChangeAction,
@@ -74,6 +75,11 @@ export function ChangeFileTree({
           />
         </div>
         <div className="flex max-h-[55%] min-h-0 shrink-0 flex-col">
+          <ResolvedFileSection
+            view={view}
+            filter={filter}
+            writable={writable}
+          />
           <ChangeFileSection
             view={view}
             section="staged"

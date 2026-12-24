@@ -25,11 +25,10 @@ export function ConflictFileSection({
   readonly filter: string;
   readonly writable: boolean;
 }) {
-  const { conflicts, selection } = view;
+  const { conflicts } = view;
   if (conflicts.rows.length === 0) return null;
   const disabled = !writable || view.busy || view.loading;
-  const chosen = (path: string) =>
-    selection?.section === "conflicts" && selection.path === path;
+  const chosen = (path: string) => conflicts.selected?.path === path;
   return (
     <FileListSection
       name="Conflicted files"
@@ -66,7 +65,7 @@ export function ConflictFileSection({
               <span className="truncate text-body">{row.name}/</span>
             </button>
           );
-        const { path, file } = conflict;
+        const { path, file, rename } = conflict;
         return (
           <>
             <button
@@ -95,19 +94,23 @@ export function ConflictFileSection({
               <>
                 {file ? (
                   <span className="min-w-0 max-w-[45%] truncate text-badge text-muted-foreground">
-                    {conflictLabel(file, conflicts.sides)}
+                    {rename === undefined
+                      ? conflictLabel(file, conflicts.sides)
+                      : "both renamed"}
                   </span>
                 ) : null}
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`Mark ${path} resolved`}
-                  tabIndex={tabIndex}
-                  disabled={disabled || file === undefined}
-                  onClick={() => void conflicts.resolve(path, false)}
-                >
-                  <IconArrowDown />
-                </Button>
+                {rename === undefined ? (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`Mark ${path} resolved`}
+                    tabIndex={tabIndex}
+                    disabled={disabled || file === undefined}
+                    onClick={() => void conflicts.resolve(path, false)}
+                  >
+                    <IconArrowDown />
+                  </Button>
+                ) : null}
                 <span className="size-7 shrink-0 sm:size-6" />
               </>
             )}
