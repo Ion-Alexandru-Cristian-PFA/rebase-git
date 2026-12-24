@@ -1,4 +1,4 @@
-import { type JSX, Suspense } from "react";
+import type { JSX } from "react";
 import {
   ScreensLayout,
   useBranchesPanel,
@@ -45,6 +45,7 @@ import {
 } from "#web/features/terminal/terminal-panel.tsx";
 import { useTerminals } from "#web/features/terminal/use-terminals.ts";
 import { useUncommittedChanges } from "#web/features/working-changes/hooks/use-working-changes.ts";
+import { LazyPanel } from "#web/features/workspace-panel/components/lazy-panel.tsx";
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import {
   blamePanel,
@@ -190,23 +191,23 @@ function Workspace({
   );
   const contents = {
     history: (
-      <Suspense fallback={null}>
+      <LazyPanel>
         <fileHistoryPanel.Content
           onOpenDetails={openDetails}
           onSelectCommit={followCommit}
         />
-      </Suspense>
+      </LazyPanel>
     ),
     blame: (
-      <Suspense fallback={null}>
+      <LazyPanel>
         <blamePanel.Content
           onOpenDetails={openDetails}
           onSelectCommit={followCommit}
         />
-      </Suspense>
+      </LazyPanel>
     ),
     reflog: (
-      <Suspense fallback={null}>
+      <LazyPanel>
         <reflogPanel.Content
           reset={reset}
           onOpenDetails={openDetails}
@@ -216,17 +217,17 @@ function Workspace({
             await graphRef.current?.navigateToOid(oid);
           }}
         />
-      </Suspense>
+      </LazyPanel>
     ),
     compare: (
-      <Suspense fallback={null}>
+      <LazyPanel>
         <comparePanel.Content history={history} />
-      </Suspense>
+      </LazyPanel>
     ),
     rebase: (
-      <Suspense fallback={null}>
+      <LazyPanel>
         <rebasePanel.Content history={history} onClose={closeRebasePlan} />
-      </Suspense>
+      </LazyPanel>
     ),
   };
   const graphProps = {

@@ -33,7 +33,7 @@ import {
   remoteSyncRefs,
   repositoryScope,
 } from "#tests-support/fixtures.ts";
-import { render } from "#tests-support/render.tsx";
+import { reconnecting, render } from "#tests-support/render.tsx";
 import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { RemoteSync } from "#web/features/remote-sync/remote-sync.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
@@ -174,7 +174,7 @@ describe("sync button", () => {
     await fixture(remoteSyncRefs("topic", { ahead: 1 }), false);
 
     await expect
-      .element(page.getByRole("button", { name: "You're offline" }))
+      .element(page.getByRole("button", { name: "Reconnecting" }))
       .toBeDisabled();
   });
 });
@@ -209,7 +209,7 @@ async function fixture(
     <RepositoryScopeProvider scope={repositoryScope({ connected })}>
       <RemoteSync>{(actions) => actions}</RemoteSync>
     </RepositoryScopeProvider>,
-    { environment: { requests } },
+    { environment: { ...(connected ? {} : reconnecting), requests } },
   );
   return ran;
 }

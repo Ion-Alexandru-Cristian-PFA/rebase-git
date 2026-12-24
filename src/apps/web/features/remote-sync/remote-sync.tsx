@@ -37,6 +37,7 @@ import {
   useBranchPlace,
   usePull,
 } from "#web/features/remote-sync/use-pull.ts";
+import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 
 export function RemoteSync({
   children,
@@ -204,10 +205,11 @@ function FetchStatus({
   readonly fetching: boolean;
   readonly failed: boolean;
 }) {
+  const { status } = useEnvironment().status;
   if (fetching || (connected && !failed)) return null;
   return (
     <span className="text-meta text-destructive" role="status">
-      {connected ? "Fetch failed" : "You're offline"}
+      {connected ? "Fetch failed" : status}
     </span>
   );
 }

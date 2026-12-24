@@ -33,6 +33,7 @@ import {
 } from "#web/features/remote-sync/push-target.ts";
 import type { Pull } from "#web/features/remote-sync/use-pull.ts";
 import { focusWasLost } from "#web/lib/focus.ts";
+import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 export function useBranchSync(pull: Pull, push: Push) {
@@ -93,6 +94,7 @@ export function SyncButton({
   readonly push: Push;
 }) {
   const sync = useBranchSync(pull, push);
+  const { status } = useEnvironment().status;
   const { activeBranch, pushTarget, ready } = sync;
   const upstream = pushTarget?.upstream;
   const tracked = upstream !== undefined && !upstream.gone;
@@ -108,7 +110,7 @@ export function SyncButton({
     return (
       <Button disabled variant="outline" className="bg-transparent">
         <IconCloudOff aria-hidden="true" />
-        You're offline
+        {status}
       </Button>
     );
   if (!sync.hasRemotes) return null;

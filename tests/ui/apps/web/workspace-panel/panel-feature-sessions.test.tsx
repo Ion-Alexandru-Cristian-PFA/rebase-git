@@ -1,3 +1,4 @@
+import { lazy } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import {
@@ -18,7 +19,8 @@ import {
   changedFile,
   repositoryChanges,
 } from "#tests-support/fixtures.ts";
-import { render } from "#tests-support/render.tsx";
+import { reconnecting, render } from "#tests-support/render.tsx";
+import { LazyPanel } from "#web/features/workspace-panel/components/lazy-panel.tsx";
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 
@@ -259,6 +261,14 @@ it("retains actual working-change selection, filter, draft and amend state acros
     .toHaveValue("");
   await f.show(f.projectA);
   await f.show(f.projectA, undefined, false);
+  await expect
+    .element(
+      page.getByRole("button", { name: "Unstaged second.bin", exact: true }),
+    )
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Amend commit" }))
+    .toBeDisabled();
   await f.show(f.projectA);
   await expect
     .element(page.getByRole("textbox", { name: "Filter changed files" }))
@@ -274,6 +284,26 @@ it("retains actual working-change selection, filter, draft and amend state acros
       page.getByRole("button", { name: "Unstaged second.bin", exact: true }),
     )
     .toHaveAttribute("aria-current", "true");
+});
+
+it("keeps the rest of the app when a tab's code cannot be loaded", async () => {
+  const Broken = lazy(() =>
+    Promise.reject(new Error("Failed to fetch dynamically imported module")),
+  );
+  await render(
+    <>
+      <p>Commit history</p>
+      <LazyPanel>
+        <Broken />
+      </LazyPanel>
+    </>,
+    { environment: reconnecting },
+  );
+
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("This tab can't load while the server is offline.");
+  await expect.element(page.getByText("Commit history")).toBeVisible();
 });
 
 it("retains an inspected commit and file while another tab and another project are active", async () => {

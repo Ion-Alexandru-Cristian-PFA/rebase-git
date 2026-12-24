@@ -34,6 +34,7 @@ export function environmentSessionPresentation(
       return {
         availability: "connecting",
         connectionState: state._tag,
+        detail: "Rebase is reconnecting. If it stopped, start it again.",
         status: "Reconnecting",
       };
     case "AuthorizationFailed":

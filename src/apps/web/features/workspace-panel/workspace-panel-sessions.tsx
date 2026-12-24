@@ -5,7 +5,6 @@ export type {
 
 import {
   type ReactNode,
-  Suspense,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -15,6 +14,7 @@ import {
   PanelFeatureContext,
   SessionsContext,
 } from "#web/features/workspace-panel/api.ts";
+import { LazyPanel } from "#web/features/workspace-panel/components/lazy-panel.tsx";
 import { RetainedPanelView } from "#web/features/workspace-panel/components/retained-panel-view.tsx";
 import {
   createSessionCollection,
@@ -169,9 +169,9 @@ function useProjectEnvironment(
 function PanelContent({ kind }: { readonly kind: WorkspacePanelKind }) {
   const Content = workspacePanelDefinitions[kind].Content;
   return (
-    <Suspense fallback={null}>
+    <LazyPanel>
       <Content />
-    </Suspense>
+    </LazyPanel>
   );
 }
 
