@@ -71,7 +71,10 @@ import { historyRefKey } from "#web/features/commit-graph/scope/history-scope.ts
 import type { CompareActions } from "#web/features/comparison/comparison.ts";
 import type { MergeActions } from "#web/features/merge/merge-actions.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
-import { useOperationInProgress } from "#web/features/operation-recovery/use-operation.ts";
+import {
+  useCurrentBranch,
+  useOperationInProgress,
+} from "#web/features/operation-recovery/use-operation.ts";
 import type { PullRequests } from "#web/features/pull-requests/pull-requests.tsx";
 import type { RebaseActions } from "#web/features/rebase/rebase-actions.ts";
 import {
@@ -149,6 +152,7 @@ export function BranchesSidebar({
   const pull = usePull();
   const tagPush = useTagPush();
   const stashes = useStashes();
+  const currentBranch = useCurrentBranch().name;
   const stashCommands = useStashCommands();
   const settling = useCommand(BranchSettlingApi.settle);
   const errorToast = useErrorToast();
@@ -185,9 +189,11 @@ export function BranchesSidebar({
             scope,
             { view, folders: expandedFolders },
             stashes,
+            currentBranch,
           ),
     [
       activeWorktreePath,
+      currentBranch,
       expandedSections,
       expandedFolders,
       refs,

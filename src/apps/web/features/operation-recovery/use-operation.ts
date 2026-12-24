@@ -59,6 +59,18 @@ export function useOperationInProgress() {
     : `${operationKindLabel(operation.kind)} in progress`;
 }
 
+export function useCurrentBranch() {
+  const head = useActiveHead();
+  const operation = useOperation(useRepositoryScope()).data;
+  const rebasing =
+    head !== undefined &&
+    head.branch === undefined &&
+    operation?.kind === "rebase"
+      ? (operation.branch ?? undefined)
+      : undefined;
+  return { name: head?.branch ?? rebasing, rebasing: rebasing !== undefined };
+}
+
 export function useOperationStart(busy: string) {
   const head = useActiveHead();
   const toast = useStatusToast();

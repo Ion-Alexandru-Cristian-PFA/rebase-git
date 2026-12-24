@@ -19,6 +19,7 @@ import {
 import {
   branchScenarioRefs,
   commitId,
+  conflictedRebase,
   mainPath,
   repositoryOperation,
   repositoryRefs,
@@ -183,6 +184,28 @@ describe("branch picker", () => {
     expect(f.checkedOut).not.toHaveBeenCalled();
   });
 
+  it("keeps naming the branch while it is being rebased", async () => {
+    const refs = branchScenarioRefs();
+    await fixture({
+      refs: {
+        ...refs,
+        worktrees: refs.worktrees.map((worktree) =>
+          worktree.main
+            ? { ...worktree, head: { commit: commitId } }
+            : worktree,
+        ),
+      },
+      operation: respond(RepositoryOperationsApi.read, async () =>
+        conflictedRebase({ branch: "main" }),
+      ),
+      shown: "Branch main, rebasing",
+    });
+
+    await expect
+      .element(page.getByRole("option", { name: "main", exact: true }))
+      .toHaveAttribute("aria-current", "true");
+  });
+
   it("names the branch it is switching to and takes no other pick until it is there", async () => {
     const switching = Promise.withResolvers<void>();
     const f = await fixture({ switching: switching.promise });
@@ -209,11 +232,13 @@ async function fixture({
   operation = idleOperation,
   switching,
   server,
+  shown = "Branch main",
 }: {
   readonly refs?: RepositoryRefs;
   readonly operation?: FakeRoute;
   readonly switching?: Promise<void>;
   readonly server?: "stops" | "is down after a reload";
+  readonly shown?: string;
 } = {}) {
   const created = vi.fn<(command: CreateRepositoryBranch) => void>();
   const checkedOut = vi.fn<(branch: string) => void>();
@@ -250,7 +275,7 @@ async function fixture({
       { queryClient, environment: { environmentId, requests, connected } },
     );
   const screen = await renderPicker(true);
-  const trigger = page.getByRole("button", { name: "Branch main" });
+  const trigger = page.getByRole("button", { name: shown });
   await expect.element(trigger).toBeEnabled();
   if (server !== undefined) {
     await screen.unmount();

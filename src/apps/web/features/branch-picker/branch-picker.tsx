@@ -21,7 +21,10 @@ import {
   PopoverTrigger,
 } from "#web/components/ui/popover.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
-import { useOperationInProgress } from "#web/features/operation-recovery/use-operation.ts";
+import {
+  useCurrentBranch,
+  useOperationInProgress,
+} from "#web/features/operation-recovery/use-operation.ts";
 import {
   refFailureMessages,
   refNameProblem,
@@ -58,7 +61,11 @@ export function BranchPicker({
   const activation = useRefActivation(repositoryRefs);
   const worktreePath = scope?.worktreePath ?? "";
   const head = refs === undefined ? undefined : activeHead(refs, worktreePath);
-  const current = head === undefined ? "" : headLabel(head);
+  const { name: branch, rebasing } = useCurrentBranch();
+  const current =
+    head === undefined
+      ? ""
+      : (branch ?? headLabel(head));
   const { checkingOut } = activation;
   const busy = checkingOut !== undefined;
   return (
@@ -69,7 +76,7 @@ export function BranchPicker({
         aria-label={
           busy
             ? `Switching to ${revisionName(checkingOut)}`
-            : `Branch ${current}`
+            : `Branch ${current}${rebasing ? ", rebasing" : ""}`
         }
         className="flex h-10 max-w-[min(25rem,100%-2.5rem)] shrink-[99] items-center gap-2.5 overflow-hidden rounded-control px-2.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-60 aria-expanded:bg-accent"
         disabled={refs === undefined}
@@ -83,8 +90,13 @@ export function BranchPicker({
           <span className="text-badge leading-4 text-muted-foreground">
             <RepositoryLabel label={repositoryName} />
           </span>
-          <span className="truncate text-body leading-4 font-semibold">
-            {busy ? revisionName(checkingOut) : current}
+          <span className="flex min-w-0 items-baseline gap-1.5 text-body leading-4">
+            <span className="truncate font-semibold">
+              {busy ? revisionName(checkingOut) : current}
+            </span>
+            {rebasing && !busy ? (
+              <span className="shrink-0 text-badge text-warning">rebasing</span>
+            ) : null}
           </span>
         </span>
         {busy ? (
@@ -146,7 +158,7 @@ function BranchList({
   const text = query.trim();
   const newName = text.replaceAll(/\s+/g, "-");
   const needle = newName.toLowerCase();
-  const active = activeHead(refs, worktreePath)?.branch;
+  const active = useCurrentBranch().name;
   const branches = branchChoices(refs, worktreePath, active);
   const remote = refs.remoteBranches.find(
     ({ name, remote }) => `${remote}/${name}` === newName,

@@ -122,11 +122,11 @@ export function buildBranchesSidebarRows(
   scope: BranchesSidebarScope,
   tree: BranchesSidebarTreeOptions,
   stashes: readonly RepositoryStash[],
+  currentBranch = activeHead(refs, activeWorktreePath)?.branch,
 ): readonly BranchesSidebarRow[] {
   const matches = createMatcher(query);
   const searching = query.trim().length > 0;
   const filtering = searching || scope !== "all";
-  const currentBranch = activeHead(refs, activeWorktreePath)?.branch;
   const mainPath = refs.worktrees.find((worktree) => worktree.main)?.path;
   const listed = <Source>(
     source: readonly Source[],
