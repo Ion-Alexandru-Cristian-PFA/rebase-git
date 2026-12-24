@@ -61,7 +61,7 @@ describe("rebase from the graph menu", () => {
           },
         }),
       );
-    await expect.element(page.getByText("Rebase completed")).toBeVisible();
+    await expect.element(page.getByText("Rebased topic")).toBeVisible();
     await expect.element(page.getByText(/saved in Stashes/)).toBeVisible();
   });
 

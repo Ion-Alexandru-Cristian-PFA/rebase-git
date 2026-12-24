@@ -4,22 +4,23 @@ import {
   type ReactNode,
   useContext,
   useEffect,
-  useLayoutEffect,
-  useRef,
   useState,
 } from "react";
 import {
-  type BranchPlace,
+  type Notice,
+  type PlaceOfProgress,
+  PlacesOfProgress,
+  useActionToasts,
+} from "#web/features/notifications/action-toasts.ts";
+import {
   type NoticeChoice,
   type NoticeData,
   NotificationStack,
   type NotifiedRepository,
+  type OfferSituation,
+  type StillApplies,
 } from "#web/features/notifications/notification-stack.tsx";
-import {
-  confirmsInPlace,
-  noticeId,
-  PersistentNotificationOutlet,
-} from "#web/features/notifications/persistent-notification.tsx";
+import { PersistentNotificationOutlet } from "#web/features/notifications/persistent-notification.tsx";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import {
   describeFailure,
@@ -50,6 +51,7 @@ const errorTitles = {
   cherryPick: "Couldn't cherry-pick",
   reset: "Couldn't reset the branch",
   undoMove: "Couldn't undo",
+  keptChanges: "Couldn't bring your changes back",
   revert: "Couldn't revert the commit",
   restore: "Couldn't restore the files",
   undoRestore: "Couldn't undo the restore",
@@ -114,20 +116,9 @@ export type ErrorAction = keyof typeof errorTitles;
 
 export type ErrorToast = ReturnType<typeof useErrorToast>;
 
-const visibleToasts = 3;
-
-type Notice = {
-  readonly type: "error" | "success" | "loading";
-  readonly title: string;
-  readonly description?: string | undefined;
-  readonly percent?: number | undefined;
-  readonly action?: {
-    readonly label: string;
-    readonly run: () => void;
-    readonly onlyHere?: boolean;
-  };
-  readonly choices?: NoticeData["choices"];
-  readonly place?: BranchPlace | undefined;
+export type LastingUndo = {
+  readonly run: () => void;
+  readonly applies: StillApplies;
 };
 
 type ProgressOptions = {
@@ -135,90 +126,30 @@ type ProgressOptions = {
   readonly percent?: number;
 };
 
-function useActionToasts() {
-  const { add, close, update, toasts } = Toast.useToastManager<NoticeData>();
-  const shown = useRef(toasts);
-  useLayoutEffect(() => {
-    shown.current = toasts;
-  });
-  const outlet = useContext(PersistentNotificationOutlet);
-  const repositoryId = useRepositoryScope()?.repositoryId;
-  const idFor = (action: ErrorAction) => noticeId(repositoryId, action);
-  return {
-    put: (action: ErrorAction, notice: Notice) => {
-      const id = idFor(action);
-      const button = notice.action;
-      const previous = shown.current.find((toast) => toast.id === id);
-      const percent =
-        notice.type === "success" &&
-        previous?.type === "loading" &&
-        previous.data?.percent !== undefined
-          ? 100
-          : notice.percent;
-      if (
-        previous !== undefined &&
-        previous.type !== "loading" &&
-        previous.data?.choices === undefined
-      )
-        close(id);
-      add({
-        id,
-        type: notice.type,
-        timeout:
-          notice.choices !== undefined ||
-          (notice.type === "error" && button !== undefined)
-            ? 0
-            : undefined,
-        title: notice.title,
-        description: notice.description ?? "",
-        actionProps:
-          button === undefined
-            ? {}
-            : {
-                children: button.label,
-                onClick: () => {
-                  close(id);
-                  button.run();
-                },
-              },
-        data: {
-          repositoryId,
-          ...(percent === undefined ? {} : { percent }),
-          ...(notice.choices === undefined ? {} : { choices: notice.choices }),
-          ...(confirmsInPlace(outlet, id) ? { inPlace: true } : {}),
-          ...(notice.place === undefined ? {} : { place: notice.place }),
-          ...(button?.onlyHere === true ? { onlyHere: true } : {}),
-        },
-      });
-    },
-    advance: (action: ErrorAction, percent: number) =>
-      update(idFor(action), { data: { repositoryId, percent } }),
-    close: (action: ErrorAction) => close(idFor(action)),
+function onceTrue(applies: StillApplies): StillApplies {
+  let seen = false;
+  return (situation) => {
+    const now = applies(situation);
+    seen ||= now;
+    return now || !seen;
   };
 }
 
-export function useOffersThatStillApply(
-  placeOf: ((branch: string) => BranchPlace) | undefined,
-) {
+export function useOffersThatStillApply(situation: OfferSituation | undefined) {
   const { close, toasts, update } = Toast.useToastManager<NoticeData>();
   const repositoryId = useRepositoryScope()?.repositoryId;
   useEffect(() => {
-    if (placeOf === undefined) return;
-    for (const { id, data, transitionStatus } of toasts) {
+    if (situation === undefined) return;
+    for (const { id, data, transitionStatus, type } of toasts) {
       if (
-        data?.place === undefined ||
+        data?.applies === undefined ||
         data.repositoryId !== repositoryId ||
-        transitionStatus === "ending"
+        transitionStatus === "ending" ||
+        data.applies(situation)
       )
         continue;
-      if (placeOf(data.place.branch).at === data.place.at) continue;
-      if (data.choices !== undefined) close(id);
-      else
-        update(id, {
-          actionProps: {},
-          timeout: undefined,
-          data: { repositoryId },
-        });
+      if (type !== "error" || data.choices !== undefined) close(id);
+      else update(id, { actionProps: {}, data: { repositoryId } });
     }
   });
 }
@@ -235,13 +166,13 @@ export function useErrorToast() {
     action: ErrorAction,
     description?: string,
     button?: Notice["action"],
-    place?: BranchPlace,
+    applies?: StillApplies,
   ) =>
     toasts.put(action, {
       type: "error",
       title: errorTitles[action],
       description,
-      place,
+      applies,
       ...(button === undefined ? {} : { action: button }),
     });
   return {
@@ -250,10 +181,9 @@ export function useErrorToast() {
       action: ErrorAction,
       result: { readonly _tag: "Ok" } | RequestFailure<Failure>,
       messages?: FailureMessages<Failure>,
-      undo?: () => void,
+      undo?: LastingUndo,
     ) => {
-      if (result._tag === "Ok") return;
-      if (result._tag === "Cancelled") {
+      if (result._tag === "Ok" || result._tag === "Cancelled") {
         toasts.close(action);
         return;
       }
@@ -272,7 +202,8 @@ export function useErrorToast() {
             }
           : undo === undefined
             ? undefined
-            : { label: "Undo", run: undo },
+            : { label: "Undo", run: undo.run },
+        undo && onceTrue(undo.applies),
       );
     },
   };
@@ -310,6 +241,19 @@ export function useStatusToast() {
         title,
         ...(run === undefined ? {} : { action: { label, run } }),
       }),
+    undoable: (
+      action: ErrorAction,
+      title: string,
+      { run, applies }: LastingUndo,
+    ) =>
+      toasts.put(action, {
+        type: "success",
+        title,
+        applies: onceTrue(applies),
+        action: { label: "Undo", run },
+      }),
+    done: (action: ErrorAction, title: string, brief: string) =>
+      toasts.put(action, { type: "success", title, brief }),
     warning: (
       action: ErrorAction,
       title: string,
@@ -326,8 +270,16 @@ export function useStatusToast() {
       action: ErrorAction,
       title: string,
       choices: readonly [NoticeChoice, ...NoticeChoice[]],
-      place?: BranchPlace,
-    ) => toasts.put(action, { type: "error", title, choices, place }),
+      applies?: StillApplies,
+      description?: string,
+    ) =>
+      toasts.put(action, {
+        type: "error",
+        title,
+        description,
+        choices,
+        applies,
+      }),
     close: toasts.close,
   };
 }
@@ -354,11 +306,14 @@ export function NotificationsProvider({
   readonly children: ReactNode;
 }) {
   const [outlet, setOutlet] = useState<HTMLDivElement | null>(null);
+  const [places] = useState(() => new Map<string, PlaceOfProgress>());
   return (
-    <Toast.Provider timeout={8_000} limit={visibleToasts}>
+    <Toast.Provider timeout={8_000} limit={Number.POSITIVE_INFINITY}>
       <OpenGitSettings.Provider value={openGitSettings}>
         <PersistentNotificationOutlet.Provider value={outlet}>
-          {children}
+          <PlacesOfProgress.Provider value={places}>
+            {children}
+          </PlacesOfProgress.Provider>
           <NotificationStack
             currentRepositoryId={currentRepositoryId}
             openRepository={openRepository}

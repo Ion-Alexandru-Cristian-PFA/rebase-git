@@ -16,6 +16,7 @@ import {
   RepositoryTagsApi,
 } from "#contracts/repository-refs/repository-tags.contract.ts";
 import {
+  type LastingUndo,
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
@@ -189,7 +190,7 @@ export function useRefDeletion({
     };
     const restorable = done.restorable ?? [];
     const undoable =
-      restorable.length === 0 ? undefined : () => void undo(restorable);
+      restorable.length === 0 ? undefined : undoDeletion(restorable);
     const [only] = done.names;
     if (failure !== undefined)
       errorToast.failure(
@@ -198,14 +199,14 @@ export function useRefDeletion({
         messages,
         undoable,
       );
-    else if (removed.length > 0)
-      statusToast.success(
-        "deleteBranch",
+    else if (removed.length > 0) {
+      const title =
         done.names.length === 1 && only !== undefined
           ? `Deleted ${only}`
-          : `Deleted ${done.names.length} branches`,
-        undoable,
-      );
+          : `Deleted ${done.names.length} branches`;
+      if (undoable === undefined) statusToast.success("deleteBranch", title);
+      else statusToast.undoable("deleteBranch", title, undoable);
+    }
     const kept = among(unmerged.map(({ branch }) => branch));
     return kept.length === 0
       ? undefined
@@ -216,6 +217,14 @@ export function useRefDeletion({
           earlier: done,
         };
   };
+
+  const undoDeletion = (deleted: readonly DeletedBranch[]): LastingUndo => ({
+    run: () => void undo(deleted),
+    applies: ({ refs }) => {
+      const names = new Set(refs.branches.map(({ name }) => name));
+      return deleted.some(({ name }) => !names.has(name));
+    },
+  });
 
   const undo = async (deleted: readonly DeletedBranch[]) => {
     if (!createBranch.canRun) return;
@@ -236,6 +245,9 @@ export function useRefDeletion({
         "restoreBranch",
         failure,
         refFailureMessages(deleted[failed]?.name ?? ""),
+        undoDeletion(
+          deleted.filter((_, index) => restored[index]?._tag !== "Ok"),
+        ),
       );
     else if (first !== undefined) reveal("branch", first.name);
   };

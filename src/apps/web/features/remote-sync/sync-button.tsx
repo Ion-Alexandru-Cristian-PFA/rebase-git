@@ -1,7 +1,6 @@
 import {
   IconAlertTriangle,
   IconArrowBarToDown,
-  IconArrowBarUp,
   IconArrowUp,
   IconChevronDown,
   IconCloudOff,
@@ -9,35 +8,37 @@ import {
   IconGitFork,
   IconRefresh,
 } from "@tabler/icons-react";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "#web/components/ui/dropdown-menu.tsx";
 import { useBriefFeedback } from "#web/features/clipboard/copy-pill.tsx";
-import { useWorktreeOperation } from "#web/features/operation-recovery/use-operation.ts";
 import {
-  isUnborn,
-  useActiveHead,
-  useScopedRepositoryRefs,
-} from "#web/features/refs/repository-refs.ts";
+  type ProgressInPlace,
+  useProgressInPlace,
+} from "#web/features/notifications/action-toasts.ts";
 import { AddRemote } from "#web/features/remote-sync/add-remote.tsx";
+import {
+  DivergedItems,
+  DivergedLabel,
+  divergedName,
+} from "#web/features/remote-sync/diverged-items.tsx";
 import { PublishItems } from "#web/features/remote-sync/publish-menu.tsx";
 import type { Push } from "#web/features/remote-sync/push.tsx";
 import {
   destinationName,
   publishChoices,
-  resolvePushTarget,
 } from "#web/features/remote-sync/push-target.ts";
 import {
   nextStep,
   retryLabel,
   staleLabel,
 } from "#web/features/remote-sync/sync-step.ts";
+import { useBranchSync } from "#web/features/remote-sync/use-branch-sync.ts";
 import type { Pull } from "#web/features/remote-sync/use-pull.ts";
 import {
   ShortcutKeys,
@@ -47,47 +48,6 @@ import {
 import { ageLabel, useNow } from "#web/lib/age-label.ts";
 import { focusWasLost } from "#web/lib/focus.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
-import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
-
-export function useBranchSync(pull: Pull, push: Push) {
-  const scope = useRepositoryScope();
-  const { refs } = useScopedRepositoryRefs();
-  const recovery = useWorktreeOperation(scope);
-  const recoveryBusy =
-    recovery !== null &&
-    (recovery.busy ||
-      recovery.checking ||
-      (recovery.operation !== null && recovery.operation.kind !== "idle"));
-  const head = useActiveHead();
-  const activeBranch = head?.branch;
-  const incoming =
-    refs?.branches.find(({ name }) => name === activeBranch)?.upstream
-      ?.behind ?? 0;
-  const pushTarget = isUnborn(head?.commit)
-    ? undefined
-    : resolvePushTarget(refs, activeBranch);
-  const upstream = pushTarget?.upstream;
-  const pullBranch = () => {
-    if (push.review !== null && !push.running) push.cancel();
-    if (activeBranch !== undefined) void pull.pull(activeBranch);
-  };
-  return {
-    scope,
-    activeBranch,
-    incoming,
-    pushTarget,
-    recoveryBusy,
-    diverged:
-      upstream !== undefined &&
-      !upstream.gone &&
-      upstream.ahead > 0 &&
-      upstream.behind > 0,
-    ready: pull.canRun && pull.ready && !recoveryBusy && !pull.pulling,
-    hasRemotes: (refs?.remoteProviders?.length ?? 0) > 0,
-    needsRemote: refs?.remoteProviders?.length === 0,
-    pullBranch,
-  };
-}
 
 export function SyncButton({
   pull,
@@ -104,9 +64,31 @@ export function SyncButton({
   const running = pull.pulling || push.running || pull.fetchRunning;
   const publishes =
     pushTarget === undefined || tracked ? [] : publishChoices(pushTarget);
-  const choosing = (sync.diverged || publishes.length > 1) && !running;
-  const [fetched, setFetched] = useBriefFeedback<true>();
-  const shape = choosing ? "choice" : sync.needsRemote ? "remote" : "step";
+  const gone = upstream?.gone === true;
+  const choosing = (sync.diverged || gone || publishes.length > 1) && !running;
+  const [done, setDone] = useBriefFeedback<string>();
+  const [pushProgress, setPushProgress] = useState<ProgressInPlace>();
+  const [pullProgress, setPullProgress] = useState<ProgressInPlace>();
+  const showing =
+    (setProgress: typeof setPushProgress) =>
+    (progress: ProgressInPlace | undefined) => {
+      setProgress(progress);
+      if (progress?.done !== undefined) setDone(progress.done);
+    };
+  useProgressInPlace("push", showing(setPushProgress));
+  useProgressInPlace("pull", showing(setPullProgress));
+  const progress = pull.pulling ? pullProgress : pushProgress;
+  const cancel = !running
+    ? undefined
+    : (progress?.cancel ?? (push.stoppable ? push.stop : undefined));
+  const shape =
+    cancel !== undefined
+      ? "cancel"
+      : choosing
+        ? "choice"
+        : sync.needsRemote
+          ? "remote"
+          : "step";
   const lastShape = useRef(shape);
   useLayoutEffect(() => {
     if (lastShape.current !== shape && focusWasLost())
@@ -141,7 +123,9 @@ export function SyncButton({
     !push.running &&
     !pull.pulling;
   const pullChanges =
-    ready && !push.running && tracked ? sync.pullBranch : undefined;
+    ready && !push.running && tracked && !sync.comparing
+      ? sync.pullBranch
+      : undefined;
   const pushChanges =
     canPush && pushTarget !== undefined
       ? () => push.push(pushTarget)
@@ -149,17 +133,19 @@ export function SyncButton({
   const fetch =
     pull.ready && !pull.pulling && !pull.fetchRunning
       ? () =>
-          void pull.fetch(activeBranch).then((done) => {
-            if (done) setFetched(true);
+          void pull.fetch(activeBranch).then((fetched) => {
+            if (fetched)
+              setDone(upstream === undefined ? "Fetched" : "Up to date");
           })
       : undefined;
   const step = nextStep({
     pull,
     push,
     target: pushTarget,
-    fetched: fetched === true,
+    percent: progress?.percent,
+    done,
     fetch,
-    pullChanges,
+    pullChanges: pullChanges && (() => pullChanges()),
     pushChanges,
   });
   const destination =
@@ -186,50 +172,42 @@ export function SyncButton({
           />
         )}
       </DropdownMenuItem>
-      {tracked ? (
-        <DropdownMenuItem
-          className="h-auto min-h-8 py-1 wrap-anywhere"
-          disabled={pullChanges === undefined}
-          onClick={pullChanges}
-        >
-          <IconArrowBarToDown aria-hidden="true" />
-          Pull from {destination}
-        </DropdownMenuItem>
-      ) : null}
-      {tracked ? (
-        <DropdownMenuItem
-          className="h-auto min-h-8 py-1 wrap-anywhere"
-          disabled={
-            pushChanges === undefined || sync.diverged || upstream.ahead === 0
-          }
-          onClick={pushChanges}
-        >
-          <IconArrowUp aria-hidden="true" />
-          Push to {destination}
-        </DropdownMenuItem>
-      ) : (
+      {!tracked ? (
         <PublishItems
           choices={publishes}
           onPublish={canPush ? (target) => push.push(target) : undefined}
         />
-      )}
-      {tracked && pushTarget !== undefined ? (
+      ) : sync.diverged && pushTarget !== undefined ? (
+        <DivergedItems
+          upstream={upstream}
+          rewritten={sync.rewritten}
+          onPull={pullChanges}
+          onForcePush={
+            canPush && upstream.remoteOid !== undefined
+              ? () => push.requestForcePush(pushTarget)
+              : undefined
+          }
+        />
+      ) : (
         <>
-          <DropdownMenuSeparator />
           <DropdownMenuItem
-            className="text-destructive data-highlighted:text-destructive"
-            disabled={
-              !canPush ||
-              upstream.remoteOid === undefined ||
-              (upstream.ahead === 0 && upstream.behind === 0)
-            }
-            onClick={() => push.requestForcePush(pushTarget)}
+            className="h-auto min-h-8 py-1 wrap-anywhere"
+            disabled={pullChanges === undefined}
+            onClick={() => pullChanges?.()}
           >
-            <IconArrowBarUp aria-hidden="true" />
-            Force push…
+            <IconArrowBarToDown aria-hidden="true" />
+            Pull from {destination}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            className="h-auto min-h-8 py-1 wrap-anywhere"
+            disabled={pushChanges === undefined || upstream.ahead === 0}
+            onClick={pushChanges}
+          >
+            <IconArrowUp aria-hidden="true" />
+            Push to {destination}
           </DropdownMenuItem>
         </>
-      ) : null}
+      )}
     </DropdownMenuContent>
   );
   const stale = pull.fetchFailed && step.label !== retryLabel;
@@ -239,14 +217,16 @@ export function SyncButton({
         <DropdownMenuTrigger
           ref={push.reviewTrigger}
           render={<Button {...main} variant="outline" />}
-          aria-label={`Publish ${activeBranch}${stale ? staleLabel : ""}`}
+          aria-label={`${gone ? `Remote branch of ${activeBranch} deleted` : `Publish ${activeBranch}`}${stale ? staleLabel : ""}`}
         >
           {stale ? (
             <IconAlertTriangle aria-hidden="true" className="text-warning" />
+          ) : gone ? (
+            <IconCloudOff aria-hidden="true" />
           ) : (
             <IconCloudUp aria-hidden="true" />
           )}
-          Publish
+          {gone ? "Remote branch deleted" : "Publish"}
           {keys}
           <IconChevronDown aria-hidden="true" className="size-3.5" />
         </DropdownMenuTrigger>
@@ -265,22 +245,14 @@ export function SyncButton({
               className="border-warning/30 bg-warning-surface text-warning tabular-nums hover:bg-warning-surface hover:text-warning aria-expanded:bg-warning-surface aria-expanded:text-warning dark:bg-warning-surface dark:hover:bg-warning-surface"
             />
           }
-          aria-label={`Diverged from ${destination}, ${upstream.ahead} ahead and ${upstream.behind} behind${stale ? staleLabel : ""}`}
+          aria-label={`${divergedName(upstream)}${stale ? staleLabel : ""}`}
         >
           {stale ? (
             <IconAlertTriangle aria-hidden="true" />
           ) : (
             <IconGitFork aria-hidden="true" />
           )}
-          Diverged
-          <span className="flex items-center gap-0.5">
-            <IconArrowBarToDown aria-hidden="true" className="size-3.5" />
-            {upstream.behind}
-          </span>
-          <span className="flex items-center gap-0.5">
-            <IconArrowUp aria-hidden="true" className="size-3.5" />
-            {upstream.ahead}
-          </span>
+          <DivergedLabel upstream={upstream} />
           {keys}
           <IconChevronDown aria-hidden="true" className="size-3.5" />
         </DropdownMenuTrigger>
@@ -308,24 +280,36 @@ export function SyncButton({
         {stale ? (
           <IconAlertTriangle aria-hidden="true" className="text-warning" />
         ) : null}
-        {keys}
+        {cancel === undefined ? keys : null}
       </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger
+      {cancel === undefined ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            ref={push.reviewTrigger}
+            render={
+              <Button
+                variant="outline"
+                size="icon"
+                className="w-7 rounded-l-none sm:w-7"
+              />
+            }
+            aria-label="More sync actions"
+          >
+            <IconChevronDown aria-hidden="true" className="size-3.5" />
+          </DropdownMenuTrigger>
+          {menu}
+        </DropdownMenu>
+      ) : (
+        <Button
           ref={push.reviewTrigger}
-          render={
-            <Button
-              variant="outline"
-              size="icon"
-              className="w-7 rounded-l-none sm:w-7"
-            />
-          }
-          aria-label="More sync actions"
+          aria-label={pull.pulling ? "Cancel pull" : "Cancel push"}
+          className="rounded-l-none"
+          onClick={cancel}
+          variant="outline"
         >
-          <IconChevronDown aria-hidden="true" className="size-3.5" />
-        </DropdownMenuTrigger>
-        {menu}
-      </DropdownMenu>
+          Cancel
+        </Button>
+      )}
     </div>
   );
 }

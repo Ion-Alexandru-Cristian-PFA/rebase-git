@@ -76,7 +76,6 @@ export function TagPushConfirmation({
     <ConfirmNotice
       action="Push"
       disabled={handler === undefined}
-      notice="pushTags"
       onCancel={cancel}
       onConfirm={confirm}
       title={`Push ${tagList(tags)} to ${remote}?`}

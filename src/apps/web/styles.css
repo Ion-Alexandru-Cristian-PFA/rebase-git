@@ -192,6 +192,19 @@
   --border: var(--popover-accent);
 }
 
+@utility notices-above-inputs {
+  bottom: 1rem;
+  @supports (bottom: anchor(--commit-box top)) {
+    bottom: max(
+      1rem,
+      anchor(--commit-box top, 0px) +
+      0.5rem,
+      anchor(--terminal top, 0px) +
+      0.5rem
+    );
+  }
+}
+
 @utility elevation-dialog {
   border: 1px solid var(--border);
   border-radius: var(--radius-surface);

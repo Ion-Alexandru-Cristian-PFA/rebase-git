@@ -93,6 +93,10 @@ export function publishChoices(
   ];
 }
 
+export function asksToPublish(target: PushTarget) {
+  return target.upstream?.gone === true || publishChoices(target).length > 1;
+}
+
 export function publishLabel(target: PushTarget) {
   const destination = pushDestination(target);
   return destination === undefined
@@ -130,7 +134,8 @@ export function forcePushReview(
   if (
     sourceOid === undefined ||
     upstream?.remoteOid === undefined ||
-    upstream.gone
+    upstream.gone ||
+    upstream.behind === 0
   )
     return undefined;
   return {
@@ -174,8 +179,16 @@ export function describeProgress({ mode }: PushSummary) {
   return mode._tag === "ForceWithLease" ? "Force pushing" : "Pushing";
 }
 
-export function describePushed({ mode }: PushSummary) {
-  return mode._tag === "ForceWithLease" ? "Force pushed" : "Pushed";
+export function pushedVerb({
+  mode,
+  setUpstream,
+}: Pick<PushRequest, "mode" | "setUpstream">) {
+  if (mode._tag === "ForceWithLease") return "Force pushed";
+  return setUpstream ? "Published" : "Pushed";
+}
+
+export function describePushed(request: PushRequest) {
+  return `${pushedVerb(request)} ${request.branch} to ${destinationName(request.destination)}`;
 }
 
 export function pushFailureMessages(

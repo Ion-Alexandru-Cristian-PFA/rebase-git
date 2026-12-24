@@ -1,4 +1,4 @@
-import { IconArrowUp } from "@tabler/icons-react";
+import { IconArrowUp, IconCloudOff } from "@tabler/icons-react";
 import { useRef, useState } from "react";
 import { RepositoryPushApi } from "#contracts/repository-push/repository-push.contract.ts";
 import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
@@ -7,13 +7,13 @@ import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
-import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
 import {
   useActiveHead,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
 import { PublishMenu } from "#web/features/remote-sync/publish-menu.tsx";
 import {
+  asksToPublish,
   describeProgress,
   describePushed,
   destinationName,
@@ -25,6 +25,7 @@ import {
   type PushTarget,
   publishChoices,
   publishLabel,
+  pushedVerb,
   pushFailureMessages,
   remoteMoved,
 } from "#web/features/remote-sync/push-target.ts";
@@ -111,9 +112,12 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
         },
       );
     else if (result.value === target)
-      statusToast.success("push", `${name} updated`);
+      statusToast.success(
+        "push",
+        `${describePushed(request)} before it was cancelled`,
+      );
     else if (result.value === previous)
-      statusToast.success("push", `${name} unchanged`);
+      statusToast.success("push", `Push cancelled, ${name} is unchanged`);
     else
       statusToast.warning(
         "push",
@@ -147,9 +151,11 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
       });
     }
     void command.run(request).then((result) => {
-      if (result._tag === "Ok")
-        statusToast.success("push", describePushed(request));
-      else if (result._tag === "Cancelled") void verify(request, pushed);
+      if (result._tag === "Ok") {
+        const title = describePushed(request);
+        if (reviewed) statusToast.success("push", title);
+        else statusToast.done("push", title, pushedVerb(request));
+      } else if (result._tag === "Cancelled") void verify(request, pushed);
       else if (!request.setUpstream && remoteMoved(rejection(result))) {
         void pull.fetch(request.branch);
         errorToast.show(
@@ -157,6 +163,7 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
           describe(result),
           {
             label: "Pull",
+            onlyHere: true,
             run: () => void pull.pull(request.branch),
           },
           placeOf?.(request.branch),
@@ -179,6 +186,8 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
   return {
     canRun: command.canRun,
     running,
+    checking: verification.running,
+    stoppable: command.running && review === null,
     review,
     reviewTrigger,
     requestForcePush,
@@ -217,22 +226,29 @@ export function PushButton({
 }) {
   const upstream = target.upstream;
   const outgoing = upstream === undefined || upstream.gone ? 0 : upstream.ahead;
-  const choices = publishChoices(target);
+  const gone = upstream?.gone === true;
+  const Icon = gone ? IconCloudOff : IconArrowUp;
   const button = {
     className,
     disabled: !canPush(push, target, operationBusy),
     focusableWhenDisabled: true,
-    children: <IconArrowUp aria-hidden="true" className="size-3.5" />,
+    children: <Icon aria-hidden="true" className="size-3.5" />,
   };
-  if (choices.length > 1)
+  if (asksToPublish(target))
     return (
       <PublishMenu
-        choices={choices}
+        choices={publishChoices(target)}
         onPublish={(chosen) => push.push(chosen)}
         trigger={
           <ToolbarButton
             {...button}
-            aria-label={push.running ? "Pushing" : `Publish ${target.branch}`}
+            aria-label={
+              push.running
+                ? "Pushing"
+                : gone
+                  ? `The remote branch of ${target.branch} was deleted`
+                  : `Publish ${target.branch}`
+            }
           />
         }
       />
@@ -257,40 +273,4 @@ function pushLabel(target: PushTarget) {
   const name = destinationName(upstream.destination);
   if (upstream.ahead === 0) return `Push ${branch} to ${name}`;
   return `Push ${upstream.ahead} commits to ${name}`;
-}
-
-export function PushNotice({ push }: { readonly push: Push }) {
-  if (push.review === null) return null;
-  return <ForcePushConfirmation push={push} review={push.review} />;
-}
-
-function ForcePushConfirmation({
-  push,
-  review,
-}: {
-  readonly push: Push;
-  readonly review: ForcePushReview;
-}) {
-  return (
-    <ConfirmNotice
-      notice="push"
-      action="Force push"
-      busy={push.running ? "Force pushing" : undefined}
-      disabled={!push.canRun}
-      onCancel={push.cancel}
-      onConfirm={push.confirm}
-      onStop={push.stop}
-      title={`Force push to ${destinationName(review.destination)}?`}
-    >
-      <p className="wrap-anywhere">
-        Pushing <strong className="text-foreground">{review.branch}</strong>{" "}
-        will remove{" "}
-        <strong className="text-foreground">
-          {review.removed} remote-only{" "}
-          {review.removed === 1 ? "commit" : "commits"}
-        </strong>{" "}
-        from the remote branch.
-      </p>
-    </ConfirmNotice>
-  );
 }

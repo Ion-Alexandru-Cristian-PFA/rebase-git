@@ -8,6 +8,7 @@ import {
 } from "#contracts/repository-operations/repository-operations.contract.ts";
 import type { ResetMode } from "#contracts/repository-reflog/repository-reflog.contract.ts";
 import { fileName } from "#web/features/file-diff/file-row-name.tsx";
+import type { StillApplies } from "#web/features/notifications/notification-stack.tsx";
 import {
   useErrorToast,
   useStatusToast,
@@ -22,6 +23,7 @@ import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import {
   describeFailure,
   gitMessage,
+  rejection,
 } from "#web/platform/query/request-failure.ts";
 import {
   answer,
@@ -88,17 +90,28 @@ export function useUndoMove() {
   const command = useCommand(RepositoryOperationsApi.undo);
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
-  return (moved: MovedHead, mode: ResetMode, restored?: () => void) =>
+  const undoMove = (moved: MovedHead, mode: ResetMode, restored?: () => void) =>
     void command.run({ ...moved, mode }).then((result) => {
       if (result._tag !== "Ok") {
-        errorToast.failure("undoMove", result, {
-          OperationFailed: ({ reason, detail, paths = [] }) =>
-            reason !== "WouldOverwrite"
-              ? gitMessage(detail)
-              : paths.length === 1
-                ? `Your changes to ${fileName(paths[0] ?? "")} are in the way.`
-                : "Your changes are in the way.",
-        });
+        const failure = rejection(result);
+        errorToast.failure(
+          "undoMove",
+          result,
+          {
+            OperationFailed: ({ reason, detail, paths = [] }) =>
+              reason !== "WouldOverwrite"
+                ? gitMessage(detail)
+                : paths.length === 1
+                  ? `Your changes to ${fileName(paths[0] ?? "")} are in the way.`
+                  : "Your changes are in the way.",
+          },
+          failure?._tag === "OperationFailed" && failure.reason === "Stale"
+            ? undefined
+            : {
+                run: () => undoMove(moved, mode, restored),
+                applies: movedHeadStays(moved),
+              },
+        );
         return;
       }
       restored?.();
@@ -111,6 +124,18 @@ export function useUndoMove() {
           : `Restored ${branch}. ${onUpstream} undone ${onUpstream === 1 ? "commit is" : "commits are"} still on the remote branch.`,
       );
     });
+  return undoMove;
+}
+
+export function movedHeadStays({ branch, to }: MovedHead): StillApplies {
+  return ({ refs }) => {
+    if (branch === null)
+      return refs.worktrees.some(
+        ({ head }) => head.branch === undefined && head.commit === to,
+      );
+    const local = refs.branches.find(({ name }) => name === branch);
+    return local === undefined ? refs.truncated.branches : local.target === to;
+  };
 }
 
 export function useOpenConflicts() {
@@ -166,7 +191,10 @@ export function useOperationStart(busy: string) {
           head?.branch ?? "HEAD",
           result.value,
           subject,
-          moved && (() => undoMove(moved, "hard")),
+          moved && {
+            run: () => undoMove(moved, "hard"),
+            applies: movedHeadStays(moved),
+          },
         );
       }
       return result;

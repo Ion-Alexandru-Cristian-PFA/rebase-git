@@ -4,24 +4,11 @@ import { createPortal } from "react-dom";
 import { Button } from "#web/components/ui/button.tsx";
 import { useConfirmation } from "#web/components/ui/confirmation.tsx";
 import { NoticeCard } from "#web/features/notifications/notice-card.tsx";
-import type { ErrorAction } from "#web/features/notifications/notifications.tsx";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
-import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 export const PersistentNotificationOutlet = createContext<HTMLElement | null>(
   null,
 );
-
-export function noticeId(repositoryId: string | undefined, action: string) {
-  return `${repositoryId ?? ""}/${action}`;
-}
-
-export function confirmsInPlace(outlet: HTMLElement | null, id: string) {
-  return (
-    outlet !== null &&
-    outlet.querySelector(`[data-notice="${CSS.escape(id)}"]`) !== null
-  );
-}
 
 export function PersistentNotification({
   children,
@@ -43,7 +30,6 @@ export function PersistentNotification({
 }
 
 type ConfirmNoticeProps = {
-  readonly notice: ErrorAction;
   readonly title: string;
   readonly children?: ReactNode;
   readonly action: string;
@@ -64,7 +50,6 @@ export function ConfirmNotice(props: ConfirmNoticeProps) {
 }
 
 function ConfirmCard({
-  notice,
   title,
   children,
   action,
@@ -74,7 +59,6 @@ function ConfirmCard({
   onCancel,
   onStop,
 }: ConfirmNoticeProps) {
-  const repositoryId = useRepositoryScope()?.repositoryId;
   const running = busy !== undefined;
   const { root, cancel, onKeyDown } = useConfirmation(
     running ? onStop : onCancel,
@@ -85,7 +69,6 @@ function ConfirmCard({
       aria-busy={running}
       aria-label={title}
       className="px-3 py-2.5"
-      data-notice={noticeId(repositoryId, notice)}
       onKeyDown={onKeyDown}
       role="alertdialog"
     >

@@ -3,6 +3,7 @@ import { useRef } from "react";
 import type { RouteFailure } from "#contracts/environment-connection/environment-route.contract.ts";
 import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
 import {
+  type BranchPulled,
   type DivergedPull,
   type FetchFailed,
   type PullBranch,
@@ -10,19 +11,19 @@ import {
   RepositoryPullApi,
 } from "#contracts/repository-pull/repository-pull.contract.ts";
 import { RepositoryPushApi } from "#contracts/repository-push/repository-push.contract.ts";
+import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { fileName } from "#web/features/file-diff/file-row-name.tsx";
+import type { StillApplies } from "#web/features/notifications/notification-stack.tsx";
 import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
 import { useOpenConflicts } from "#web/features/operation-recovery/use-operation.ts";
-import {
-  useActiveHead,
-  useScopedRepositoryRefs,
-} from "#web/features/refs/repository-refs.ts";
+import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
 import {
   remoteMoved,
   remoteProblems,
+  resolvePushTarget,
 } from "#web/features/remote-sync/push-target.ts";
 import { useStashCommands } from "#web/features/stashes/stashes.ts";
 import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
@@ -105,13 +106,21 @@ export function useBranchPlace() {
   const { refs } = useScopedRepositoryRefs();
   return refs === undefined
     ? undefined
-    : (branch: string) => ({
-        branch,
-        at: JSON.stringify([
-          displayed,
-          refs.worktrees.find(({ head }) => head.branch === branch)?.path,
-        ]),
-      });
+    : (branch: string): StillApplies => {
+        const at = branchPlace(refs, displayed, branch);
+        return (now) => branchPlace(now.refs, now.worktreePath, branch) === at;
+      };
+}
+
+function branchPlace(
+  { worktrees }: RepositoryRefs,
+  displayed: string | undefined,
+  branch: string,
+) {
+  return JSON.stringify([
+    displayed,
+    worktrees.find(({ head }) => head.branch === branch)?.path,
+  ]);
 }
 
 export function usePull() {
@@ -157,9 +166,8 @@ export function usePull() {
   const pulling = command.running;
   const { run, canRun } = command;
   const worktreePath = scope?.worktreePath;
-  const head = useActiveHead();
   const placeOf = useBranchPlace();
-  const { refs } = useScopedRepositoryRefs();
+  const { refs, read } = useScopedRepositoryRefs();
   const openChanges = useOpenChanges();
   const openConflicts = useOpenConflicts();
 
@@ -176,7 +184,7 @@ export function usePull() {
   const pull = async (
     branch: string,
     strategy?: PullChoice,
-    askedBefore = false,
+    { askedBefore = false, followsRemote = false } = {},
   ): Promise<void> => {
     if (!canRun || pulling) return;
     retry.current = () => void pull(branch, strategy);
@@ -186,8 +194,16 @@ export function usePull() {
       ...(strategy === undefined ? {} : { strategy }),
     });
     const failure = result._tag === "Ok" ? undefined : rejection(result);
-    if (failure?._tag === "UpstreamMoved" && strategy !== undefined)
-      return pull(branch, undefined, true);
+    if (failure?._tag === "UpstreamMoved" && strategy !== undefined) {
+      const upstream = followsRemote
+        ? resolvePushTarget(await read(), branch)?.upstream?.remoteOid
+        : undefined;
+      return pull(
+        branch,
+        upstream === undefined ? undefined : { ...strategy, upstream },
+        { askedBefore: true },
+      );
+    }
     if (
       result._tag === "Ok" &&
       push?.input?.branch === branch &&
@@ -225,34 +241,37 @@ export function usePull() {
     } else if (result.value.movedToStash !== undefined)
       statusToast.warning(
         "pull",
-        pulledTitles[result.value.outcome],
+        pulledTitle(result.value.outcome, branch),
         inStashes(result.value.movedToStash),
         applyStash(result.value.movedToStash),
       );
     else if (result.value.stashKept)
       statusToast.warning(
         "pull",
-        "Pulled, but your changes conflict",
+        `${pulledTitle(result.value.outcome, branch)}, but your changes conflict`,
         "A copy is saved in Stashes.",
         openChanges(
           refs?.worktrees.find((worktree) => worktree.head.branch === branch)
             ?.path,
         ),
       );
-    else
-      statusToast.success(
-        "pull",
-        head === undefined || branch === head.branch
-          ? pulledTitles[result.value.outcome]
-          : pulledBranchTitle(result.value.outcome, branch),
-      );
+    else {
+      const { outcome } = result.value;
+      const title = pulledTitle(outcome, branch);
+      if (outcome === "UpToDate") statusToast.done("pull", title, "Up to date");
+      else if (outcome === "FastForwarded")
+        statusToast.done("pull", title, "Pulled");
+      else statusToast.success("pull", title);
+    }
   };
 
   return {
     available: scope !== undefined,
     allowed: canRun,
     canRun,
-    pull,
+    pull: (branch: string) => pull(branch),
+    pullAs: (branch: string, strategy: PullChoice) =>
+      pull(branch, strategy, { followsRemote: true }),
     pulling,
     ready: fetch.ready,
     fetch: (branch = "HEAD", remote?: string) =>
@@ -267,7 +286,7 @@ export function usePull() {
 
 export type Pull = ReturnType<typeof usePull>;
 
-type PullChoice = NonNullable<PullBranch["strategy"]>;
+export type PullChoice = NonNullable<PullBranch["strategy"]>;
 
 const integrationSteps: Record<DivergedPull, string> = {
   rebase: "Rebasing",
@@ -278,21 +297,19 @@ function inStashes(stash: PullStash) {
   return `Your changes from ${worktreeName(stash.worktreePath)} are in Stashes.`;
 }
 
-const pulledTitles = {
-  UpToDate: "Already up to date",
-  FastForwarded: "Pulled",
-  Rebased: "Pulled and rebased",
-  Merged: "Pulled and merged",
-} as const;
-
-function pulledBranchTitle(outcome: keyof typeof pulledTitles, branch: string) {
+function pulledTitle(
+  outcome: Exclude<BranchPulled["outcome"], "Stopped">,
+  branch: string,
+) {
   switch (outcome) {
     case "UpToDate":
       return `${branch} is already up to date`;
     case "FastForwarded":
-      return `Fast-forwarded ${branch}`;
-    default:
-      return pulledTitles[outcome];
+      return `Pulled ${branch}`;
+    case "Rebased":
+      return `Pulled and rebased ${branch}`;
+    case "Merged":
+      return `Pulled and merged ${branch}`;
   }
 }
 

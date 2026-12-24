@@ -195,7 +195,6 @@ export function UnlockConfirmation({
   if (lock === undefined) return null;
   return (
     <ConfirmNotice
-      notice="lockFile"
       action="Force unlock"
       busy={busy ? "Unlocking" : undefined}
       onCancel={cancel}

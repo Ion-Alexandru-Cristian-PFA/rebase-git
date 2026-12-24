@@ -553,7 +553,7 @@ describe("branches sidebar", () => {
     await userEvent.keyboard("{Escape}");
     pulls.finish();
     await expect
-      .element(screen.getByText("Fast-forwarded feature"))
+      .element(screen.getByText("Pulled feature"))
       .toBeVisible();
 
     tree.element().focus();

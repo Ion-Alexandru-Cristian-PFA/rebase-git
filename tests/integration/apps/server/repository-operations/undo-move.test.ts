@@ -47,7 +47,9 @@ describe("undoing a history change", () => {
     expect(await f.file("one.txt")).toBe("mine\n");
 
     await git(f.directory, "switch", "-c", "other");
-    await expect(f.undo(moved)).rejects.toMatchObject({ reason: "Stale" });
+    await expect(f.undo(moved)).rejects.toMatchObject({
+      reason: "Incompatible",
+    });
     await git(f.directory, "switch", "topic");
     await git(f.directory, "commit", "--allow-empty", "-m", "later");
     const later = await f.tip("topic");

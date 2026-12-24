@@ -116,13 +116,12 @@ function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
       onValueChange={(id) => {
         if (typeof id === "string") terminals.select(id);
       }}
-      className="h-full flex-row bg-repository"
+      className="h-full flex-row bg-repository [anchor-name:--terminal]"
     >
       {busy === undefined ? null : (
         <ConfirmNotice
           key={busy.command}
           action="Close terminal"
-          notice="closeTerminal"
           onCancel={terminals.keep}
           onConfirm={() => void terminals.close(busy.id, busy.command)}
           title={`${busy.command} is still running. Close anyway?`}

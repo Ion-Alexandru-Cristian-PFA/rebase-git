@@ -89,7 +89,6 @@ export function StashDropConfirmation({
   if (stash === undefined) return null;
   return (
     <ConfirmNotice
-      notice="dropStash"
       action="Drop"
       busy={busy ? "Dropping" : undefined}
       onCancel={cancel}

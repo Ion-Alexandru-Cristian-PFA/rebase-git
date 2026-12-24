@@ -150,6 +150,7 @@ export function WorkingChanges({
       act={view.act}
     />
   );
+  const commitBox = view.active ? "[anchor-name:--commit-box]" : undefined;
   const failure =
     view.failedCommit === undefined ? null : (
       <CommitFailure {...view.failedCommit} />
@@ -238,7 +239,9 @@ export function WorkingChanges({
                 {diff}
               </div>
               {failure}
-              <CommitRow view={view} writable={writable} />
+              <div className={commitBox}>
+                <CommitRow view={view} writable={writable} />
+              </div>
             </div>
           </ResizablePanel>
         </ResizablePanelGroup>
@@ -285,6 +288,7 @@ export function WorkingChanges({
               />
               <ResizablePanel
                 id="change-composer"
+                className={commitBox}
                 defaultSize="12.25rem"
                 groupResizeBehavior="preserve-pixel-size"
                 minSize="12.25rem"

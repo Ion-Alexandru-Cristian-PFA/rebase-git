@@ -583,7 +583,7 @@ describe("changes screen", () => {
     await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
 
     await expect
-      .element(page.getByRole("button", { name: "Pull before pushing" }))
+      .element(page.getByRole("button", { name: "Remote is ahead" }))
       .toBeDisabled();
     await expect
       .element(page.getByRole("button", { name: "Commit 1 file", exact: true }))

@@ -1,6 +1,5 @@
 import {
   IconArrowBarToDown,
-  IconArrowUp,
   IconChevronDown,
   IconGitFork,
 } from "@tabler/icons-react";
@@ -8,8 +7,6 @@ import { type ReactNode, type Ref, useEffect, useEffectEvent } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "#web/components/ui/dropdown-menu.tsx";
 import { ToolbarButton } from "#web/components/ui/toolbar-button.tsx";
@@ -18,27 +15,30 @@ import {
   useOffersThatStillApply,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
+import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
 import { AddRemote } from "#web/features/remote-sync/add-remote.tsx";
+import {
+  DivergedItems,
+  DivergedLabel,
+  divergedName,
+} from "#web/features/remote-sync/diverged-items.tsx";
+import { ForcePushQuestion } from "#web/features/remote-sync/force-push-question.tsx";
 import {
   type Push,
   PushButton,
-  PushNotice,
   usePush,
 } from "#web/features/remote-sync/push.tsx";
-import {
-  destinationName,
-  type PushUpstream,
-} from "#web/features/remote-sync/push-target.ts";
-import {
-  SyncButton,
-  useBranchSync,
-} from "#web/features/remote-sync/sync-button.tsx";
+import type { PushUpstream } from "#web/features/remote-sync/push-target.ts";
+import { SyncButton } from "#web/features/remote-sync/sync-button.tsx";
+import { useBranchSync } from "#web/features/remote-sync/use-branch-sync.ts";
 import {
   type Pull,
-  useBranchPlace,
+  type PullChoice,
   usePull,
 } from "#web/features/remote-sync/use-pull.ts";
+import { useStashList } from "#web/features/stashes/stashes.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
+import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 export function RemoteSync({
   children,
@@ -47,7 +47,10 @@ export function RemoteSync({
 }) {
   const pull = usePull();
   const push = usePush(pull);
-  useOffersThatStillApply(useBranchPlace());
+  const { refs } = useScopedRepositoryRefs();
+  const worktreePath = useRepositoryScope()?.worktreePath;
+  const stashes = useStashList();
+  useOffersThatStillApply(refs && { refs, worktreePath, stashes });
   const Sync = useNewUi() ? SyncButton : SyncActions;
   const toast = useStatusToast();
   const skipped = pull.skippedWorktrees?.join("\n");
@@ -63,7 +66,7 @@ export function RemoteSync({
   }, [skipped]);
   return (
     <>
-      <PushNotice push={push} />
+      <ForcePushQuestion push={push} />
       {children(<Sync pull={pull} push={push} />)}
     </>
   );
@@ -86,6 +89,8 @@ function SyncActions({
     pushTarget,
     recoveryBusy,
     diverged,
+    rewritten,
+    comparing,
     ready,
     needsRemote,
     pullBranch,
@@ -103,6 +108,7 @@ function SyncActions({
         <DivergedMenu
           ref={push.reviewTrigger}
           upstream={upstream}
+          rewritten={rewritten}
           disabled={recoveryBusy || pull.pulling || push.running}
           onPull={ready ? pullBranch : undefined}
           onForcePush={
@@ -117,9 +123,9 @@ function SyncActions({
             <ToolbarButton
               aria-label={pullLabel(pull.pulling, incoming)}
               className={segment}
-              disabled={!ready || activeBranch === undefined}
+              disabled={!ready || comparing || activeBranch === undefined}
               focusableWhenDisabled
-              onClick={pullBranch}
+              onClick={() => pullBranch()}
             >
               <IconArrowBarToDown aria-hidden="true" className="size-3.5" />
               {pull.pulling || incoming === 0 ? null : (
@@ -151,18 +157,18 @@ function SyncActions({
 function DivergedMenu({
   ref,
   upstream,
+  rewritten,
   disabled,
   onPull,
   onForcePush,
 }: {
   readonly ref: Ref<HTMLButtonElement>;
   readonly upstream: PushUpstream;
+  readonly rewritten: boolean;
   readonly disabled: boolean;
-  readonly onPull: (() => void) | undefined;
+  readonly onPull: ((kind?: PullChoice["kind"]) => void) | undefined;
   readonly onForcePush: (() => void) | undefined;
 }) {
-  const { ahead, behind, destination } = upstream;
-  const name = destinationName(destination);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -170,35 +176,20 @@ function DivergedMenu({
         render={
           <ToolbarButton className="border-border bg-warning-surface px-2 text-warning tabular-nums" />
         }
-        aria-label={`Diverged from ${name}, ${ahead} ahead and ${behind} behind`}
+        aria-label={divergedName(upstream)}
         disabled={disabled || (!onPull && !onForcePush)}
       >
         <IconGitFork aria-hidden="true" className="size-3.5" />
-        Diverged
-        <IconArrowBarToDown aria-hidden="true" className="size-3.5" />
-        {behind}
-        <IconArrowUp aria-hidden="true" className="size-3.5" />
-        {ahead}
+        <DivergedLabel upstream={upstream} />
         <IconChevronDown aria-hidden="true" className="size-3.5" />
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-fit min-w-52 max-w-[min(22rem,90vw)]">
-        <DropdownMenuItem
-          className="h-auto min-h-8 py-1 wrap-anywhere"
-          disabled={!onPull}
-          onClick={onPull}
-        >
-          <IconArrowBarToDown aria-hidden="true" />
-          Pull from {name}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          className="text-destructive data-highlighted:text-destructive"
-          disabled={!onForcePush}
-          onClick={onForcePush}
-        >
-          <IconArrowUp aria-hidden="true" />
-          Force push…
-        </DropdownMenuItem>
+        <DivergedItems
+          upstream={upstream}
+          rewritten={rewritten}
+          onPull={onPull}
+          onForcePush={onForcePush}
+        />
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -10,6 +10,7 @@ import {
 import { PublishMenu } from "#web/features/remote-sync/publish-menu.tsx";
 import { usePush } from "#web/features/remote-sync/push.tsx";
 import {
+  asksToPublish,
   type PushTarget,
   publishChoices,
   resolvePushTarget,
@@ -147,7 +148,6 @@ function CommitAndPush({
     target.upstream !== undefined &&
     !target.upstream.gone &&
     target.upstream.behind > 0;
-  const choices = publishChoices(target);
   const run = async (chosen: PushTarget) => {
     const committed = await commit();
     if (committed === undefined) return;
@@ -172,10 +172,10 @@ function CommitAndPush({
       );
   };
   const unavailable = disabled || behind || !push.canRun || push.running;
-  if (choices.length > 1)
+  if (asksToPublish(target))
     return (
       <PublishMenu
-        choices={choices}
+        choices={publishChoices(target)}
         onPublish={run}
         trigger={
           <Button variant="outline" disabled={unavailable}>
@@ -191,7 +191,7 @@ function CommitAndPush({
       disabled={unavailable}
       onClick={() => run(target)}
     >
-      {behind ? "Pull before pushing" : label}
+      {behind ? "Remote is ahead" : label}
     </Button>
   );
 }

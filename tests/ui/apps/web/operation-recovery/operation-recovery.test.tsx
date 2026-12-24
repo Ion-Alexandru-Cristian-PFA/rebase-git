@@ -39,15 +39,13 @@ function snapshot(value = conflictedRebase()): OperationRecoveryState {
     checking: false,
     busy: false,
     error: null,
-    completed: null,
   };
 }
 
 async function fixture(initial = snapshot()) {
   const execute = vi.fn(),
     review = vi.fn(),
-    refresh = vi.fn(),
-    dismiss = vi.fn();
+    refresh = vi.fn();
   const tree = (state = initial) => (
     <PersistentNotification>
       <OperationRecoveryToast
@@ -57,12 +55,11 @@ async function fixture(initial = snapshot()) {
         execute={execute}
         review={review}
         refresh={refresh}
-        dismiss={dismiss}
       />
     </PersistentNotification>
   );
   const view = await render(tree());
-  return { view, tree, execute, review, refresh, dismiss };
+  return { view, tree, execute, review, refresh };
 }
 
 it("hides cached recovery actions until Git answers when the header reopens, then says why a stopped rebase can't continue", async () => {
@@ -264,47 +261,13 @@ describe("operation recovery toast", () => {
     f.execute.mockImplementation(() => idle());
     await page.getByRole("button", { name: "Continue" }).click();
     await expect
-      .element(page.getByRole("heading", { name: "Rebase completed" }))
+      .element(page.getByRole("heading", { name: "Rebased topic" }))
       .toBeVisible();
     expect(f.execute).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ action: "continue", revision: "one" }),
     );
     expect(f.read).toHaveBeenCalledOnce();
   });
-
-  it.each([
-    { progress: null, heading: "Cherry-pick skipped" },
-    {
-      progress: { current: 3, total: 3 },
-      heading: "Cherry-pick completed, commit skipped",
-    },
-  ])(
-    "says $heading for the branch it ran on",
-    async ({ progress, heading }) => {
-      const f = await liveFixture(
-        repositoryOperation({
-          kind: "cherry-pick",
-          phase: "empty",
-          branch: "release",
-          progress,
-          actions: [{ action: "skip", enabled: true, reason: null }],
-        }),
-      );
-      f.execute.mockImplementation(() => idle());
-      await page.getByRole("button", { name: "Skip commit" }).click();
-      await expect
-        .element(page.getByRole("heading", { name: heading, exact: true }))
-        .toBeVisible();
-
-      f.set(repositoryOperation({ branch: "main" }));
-      const reads = f.read.mock.calls.length;
-      f.change("Refs");
-      await expect.poll(() => f.read.mock.calls.length).toBeGreaterThan(reads);
-      await expect
-        .element(page.getByRole("region", { name: "Git operation" }))
-        .toMatchTextContent("catalog-api · release");
-    },
-  );
 
   it("drops the failure of an action once a retry succeeds", async () => {
     const f = await liveFixture(readyToContinue());
@@ -321,27 +284,6 @@ describe("operation recovery toast", () => {
     await resume.click();
 
     await expect.element(failure).not.toBeInTheDocument();
-  });
-
-  it("forgets a completed operation once another operation starts", async () => {
-    const f = await liveFixture(readyToContinue());
-    f.execute.mockImplementation(() => idle());
-    await page.getByRole("button", { name: "Continue" }).click();
-    await expect
-      .element(page.getByRole("heading", { name: "Rebase completed" }))
-      .toBeVisible();
-
-    f.set(conflictedRebase({ kind: "merge", progress: null }));
-    f.change("Index");
-    await expect
-      .element(page.getByRole("button", { name: "Review conflicts" }))
-      .toBeVisible();
-    f.set(idle());
-    f.change("Index");
-
-    await expect
-      .element(page.getByRole("region", { name: "Git operation" }))
-      .not.toBeInTheDocument();
   });
 });
 

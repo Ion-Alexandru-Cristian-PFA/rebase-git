@@ -10,7 +10,7 @@ import { Confirmation } from "#web/components/ui/confirmation.tsx";
 import {
   operationCommit,
   operationHeading,
-  operationLabel,
+  operationKindLabel,
   operationTitle,
 } from "#web/features/operation-recovery/operation-messages.ts";
 import {
@@ -43,7 +43,7 @@ export function OperationControls({
   const root = useRef<HTMLDivElement>(null);
   const { operation } = state;
   const active = operation !== null && operation.kind !== "idle";
-  const label = operationLabel(state);
+  const label = operationKindLabel(operation?.kind ?? "unknown");
   const unavailable =
     !state.connected || state.checking || state.busy || !writable;
   const primary: OperationAction =

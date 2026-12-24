@@ -120,7 +120,6 @@ function RemoveConfirmation({
   return (
     <ConfirmNotice
       key={review?.fingerprint}
-      notice="removeWorktree"
       action="Remove"
       disabled={review === undefined}
       busy={busy ? "Removing" : undefined}

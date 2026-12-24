@@ -6,10 +6,11 @@ import {
   repositoryRejected,
 } from "#contracts/git/git-failures.contract.ts";
 import { rejected } from "#tests-support/fake-requests.ts";
-import { repositoryScope } from "#tests-support/fixtures.ts";
+import { repositoryRefs, repositoryScope } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import {
   useErrorToast,
+  useOffersThatStillApply,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
 import {
@@ -25,8 +26,7 @@ afterEach(() => {
 });
 
 describe("notifications", () => {
-  it("shows a fixed title over a scrolling body and closes on its own or from its button", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  it("shows a fixed title over a scrolling body and closes from its button", async () => {
     const branch = `feature/${"a".repeat(4_000)}`;
     await render(<Failure body={branch} />);
 
@@ -39,41 +39,54 @@ describe("notifications", () => {
     expect(element.scrollHeight).toBeGreaterThan(element.clientHeight);
     expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth);
 
-    vi.advanceTimersByTime(8_000);
-    await expect.element(body).not.toBeInTheDocument();
-
-    await page.getByRole("button", { name: "Fail" }).click();
     await page.getByRole("button", { name: "Dismiss notification" }).click();
     await expect.element(body).not.toBeInTheDocument();
   });
 
-  it("keeps an error that offers a way back until it is dismissed", async () => {
+  it("fades a plain success and keeps a failure until the same action succeeds", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await render(
       <>
         <Failure body="origin/main rejected the push." />
-        <KeptStash />
+        <Undoable undo={vi.fn<() => void>()} />
       </>,
     );
-    await page.getByRole("button", { name: "Keep stash" }).click();
     await page.getByRole("button", { name: "Fail" }).click();
-    const plain = page.getByText("origin/main rejected the push.");
-    await expect.element(plain).toBeVisible();
+    await page.getByRole("button", { name: "Delete" }).click();
+    const failure = page.getByText("origin/main rejected the push.");
+    const success = page.getByText("Deleted feature/login");
+    await expect.element(failure).toBeVisible();
+    await expect.element(success).toBeVisible();
 
     vi.advanceTimersByTime(8_000);
-    await expect.element(plain).not.toBeInTheDocument();
-    await expect
-      .element(page.getByRole("button", { name: "Apply", exact: true }))
-      .toBeVisible();
-    await page.getByRole("button", { name: "Dismiss notification" }).click();
-    await expect
-      .element(page.getByText("Your changes are in Stashes."))
-      .not.toBeInTheDocument();
+    await expect.element(success).not.toBeInTheDocument();
+    await expect.element(failure).toBeVisible();
+
+    await page.getByRole("button", { name: "Succeed" }).click();
+    await expect.element(failure).not.toBeInTheDocument();
   });
 
-  it("keeps toasts past three waiting behind the stack and keeps persistent notifications", async () => {
+  it("keeps the Undo of lost work until it no longer applies", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await render(
+      <RepositoryScopeProvider scope={repositoryScope()}>
+        <Deletion />
+      </RepositoryScopeProvider>,
+    );
+    await page.getByRole("button", { name: "Delete" }).click();
+    const undo = page.getByRole("button", { name: "Undo" });
+    await expect.element(undo).toBeVisible();
+
+    vi.advanceTimersByTime(60_000);
+    await expect.element(undo).toBeVisible();
+    await page.getByRole("button", { name: "Take the name" }).click();
+    await expect.element(undo).not.toBeInTheDocument();
+  });
+
+  it("shows three notices with failures first and brings up the next one", async () => {
     await render(
       <>
+        <Undoable undo={vi.fn<() => void>()} />
         <Steps />
         <PersistentNotification>
           <p>Rebase in progress</p>
@@ -81,17 +94,18 @@ describe("notifications", () => {
       </>,
     );
     const next = page.getByRole("button", { name: "Next step" });
-    for (let step = 0; step < 4; step += 1) await next.click();
-    const waiting = () =>
-      page.getByText("Step 1").element().closest("[inert]") !== null;
+    for (let step = 0; step < 3; step += 1) await next.click();
+    await page.getByRole("button", { name: "Delete" }).click();
+    const success = page.getByText("Deleted feature/login");
 
-    await expect.element(page.getByText("Step 4")).toBeVisible();
-    await expect.poll(waiting).toBe(true);
+    await expect.element(page.getByText("Step 1")).toBeVisible();
+    await expect.element(page.getByText("Step 3")).toBeVisible();
+    await expect.element(success).not.toBeVisible();
     await page
       .getByRole("button", { name: "Dismiss notification" })
       .first()
       .click();
-    await expect.poll(waiting).toBe(false);
+    await expect.element(success).toBeVisible();
     await expect.element(page.getByText("Rebase in progress")).toBeVisible();
   });
 
@@ -113,7 +127,7 @@ describe("notifications", () => {
     ).toHaveLength(1);
   });
 
-  it("shows a confirmed action working in its button and its result where the confirmation stood", async () => {
+  it("shows a confirmed action working in its button", async () => {
     await render(<Confirmed />);
     const confirmation = page.getByRole("alertdialog", {
       name: "Delete feature/login?",
@@ -134,9 +148,6 @@ describe("notifications", () => {
 
     await page.getByRole("button", { name: "Finish" }).click();
     await expect.element(confirmation).not.toBeInTheDocument();
-    await expect
-      .element(page.getByRole("dialog", { name: "Deleted feature/login" }))
-      .toHaveAttribute("data-in-place");
   });
 
   it("fills the progress ring before the title moves on", async () => {
@@ -343,26 +354,45 @@ describe("notifications", () => {
 function Failure({ body }: { readonly body?: string }) {
   const errorToast = useErrorToast();
   return (
-    <button type="button" onClick={() => errorToast.show("push", body)}>
-      Fail
-    </button>
+    <>
+      <button type="button" onClick={() => errorToast.show("push", body)}>
+        Fail
+      </button>
+      <button
+        type="button"
+        onClick={() => errorToast.failure("push", { _tag: "Ok" })}
+      >
+        Succeed
+      </button>
+    </>
   );
 }
 
-function KeptStash() {
-  const errorToast = useErrorToast();
+function Deletion() {
+  const statusToast = useStatusToast();
+  const [taken, setTaken] = useState(false);
+  useOffersThatStillApply({
+    refs: repositoryRefs(),
+    worktreePath: taken ? "/taken" : undefined,
+    stashes: undefined,
+  });
   return (
-    <button
-      type="button"
-      onClick={() =>
-        errorToast.show("pull", "Your changes are in Stashes.", {
-          label: "Apply",
-          run: () => undefined,
-        })
-      }
-    >
-      Keep stash
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() =>
+          statusToast.undoable("deleteBranch", "Deleted feature/login", {
+            run: () => undefined,
+            applies: ({ worktreePath }) => worktreePath === undefined,
+          })
+        }
+      >
+        Delete
+      </button>
+      <button type="button" onClick={() => setTaken(true)}>
+        Take the name
+      </button>
+    </>
   );
 }
 
@@ -434,7 +464,6 @@ function Confirmed() {
     <>
       {phase === "done" ? null : (
         <ConfirmNotice
-          notice="deleteBranch"
           action="Delete"
           busy={phase === "deleting" ? "Deleting" : undefined}
           onCancel={() => setPhase("done")}
@@ -465,7 +494,7 @@ function Diverged() {
           "pull",
           "main has diverged",
           [{ label: "Rebase", run: () => undefined }],
-          { branch: "main", at: "/repo" },
+          () => true,
         )
       }
     >

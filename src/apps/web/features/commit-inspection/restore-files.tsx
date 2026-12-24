@@ -104,11 +104,10 @@ export function useRestoreFiles(
     if (discarded === null)
       statusToast.success("restore", `${restored} already had this version`);
     else
-      statusToast.success(
-        "restore",
-        `Restored ${restored}`,
-        () => void undo(discarded),
-      );
+      statusToast.undoable("restore", `Restored ${restored}`, {
+        run: () => void undo(discarded),
+        applies: () => true,
+      });
   };
 
   const actionsFor = (paths: readonly string[], anchor: string) => {
@@ -200,7 +199,6 @@ export function RestoreConfirmation({
   const from = source === "parent" ? parentOid : oid;
   return (
     <ConfirmNotice
-      notice="restore"
       action="Replace and restore"
       busy={restore.running ? "Restoring" : undefined}
       key={fingerprint}

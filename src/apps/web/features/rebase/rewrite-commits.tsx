@@ -278,7 +278,6 @@ export function RewriteConfirmation({
   const subject = quotedSubject(plan.selected[0]?.subject ?? "");
   return (
     <ConfirmNotice
-      notice="rebase"
       action={count === 1 ? `${verb} commit` : `${verb} ${count} commits`}
       busy={rewrite.running ? (drops ? "Dropping" : "Squashing") : undefined}
       onCancel={rewrite.cancel}

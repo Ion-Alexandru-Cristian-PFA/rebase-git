@@ -396,7 +396,7 @@ describe("operation header in the Changes tab", () => {
     await header().getByRole("button", { name: "Continue" }).click();
 
     await expect
-      .element(page.getByRole("heading", { name: "Rebase completed" }))
+      .element(page.getByRole("heading", { name: "Rebased topic" }))
       .toBeVisible();
     expect(f.execute.mock.calls.map(([command]) => command.revision)).toEqual([
       "two",

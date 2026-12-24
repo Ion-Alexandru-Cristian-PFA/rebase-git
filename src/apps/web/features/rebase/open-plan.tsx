@@ -34,7 +34,6 @@ export function ReplacePlanConfirmation({ plan }: { readonly plan: OpenPlan }) {
   if (plan.question === undefined) return null;
   return (
     <ConfirmNotice
-      notice="rebase"
       action="Discard"
       onCancel={plan.cancel}
       onConfirm={plan.confirm}

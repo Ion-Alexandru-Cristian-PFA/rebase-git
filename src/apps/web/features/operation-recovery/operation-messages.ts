@@ -17,24 +17,49 @@ const labels: Record<OperationKind, string> = {
   unknown: "Unknown Git operation",
 };
 
-export function operationLabel(state: OperationRecoveryState) {
-  return operationKindLabel(
-    state.completed?.operation.kind ?? state.operation?.kind ?? "unknown",
-  );
-}
-
 export function operationKindLabel(kind: OperationKind) {
   return labels[kind];
 }
 
-function completion(
+export function operationFinished(
+  operation: RepositoryOperation,
   action: OperationAction,
-  { kind, progress }: RepositoryOperation,
 ) {
-  if (action === "abort") return "aborted";
-  if (action === "continue") return "completed";
-  if ((progress?.total ?? 1) === 1) return "skipped";
-  return `completed, ${kind === "am" ? "patch" : "commit"} skipped`;
+  const { kind, steps, onto, mergedBranch, commit, progress } = operation;
+  const branch = operation.branch ?? "HEAD";
+  const picked = operationCommit(operation) ?? "a commit";
+  if (action === "abort") {
+    const title = operationTitle(operation);
+    return `Aborted ${title.charAt(0).toLowerCase()}${title.slice(1)}`;
+  }
+  if (action === "skip") return `Skipped ${picked} on ${branch}`;
+  const applied =
+    progress !== null && progress.total > 1
+      ? `${progress.total} commits`
+      : picked;
+  switch (kind) {
+    case "merge":
+      return `Merged ${mergedBranch ?? commit?.slice(0, 8) ?? "a commit"} into ${branch}`;
+    case "squash":
+      return `Squashed ${mergedBranch ?? picked} into ${branch}`;
+    case "rebase":
+      if (onto !== null) return `Rebased ${branch} onto ${onto.name}`;
+      return steps === null
+        ? `Rebased ${branch}`
+        : rewrite(steps).completed(branch);
+    case "cherry-pick":
+      return operation.stagesOnly
+        ? `Staged changes from ${applied} on ${branch}`
+        : `Cherry-picked ${applied} onto ${branch}`;
+    case "revert":
+      return operation.stagesOnly
+        ? `Staged revert of ${applied} on ${branch}`
+        : `Reverted ${applied} on ${branch}`;
+    case "am":
+      return `Applied ${operationCommit(operation) ?? "a patch"} to ${branch}`;
+    default:
+      return `${labels[kind]} completed`;
+  }
 }
 
 export function operationTitle(operation: RepositoryOperation) {
@@ -72,12 +97,11 @@ export function conflictedFiles(count: number) {
 
 export function operationHeading(state: OperationRecoveryState) {
   const { operation } = state;
-  const label = operationLabel(state);
-  if (state.completed)
+  if (!state.connected)
     return {
-      title: `${label} ${completion(state.completed.action, state.completed.operation)}`,
+      title: labels[operation?.kind ?? "unknown"],
+      status: "Connection lost",
     };
-  if (!state.connected) return { title: label, status: "Connection lost" };
   if (operation === null) return { title: "Checking Git state…" };
   const title = operationTitle(operation);
   if (state.busy) return { title, status: "Working…" };

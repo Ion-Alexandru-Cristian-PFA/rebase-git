@@ -129,7 +129,6 @@ export function IgnoreConfirmation({
   const action = untrackOnly ? "Untrack" : "Ignore and untrack";
   return (
     <ConfirmNotice
-      notice="ignore"
       action={action}
       busy={busy ? (untrackOnly ? "Untracking" : "Ignoring") : undefined}
       onCancel={ignore.cancel}

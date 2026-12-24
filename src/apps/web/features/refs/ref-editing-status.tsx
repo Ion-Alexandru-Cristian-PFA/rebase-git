@@ -17,7 +17,6 @@ export function RefEditingStatus({
   const [first] = rows;
   return (
     <ConfirmNotice
-      notice={pending.deletion.kind === "tag" ? "deleteTag" : "deleteBranch"}
       action="Delete"
       busy={pending.busy ? "Deleting" : undefined}
       key={pending.earlier === undefined ? "ask" : "unmerged"}

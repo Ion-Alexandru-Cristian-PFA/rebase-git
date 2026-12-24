@@ -62,7 +62,7 @@ export function useRebaseStart() {
     if (result.value.stashKept)
       statusToast.warning(
         "rebase",
-        "Rebase completed",
+        `Rebased ${head.branch ?? "HEAD"}`,
         "Git couldn't fully restore your local changes. A copy is saved in Stashes.",
         openChanges(),
       );
