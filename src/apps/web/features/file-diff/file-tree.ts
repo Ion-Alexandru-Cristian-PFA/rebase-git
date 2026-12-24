@@ -16,7 +16,14 @@ export interface ChangeTreeFile<File extends { readonly path: string }> {
   readonly row: ChangeTreeRow<File>;
 }
 
-const pathOrder = new Intl.Collator();
+const pathOrder = new Intl.Collator(undefined, { numeric: true });
+
+export function comparePaths(
+  left: { readonly path: string },
+  right: { readonly path: string },
+) {
+  return pathOrder.compare(left.path, right.path);
+}
 
 export function changeTree<File extends { readonly path: string }>(
   files: readonly File[],
@@ -24,7 +31,7 @@ export function changeTree<File extends { readonly path: string }>(
   filter: string,
 ): readonly ChangeTreeFile<File>[] {
   const matches = fileFilter(filter);
-  const visible = files.filter((file) => matches(file.path));
+  const visible = files.filter((file) => matches(file.path)).sort(comparePaths);
   if (!tree)
     return visible.map((file) => ({
       folders: [],
@@ -61,36 +68,34 @@ export function changeTree<File extends { readonly path: string }>(
     return entries?.size === 1 && [...entries][0]?.endsWith("/") === true;
   };
   const folderRows = new Map<string, ChangeTreeRow<File>>();
-  return visible
-    .sort((a, b) => pathOrder.compare(a.path, b.path))
-    .map((file) => {
-      const parts = file.path.split("/");
-      const folders: ChangeTreeRow<File>[] = [];
-      let start = 0;
-      for (let depth = 0; depth < parts.length - 1; depth++) {
-        const key = parts.slice(0, depth + 1).join("/");
-        if (joined(key)) continue;
-        const folder = folderRows.get(key) ?? {
-          key: `${key}/`,
-          name: parts.slice(start, depth + 1).join("/"),
-          depth: folders.length,
-          paths: folderPaths.get(key) ?? [],
-        };
-        folderRows.set(key, folder);
-        folders.push(folder);
-        start = depth + 1;
-      }
-      return {
-        folders,
-        row: {
-          key: file.path,
-          name: parts.at(-1) ?? file.path,
-          depth: folders.length,
-          paths: [file.path],
-          file,
-        },
+  return visible.map((file) => {
+    const parts = file.path.split("/");
+    const folders: ChangeTreeRow<File>[] = [];
+    let start = 0;
+    for (let depth = 0; depth < parts.length - 1; depth++) {
+      const key = parts.slice(0, depth + 1).join("/");
+      if (joined(key)) continue;
+      const folder = folderRows.get(key) ?? {
+        key: `${key}/`,
+        name: parts.slice(start, depth + 1).join("/"),
+        depth: folders.length,
+        paths: folderPaths.get(key) ?? [],
       };
-    });
+      folderRows.set(key, folder);
+      folders.push(folder);
+      start = depth + 1;
+    }
+    return {
+      folders,
+      row: {
+        key: file.path,
+        name: parts.at(-1) ?? file.path,
+        depth: folders.length,
+        paths: [file.path],
+        file,
+      },
+    };
+  });
 }
 
 export function changeTreeRows<File extends { readonly path: string }>(

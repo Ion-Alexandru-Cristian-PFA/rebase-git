@@ -30,6 +30,8 @@ const statusLabels: Record<FileStatus, string> = {
   "?": "Untracked",
 };
 
+const keptEnd = 10;
+
 export function FileRowName<File extends NamedFile>({
   row,
   tree,
@@ -47,7 +49,7 @@ export function FileRowName<File extends NamedFile>({
     <>
       {tree ? (
         <>
-          <span className={cn("min-w-0 truncate", tone)}>{row.name}</span>
+          <MiddleCutName name={row.name} className={tone} />
           {previousPath ? (
             <span className="min-w-0 shrink-[100] truncate text-meta text-muted-foreground">
               ← {renameHint(previousPath, row.key)}
@@ -56,7 +58,7 @@ export function FileRowName<File extends NamedFile>({
         </>
       ) : (
         <span className="flex min-w-0 flex-col leading-tight">
-          <span className={cn("truncate", tone)}>{fileName(row.key)}</span>
+          <MiddleCutName name={fileName(row.key)} className={tone} />
           <span
             className="truncate text-meta text-muted-foreground"
             style={{ direction: "rtl", textAlign: "left" }}
@@ -74,6 +76,26 @@ export function FileRowName<File extends NamedFile>({
         </span>
       )}
     </>
+  );
+}
+
+function MiddleCutName({
+  name,
+  className,
+}: {
+  readonly name: string;
+  readonly className: string | undefined;
+}) {
+  const letters = [...name];
+  return (
+    <span className="flex min-w-0 whitespace-pre">
+      <span className={cn("truncate", className)}>
+        {letters.slice(0, -keptEnd).join("")}
+      </span>
+      <span className={cn("shrink-0", className)}>
+        {letters.slice(-keptEnd).join("")}
+      </span>
+    </span>
   );
 }
 
