@@ -134,6 +134,12 @@ async function fixture() {
 
 const header = () => page.getByRole("region", { name: "Operation" });
 
+const stale = {
+  _tag: "OperationFailed",
+  reason: "Stale",
+  detail: "Git state changed.",
+} as const;
+
 describe("operation header in the Changes tab", () => {
   beforeEach(() => localStorage.clear());
 
@@ -238,6 +244,33 @@ describe("operation header in the Changes tab", () => {
     );
   });
 
+  it("asks to continue again when something else was staged since the review", async () => {
+    showPanel(true);
+    const f = await fixture();
+    f.set(ready());
+    f.change("Index");
+    f.execute.mockImplementationOnce(() => {
+      f.set({ ...ready(), revision: "three", staged: "another file" });
+      throw rejected(stale);
+    });
+    const proceed = header().getByRole("button", { name: "Continue rebase" });
+
+    await proceed.click();
+
+    await expect
+      .element(
+        page.getByText(
+          "The changes moved on. Review them, then continue again.",
+        ),
+      )
+      .toBeVisible();
+    expect(f.execute).toHaveBeenCalledOnce();
+    await proceed.click();
+    expect(f.execute).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: "continue", revision: "three" }),
+    );
+  });
+
   it("continues once more with the fresh revision after a stale rejection", async () => {
     showPanel(true);
     const f = await fixture();
@@ -246,11 +279,7 @@ describe("operation header in the Changes tab", () => {
     f.execute
       .mockImplementationOnce(() => {
         f.set({ ...ready(), revision: "three" });
-        throw rejected({
-          _tag: "OperationFailed",
-          reason: "Stale",
-          detail: "Git state changed.",
-        });
+        throw rejected(stale);
       })
       .mockImplementationOnce(() => {
         f.set(idle());

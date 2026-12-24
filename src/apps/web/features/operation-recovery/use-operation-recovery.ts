@@ -2,7 +2,6 @@ import { useState } from "react";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
 import type {
   OperationAction,
-  OperationKind,
   RepositoryOperation,
   RepositoryOperationsApi,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
@@ -35,6 +34,11 @@ interface CompletedOperation {
 }
 
 type ExecuteRoute = typeof RepositoryOperationsApi.execute;
+
+const movedOn = {
+  OperationFailed: () =>
+    "The changes moved on. Review them, then continue again.",
+};
 
 const headerPhases: ReadonlySet<RepositoryOperation["phase"]> = new Set([
   "conflicts",
@@ -80,8 +84,9 @@ export function useOperationRecovery(
   const report = (
     choice: OperationAction,
     result: CommandResult<ExecuteRoute>,
+    messages: Parameters<typeof errorToast.failure>[2] = {},
   ) => {
-    errorToast.failure(choice, result);
+    errorToast.failure(choice, result, messages);
     if (result._tag !== "Ok") return;
     statusToast.close("continue");
     statusToast.close("skip");
@@ -98,18 +103,20 @@ export function useOperationRecovery(
       !allows(operation, choice)
     )
       return;
-    const continueFresh = async () => {
+    const continueFresh = async (stale: CommandResult<ExecuteRoute>) => {
       setRetrying(true);
       const fresh = await status.read();
-      if (stillReady(fresh, operation.kind))
+      if (fresh?.staged === operation.staged && allows(fresh, choice))
         report(
           choice,
           await action.run({ action: choice, revision: fresh.revision }),
         );
+      else if (fresh?.kind !== "idle") report(choice, stale, movedOn);
       setRetrying(false);
     };
     void action.run({ action: choice, revision }).then((result) => {
-      if (choice === "continue" && staleRejection(result)) void continueFresh();
+      if (choice === "continue" && staleRejection(result))
+        void continueFresh(result);
       else report(choice, result);
     });
   };
@@ -151,18 +158,6 @@ function lastExecution(
 
 function staleRejection(result: CommandResult<ExecuteRoute>) {
   return result._tag === "Rejected" && result.failure.reason === "Stale";
-}
-
-function stillReady(
-  operation: RepositoryOperation | null,
-  kind: OperationKind,
-): operation is RepositoryOperation {
-  return (
-    operation !== null &&
-    operation.kind === kind &&
-    operation.phase === "ready" &&
-    operation.unresolvedPaths.length === 0
-  );
 }
 
 function allows(operation: RepositoryOperation, action: OperationAction) {

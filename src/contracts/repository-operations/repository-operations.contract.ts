@@ -50,6 +50,7 @@ export const RepositoryOperation = z.object({
   kind: OperationKind,
   phase: z.enum(["idle", "conflicts", "edit", "ready", "empty", "blocked"]),
   revision: z.string(),
+  staged: z.string(),
   branch: z.string().nullable(),
   commit: z.string().nullable(),
   mergedBranch: z.string().nullable(),

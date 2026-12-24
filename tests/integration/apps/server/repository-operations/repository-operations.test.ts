@@ -328,6 +328,25 @@ describe("Git operation recovery", () => {
     expect((await f.execute("continue")).kind).toBe("idle");
   });
 
+  it("identifies what Continue records by the staged content, not by when it was staged", async () => {
+    const f = await fixture();
+    await startConflict(f.git, "merge");
+    const file = join(f.directory, "file.txt");
+    await writeFile(file, "resolved\n");
+    await f.git("add", "file.txt");
+    const reviewed = await f.read();
+
+    await writeFile(file, "other\n");
+    await f.git("add", "file.txt");
+    expect((await f.read()).staged).not.toBe(reviewed.staged);
+
+    await writeFile(file, "resolved\n");
+    await f.git("add", "file.txt");
+    const restaged = await f.read();
+    expect(restaged.staged).toBe(reviewed.staged);
+    expect(restaged.revision).not.toBe(reviewed.revision);
+  });
+
   it("detects an interactive edit stop without conflicts", async () => {
     const f = await fixture();
     await f.git("checkout", "topic");

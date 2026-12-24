@@ -81,6 +81,7 @@ interface OperationStamps {
 const idleWorktree = {
   head: null,
   index: null,
+  staged: [],
   unresolved: [],
   status: [],
   submodules: new Map<string, string>(),
@@ -170,6 +171,7 @@ export async function readRepositoryOperation(
       worktree: { ...worktree, submodules: [...worktree.submodules] },
       leftovers,
     }),
+    staged: digest({ values, head: worktree.head, staged: worktree.staged }),
     branch: branchName(
       metadata["rebase-merge/head-name"] ??
         metadata["rebase-apply/head-name"] ??
@@ -350,6 +352,7 @@ export function parseWorktreeStatus(output: string) {
   let head: string | null = null;
   const unresolved: string[] = [];
   const status: string[] = [];
+  const staged: string[] = [];
   const submodules = new Map<string, string>();
   for (const record of output.split("\0")) {
     if (record.startsWith("# branch.oid ")) {
@@ -365,8 +368,10 @@ export function parseWorktreeStatus(output: string) {
     status.push(`${changes.replaceAll(".", " ")} ${path}`);
     if (submodule.startsWith("S")) submodules.set(path, submodule);
     if (fields[0] === "u") unresolved.push(path);
+    else if (!changes.startsWith("."))
+      staged.push(`${fields[4]} ${fields[7]} ${path}`);
   }
-  return { head, unresolved, status, submodules };
+  return { head, unresolved, status, staged, submodules };
 }
 
 function recordsFiles(kind: OperationKind, metadata: Metadata) {
