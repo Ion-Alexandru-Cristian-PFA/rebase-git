@@ -48,7 +48,11 @@ export function useRefEditing({
 }: {
   readonly refs: RepositoryRefs | undefined;
   readonly focusTree: () => void;
-  readonly reveal: (kind: RefKind, name: string, settled?: boolean) => void;
+  readonly reveal: (
+    kind: RefKind,
+    name: string,
+    replacedRowId?: string,
+  ) => void;
   readonly onCreated: (branch: string) => void;
   readonly onRenamed: (rename: {
     readonly name: string;
@@ -83,12 +87,18 @@ export function useRefEditing({
     return naming;
   };
 
-  const finish = (kind: RefKind, name: string, settled?: boolean) => {
+  const finish = (kind: RefKind, name: string, replacedRowId?: string) => {
     setEdit(undefined);
-    reveal(kind, name, settled);
+    reveal(kind, name, replacedRowId);
   };
 
-  const create = async (name: string, message?: string) => {
+  const create = async (
+    name: string,
+    {
+      message,
+      checkout,
+    }: { readonly message?: string; readonly checkout: boolean },
+  ) => {
     if (edit?.kind !== "create") return undefined;
     const { ref, startPoint } = edit;
     if (!creates[ref].canRun) {
@@ -116,13 +126,13 @@ export function useRefEditing({
         created,
       );
     finish(ref, name);
-    if (ref === "branch") onCreated(name);
+    if (ref === "branch" && checkout) onCreated(name);
     return undefined;
   };
 
   const rename = async (newName: string) => {
     if (!renameBranch.canRun || edit?.kind !== "rename") return undefined;
-    const { name, settled, target } = edit.branch;
+    const { name, target } = edit.branch;
     if (newName !== name) {
       const renamed = await renameBranch.run({
         ...(target === undefined ? {} : { expectedTarget: target }),
@@ -141,7 +151,7 @@ export function useRefEditing({
           "Remove upstream",
         );
     }
-    finish("branch", newName, settled !== undefined);
+    finish("branch", newName, edit.rowId);
     return undefined;
   };
 

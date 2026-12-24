@@ -1,3 +1,4 @@
+import { IconX } from "@tabler/icons-react";
 import {
   type KeyboardEvent,
   useId,
@@ -17,6 +18,7 @@ import type { RefEditing } from "#web/features/refs/ref-editing.ts";
 import {
   branchNameProblem,
   refKinds,
+  refNameFrom,
   refNameProblem,
 } from "#web/features/refs/ref-kinds.ts";
 import { upstreamLabel } from "#web/features/refs/repository-refs.ts";
@@ -26,6 +28,7 @@ import {
 } from "#web/features/shortcuts/shortcuts.tsx";
 
 function RefNameField({
+  canSwitch = false,
   choices,
   edit,
   label,
@@ -33,20 +36,24 @@ function RefNameField({
   onSubmit,
   problem,
 }: {
+  readonly canSwitch?: boolean;
   readonly choices?: readonly BranchChoice[];
   readonly edit: NonNullable<RefEditing["edit"]>;
   readonly label: string;
   readonly onCancel: () => void;
   readonly onSubmit: (
     name: string,
-    message: string | undefined,
+    options: { readonly message?: string; readonly checkout: boolean },
   ) => Promise<string | undefined>;
   readonly problem: (name: string) => string | undefined;
 }) {
   const initialName = initialNameOf(edit);
-  const tagged =
-    edit.kind === "create" && edit.ref === "tag" ? edit.startPoint : undefined;
-  const [name, setName] = useState(initialName);
+  const creating = edit.kind === "create" ? edit : undefined;
+  const tagging = creating?.ref === "tag";
+  const [text, setText] = useState(initialName);
+  const named = (typed: string) =>
+    edit.kind === "upstream" ? typed : refNameFrom(typed);
+  const name = named(text);
   const [annotation, setAnnotation] = useState("");
   const [failure, setFailure] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -67,10 +74,10 @@ function RefNameField({
       ? undefined
       : problem(name));
 
-  const drafted =
-    tagged !== undefined && (name !== "" || annotation.trim() !== "");
+  const annotated = annotation.trim() !== "";
+  const drafted = creating !== undefined && (text !== initialName || annotated);
 
-  const submit = async (submitted = name) => {
+  const submit = async (submitted = name, checkout = canSwitch) => {
     if (pending) return;
     const rejected = problem(submitted);
     if (rejected !== undefined) {
@@ -79,16 +86,16 @@ function RefNameField({
     }
     setFailure(undefined);
     setPending(true);
-    const refused = await onSubmit(
-      submitted,
-      annotation.trim().length === 0 ? undefined : annotation,
-    );
+    const refused = await onSubmit(submitted, {
+      checkout,
+      ...(annotated ? { message: annotation } : {}),
+    });
     setPending(false);
     if (refused !== undefined) setFailure(refused);
   };
 
   const change = (next: string) => {
-    setName(next);
+    setText(next);
     setFailure(undefined);
   };
   const field = {
@@ -129,7 +136,7 @@ function RefNameField({
           autoComplete="off"
           onChange={(event) => change(event.target.value)}
           spellCheck={false}
-          value={name}
+          value={text}
         />
       ) : (
         <BranchNameInput
@@ -141,10 +148,10 @@ function RefNameField({
           }}
           onValueChange={change}
           placeholder="No upstream"
-          value={name}
+          value={text}
         />
       )}
-      {tagged !== undefined ? (
+      {tagging ? (
         <textarea
           aria-label="Tag message"
           className="min-h-14 w-full min-w-0 resize-none rounded-control border border-input bg-field px-[calc(--spacing(3)-1px)] py-1 text-control leading-snug outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
@@ -165,17 +172,19 @@ function RefNameField({
           value={annotation}
         />
       ) : null}
-      {tagged !== undefined && message === undefined ? (
+      {creating !== undefined && message === undefined ? (
         <p className="flex justify-between gap-2 px-1 text-meta leading-4 text-muted-foreground">
-          <span>
-            <span className="font-medium text-foreground">
-              {annotation.trim().length === 0 ? "Lightweight" : "Annotated"}
-            </span>{" "}
-            tag on {tagged.label}
+          <span className="min-w-0 wrap-anywhere">
+            {tagging ? (annotated ? "Annotated" : "Lightweight") : "New"}{" "}
+            {refKinds[creating.ref].noun}{" "}
+            {name === "" ? null : (
+              <span className="font-medium text-foreground">{name} </span>
+            )}
+            {tagging ? "on" : "from"} {creating.startPoint.label}
           </span>
-          <span>
-            {annotation.trim().length === 0 ? "Enter" : shortcutLabel("submit")}
-          </span>
+          {tagging ? (
+            <span>{annotated ? shortcutLabel("submit") : "Enter"}</span>
+          ) : null}
         </p>
       ) : null}
       {message === undefined ? null : (
@@ -187,18 +196,39 @@ function RefNameField({
           {message}
         </p>
       )}
-      {tagged === undefined ? null : (
-        <div className="flex justify-end gap-1.5">
-          <Button onClick={onCancel} size="xs" variant="ghost">
-            Cancel
+      {creating === undefined ? null : (
+        <div className="flex flex-wrap justify-end gap-1.5">
+          <Button
+            aria-label="Cancel"
+            className="mr-auto text-muted-foreground"
+            onClick={onCancel}
+            size="icon-xs"
+            variant="ghost"
+          >
+            <IconX aria-hidden="true" className="size-3.5" />
           </Button>
+          {canSwitch ? (
+            <Button
+              disabled={pending || name === ""}
+              focusableWhenDisabled
+              onClick={() => void submit(name, false)}
+              size="xs"
+              variant="outline"
+            >
+              Create
+            </Button>
+          ) : null}
           <Button
             disabled={pending || name === ""}
             focusableWhenDisabled
             onClick={() => void submit()}
             size="xs"
           >
-            Create tag
+            {tagging
+              ? "Create tag"
+              : canSwitch
+                ? "Create and switch"
+                : "Create"}
           </Button>
         </div>
       )}
@@ -214,13 +244,15 @@ function initialNameOf(edit: NonNullable<RefEditing["edit"]>) {
 }
 
 export function RefEditField({
+  canSwitch,
   editing,
   refs,
-  level = 2,
+  indent = 0,
 }: {
+  readonly canSwitch: boolean;
   readonly editing: RefEditing;
   readonly refs: RepositoryRefs | undefined;
-  readonly level?: number;
+  readonly indent?: number | undefined;
 }) {
   const edit = editing.edit;
   if (edit === undefined || refs === undefined) return null;
@@ -229,6 +261,7 @@ export function RefEditField({
     return (
       <div className="px-1.5 py-1">
         <RefNameField
+          canSwitch={canSwitch && ref === "branch"}
           edit={edit}
           key={ref}
           label={refKinds[ref].draftLabel(startPoint.label)}
@@ -245,10 +278,7 @@ export function RefEditField({
   }
   const { name: branch, upstream } = edit.branch;
   return (
-    <div
-      className="py-0.5"
-      style={{ paddingLeft: 4 + Math.max(0, level - 2) * 18 }}
-    >
+    <div className="py-0.5" style={{ paddingLeft: Math.max(0, indent - 12) }}>
       {edit.kind === "rename" ? (
         <RefNameField
           edit={edit}

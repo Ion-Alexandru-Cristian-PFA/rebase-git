@@ -17,10 +17,10 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
 
 export function TagDetails({
   tag,
-  level,
+  indent,
 }: {
   readonly tag: RepositoryTag;
-  readonly level: number;
+  readonly indent: number;
 }) {
   const scope = useRepositoryScope();
   const annotation = useEnvironmentQuery(
@@ -50,7 +50,7 @@ export function TagDetails({
     <section
       aria-label={`${tag.name} details`}
       className="mr-1.5 mb-1.5 border-sidebar-border border-l py-1 pl-2.5 text-meta leading-snug text-muted-foreground"
-      style={{ marginLeft: 16 + (level - 2) * 18 }}
+      style={{ marginLeft: indent + 6 }}
     >
       {tag.object === undefined ? (
         <p>

@@ -48,6 +48,7 @@ export type RefDeletion =
       readonly tags: readonly DeletedTag[];
       readonly local: boolean;
       readonly remote?: string;
+      readonly otherRemotes?: readonly string[];
     };
 
 interface PendingDeletion {
@@ -135,6 +136,7 @@ export function useRefDeletion({
 
   const removeTags = async ({
     kind: _,
+    otherRemotes: _others,
     ...request
   }: Extract<RefDeletion, { kind: "tag" }>) => {
     const result = await deletes.tag.run(request);
@@ -317,7 +319,7 @@ export function upstreamBranches(refs: RepositoryRefs) {
     upstreamName === undefined ? undefined : byName.get(upstreamName);
 }
 
-function confirmsFirst(deletion: RefDeletion) {
+export function confirmsFirst(deletion: RefDeletion) {
   return (
     deletion.kind === "tag" ||
     deletion.ask === true ||

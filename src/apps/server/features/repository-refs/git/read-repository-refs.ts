@@ -43,7 +43,11 @@ export const shownRefs = {
     patterns: ["refs/remotes"],
     sort: ["refname", "-symref"],
   },
-  tags: { limit: 10_000, patterns: ["refs/tags"], sort: ["-creatordate"] },
+  tags: {
+    limit: 10_000,
+    patterns: ["refs/tags"],
+    sort: ["-version:refname", "-creatordate"],
+  },
 } satisfies Record<string, RefNamespace>;
 
 export async function readRepositoryRefs(

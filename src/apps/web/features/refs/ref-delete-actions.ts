@@ -8,6 +8,7 @@ import { type Action, submenu } from "#web/components/ui/action-menu.tsx";
 import type { RefAction } from "#web/features/refs/ref-actions.ts";
 import {
   type BranchTarget,
+  confirmsFirst,
   type RefDeletion,
   upstreamBranches,
 } from "#web/features/refs/ref-deletion.ts";
@@ -20,9 +21,11 @@ export function branchDeleteMenu(
   branches: readonly LocalBranch[],
   refs: RepositoryRefs,
   {
+    ask = false,
     checkedOut,
     readOnly,
   }: {
+    readonly ask?: boolean;
     readonly checkedOut: string | undefined;
     readonly readOnly: string | undefined;
   },
@@ -46,7 +49,7 @@ export function branchDeleteMenu(
   ): RefDeletion | undefined =>
     targets.length === 0 || targets.some((target) => target === undefined)
       ? undefined
-      : { kind: "branch", branches: targets.filter(isDefined) };
+      : { kind: "branch", ask, branches: targets.filter(isDefined) };
   const remove = (
     fields: Omit<ActionFields, "group" | "run">,
     chosen: RefDeletion | undefined,
@@ -104,6 +107,7 @@ export function remoteDeleteMenu(
   refs: RepositoryRefs,
   readOnly: string | undefined,
   request: RequestDeletion,
+  ask = false,
 ): readonly RefAction[] {
   const chosen = new Set(targets.map(refTargetName));
   const branches = refs.remoteBranches.flatMap((branch) => {
@@ -123,7 +127,7 @@ export function remoteDeleteMenu(
         reason: readOnly,
         keys: shortcutKeys("delete"),
       },
-      { kind: "branch", branches },
+      { kind: "branch", ask, branches },
       request,
     ),
   ]);
@@ -154,6 +158,9 @@ export function tagDeleteMenu(
         tags,
         local,
         ...(remote === undefined ? {} : { remote }),
+        ...(local && remote === undefined && remotes.length > 0
+          ? { otherRemotes: remotes }
+          : {}),
       },
       request,
     );
@@ -165,13 +172,13 @@ export function tagDeleteMenu(
     ),
     ...remotes.map((remote) =>
       remove(
-        { id: `deleteOn:${remote}`, label: `On ${remote}…` },
+        { id: `deleteOn:${remote}`, label: `On ${remote}` },
         false,
         remote,
       ),
     ),
     ...(remotes.length === 1 && only !== undefined
-      ? [remove({ id: "deleteBoth", label: "Both…" }, true, only)]
+      ? [remove({ id: "deleteBoth", label: "Both" }, true, only)]
       : []),
   ]);
 }
@@ -183,7 +190,10 @@ export function tagRemotes(refs: RepositoryRefs): readonly string[] {
 function deleteMenu(choices: readonly RefAction[]): readonly RefAction[] {
   const [first] = choices;
   if (first === undefined) return [];
-  if (choices.length === 1) return [{ ...first, label: "Delete" }];
+  if (choices.length === 1)
+    return [
+      { ...first, label: first.label.endsWith("…") ? "Delete…" : "Delete" },
+    ];
   return [submenu({ id: "delete", label: "Delete", group: "delete" }, choices)];
 }
 
@@ -219,6 +229,10 @@ function deleteAction(
 ) {
   return action({
     ...fields,
+    label:
+      deletion !== undefined && confirmsFirst(deletion)
+        ? `${fields.label}…`
+        : fields.label,
     group: "delete",
     run: () => {
       if (deletion !== undefined) request(deletion);

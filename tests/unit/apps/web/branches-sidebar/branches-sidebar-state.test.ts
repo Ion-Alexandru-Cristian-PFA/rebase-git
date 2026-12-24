@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { sidebarRows } from "#tests-support/branches-sidebar-rows.ts";
 import {
   branchScenarioRefs,
+  commitId,
   mainAndTopicWorktrees,
   mainPath,
   repositoryRefs,
@@ -80,17 +81,11 @@ describe("branches sidebar state", () => {
     expect(
       docked(branchesSidebarItems(rows, "tags", undefined)).slice(-2),
     ).toEqual(["section:tags", "ref-draft"]);
-
-    const remotes = sidebarRows(
-      branchScenarioRefs(),
-      mainPath,
-      defaultExpandedSections,
-      "",
-      "remote",
-    );
     expect(
-      firstDockedIndex(branchesSidebarItems(remotes, undefined, undefined)),
-    ).toBe(0);
+      branchesSidebarItems(rows, undefined, undefined, "Detached at 1234567")
+        .slice(0, 3)
+        .map((item) => item.id),
+    ).toEqual(["section:branches", "detached-head", "ref:branches:main"]);
   });
 
   it("moves settled branches out of Local into a Settled section docked above the remotes", () => {
@@ -123,17 +118,21 @@ describe("branches sidebar state", () => {
       "section:remote:origin",
     ]);
     expect(rows[3]).toMatchObject({ count: 1, scope: "settled" });
-    const localRows = (expanded: ReadonlySet<string>) =>
-      sidebarRows(refs, mainPath, expanded, "", "local").map((row) => row.id);
-    expect(localRows(defaultExpandedSections)).toEqual([
-      "section:branches",
-      "ref:branches:main",
-      "ref:branches:topic",
-      "section:settled",
-    ]);
-    expect(
-      localRows(new Set([...defaultExpandedSections, "settled"])).slice(3),
-    ).toEqual(["section:settled", "ref:settled:feature"]);
+    const checkedOut = sidebarRows(
+      {
+        ...refs,
+        worktrees: refs.worktrees.map((worktree) =>
+          worktree.main
+            ? { ...worktree, head: { branch: "feature", commit: commitId } }
+            : worktree,
+        ),
+      },
+      mainPath,
+      defaultExpandedSections,
+      "",
+    ).map((row) => row.id);
+    expect(checkedOut[1]).toBe("ref:branches:feature");
+    expect(checkedOut).not.toContain("section:settled");
   });
 
   it("keeps the active branch ahead of branches in other worktrees", () => {
@@ -167,60 +166,19 @@ describe("branches sidebar state", () => {
     ]);
   });
 
-  it("shows only the selected ref scope and expands its sections", () => {
-    expect(
-      sidebarRows(
-        branchScenarioRefs(),
-        mainPath,
-        defaultExpandedSections,
-        "",
-        "local",
-      ).map((row) => row.id),
-    ).toEqual([
-      "section:branches",
-      "ref:branches:main",
-      "ref:branches:topic",
-      "ref:branches:feature",
-    ]);
+  it("finds branches by every typed word, and remote ones by their remote too", () => {
+    const refs = repositoryRefs({
+      branches: [{ name: "feature/login-form" }, { name: "login" }],
+      remoteBranches: [{ name: "login", remote: "origin" }],
+      worktrees: mainAndTopicWorktrees(),
+    });
+    const names = (query: string) =>
+      sidebarRows(refs, mainPath, defaultExpandedSections, query)
+        .filter((row) => row.kind === "ref")
+        .map((row) => row.id);
 
-    expect(
-      sidebarRows(
-        branchScenarioRefs(),
-        mainPath,
-        defaultExpandedSections,
-        "",
-        "remote",
-      ).map((row) => row.id),
-    ).toEqual([
-      "section:remote:origin",
-      "ref:remote:origin:feature",
-      "ref:remote:origin:topic",
-      "section:remote:upstream",
-      "ref:remote:upstream:release",
-    ]);
-
-    const tags = sidebarRows(
-      branchScenarioRefs(),
-      mainPath,
-      defaultExpandedSections,
-      "",
-      "tags",
-    );
-    expect(tags.map((row) => row.id)).toEqual([
-      "section:tags",
-      "ref:tags:v1.0.0",
-    ]);
-    expect(tags[0]).toMatchObject({ expanded: true });
-
-    expect(
-      sidebarRows(
-        branchScenarioRefs(),
-        mainPath,
-        defaultExpandedSections,
-        "feat",
-        "remote",
-      ).map((row) => row.id),
-    ).toEqual(["section:remote:origin", "ref:remote:origin:feature"]);
+    expect(names("form feat")).toEqual(["ref:branches:feature/login-form"]);
+    expect(names("origin/log")).toEqual(["ref:remote:origin:login"]);
   });
 
   it("selects local branches, remote branches or tags by Ctrl and Shift without mixing them", () => {
@@ -269,7 +227,7 @@ describe("branches sidebar state", () => {
     });
     const target = (view: "linear" | "tree", query: string) =>
       filterTargetRowId(
-        sidebarRows(refs, mainPath, defaultExpandedSections, query, "all", {
+        sidebarRows(refs, mainPath, defaultExpandedSections, query, {
           view,
           folders: new Map(),
         }),
@@ -306,23 +264,18 @@ describe("branches sidebar state", () => {
   it("lists stashes collapsed after tags, and filters them by name", () => {
     const reflog = repositoryStash({ oid: "1".repeat(40), name: "Reflog" });
     const wip = repositoryStash({ oid: "2".repeat(40), name: "WIP on main" });
-    const ids = (
-      query: string,
-      scope: "all" | "stashes",
-      list = [reflog, wip],
-    ) =>
+    const ids = (query: string, expanded: string, list = [reflog, wip]) =>
       sidebarRows(
         branchScenarioRefs(),
         mainPath,
-        defaultExpandedSections,
+        new Set([expanded]),
         query,
-        scope,
         undefined,
         list,
       ).map((row) => row.id);
 
-    expect(ids("", "all").slice(-1)).toEqual(["section:stashes"]);
-    expect(ids("", "stashes")).toEqual([
+    expect(ids("", "branches").slice(-1)).toEqual(["section:stashes"]);
+    expect(ids("", "stashes").slice(-3)).toEqual([
       "section:stashes",
       `stash:${reflog.oid}`,
       `stash:${wip.oid}`,
@@ -331,6 +284,6 @@ describe("branches sidebar state", () => {
       "section:stashes",
       `stash:${reflog.oid}`,
     ]);
-    expect(ids("", "all", [])).not.toContain("section:stashes");
+    expect(ids("", "branches", [])).not.toContain("section:stashes");
   });
 });

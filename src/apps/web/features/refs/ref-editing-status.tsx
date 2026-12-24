@@ -25,6 +25,13 @@ export function RefEditingStatus({
       onConfirm={editing.deletion.confirm}
       title={title}
     >
+      {pending.deletion.kind === "tag" &&
+      pending.deletion.otherRemotes !== undefined ? (
+        <TagReturns
+          remotes={pending.deletion.otherRemotes}
+          several={rows.length > 1}
+        />
+      ) : null}
       {rows.length === 1 ? (
         first?.unmerged === undefined ? null : (
           <LostCommits unmerged={first.unmerged} onOpen={onOpenCommit} />
@@ -48,6 +55,23 @@ export function RefEditingStatus({
         </ul>
       )}
     </ConfirmNotice>
+  );
+}
+
+function TagReturns({
+  remotes,
+  several,
+}: {
+  readonly remotes: readonly string[];
+  readonly several: boolean;
+}) {
+  const [only = ""] = remotes;
+  const tag = several ? "them" : "it";
+  return (
+    <p>
+      If {remotes.length === 1 ? only : "a remote"} has {tag} too, the next
+      fetch brings {tag} back.
+    </p>
   );
 }
 

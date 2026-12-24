@@ -186,6 +186,9 @@ function Workspace({
     if (newUi) screens.keepTab(oid);
     graphRef.current?.followOid(oid);
   };
+  const showTip = (oid: string) => {
+    if (!newUi || screens.screen === "commits") followCommit(oid);
+  };
   const toggleHistoryRef = (target: HistorySelection) => {
     if (newUi) screens.showCommits();
     historyScope.toggleRef(target);
@@ -203,6 +206,7 @@ function Workspace({
       onShowReflog={showReflog}
       onOpenCommit={openDetails}
       onOpenStash={openStash}
+      onShowTip={showTip}
       onToggleHistoryRef={toggleHistoryRef}
       removableHistoryRefKeys={resolved?.removableRefKeys ?? noRefKeys}
       selectedHistoryRefKeys={resolved?.selectedRefKeys ?? noRefKeys}

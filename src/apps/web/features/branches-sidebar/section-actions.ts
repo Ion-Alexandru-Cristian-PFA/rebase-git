@@ -15,6 +15,7 @@ import {
 import type { StartPoint } from "#web/features/refs/ref-kinds.ts";
 
 interface SectionActionContext {
+  readonly activeWorktreePath: string;
   readonly refs: RepositoryRefs;
   readonly writable: boolean;
   readonly start: StartPoint | undefined;
@@ -95,26 +96,18 @@ function fetchAction(
 
 function folderDeletion(
   row: BranchesSidebarFolderRow,
-  { refs, refsIn, writable, handlers }: SectionActionContext,
+  {
+    activeWorktreePath,
+    refs,
+    refsIn,
+    writable,
+    handlers,
+  }: SectionActionContext,
 ): readonly Action[] {
-  const { editing } = handlers;
   return selectedRefActions(
     refsIn(row),
     refs,
-    { writable },
-    {
-      ...handlers,
-      editing: {
-        ...editing,
-        deletion: {
-          request: (deletion) =>
-            editing.deletion.request(
-              deletion.kind === "branch"
-                ? { ...deletion, ask: true }
-                : deletion,
-            ),
-        },
-      },
-    },
+    { activeWorktreePath, ask: true, writable },
+    handlers,
   ).filter(({ group, id }) => group === "delete" && id !== "settle");
 }

@@ -25,15 +25,17 @@ import {
   ContextMenuContent,
   ContextMenuTrigger,
 } from "#web/components/ui/context-menu.tsx";
+import { MiddleCutName } from "#web/components/ui/middle-cut-name.tsx";
 import {
   type BranchCardHandle,
   BranchCardTrigger,
   branchCardTriggerId,
 } from "#web/features/branches-sidebar/branch-card.tsx";
 import type { BranchesSidebarFolderRow } from "#web/features/branches-sidebar/branch-tree.ts";
-import type {
-  BranchesSidebarRefRow,
-  BranchesSidebarSectionRow,
+import {
+  type BranchesSidebarRefRow,
+  type BranchesSidebarSectionRow,
+  rowIndent,
 } from "#web/features/branches-sidebar/branches-sidebar-state.ts";
 import type { RefSelectionMode } from "#web/features/branches-sidebar/row-selection.ts";
 import {
@@ -93,7 +95,7 @@ export function SectionRow({
       aria-level={row.level}
       aria-posinset={row.position}
       aria-setsize={row.setSize}
-      className={`flex h-full min-w-0 flex-1 cursor-default items-center text-left outline-none select-none ${folder ? "gap-1.5" : "gap-2 px-1.5"}`}
+      className={`flex h-full min-w-0 flex-1 cursor-default items-center text-left outline-none select-none ${folder ? "gap-1.5" : "gap-1.5 px-1.5"}`}
       id={rowElementId(row.id)}
       onClick={() => {
         onActivate();
@@ -101,11 +103,7 @@ export function SectionRow({
       }}
       onContextMenu={onActivate}
       role="treeitem"
-      style={
-        folder
-          ? { paddingLeft: 6 + Math.max(0, row.level - 2) * 18 }
-          : undefined
-      }
+      style={folder ? { paddingLeft: rowIndent(row.level - 1) } : undefined}
       tabIndex={-1}
       type="button"
     >
@@ -236,7 +234,7 @@ export function RefRow({
             aria-current={row.current ? "true" : undefined}
             aria-selected={active || selected}
             className="relative flex h-full min-w-0 flex-1 items-center gap-2 rounded-control pr-1.5 text-left outline-none"
-            style={{ paddingLeft: 10 + (row.level - 2) * 18 }}
+            style={{ paddingLeft: rowIndent(row.level) }}
             id={rowElementId(row.id)}
             onClick={(event) => {
               onActivate(
@@ -252,21 +250,13 @@ export function RefRow({
             tabIndex={-1}
             type="button"
           >
-            {row.current ? (
-              <span
-                aria-hidden="true"
-                className="absolute size-1.5 rounded-full bg-primary"
-                style={{ left: 1 + (row.level - 2) * 18 }}
-              />
-            ) : null}
-            <span className="min-w-0 truncate">
-              {row.label}
-              {follows === undefined ? null : (
-                <span className="ml-2 text-meta font-normal text-muted-foreground">
-                  {follows}
-                </span>
-              )}
-            </span>
+            {row.current ? <CurrentDot level={row.level} /> : null}
+            <MiddleCutName name={row.label} />
+            {follows === undefined ? null : (
+              <span className="min-w-0 shrink-[100] truncate text-meta font-normal text-muted-foreground">
+                {follows}
+              </span>
+            )}
             <RowMarks row={row} />
           </button>
           <PullRequestLink pullRequests={pullRequests} />
@@ -280,6 +270,28 @@ export function RefRow({
         </div>,
       )}
     </RowMenu>
+  );
+}
+
+function CurrentDot({ level }: { readonly level: number }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="absolute size-1.5 rounded-full bg-primary"
+      style={{ left: rowIndent(level) - 16 }}
+    />
+  );
+}
+
+export function DetachedRow({ label }: { readonly label: string }) {
+  return (
+    <div
+      className="relative flex h-8 items-center text-body font-medium text-sidebar-accent-foreground"
+      style={{ paddingLeft: rowIndent(2) }}
+    >
+      <CurrentDot level={2} />
+      <span className="truncate">{label}</span>
+    </div>
   );
 }
 
@@ -327,7 +339,7 @@ function HistorySelectionButton({
   return (
     <button
       aria-label={`${selected ? "Remove" : "Add"} ${row.name} ${selected ? "from" : "to"} history`}
-      className={`grid size-6 shrink-0 place-items-center rounded-control text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-1 focus-visible:ring-sidebar-ring ${selected ? "opacity-100" : `opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 ${active ? "group-focus/tree:opacity-100" : ""}`}`}
+      className={`grid h-6 shrink-0 place-items-center overflow-hidden rounded-control text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-1 focus-visible:ring-sidebar-ring ${selected ? "w-6" : `w-0 group-hover:w-6 group-focus-within:w-6 ${active ? "group-focus/tree:w-6" : ""}`}`}
       onClick={(event) => {
         event.stopPropagation();
         onToggle();

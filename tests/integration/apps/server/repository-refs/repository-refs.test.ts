@@ -770,6 +770,21 @@ describe("repository refs", () => {
     });
   });
 
+  it("reads tags made at the same moment with the highest version first", async () => {
+    const fixture = await createFixture();
+    for (const name of ["v1.9.0", "v1.10.0", "v1.2.0"])
+      await git(fixture.repositoryPath, "tag", "--no-sign", name, "main");
+
+    const { tags } = await withRefsService(fixture, ({ refs }) => refs.read());
+
+    expect(tags.map(({ name }) => name)).toEqual([
+      "v1.10.0",
+      "v1.9.0",
+      "v1.2.0",
+      "v1.0.0",
+    ]);
+  });
+
   it("detaches on a remote branch when the local branch tracks a local one of the same name", async () => {
     const fixture = await createFixture();
     await git(fixture.repositoryPath, "branch", "--no-track", "origin/feature");

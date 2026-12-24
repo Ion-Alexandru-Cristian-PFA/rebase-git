@@ -34,6 +34,7 @@ import {
   topicPath,
   upstream,
   verifiedSignature,
+  worktree,
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import { historyRefKey } from "#web/features/commit-graph/scope/history-scope.ts";
@@ -175,7 +176,7 @@ describe("branches sidebar", () => {
     copied.mockResolvedValue();
     const tree = screen.getByRole("tree", { name: "Branches" });
     const row = (name: RegExp) => tree.getByRole("treeitem", { name });
-    await row(/^feature/).click();
+    await row(/^main/).click();
 
     await userEvent.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
     for (const name of [/^feature/, /^main/, /^topic/])
@@ -186,7 +187,7 @@ describe("branches sidebar", () => {
       .toHaveAttribute("aria-selected", "false");
 
     await userEvent.keyboard("{Control>}ac{/Control}");
-    expect(copied).toHaveBeenLastCalledWith("feature\nmain\ntopic");
+    expect(copied).toHaveBeenLastCalledWith("main\nfeature\ntopic");
 
     await userEvent.keyboard("rel");
     const filter = screen.getByRole("textbox", { name: "Filter branches" });
@@ -319,6 +320,30 @@ describe("branches sidebar", () => {
     await expect.element(api).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("keeps the folder of the current branch open after switching away from it", async () => {
+    const current = nestedRefs();
+    const on = (branch: string): RepositoryRefs => ({
+      ...current,
+      branches: current.branches.map(
+        ({ worktreePath: _, ...rest }): RepositoryRefs["branches"][number] =>
+          rest.name === branch ? { ...rest, worktreePath: mainPath } : rest,
+      ),
+      worktrees: [worktree(mainPath, branch)],
+    });
+    const { publish, screen } = await renderSidebar({
+      refs: on("feature/api/alpha"),
+    });
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    const alpha = tree.getByRole("treeitem", { name: /^feature\/api\/alpha/ });
+    await expect.element(alpha).toHaveTextContent("feature/api/alpha");
+    await expect.element(alpha).toHaveAttribute("aria-level", "2");
+
+    publish(on("main"));
+
+    await expect.element(alpha).toHaveAttribute("aria-level", "4");
+    await expect.element(alpha).toBeVisible();
+  });
+
   it("right-aligns compact sync counts and keeps exact counts in their labels", async () => {
     const current = refs();
     const withUpstream = (
@@ -363,13 +388,24 @@ describe("branches sidebar", () => {
       .toHaveTextContent("feature");
   });
 
-  it("keeps a single click as focus and checks out on double click", async () => {
-    const { checkouts, screen } = await renderSidebar();
+  it("shows the commit of a branch on a single click and checks out on double click", async () => {
+    const current = refs();
+    const { checkouts, onShowTip, screen } = await renderSidebar({
+      refs: {
+        ...current,
+        branches: current.branches.map((branch) =>
+          branch.name === "feature" ? { ...branch, target: commitId } : branch,
+        ),
+      },
+    });
     const tree = screen.getByRole("tree", { name: "Branches" });
     const feature = tree.getByRole("treeitem", { name: "feature" });
 
     await feature.click();
     await expect.element(feature).toHaveAttribute("aria-selected", "true");
+    await expect.element(feature).toHaveFocus();
+    expect(onShowTip).toHaveBeenCalledExactlyOnceWith(commitId);
+    expect(checkouts).not.toHaveBeenCalled();
 
     await feature.dblClick();
     await expect.poll(() => checkouts).toHaveBeenCalledOnce();
@@ -535,6 +571,7 @@ describe("branches sidebar", () => {
       selectedHistoryRefKeys: shown,
     });
 
+    await screen.getByRole("treeitem", { name: /^feature/ }).hover();
     await screen
       .getByRole("button", { name: "Add feature to history" })
       .click();
@@ -579,7 +616,7 @@ describe("branches sidebar", () => {
       .not.toBeInTheDocument();
   });
 
-  it("filters rows and switches ref scopes", async () => {
+  it("filters rows and says when nothing matches", async () => {
     const { screen } = await renderSidebar();
     const filter = screen.getByRole("textbox", { name: "Filter branches" });
 
@@ -602,22 +639,10 @@ describe("branches sidebar", () => {
     await expect.element(filter).toHaveFocus();
     await expect.element(clear).not.toBeInTheDocument();
 
-    await screen.getByRole("button", { name: "Branch scope, All" }).click();
-    await screen.getByRole("menuitemradio", { name: "Tags" }).click();
-    await expect
-      .element(screen.getByRole("button", { name: "Branch scope, Tags" }))
-      .toHaveTextContent("Tags");
-    await expect
-      .element(screen.getByRole("treeitem", { name: "v1.0.0" }))
-      .toBeVisible();
-    await expect
-      .element(screen.getByRole("treeitem", { name: /main/ }))
-      .not.toBeInTheDocument();
-
     await filter.fill("missing");
     await expect
       .element(screen.getByRole("status"))
-      .toHaveTextContent("No matching tags");
+      .toHaveTextContent("No matching branches");
   });
 
   it("connects tree focus, navigation, expansion, and activation", async () => {
@@ -637,7 +662,7 @@ describe("branches sidebar", () => {
       .element(tree)
       .toHaveAttribute("aria-activedescendant", main.element().id);
 
-    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
     expect(switchWorktree).toHaveBeenCalledWith(topicPath);
 
     await userEvent.keyboard("{End}{ArrowRight}");
@@ -915,6 +940,43 @@ describe("branches sidebar", () => {
     expect(checkouts).toHaveBeenCalledTimes(2);
   });
 
+  it("says how far the local branch of a remote one is behind and pulls it on request", async () => {
+    const current = refs();
+    const pulls = pullRequests();
+    const { screen } = await renderSidebar({
+      refs: {
+        ...current,
+        branches: current.branches.map((branch) =>
+          branch.name === "feature"
+            ? { ...branch, upstream: upstream("origin/feature", { behind: 3 }) }
+            : branch,
+        ),
+        remoteBranches: [{ name: "feature", remote: "origin" }],
+      },
+      routes: [
+        ...pulls.routes,
+        respond(RepositoryRefsApi.checkout, async ({ worktreePath }) => ({
+          head: { branch: "feature", commit: commitId },
+          stash: "none" as const,
+          behind: 3,
+          worktreePath,
+        })),
+      ],
+    });
+    await screen.getByRole("treeitem", { name: "origin (1)" }).click();
+    await screen
+      .getByRole("treeitem", { name: "feature", exact: true })
+      .last()
+      .dblClick();
+
+    await expect
+      .element(screen.getByText("feature is 3 commits behind origin/feature"))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Pull" }).click();
+    await expect.poll(() => pulls.pulled).toHaveBeenCalledWith("feature");
+    pulls.finish();
+  });
+
   it("says why a double-clicked branch is not checked out during a merge", async () => {
     const { screen, checkouts } = await renderSidebar({
       routes: [
@@ -1010,6 +1072,7 @@ async function renderSidebar({
   const changes = testChanges();
   const checkouts = vi.fn<(target: RevisionTarget) => void>();
   const onToggleHistoryRef = vi.fn<(target: RepositoryRefTarget) => void>();
+  const onShowTip = vi.fn<(oid: string) => void>();
   const checkout = respond(
     RepositoryRefsApi.checkout,
     async (command: CheckoutRepositoryRef): Promise<RepositoryCheckedOut> => {
@@ -1031,6 +1094,7 @@ async function renderSidebar({
     >
       <div style={{ height: 480, width: 320 }}>
         <BranchesSidebarFixture
+          onShowTip={onShowTip}
           onToggleHistoryRef={onToggleHistoryRef}
           removableHistoryRefKeys={removableHistoryRefKeys}
           selectedHistoryRefKeys={selectedHistoryRefKeys}
@@ -1054,6 +1118,7 @@ async function renderSidebar({
   return {
     screen,
     checkouts,
+    onShowTip,
     onToggleHistoryRef,
     publish: (next: RepositoryRefs) => {
       current = next;
