@@ -12,6 +12,7 @@ import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspect
 import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { RepositoryPullApi } from "#contracts/repository-pull/repository-pull.contract.ts";
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
+import { RepositoryStashesApi } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import {
   fakeRequests,
   idleOperation,
@@ -26,6 +27,7 @@ import {
   repositoryChanges,
   repositoryRefs,
   repositoryScope,
+  repositoryStash,
   topicPath,
   upstream,
 } from "#tests-support/fixtures.ts";
@@ -83,6 +85,40 @@ describe("screens", () => {
     await screens.getByRole("button", { name: "Commits" }).click();
     await expect.element(details).toMatchTextContent("Inspected 1");
     await expect.element(editor).not.toBeInTheDocument();
+  });
+
+  it("shows a stash on the screen it was opened from and the changes once it is applied", async () => {
+    saveNewUi(true);
+    await renderWorkspace();
+    const stash = page.getByRole("region", { name: "Stash" });
+    const row = page.getByRole("treeitem", { name: /Try larger limits/ });
+    const changes = screens.getByRole("button", { name: /^Changes/ });
+    await changes.click();
+    await expect.element(editor).toBeVisible();
+    await page.getByRole("treeitem", { name: /^Stashes/ }).click();
+
+    await row.click();
+    await expect.element(stash).toBeVisible();
+    await expect.element(changes).toHaveAttribute("aria-current", "page");
+    await expect.element(editor).not.toBeInTheDocument();
+    await stash.getByRole("button", { name: "Close stash" }).click();
+    await expect.element(stash).not.toBeInTheDocument();
+    await expect.element(editor).toBeVisible();
+    await row.click();
+    await changes.click();
+    await expect.element(editor).toBeVisible();
+
+    await row.click();
+    await stash.getByRole("button", { name: "Apply" }).click();
+    await expect.element(stash).not.toBeInTheDocument();
+    await expect.element(editor).toBeVisible();
+
+    await screens.getByRole("button", { name: "Commits" }).click();
+    await row.click();
+    await expect
+      .element(details.getByRole("region", { name: "Stash" }))
+      .toBeVisible();
+    await expect.element(graph).toBeVisible();
   });
 
   it("stays on the same screen in another worktree of the project", async () => {
@@ -444,6 +480,17 @@ async function renderWorkspace({
       repositoryChanges({ head: oid, unstaged: [changedFile("a.txt")] }),
     ),
     respond(RepositoryChangesApi.diff, ({ path }) => changeDiff(path)),
+    respond(RepositoryStashesApi.list, () => ({
+      stashes: [repositoryStash()],
+      truncated: false,
+    })),
+    respond(RepositoryStashesApi.contents, () => ({
+      base: oid,
+      files: [],
+      truncated: false,
+      untracked: null,
+    })),
+    respond(RepositoryStashesApi.apply, () => ({ conflicts: 0 })),
     respond(CommitInspectionApi.inspect, (command) =>
       commitInspection({
         oid: command.oid,

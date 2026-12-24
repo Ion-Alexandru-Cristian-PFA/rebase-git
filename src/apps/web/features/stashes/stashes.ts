@@ -1,5 +1,5 @@
 import { skipToken } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { RouteFailure } from "#contracts/environment-connection/environment-route.contract.ts";
 import {
   type RepositoryStash,
@@ -8,7 +8,6 @@ import {
   type StashSection,
 } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import { type Action, submenu } from "#web/components/ui/action-menu.tsx";
-import { fileName } from "#web/features/file-diff/file-row-name.tsx";
 import {
   useErrorToast,
   useStatusToast,
@@ -25,7 +24,9 @@ import {
   type FailureMessages,
 } from "#web/platform/query/request-failure.ts";
 import {
+  type CommandFailure,
   type CommandInput,
+  type CommandTarget,
   useCommand,
 } from "#web/platform/query/use-command.ts";
 
@@ -44,7 +45,7 @@ type StashFailure =
   | RouteFailure<typeof RepositoryStashesApi.apply>
   | RouteFailure<typeof RepositoryStashesApi.save>;
 
-const stashFailureMessages: FailureMessages<StashFailure> = {
+export const stashFailureMessages: FailureMessages<StashFailure> = {
   StashMissing: () => "This stash no longer exists.",
   StashRejected: ({ reason }) => rejectionMessage(reason),
 };
@@ -78,6 +79,24 @@ export function useStashes() {
 
 export const savedStashes = listenerBus<string>();
 
+export function useStashApplied(
+  target: CommandTarget | undefined,
+  onApplied: () => void,
+) {
+  const { lastOk } = useCommand(RepositoryStashesApi.apply, { target });
+  const appliedAt =
+    lastOk?.input.worktreePath === target?.worktreePath
+      ? lastOk?.submittedAt
+      : undefined;
+  const seen = useRef(appliedAt);
+  const applied = useEffectEvent(onApplied);
+  useEffect(() => {
+    if (appliedAt === undefined || appliedAt === seen.current) return;
+    seen.current = appliedAt;
+    applied();
+  }, [appliedAt]);
+}
+
 const noStashes: readonly RepositoryStash[] = [];
 
 export function useStashMenu(onNew: (selection: StashSelection) => void) {
@@ -89,8 +108,8 @@ export function useStashMenu(onNew: (selection: StashSelection) => void) {
     reason: string | undefined,
   ): Action => {
     const enabled = selection !== undefined && commands.writable;
-    const store = (into: RepositoryStash | undefined) => {
-      if (selection !== undefined) void commands.store(selection, into);
+    const store = (into: RepositoryStash) => {
+      if (selection !== undefined) void commands.storeInto(selection, into);
     };
     return submenu({ id: "stash", label: "Stash", group: "operation" }, [
       newStashAction(selection, commands, onNew, reason),
@@ -143,6 +162,7 @@ export function useStashCommands() {
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
   const openChanges = useOpenChanges();
+  const head = useActiveHead();
   const [dropping, setDropping] = useState<RepositoryStash>();
   const writable = useRepositoryScope()?.writable ?? false;
 
@@ -168,7 +188,14 @@ export function useStashCommands() {
             ? `The ${name} worktree is no longer available.`
             : `${name} — ${describeFailure(result, stashFailureMessages)}`;
         errorToast.show("applyStash", `${reason}\nThe stash was kept.`);
-      } else errorToast.failure("applyStash", result, stashFailureMessages);
+      } else
+        errorToast.failure("applyStash", result, {
+          ...stashFailureMessages,
+          StashRejected: ({ reason }) =>
+            input.drop
+              ? `${rejectionMessage(reason)}\nThe stash was kept.`
+              : rejectionMessage(reason),
+        });
       return;
     }
     if (result.value.conflicts === 0)
@@ -195,9 +222,9 @@ export function useStashCommands() {
 
   const store = async (
     selection: StashSelection,
-    into: RepositoryStash | undefined,
+    into?: RepositoryStash,
     name?: string,
-  ) => {
+  ): Promise<CommandFailure<typeof RepositoryStashesApi.save> | undefined> => {
     const result = await save.run({
       revision: selection.revision,
       section: selection.section,
@@ -205,16 +232,7 @@ export function useStashCommands() {
       into: into?.oid ?? null,
       ...(name === undefined ? {} : { name }),
     });
-    if (result._tag !== "Ok") {
-      errorToast.failure("stash", result, {
-        ...stashFailureMessages,
-        StashRejected: ({ reason }) =>
-          reason === "DoesNotFit" && into === undefined
-            ? dependsOnStaged(selection.paths)
-            : rejectionMessage(reason),
-      });
-      return false;
-    }
+    if (result._tag !== "Ok") return result;
     savedStashes.emit(result.value.oid);
     statusToast.success(
       "stash",
@@ -222,10 +240,22 @@ export function useStashCommands() {
         ? `Stashed ${files(selection.paths.length)}`
         : `Added ${files(selection.paths.length)} to ${into.name}`,
     );
-    return true;
+    return undefined;
+  };
+
+  const storeInto = async (
+    selection: StashSelection,
+    into: RepositoryStash,
+  ) => {
+    const failure = await store(selection, into);
+    if (failure !== undefined)
+      errorToast.failure("stash", failure, stashFailureMessages);
   };
 
   const actionsFor = (stash: RepositoryStash): readonly Action[] => {
+    const branch = head && (head.branch ?? "detached HEAD");
+    const onto =
+      branch === undefined || branch === stash.branch ? "" : ` to ${branch}`;
     const restorable = {
       enabled: writable && !apply.running,
       ...(apply.running ? { reason: "Applying…" } : {}),
@@ -234,7 +264,7 @@ export function useStashCommands() {
       const run = (restoreIndex: boolean) => () =>
         void restore(
           { oid: stash.oid, restoreIndex, drop: id === "pop" },
-          `${id === "pop" ? "Popped" : "Applied"} ${stash.name}`,
+          `${id === "pop" ? "Popped" : "Applied"} ${stash.name}${onto}`,
         );
       return stash.staged
         ? submenu({ id, label, group: "operation" }, [
@@ -278,6 +308,7 @@ export function useStashCommands() {
     actionsFor,
     restore,
     store,
+    storeInto,
     saving: save.running,
     dropping: {
       stash: dropping,
@@ -288,7 +319,7 @@ export function useStashCommands() {
   };
 }
 
-function rejectionMessage(reason: StashRejected["reason"]) {
+export function rejectionMessage(reason: StashRejected["reason"]) {
   switch (reason) {
     case "LocalChanges":
       return "Your changes to some of these files would be overwritten. Commit or stash them first.";
@@ -299,15 +330,6 @@ function rejectionMessage(reason: StashRejected["reason"]) {
     case "Unborn":
       return "Make a first commit before stashing.";
   }
-}
-
-function dependsOnStaged(paths: readonly string[]) {
-  const [only] = paths;
-  const subject =
-    paths.length === 1 && only !== undefined
-      ? `The unstaged edits in ${fileName(only)} change`
-      : "Some unstaged edits change";
-  return `${subject} lines that are also staged. Use Stash all to take both. Nothing was stashed.`;
 }
 
 function files(count: number) {

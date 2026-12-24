@@ -19,6 +19,7 @@ import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { NoticeCard } from "#web/features/notifications/notice-card.tsx";
 import { PersistentNotification } from "#web/features/notifications/persistent-notification.tsx";
 import { OperationHeader } from "#web/features/operation-recovery/operation-controls.tsx";
+import { isStashInput } from "#web/features/stashes/stashes.ts";
 import type { HunkChoice } from "#web/features/working-changes/components/change-diff-viewer.tsx";
 import {
   ChangeFileTree,
@@ -41,7 +42,8 @@ import {
 } from "#web/features/working-changes/ignore-paths.tsx";
 import { isShowChangeInput } from "#web/features/working-changes/show-change.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
-import { focusWasLost } from "#web/lib/focus.ts";
+import { LazyPanel } from "#web/features/workspace-panel/components/lazy-panel.tsx";
+import { focusWasLost, useRefocus } from "#web/lib/focus.ts";
 import { cn } from "#web/lib/utils.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 
@@ -350,8 +352,17 @@ function AmendNotice({
   );
 }
 
+const StashPanel = lazy(() =>
+  import("#web/features/stashes/stash-panel.tsx").then((module) => ({
+    default: module.StashPanel,
+  })),
+);
+
 export function WorkingChangesPanel() {
   const feature = usePanelFeature();
+  const panel = useRef<HTMLDivElement>(null);
+  const previewing = isStashInput(feature?.input);
+  useRefocus(previewing, () => panel.current?.focus());
   if (feature?.scope === undefined || feature.environment === undefined)
     return null;
   const { active, environment, scope } = feature;
@@ -361,23 +372,50 @@ export function WorkingChangesPanel() {
     <DiffWorkerPool>
       <div className="flex h-full min-h-0 flex-col">
         {connected ? null : <ConnectionStatus />}
-        <div className="min-h-0 flex-1">
-          <WorkingChanges
-            target={{
-              repositoryId,
-              worktreePath,
-              draftKey: JSON.stringify([
-                environmentId,
+        <div
+          className="relative min-h-0 flex-1 outline-none"
+          ref={panel}
+          tabIndex={-1}
+        >
+          {previewing ? (
+            <div className="absolute inset-0 flex flex-col">
+              <OperationHeader scope={scope} />
+              <div className="min-h-0 flex-1">
+                <LazyPanel>
+                  <StashPanel
+                    onClose={() =>
+                      feature.dispatch({
+                        type: "input",
+                        kind: "changes",
+                        input: undefined,
+                      })
+                    }
+                  />
+                </LazyPanel>
+              </div>
+            </div>
+          ) : null}
+          <div
+            className={cn("absolute inset-0", previewing && "invisible")}
+            inert={previewing}
+          >
+            <WorkingChanges
+              target={{
                 repositoryId,
                 worktreePath,
-              ]),
-              active: connected && active,
-              requested: isShowChangeInput(feature.input)
-                ? feature.input
-                : undefined,
-            }}
-            writable={connected && writable}
-          />
+                draftKey: JSON.stringify([
+                  environmentId,
+                  repositoryId,
+                  worktreePath,
+                ]),
+                active: connected && active && !previewing,
+                requested: isShowChangeInput(feature.input)
+                  ? feature.input
+                  : undefined,
+              }}
+              writable={connected && writable}
+            />
+          </div>
         </div>
       </div>
     </DiffWorkerPool>

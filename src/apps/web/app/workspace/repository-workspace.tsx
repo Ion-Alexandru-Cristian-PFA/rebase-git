@@ -162,7 +162,7 @@ function Workspace({
   const openStash = (oid: string) =>
     dispatch({
       type: "open",
-      kind: "stash",
+      kind: newUi && screens.screen === "changes" ? "changes" : "stash",
       input: { _tag: "Stash", oid },
       focus: false,
     });

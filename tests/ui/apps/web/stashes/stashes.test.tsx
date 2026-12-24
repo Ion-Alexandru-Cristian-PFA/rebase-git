@@ -193,17 +193,15 @@ describe("stashes", () => {
     await expect.element(name).toHaveValue("Split reads");
     await name.click();
     await userEvent.keyboard("{Enter}");
-    await expect
-      .element(screen.getByText("Couldn't stash the changes"))
-      .toBeVisible();
+    const problem = screen.getByRole("alert");
+    await expect.element(problem).toBeVisible();
     await expect.element(name).toHaveFocus();
     rejectSave({ _tag: "StashRejected", reason: "DoesNotFit" });
     await userEvent.keyboard("{Enter}");
     await expect
-      .element(screen.getByText(/The unstaged edits in a\.ts change lines/))
-      .toBeVisible();
+      .element(problem)
+      .toMatchTextContent(/The unstaged edits in a\.ts change lines/);
     rejectSave(undefined);
-    await screen.getByRole("button", { name: "Dismiss notification" }).click();
     await screen.getByRole("button", { name: "Stash", exact: true }).click();
     await expect.element(name).not.toBeInTheDocument();
     expect(saved.at(-1)).toEqual(
@@ -262,7 +260,9 @@ describe("stashes", () => {
     await userEvent.keyboard("{Escape}");
     release();
 
-    await expect.element(screen.getByText("Popped Reflog copy")).toBeVisible();
+    await expect
+      .element(screen.getByText("Popped Reflog copy to main"))
+      .toBeVisible();
     expect(applied).toHaveLength(1);
   });
 });

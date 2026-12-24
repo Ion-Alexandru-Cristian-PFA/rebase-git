@@ -1,3 +1,4 @@
+import { isStashInput } from "#web/features/stashes/stashes.ts";
 import {
   isSingleKind,
   type WorkspacePanelKind,
@@ -187,6 +188,12 @@ function setInput(
     : { ...state, inputs: { ...state.inputs, [tab]: input } };
 }
 
+function withoutStash(state: WorkspacePanelState, kind: WorkspacePanelKind) {
+  return kind === "changes" && isStashInput(state.inputs?.changes)
+    ? setInput(state, kind, undefined)
+    : state;
+}
+
 function replaceTab(
   state: WorkspacePanelState,
   previous: WorkspacePanelTab,
@@ -219,7 +226,7 @@ export function reduceWorkspacePanel(
       if (isSingleKind(action.kind))
         return openTab(
           action.input === undefined
-            ? state
+            ? withoutStash(state, action.kind)
             : setInput(state, action.kind, action.input),
           action.kind,
         );

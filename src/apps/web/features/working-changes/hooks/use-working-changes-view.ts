@@ -20,6 +20,10 @@ import {
   useUndoMove,
 } from "#web/features/operation-recovery/use-operation.ts";
 import {
+  savedStashes,
+  useStashApplied,
+} from "#web/features/stashes/stashes.ts";
+import {
   splitConflicts,
   useConflicts,
 } from "#web/features/working-changes/conflicts/use-conflicts.ts";
@@ -43,6 +47,7 @@ import {
 import { useIgnorePaths } from "#web/features/working-changes/ignore-paths.tsx";
 import type { ShowChangeInput } from "#web/features/working-changes/show-change.ts";
 import { useLostFocus } from "#web/lib/focus.ts";
+import { useListener } from "#web/lib/listener-bus.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import {
   describeFailure,
@@ -179,6 +184,10 @@ export function useWorkingChangesView(
     active,
     discardBlocked,
   );
+  useListener(savedStashes, () => {
+    if (active) discardUndo.otherWrite();
+  });
+  useStashApplied({ repositoryId, worktreePath }, discardUndo.otherWrite);
   const ignore = useIgnorePaths(
     actions.ignore,
     { amend: scope.amend, ...viewing(selection) },

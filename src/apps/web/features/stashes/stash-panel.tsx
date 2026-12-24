@@ -1,4 +1,4 @@
-import { IconChevronDown } from "@tabler/icons-react";
+import { IconChevronDown, IconX } from "@tabler/icons-react";
 import { skipToken } from "@tanstack/react-query";
 import {
   lazy,
@@ -14,6 +14,7 @@ import {
   type StashContents,
 } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import type { Action } from "#web/components/ui/action-menu.tsx";
+import { Button } from "#web/components/ui/button.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -29,6 +30,7 @@ import { useFileHistoryAction } from "#web/features/file-history/file-history.ts
 import { StashDropConfirmation } from "#web/features/stashes/stash-sidebar.tsx";
 import {
   isStashInput,
+  useStashApplied,
   useStashCommands,
   useStashList,
 } from "#web/features/stashes/stashes.ts";
@@ -41,7 +43,7 @@ const CommitDiff = lazy(
   () => import("#web/features/commit-inspection/commit-diff.tsx"),
 );
 
-export function StashPanel() {
+export function StashPanel({ onClose }: { readonly onClose?: () => void }) {
   const now = useNow();
   const feature = usePanelFeature();
   const scope = feature?.scope;
@@ -50,13 +52,14 @@ export function StashPanel() {
   const stash = stashes?.find((candidate) => candidate.oid === oid);
   const commands = useStashCommands();
   const shown = useRef<string>(undefined);
-  const closeTab = useEffectEvent(() =>
-    feature?.dispatch({ type: "close", tab: "stash" }),
+  const close = useEffectEvent(
+    onClose ?? (() => feature?.dispatch({ type: "close", tab: "stash" })),
   );
+  useStashApplied(scope, () => onClose?.());
   const gone = stashes !== undefined && stash === undefined;
   useEffect(() => {
     if (!gone) shown.current = oid;
-    else if (shown.current === oid && oid !== undefined) closeTab();
+    else if (shown.current === oid && oid !== undefined) close();
   }, [gone, oid]);
   const enabled =
     feature?.active !== false && feature?.environment?.connected === true;
@@ -71,23 +74,48 @@ export function StashPanel() {
         },
     { changes: "none", enabled },
   );
+  const closeButton =
+    onClose === undefined ? null : (
+      <Button
+        aria-label="Close stash"
+        className="ml-auto"
+        onClick={onClose}
+        size="icon-xs"
+        variant="ghost"
+      >
+        <IconX aria-hidden="true" />
+      </Button>
+    );
   if (oid === undefined || stash === undefined)
     return (
-      <p role="status" className="p-4 text-body text-muted-foreground">
-        {oid === undefined
-          ? "Select a stash in the sidebar."
-          : gone
-            ? "This stash no longer exists."
-            : "Loading stash…"}
-      </p>
+      <div className="flex items-start p-4">
+        <p role="status" className="text-body text-muted-foreground">
+          {oid === undefined
+            ? "Select a stash in the sidebar."
+            : gone
+              ? "This stash no longer exists."
+              : "Loading stash…"}
+        </p>
+        {closeButton}
+      </div>
     );
   return (
     <section aria-label="Stash" className="flex h-full min-h-0 flex-col">
       <header className="shrink-0 border-border border-b px-4 py-3 text-meta">
-        <h2 className="break-words text-heading font-medium">{stash.name}</h2>
+        <div className="flex items-start gap-2">
+          <h2 className="min-w-0 break-words text-heading font-medium">
+            {stash.name}
+          </h2>
+          {closeButton}
+        </div>
         <p className="mt-2 flex flex-wrap gap-x-3 text-muted-foreground">
           {stash.branch === null ? null : (
-            <span className="font-mono text-badge">{stash.branch}</span>
+            <span>
+              From{" "}
+              <span className="wrap-anywhere font-mono text-badge">
+                {stash.branch}
+              </span>
+            </span>
           )}
           <span>{ageLabel(stash.recordedAt, now)}</span>
         </p>

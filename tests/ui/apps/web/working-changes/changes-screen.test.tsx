@@ -397,6 +397,23 @@ describe("changes screen", () => {
       );
   });
 
+  it("does not undo an older discard with Ctrl+Z after a stash", async () => {
+    const f = await fixture();
+    const undo = page.getByRole("button", { name: "Undo discard" });
+    await page
+      .getByRole("button", { name: `Discard unstaged ${path}`, exact: true })
+      .click();
+    await expect.element(undo).toHaveAttribute("aria-keyshortcuts");
+
+    await page.getByRole("button", { name: "Stash all" }).click();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => f.stashed).toHaveBeenCalled();
+
+    await expect.element(undo).not.toHaveAttribute("aria-keyshortcuts");
+    await userEvent.keyboard("{Control>}z{/Control}");
+    expect(f.undone).not.toHaveBeenCalled();
+  });
+
   it("keeps the whole file count readable beside the header buttons", async () => {
     await fixture({
       otherPaths: Array.from({ length: 900 }, (_, i) => `file-${i}.txt`),
