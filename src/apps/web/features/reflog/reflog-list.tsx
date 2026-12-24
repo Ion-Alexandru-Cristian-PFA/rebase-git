@@ -225,7 +225,14 @@ function ReflogRows({
               <span className="font-mono text-meta text-muted-foreground">
                 {row.action}
               </span>
-              <span className="truncate">{row.description}</span>
+              <span className="flex min-w-0 gap-2">
+                <span className="truncate">{row.description}</span>
+                {row.orphaned && row.id === activeId ? (
+                  <span aria-hidden="true" className="shrink-0 text-(--lane-2)">
+                    On no branch
+                  </span>
+                ) : null}
+              </span>
               <span className="text-right font-mono text-meta text-muted-foreground">
                 {row.range}
               </span>

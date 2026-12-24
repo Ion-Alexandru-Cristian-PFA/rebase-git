@@ -32,9 +32,11 @@ describe("reflog panel", () => {
     const reflog = reflogFixture();
     const shown = vi.fn(async (_oid: string) => undefined);
     const screen = await renderPanel(reflog, shown);
+    const onNoBranch = screen.getByText("On no branch");
 
     const rebase = screen.getByRole("treeitem", { name: /Rebased onto main/ });
     await expect.element(rebase).toHaveAttribute("aria-expanded", "false");
+    await expect.element(onNoBranch).not.toBeInTheDocument();
     await rebase.click();
     await userEvent.keyboard("{ArrowRight}");
     await expect
@@ -44,6 +46,7 @@ describe("reflog panel", () => {
     await screen
       .getByRole("treeitem", { name: /Retry checkout on timeout/ })
       .click({ button: "right" });
+    await expect.element(onNoBranch).toBeVisible();
     await screen.getByRole("menuitem", { name: /Show in graph/ }).click();
     expect(shown).toHaveBeenCalledWith(beforeRebase);
 
