@@ -65,13 +65,17 @@ describe("rebase from the graph menu", () => {
     await expect.element(page.getByText(/saved in Stashes/)).toBeVisible();
   });
 
-  it("says why a commit the branch already contains is not a target", async () => {
+  it("offers only a rebase from here on a commit the branch already contains", async () => {
     const f = await fixture();
     await f.openMenu("Topic one");
-    await openRebase();
-    const item = page.getByRole("menuitem", { name: /^Onto here/ });
-    await expect.element(item).toHaveAttribute("aria-disabled", "true");
-    await expect.element(item).toMatchTextContent("Already on it");
+    await page
+      .getByRole("menuitem", { name: "Interactive rebase from here" })
+      .click();
+    expect(f.planned).toHaveBeenLastCalledWith({
+      ref: null,
+      commit: pushed,
+      from: true,
+    });
   });
 
   it("opens an interactive plan onto another branch or from a commit of the branch", async () => {

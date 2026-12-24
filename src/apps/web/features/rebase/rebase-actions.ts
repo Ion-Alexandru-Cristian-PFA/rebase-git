@@ -135,6 +135,7 @@ export function useRebaseActions(
     )
       return undefined;
     const planned = known(source);
+    if (planned?.based && typeof target === "string") return undefined;
     const reason =
       head.branch === undefined
         ? "Detached HEAD"
@@ -175,10 +176,7 @@ export function useRebaseActions(
     )
       return undefined;
     const planned = known(source);
-    const from =
-      typeof target === "string" &&
-      (source.ref === null || source.ref === head.branch) &&
-      planned?.based === true;
+    const from = typeof target === "string" && planned?.based === true;
     if (planned?.count === 0 && !from) return undefined;
     const reason =
       head.branch === undefined ? "Detached HEAD" : command.blocked;
