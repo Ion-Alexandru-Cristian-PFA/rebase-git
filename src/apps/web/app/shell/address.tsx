@@ -5,7 +5,6 @@ import {
   RepositoryPath,
 } from "#contracts/git/git-values.contract.ts";
 import type { Navigate, Navigation } from "#web/app/shell/use-navigation.ts";
-import { screenOf, showScreen } from "#web/app/workspace/use-screens.ts";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import {
   activeHead,
@@ -15,6 +14,10 @@ import {
 import { useRepositoryCatalog } from "#web/features/repository-catalog/use-repository-catalog.ts";
 import type { SettingsSectionId } from "#web/features/settings/settings-sections.ts";
 import { useWorktreePanel } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
+import {
+  screenOf,
+  showScreen,
+} from "#web/features/workspace-panel/workspace-panel-state.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 

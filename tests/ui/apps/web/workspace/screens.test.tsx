@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import {
   afterEach,
   beforeEach,
@@ -26,6 +26,7 @@ import {
   repositoryChanges,
   repositoryRefs,
   repositoryScope,
+  topicPath,
   upstream,
 } from "#tests-support/fixtures.ts";
 import {
@@ -82,6 +83,28 @@ describe("screens", () => {
     await screens.getByRole("button", { name: "Commits" }).click();
     await expect.element(details).toMatchTextContent("Inspected 1");
     await expect.element(editor).not.toBeInTheDocument();
+  });
+
+  it("stays on the same screen in another worktree of the project", async () => {
+    saveNewUi(true);
+    await renderWorkspace();
+    await expect.element(details).toBeVisible();
+    await screens.getByRole("button", { name: /^Changes/ }).click();
+    await expect.element(editor).toBeVisible();
+
+    await switchWorktree("topic");
+    await expect
+      .element(page.getByRole("button", { name: "Worktree topic" }))
+      .toBeVisible();
+    await expect.element(editor).toBeVisible();
+
+    await screens.getByRole("button", { name: "Commits" }).click();
+    await switchWorktree("repo");
+    await expect
+      .element(page.getByRole("button", { name: "Worktree repo" }))
+      .toBeVisible();
+    await expect.element(graph).toBeVisible();
+    await expect.element(details).toMatchTextContent(/Inspected \d/);
   });
 
   it("hides the details while the history cache is cleared and opens them again after", async () => {
@@ -313,6 +336,33 @@ describe("screens", () => {
   });
 });
 
+async function switchWorktree(name: string) {
+  await page.getByRole("button", { name: /^Worktree / }).click();
+  await page.getByRole("option", { name: new RegExp(`^${name},`) }).click();
+}
+
+function WorktreeScope({
+  children,
+  repositoryId,
+}: {
+  readonly children: ReactNode;
+  readonly repositoryId: string;
+}) {
+  const [worktreePath, switchWorktree] = useState<string>(mainPath);
+  return (
+    <RepositoryScopeProvider
+      scope={repositoryScope({
+        repositoryId,
+        logicalRepositoryId: repositoryId,
+        worktreePath,
+        switchWorktree,
+      })}
+    >
+      {children}
+    </RepositoryScopeProvider>
+  );
+}
+
 function withMod(key: string) {
   return navigator.platform.startsWith("Mac")
     ? `{Meta>}${key}{/Meta}`
@@ -356,6 +406,11 @@ async function renderWorkspace(settings: ReactNode = null, width = 1280) {
         remoteProviders: [{ remote: "origin", provider: "git" }],
         worktrees: [
           { head: { branch: "main", commit: oid }, main: true, path: mainPath },
+          {
+            head: { branch: "topic", commit: oid },
+            main: false,
+            path: topicPath,
+          },
         ],
       }),
     ),
@@ -374,12 +429,7 @@ async function renderWorkspace(settings: ReactNode = null, width = 1280) {
   );
   const screen = await render(
     <div style={{ height: 720, width }}>
-      <RepositoryScopeProvider
-        scope={repositoryScope({
-          repositoryId,
-          logicalRepositoryId: repositoryId,
-        })}
-      >
+      <WorktreeScope repositoryId={repositoryId}>
         <WorkspacePanel.Sessions
           environment={{
             environmentId,
@@ -393,7 +443,7 @@ async function renderWorkspace(settings: ReactNode = null, width = 1280) {
             repositoryName="rebase-test"
           />
         </WorkspacePanel.Sessions>
-      </RepositoryScopeProvider>
+      </WorktreeScope>
       {settings}
     </div>,
     { environment: { environmentId, requests } },

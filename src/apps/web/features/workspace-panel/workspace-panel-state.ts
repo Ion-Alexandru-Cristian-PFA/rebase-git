@@ -143,6 +143,29 @@ export function commitTabs({ tabs }: WorkspacePanelState) {
   return tabs.filter((tab) => tab !== "changes");
 }
 
+export type ScreenName = "changes" | "commits";
+
+export function screenOf({ active, open }: WorkspacePanelState): ScreenName {
+  return open && active === "changes" ? "changes" : "commits";
+}
+
+export function showScreen(
+  {
+    state,
+    dispatch,
+  }: {
+    readonly state: WorkspacePanelState;
+    readonly dispatch: (action: WorkspacePanelAction) => void;
+  },
+  screen: ScreenName,
+) {
+  const tab = commitTabs(state).at(-1);
+  if (screen === "changes")
+    dispatch({ type: "open", kind: "changes", focus: false });
+  else if (tab === undefined) dispatch({ type: "visibility", open: false });
+  else dispatch({ type: "select", tab });
+}
+
 export function stayOnScreen(
   previous: WorkspacePanelState,
   next: WorkspacePanelState,

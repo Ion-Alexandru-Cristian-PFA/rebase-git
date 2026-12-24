@@ -16,7 +16,10 @@ import {
 import { refIntents } from "#web/features/refs/ref-intents.ts";
 import type { StartPoint } from "#web/features/refs/ref-kinds.ts";
 import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
-import { useShowPanel } from "#web/features/workspace-panel/api.ts";
+import {
+  useShowPanel,
+  useSwitchWorktree,
+} from "#web/features/workspace-panel/api.ts";
 import {
   isRouteQuery,
   type QueryFailure,
@@ -156,6 +159,7 @@ export function useRefActivation({
   restored,
 }: RepositoryRefsRead): RefActivation {
   const scope = useRepositoryScope();
+  const switchWorktree = useSwitchWorktree();
   const statusToast = useStatusToast();
   const checkout = useCommand(RepositoryRefsApi.checkout, {
     progress: ({ percent, largeFiles }) => {
@@ -219,7 +223,7 @@ export function useRefActivation({
       return;
     const activation = resolveRefActivation(refs, scope.worktreePath, target);
     if (activation._tag === "SwitchWorktree")
-      scope.switchWorktree(activation.worktreePath);
+      switchWorktree(activation.worktreePath);
     else if (activation._tag === "Checkout" && !restored) {
       const { worktreePath } = scope;
       const name = revisionName(target);
