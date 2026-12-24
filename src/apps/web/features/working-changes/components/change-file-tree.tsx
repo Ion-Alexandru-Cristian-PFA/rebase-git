@@ -23,10 +23,11 @@ import type {
   ChangeAction,
   WorkingChangesView,
 } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
+import { cn } from "#web/lib/utils.ts";
 
 type FileTreeView = ChangeFileSectionView &
   ConflictFileSectionView &
-  Pick<WorkingChangesView, "choosePreferences" | "discardNotice">;
+  Pick<WorkingChangesView, "active" | "choosePreferences" | "discardNotice">;
 
 export function ChangeFileTree({
   view,
@@ -91,19 +92,24 @@ export function ChangeFileTree({
           act={act}
         />
       </div>
-      <DiscardUndo notice={view.discardNotice} />
+      <DiscardUndo view={view} />
     </section>
   );
 }
 
 export function DiscardUndo({
-  notice,
+  view: { active, discardNotice: notice },
 }: {
-  readonly notice: WorkingChangesView["discardNotice"];
+  readonly view: Pick<WorkingChangesView, "active" | "discardNotice">;
 }) {
   if (notice === null) return null;
   return (
-    <div className="mx-2 mb-2 flex shrink-0 items-center gap-1 rounded-control border border-border bg-muted/40 py-0.5 pr-0.5 pl-2 text-meta text-muted-foreground">
+    <div
+      className={cn(
+        "mx-2 mb-2 flex shrink-0 items-center gap-1 rounded-control border border-border bg-muted/40 py-0.5 pr-0.5 pl-2 text-meta text-muted-foreground",
+        active && "[anchor-name:--discard-undo]",
+      )}
+    >
       <p role="status" className="wrap-anywhere min-w-0 flex-1 py-1">
         {notice.title}
         {notice.blocked === undefined ? null : `. ${notice.blocked}`}

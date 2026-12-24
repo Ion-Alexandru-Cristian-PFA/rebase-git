@@ -309,7 +309,7 @@ export function WorkingChanges({
       )}
       {area === "diff" && view.discardNotice !== null ? (
         <div className="shrink-0 pt-2 @min-[35rem]/changes:hidden">
-          <DiscardUndo notice={view.discardNotice} />
+          <DiscardUndo view={view} />
         </div>
       ) : null}
     </section>

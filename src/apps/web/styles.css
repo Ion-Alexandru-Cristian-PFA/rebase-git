@@ -199,6 +199,8 @@
       1rem,
       anchor(--commit-box top, 0px) +
       0.5rem,
+      anchor(--discard-undo top, 0px) +
+      0.5rem,
       anchor(--terminal top, 0px) +
       0.5rem
     );

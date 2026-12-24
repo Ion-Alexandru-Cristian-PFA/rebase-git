@@ -1347,9 +1347,14 @@ describe("working changes", () => {
       await undo.click();
       await expect.poll(() => f.undos.length).toBe(1);
       release(changesFailed(reason, "These files changed."));
+      const problem = page.getByText("These files changed.");
+      await expect.element(problem).toBeVisible();
       await expect
-        .element(page.getByText("These files changed."))
-        .toBeVisible();
+        .poll(() => {
+          const { bottom } = problem.element().getBoundingClientRect();
+          return bottom < undo.element().getBoundingClientRect().top;
+        })
+        .toBe(true);
 
       await undo.click();
       await undo.click();
