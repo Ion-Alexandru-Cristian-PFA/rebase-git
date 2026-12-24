@@ -30,7 +30,7 @@ import {
 } from "#desktop/ipc-channels.ts";
 import {
   createTrustedIpcHandler,
-  isExternalPullRequestLink,
+  isExternalLink,
   isTrustedRendererLocation,
   licenseSourceLinks,
   type TrustedIpcHandler,
@@ -157,7 +157,7 @@ async function openWindow(
   preventUntrustedNavigation(window, renderer);
   let licenseLinks: Promise<ReadonlySet<string>> | undefined;
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (isExternalPullRequestLink(url)) void shell.openExternal(url);
+    if (isExternalLink(url)) void shell.openExternal(url);
     else {
       licenseLinks ??= licenseSourceLinks(renderer);
       void licenseLinks.then((links) => {

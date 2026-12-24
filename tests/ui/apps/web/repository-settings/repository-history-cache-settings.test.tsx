@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { page } from "vite-plus/test/browser";
 import { historyCache } from "#tests-support/history.ts";
 import { render } from "#tests-support/render.tsx";
 import type {
@@ -70,68 +70,38 @@ async function openDialog(reader = historyReader()) {
 }
 
 describe("repository history storage", () => {
-  it("shows the repository cache size", async () => {
+  it("shows the size of the downloaded history", async () => {
     await openDialog();
     await expect.element(page.getByText(/1.0 KB/)).toBeVisible();
-  });
-
-  it("requires confirmation and leaves history untouched when cancelled", async () => {
-    const { reader } = await openDialog();
-    await page
-      .getByRole("button", { name: "Clear cache", exact: true })
-      .click();
-    const confirmation = page.getByRole("alertdialog");
-    await expect.element(confirmation).toBeVisible();
-    await userEvent.keyboard("{Escape}");
-    await expect.element(confirmation).not.toBeInTheDocument();
-    expect(reader.manageCache).not.toHaveBeenCalled();
-    await expect
-      .element(page.getByRole("button", { name: "Clear cache", exact: true }))
-      .toHaveFocus();
   });
 
   it("reports a failed view refresh after the cache changed", async () => {
     const { reader, changed } = await openDialog();
     changed.mockRejectedValueOnce(new Error("View refresh failed"));
     await page
-      .getByRole("button", { name: "Clear cache", exact: true })
-      .click();
-    await page
-      .getByRole("alertdialog")
-      .getByRole("button", { name: "Clear cache", exact: true })
+      .getByRole("button", { name: "Clear downloaded history", exact: true })
       .click();
     await expect
-      .element(
-        page.getByText(
-          "The cache changed. Reopen the repository to update it.",
-        ),
-      )
+      .element(page.getByText("Reopen the project to update it."))
       .toBeVisible();
     expect(reader.manageCache).toHaveBeenCalledExactlyOnceWith("clear");
   });
 
   it.each(["clear", "rebuild"] as const)(
-    "confirms %s and reports the affected identity",
+    "%s runs at once and reports the affected identity",
     async (action) => {
       const labels = {
-        clear: "Clear cache",
-        rebuild: "Rebuild cache",
+        clear: "Clear downloaded history",
+        rebuild: "Download again",
       };
       const { reader, changed } = await openDialog();
       await page
-        .getByRole("button", { name: labels[action], exact: true })
-        .click();
-      await page
-        .getByRole("alertdialog")
         .getByRole("button", { name: labels[action], exact: true })
         .click();
       await expect
         .poll(() => reader.manageCache.mock.calls)
         .toEqual([[action]]);
       await expect.poll(() => changed.mock.calls).toEqual([[action, identity]]);
-      await expect
-        .element(page.getByRole("alertdialog"))
-        .not.toBeInTheDocument();
     },
   );
 
@@ -146,17 +116,18 @@ describe("repository history storage", () => {
     );
     await openDialog(reader);
     await page
-      .getByRole("button", { name: "Rebuild cache", exact: true })
-      .click();
-    await page
-      .getByRole("alertdialog")
-      .getByRole("button", { name: "Rebuild cache", exact: true })
+      .getByRole("button", { name: "Download again", exact: true })
       .click();
     await expect
       .element(page.getByText("Updating history storage…"))
       .toBeVisible();
     await expect
-      .element(page.getByRole("button", { name: "Clear cache", exact: true }))
+      .element(
+        page.getByRole("button", {
+          name: "Clear downloaded history",
+          exact: true,
+        }),
+      )
       .toBeDisabled();
     finish?.();
     reader.publish({
@@ -167,7 +138,7 @@ describe("repository history storage", () => {
       refTargets: [],
     });
     await expect
-      .element(page.getByText("Synchronizing history · 256 commits stored"))
+      .element(page.getByText("Downloading history · 256 commits"))
       .toBeVisible();
   });
 
@@ -191,26 +162,22 @@ describe("repository history storage", () => {
     });
     await openDialog(reader);
     await expect
-      .element(
-        page.getByText("Unable to read history storage. Try refreshing."),
-      )
+      .element(page.getByText("Couldn't read the downloaded history."))
       .toBeVisible();
     await page.getByRole("button", { name: "Retry", exact: true }).click();
     await expect
       .element(page.getByText(/Browser storage is full/))
       .toBeVisible();
     await page
-      .getByRole("button", { name: "Clear cache", exact: true })
-      .click();
-    await page
-      .getByRole("alertdialog")
-      .getByRole("button", { name: "Clear cache", exact: true })
+      .getByRole("button", { name: "Clear downloaded history", exact: true })
       .click();
     await expect
-      .element(page.getByText("Couldn't clear the cache"))
+      .element(page.getByText("Couldn't clear the downloaded history"))
       .toBeVisible();
     await expect
-      .element(page.getByRole("button", { name: "Rebuild cache", exact: true }))
+      .element(
+        page.getByRole("button", { name: "Download again", exact: true }),
+      )
       .toBeEnabled();
   });
 });

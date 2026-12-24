@@ -4,6 +4,7 @@ import {
   type BitbucketToken,
   bitbucketApiTokenScopes,
   SourceControlApi,
+  setupLinks,
 } from "#contracts/source-control/source-control.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
@@ -12,7 +13,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "#web/components/ui/popover.tsx";
-import { SettingsField } from "#web/components/ui/settings-layout.tsx";
+import { SettingsField, WebLink } from "#web/components/ui/settings-layout.tsx";
 import {
   Tabs,
   TabsContent,
@@ -51,8 +52,7 @@ const methods: Record<
     description: (missing) => (
       <>
         Uses your Atlassian account, so it reaches every repository you can.
-        Create it at https://id.atlassian.com/manage-profile/security/api-tokens
-        with{" "}
+        Create it at <WebLink url={setupLinks.atlassianTokens} /> with{" "}
         <Scopes
           label="four read scopes"
           missing={missing}
@@ -196,7 +196,7 @@ export function BitbucketTokenForm({
             </Button>
           )}
           <Button disabled={!ready || busy} size="xs" type="submit">
-            Save
+            Save token
           </Button>
         </div>
       </div>

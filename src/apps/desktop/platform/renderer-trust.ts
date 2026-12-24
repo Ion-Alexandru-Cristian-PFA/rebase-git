@@ -3,7 +3,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import { isPullRequestLink } from "#contracts/pull-requests/pull-requests.contract.ts";
-import { GitHostKind } from "#contracts/source-control/source-control.contract.ts";
+import {
+  GitHostKind,
+  setupLinks,
+} from "#contracts/source-control/source-control.contract.ts";
 import {
   type ThirdPartyLicense,
   thirdPartyLicensesFile,
@@ -28,8 +31,11 @@ export function isTrustedRendererLocation(
   );
 }
 
-export function isExternalPullRequestLink(target: string) {
-  return GitHostKind.options.some((kind) => isPullRequestLink(target, kind));
+export function isExternalLink(target: string) {
+  return (
+    Object.values<string>(setupLinks).includes(target) ||
+    GitHostKind.options.some((kind) => isPullRequestLink(target, kind))
+  );
 }
 
 export async function licenseSourceLinks(

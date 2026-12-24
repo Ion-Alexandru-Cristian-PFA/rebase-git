@@ -6,7 +6,7 @@ import {
 } from "#contracts/git/git-values.contract.ts";
 import type { ProjectsNavigation } from "#web/features/project-navigation/projects-sidebar.tsx";
 import { useRepositoryCatalog } from "#web/features/repository-catalog/use-repository-catalog.ts";
-import type { SettingsSectionId } from "#web/features/settings/settings-sections.ts";
+import type { SettingsSectionId } from "#web/features/settings/settings-section-id.ts";
 import { distinctLabels } from "#web/lib/distinct-labels.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useStoredStore } from "#web/platform/store/stored-store.ts";

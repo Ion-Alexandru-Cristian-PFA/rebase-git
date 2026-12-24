@@ -66,11 +66,11 @@ export function LicensesSettings(): JSX.Element {
                 className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
               />
               <FilterInput
-                aria-label="Search licenses"
+                aria-label="Filter licenses"
                 className="pl-8"
                 onChange={(event) => setQuery(event.target.value)}
                 onClear={() => setQuery("")}
-                placeholder="Search licenses…"
+                placeholder="Filter licenses"
                 type="search"
                 value={query}
               />
@@ -80,7 +80,7 @@ export function LicensesSettings(): JSX.Element {
           {rows}
           {visible.length === 0 ? (
             <p className="px-3 py-8 text-center text-body text-muted-foreground sm:px-4">
-              No licenses match
+              No matching licenses
             </p>
           ) : null}
         </SettingsSection>

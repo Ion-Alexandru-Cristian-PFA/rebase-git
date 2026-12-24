@@ -1,9 +1,15 @@
-import type { ComponentType, JSX } from "react";
+import { type ComponentType, type JSX, useEffect, useRef } from "react";
 import type { DesktopUpdates } from "#contracts/desktop-updates/desktop-updates.contract.ts";
-import { GeneralSettings } from "#web/features/settings/general-settings.tsx";
+import {
+  GeneralSettings,
+  settingsOpenerId,
+} from "#web/features/settings/general-settings.tsx";
+import {
+  type SettingsSectionId,
+  settingsParents,
+} from "#web/features/settings/settings-section-id.ts";
 import {
   type SettingsSectionContext,
-  type SettingsSectionId,
   settingsSections,
 } from "#web/features/settings/settings-sections.ts";
 import { SettingsSidebar } from "#web/features/settings/settings-sidebar.tsx";
@@ -24,6 +30,13 @@ export function SettingsPanel({
   const Content: ComponentType<SettingsSectionContext> =
     settingsSections.find(({ id }) => id === section)?.Content ??
     GeneralSettings;
+  const shown = useRef(section);
+  useEffect(() => {
+    const previous = shown.current;
+    shown.current = section;
+    if (settingsParents[previous] === section)
+      document.getElementById(settingsOpenerId(previous))?.focus();
+  }, [section]);
 
   return (
     <div className="flex h-full min-h-0">

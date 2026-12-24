@@ -12,7 +12,7 @@ import {
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
 import { useRepositoryCatalog } from "#web/features/repository-catalog/use-repository-catalog.ts";
-import type { SettingsSectionId } from "#web/features/settings/settings-sections.ts";
+import type { SettingsSectionId } from "#web/features/settings/settings-section-id.ts";
 import { useWorktreePanel } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
 import {
   screenOf,

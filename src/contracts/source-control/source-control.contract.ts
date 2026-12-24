@@ -12,6 +12,17 @@ export const GitHostKind = z.enum([
 ]);
 export type GitHostKind = z.infer<typeof GitHostKind>;
 
+export const setupLinks = {
+  git: "https://git-scm.com/downloads",
+  lfs: "https://git-lfs.com/",
+  gh: "https://cli.github.com/",
+  glab: "https://gitlab.com/gitlab-org/cli",
+  az: "https://aka.ms/installazurecli",
+  tea: "https://gitea.com/gitea/tea",
+  atlassianTokens:
+    "https://id.atlassian.com/manage-profile/security/api-tokens",
+} as const;
+
 const ToolVersion = z.string().max(256);
 const HostText = z.string().max(256);
 const HostAccount = z.object({ host: HostText, account: HostText });

@@ -71,7 +71,7 @@ describe("source control settings", () => {
     expect(saved).toEqual([{ kind: "github", enabled: false }]);
   });
 
-  it("explains how to install Git, Git LFS and the GitHub CLI and keeps GitHub off until then", async () => {
+  it("links to Git, Git LFS and the GitHub CLI and offers no GitHub switch until then", async () => {
     await render(<SourceControlSettings />, {
       environment: {
         requests: fakeRequests(
@@ -87,15 +87,17 @@ describe("source control settings", () => {
     });
 
     await expect
-      .element(page.getByText(/Install Git from https:\/\/git-scm\.com/))
+      .element(page.getByRole("link", { name: "git-scm.com/downloads" }))
+      .toHaveAttribute("href", "https://git-scm.com/downloads");
+    await expect
+      .element(page.getByRole("link", { name: "git-lfs.com" }))
       .toBeVisible();
     await expect
-      .element(page.getByText(/Install the GitHub command-line tool/))
+      .element(page.getByRole("link", { name: "cli.github.com" }))
       .toBeVisible();
-    await expect.element(page.getByText(/Install Git LFS/)).toBeVisible();
     await expect
       .element(page.getByRole("switch", { name: "Use GitHub" }))
-      .toBeDisabled();
+      .not.toBeInTheDocument();
   });
 
   it("saves an Atlassian API token from the Bitbucket row and says inline why one was refused", async () => {
@@ -132,8 +134,8 @@ describe("source control settings", () => {
       },
     });
     const bitbucket = page.getByRole("switch", { name: "Use Bitbucket" });
-    await expect.element(bitbucket).toBeDisabled();
-
+    await page.getByRole("button", { name: "Bitbucket token" }).click();
+    await expect.element(bitbucket).not.toBeInTheDocument();
     await page.getByRole("tab", { name: "API token" }).click();
     await page.getByRole("button", { name: "four read scopes" }).click();
     await expect
@@ -145,7 +147,7 @@ describe("source control settings", () => {
       .getByLabelText("Atlassian account email")
       .fill(" octo@example.com ");
     await page.getByRole("textbox", { name: "API token" }).fill("wrong");
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save token" }).click();
 
     await expect
       .element(
@@ -154,7 +156,7 @@ describe("source control settings", () => {
       .toBeVisible();
 
     await page.getByRole("textbox", { name: "API token" }).fill("api-token");
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save token" }).click();
 
     await expect
       .element(

@@ -43,7 +43,7 @@ export function RepositoryDetailsSettings({
   return (
     <>
       <SettingsRow
-        title="Checkout path"
+        title="Folder"
         description={<span className="break-all font-mono">{path}</span>}
       >
         <Button
@@ -70,7 +70,7 @@ export function RepositoryDetailsSettings({
         description={
           connected
             ? "Its files stay on disk."
-            : "Connect with repository catalog access to remove this project."
+            : "Reconnect to remove this project."
         }
       >
         <RemoveRepositoryButton

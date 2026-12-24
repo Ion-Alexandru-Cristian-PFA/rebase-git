@@ -10,10 +10,7 @@ import {
   formatCacheSize,
   formatCommitCount,
 } from "#web/features/history-storage/format-cache-size.ts";
-import {
-  RepositoryBadge,
-  repositoryColors,
-} from "#web/features/repository-catalog/repository-badge.tsx";
+import { RepositoryBadge } from "#web/features/repository-catalog/repository-badge.tsx";
 import { useRepositoryCatalog } from "#web/features/repository-catalog/use-repository-catalog.ts";
 import type {
   HistoryCache,
@@ -50,59 +47,29 @@ export function HistoryStorageBreakdown({
   const { environmentId } = useEnvironment();
   const catalog = useRepositoryCatalog();
   const histories = storedHistories(storage.caches, catalog, environmentId);
-  const commitCount = histories.reduce(
-    (total, { cache }) => total + cache.commitCount,
-    0,
-  );
   return (
     <>
       {storage.usageBytes === undefined ? null : (
-        <SettingsSection title="Usage · This browser">
-          <div className="space-y-2.5 px-3 py-3 sm:px-4">
-            <div className="flex items-baseline justify-between gap-3 text-meta text-muted-foreground/80">
+        <SettingsSection title="This browser">
+          <div className="flex items-baseline justify-between gap-3 px-3 py-3 text-meta text-muted-foreground/80 sm:px-4">
+            <span>
+              <span className="text-control font-medium text-foreground tabular-nums">
+                {formatCacheSize(storage.usageBytes)}
+              </span>{" "}
+              used
+            </span>
+            {storage.quotaBytes === undefined ? null : (
               <span>
-                <span className="text-control font-medium text-foreground tabular-nums">
-                  {formatCacheSize(storage.usageBytes)}
-                </span>{" "}
-                used
+                {formatCacheSize(
+                  Math.max(0, storage.quotaBytes - storage.usageBytes),
+                )}{" "}
+                available
               </span>
-              {storage.quotaBytes === undefined ? null : (
-                <span>
-                  {formatCacheSize(
-                    Math.max(0, storage.quotaBytes - storage.usageBytes),
-                  )}{" "}
-                  available
-                </span>
-              )}
-            </div>
-            {commitCount === 0 ? null : (
-              <div
-                aria-hidden="true"
-                className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full bg-muted"
-              >
-                {histories
-                  .filter(({ cache }) => cache.commitCount > 0)
-                  .map(({ cache, repository }) => (
-                    <span
-                      className="h-full bg-muted-foreground"
-                      key={cacheKey(cache)}
-                      style={{
-                        width: `${(cache.commitCount / commitCount) * 100}%`,
-                        ...(repository === undefined
-                          ? {}
-                          : {
-                              backgroundColor:
-                                repositoryColors[repository.color],
-                            }),
-                      }}
-                    />
-                  ))}
-              </div>
             )}
           </div>
         </SettingsSection>
       )}
-      <SettingsSection action={clearAll} title="Repositories">
+      <SettingsSection action={clearAll} title="Projects">
         {histories.map(({ cache, repository, name, detail, label }) => (
           <SettingsRow
             description={`${detail} · ${formatCommitCount(cache.commitCount)} · ${
@@ -141,7 +108,7 @@ export function HistoryStorageBreakdown({
         ))}
         {histories.length === 0 && (
           <p className="px-3 py-3 text-meta text-muted-foreground sm:px-4">
-            No history stored yet.
+            No downloaded history
           </p>
         )}
       </SettingsSection>
@@ -171,7 +138,7 @@ function storedHistories(
           cache,
           repository,
           ...unnamed,
-          label: `Clear history for ${unnamed.name.toLowerCase()} with ${formatCommitCount(cache.commitCount)}`,
+          label: `Clear downloaded history for ${unnamed.name.toLowerCase()} with ${formatCommitCount(cache.commitCount)}`,
         };
       }
       return {
@@ -179,7 +146,7 @@ function storedHistories(
         repository,
         name: repository.name,
         detail: repository.path,
-        label: `Clear history for ${repository.name}`,
+        label: `Clear downloaded history for ${repository.name}`,
       };
     });
 }
@@ -191,15 +158,15 @@ function unnamedHistory(
 ) {
   if (cache.environmentId !== environmentId)
     return {
-      name: "Unknown repository",
-      detail: "From another environment",
+      name: "Unknown project",
+      detail: "From another Rebase",
     };
   if (!catalog.loaded)
     return {
-      name: "Unknown repository",
+      name: "Unknown project",
       detail: "Your project list is unavailable",
     };
-  return { name: "Removed repository", detail: "No longer in your projects" };
+  return { name: "Removed project", detail: "No longer in your projects" };
 }
 
 function cacheKey(cache: HistoryCache) {

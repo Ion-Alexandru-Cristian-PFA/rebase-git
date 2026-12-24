@@ -22,7 +22,7 @@ describe("licenses settings", () => {
     await render(<LicensesSettings />);
 
     const react = page.getByRole("button", { name: /react/ });
-    await page.getByRole("searchbox", { name: "Search licenses" }).fill("nerd");
+    await page.getByRole("searchbox", { name: "Filter licenses" }).fill("nerd");
     await expect.element(react).not.toBeInTheDocument();
 
     await page.getByRole("button", { name: /Symbols Nerd Font Mono/ }).click();
@@ -30,7 +30,7 @@ describe("licenses settings", () => {
       .element(page.getByText("Copyright (c) 2014 Ryan L McIntyre"))
       .toBeVisible();
 
-    await page.getByRole("searchbox", { name: "Search licenses" }).fill("");
+    await page.getByRole("searchbox", { name: "Filter licenses" }).fill("");
     await expect
       .element(page.getByRole("link", { name: "react source" }))
       .toHaveAttribute("href", "https://github.com/facebook/react");

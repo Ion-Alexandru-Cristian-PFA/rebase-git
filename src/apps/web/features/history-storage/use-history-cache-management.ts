@@ -25,7 +25,6 @@ export function useHistoryCacheManagement({
 }) {
   const snapshot = useStore(history);
   const [diagnostics, setDiagnostics] = useState<HistoryStorage>();
-  const [confirmation, setConfirmation] = useState<HistoryCacheAction>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
   const errorToast = useErrorToast();
@@ -34,7 +33,7 @@ export function useHistoryCacheManagement({
     try {
       setDiagnostics(await history.ask({ _tag: "Storage", action: "inspect" }));
     } catch {
-      setError("Unable to read history storage. Try refreshing.");
+      setError("Couldn't read the downloaded history.");
     }
   }, [history]);
   const synchronized = snapshot.synchronization === "complete";
@@ -46,9 +45,8 @@ export function useHistoryCacheManagement({
   }, [history, refresh, synchronized]);
 
   async function manage(action: HistoryCacheAction) {
-    setConfirmation(undefined);
     setPending(true);
-    const failure = action === "clear" ? "clearCache" : "rebuildCache";
+    const failure = action === "clear" ? "clearHistory" : "downloadHistory";
     try {
       await history.ask({ _tag: "Storage", action });
       await refresh();
@@ -57,7 +55,7 @@ export function useHistoryCacheManagement({
       } catch {
         errorToast.show(
           "refreshRepository",
-          "The cache changed. Reopen the repository to update it.",
+          "Reopen the project to update it.",
         );
       }
     } catch {
@@ -74,8 +72,6 @@ export function useHistoryCacheManagement({
   return {
     snapshot,
     diagnostics,
-    confirmation,
-    setConfirmation,
     pending,
     error,
     refresh,
@@ -84,18 +80,3 @@ export function useHistoryCacheManagement({
     storageUnavailable,
   };
 }
-
-export const historyCacheActions: Record<
-  HistoryCacheAction,
-  { label: string; description: string }
-> = {
-  clear: {
-    label: "Clear cache",
-    description:
-      "History stops syncing until you rebuild or reopen the repository.",
-  },
-  rebuild: {
-    label: "Rebuild cache",
-    description: "Download this repository's history again.",
-  },
-};

@@ -78,7 +78,7 @@ async function renderBreakdown() {
 }
 
 describe("history storage breakdown", () => {
-  it("names stored repositories by their history key, largest first, and hides empty closed caches", async () => {
+  it("names stored projects by their history key, largest first, and hides empty closed caches", async () => {
     await renderBreakdown();
 
     await expect
@@ -93,26 +93,24 @@ describe("history storage breakdown", () => {
     ).toEqual([
       "rebase-git",
       "api-server",
-      "Removed repository",
-      "Unknown repository",
+      "Removed project",
+      "Unknown project",
     ]);
     await expect
       .element(page.getByText(/^No longer in your projects · 1,230 commits/))
       .toBeVisible();
     await expect
       .element(
-        page.getByText(
-          "From another environment · 1 commit · Last opened 3 h ago",
-        ),
+        page.getByText("From another Rebase · 1 commit · Last opened 3 h ago"),
       )
       .toBeVisible();
   });
 
-  it("clears one repository's history", async () => {
+  it("clears one project's history", async () => {
     const onClear = await renderBreakdown();
 
     await page
-      .getByRole("button", { name: "Clear history for api-server" })
+      .getByRole("button", { name: "Clear downloaded history for api-server" })
       .click();
 
     expect(onClear).toHaveBeenCalledExactlyOnceWith(

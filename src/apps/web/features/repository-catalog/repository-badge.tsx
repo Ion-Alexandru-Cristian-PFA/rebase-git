@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import type { RepositoryColor } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { cn } from "#web/lib/utils.ts";
 
-export const repositoryColors: Record<RepositoryColor, string> = {
+const repositoryColors: Record<RepositoryColor, string> = {
   amber: "var(--lane-7)",
   blue: "var(--lane-0)",
   cyan: "var(--lane-5)",

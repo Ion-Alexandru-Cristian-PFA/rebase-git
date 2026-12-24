@@ -17,7 +17,7 @@ import { desktopUpdates } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { SettingsPanel } from "#web/features/settings/settings-panel.tsx";
-import type { SettingsSectionId } from "#web/features/settings/settings-sections.ts";
+import type { SettingsSectionId } from "#web/features/settings/settings-section-id.ts";
 
 describe("settings panel", () => {
   afterEach(() => vi.restoreAllMocks());
@@ -65,7 +65,7 @@ describe("settings panel", () => {
     expect(copy).toHaveBeenCalledWith("rebase update");
   });
 
-  it("opens licenses from General and keeps General selected", async () => {
+  it("opens licenses under General and returns to the row that opened them", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json([]));
     await renderSettings(vi.fn());
     const settings = page.getByRole("navigation", { name: "Settings" });
@@ -81,6 +81,14 @@ describe("settings panel", () => {
     await expect
       .element(settings.getByRole("button", { name: "General", exact: true }))
       .toHaveAttribute("aria-current", "page");
+
+    await settings
+      .getByRole("button", { name: "General", exact: true })
+      .click();
+
+    await expect
+      .element(page.getByRole("button", { name: "View licenses" }))
+      .toHaveFocus();
   });
 
   it("lists the shortcuts of the interface in use", async () => {

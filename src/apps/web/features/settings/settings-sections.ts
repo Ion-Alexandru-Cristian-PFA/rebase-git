@@ -15,17 +15,9 @@ import { ExperimentalSettings } from "#web/features/new-ui/new-ui.tsx";
 import { GeneralSettings } from "#web/features/settings/general-settings.tsx";
 import { HistoryStorageSettings } from "#web/features/settings/history-storage-settings.tsx";
 import { LicensesSettings } from "#web/features/settings/licenses-settings.tsx";
+import type { SettingsSectionId } from "#web/features/settings/settings-section-id.ts";
 import { SourceControlSettings } from "#web/features/settings/source-control-settings.tsx";
 import { ShortcutSettings } from "#web/features/shortcuts/shortcuts.tsx";
-
-export type SettingsSectionId =
-  | "general"
-  | "source-control"
-  | "history-storage"
-  | "shortcuts"
-  | "experimental"
-  | "licenses"
-  | "diagnostics";
 
 export interface SettingsSectionContext {
   readonly desktopUpdates: DesktopUpdates | undefined;
@@ -37,7 +29,6 @@ interface SettingsSectionDefinition {
   readonly id: SettingsSectionId;
   readonly label: string;
   readonly icon: TablerIcon;
-  readonly parent?: SettingsSectionId;
   readonly Content: ComponentType<SettingsSectionContext>;
 }
 
@@ -76,14 +67,12 @@ export const settingsSections: readonly SettingsSectionDefinition[] = [
     id: "licenses",
     label: "Licenses",
     icon: IconLicense,
-    parent: "general",
     Content: LicensesSettings,
   },
   {
     id: "diagnostics",
     label: "Diagnostics",
     icon: IconActivity,
-    parent: "general",
     Content: DiagnosticsSettings,
   },
 ];
