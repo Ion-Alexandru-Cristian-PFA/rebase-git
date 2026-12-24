@@ -11,6 +11,7 @@ import {
   type IgnorePaths,
   type IgnoreRule,
   ignoreTracked,
+  type LeaveAmend,
   type MutateChanges,
   type RepositoryChanges,
   RepositoryChangesApi,
@@ -116,6 +117,7 @@ async function fixture(
   const mutations: MutateChanges[] = [];
   const commits: CommitChanges[] = [];
   const undos: UndoDiscard[] = [];
+  const amendsLeft: LeaveAmend[] = [];
   const ignores: IgnorePaths[] = [];
   let commitFailure: ChangesFailure | RepositoryRejected | undefined;
   let rejectAmendReads = false;
@@ -168,6 +170,11 @@ async function fixture(
       await writesHeld;
       return { changes: snapshot, diff: null };
     }),
+    respond(RepositoryChangesApi.leaveAmend, async (command) => {
+      amendsLeft.push(command);
+      await writesHeld;
+      return { changes: snapshot, diff: null };
+    }),
     respond(RepositoryChangesApi.ignore, (command) => {
       ignores.push(command);
       if (!command.untrack) throw rejected(ignoreTracked(path, 1));
@@ -214,6 +221,7 @@ async function fixture(
     mutations,
     commits,
     undos,
+    amendsLeft,
     ignores,
     reads: () => reads,
     diffReads: () => diffReads,
@@ -1323,6 +1331,46 @@ describe("working changes", () => {
       .element(page.getByRole("checkbox", { name: "Amend last commit" }))
       .not.toBeChecked();
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+  });
+  it("keeps Amend on until the files taken out of the last commit are put back", async () => {
+    const source = "src/old-status.ts";
+    const options = {
+      repositoryId: crypto.randomUUID(),
+      draftKey: crypto.randomUUID(),
+    };
+    const f = await fixture([], {
+      ...options,
+      staged: [changedFile("src/moved.ts", "R", source)],
+    });
+    const amend = page.getByRole("checkbox", { name: "Amend last commit" });
+    await amend.click();
+    await page
+      .getByRole("button", { name: "Unstage src/moved.ts", exact: true })
+      .click();
+    await expect.poll(() => f.mutations).toHaveLength(1);
+    await f.view.unmount();
+
+    const reopened = await fixture([], options);
+    await expect.element(amend).toBeChecked();
+    let release = reopened.holdWrites();
+    await amend.click();
+    await expect.poll(() => reopened.amendsLeft).toHaveLength(1);
+    release(repositoryRejected("Busy", "The Git index is locked."));
+    await expect
+      .element(page.getByText("Couldn't turn off Amend"))
+      .toBeVisible();
+    await expect.element(amend).toBeChecked();
+
+    release = reopened.holdWrites();
+    reopened.advanceHead("Commit from a terminal");
+    reopened.emitChange();
+    await expect.poll(() => reopened.amendsLeft).toHaveLength(2);
+    release();
+    await expect.element(amend).not.toBeChecked();
+    expect(reopened.amendsLeft.map(({ paths }) => paths)).toEqual([
+      ["src/moved.ts", source],
+      ["src/moved.ts", source],
+    ]);
   });
   it("lets Amend be turned off after the amend read fails", async () => {
     const f = await fixture();

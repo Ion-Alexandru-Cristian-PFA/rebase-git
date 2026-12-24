@@ -5,6 +5,7 @@ import {
   type DiscardedChanges,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
+  fullListing,
   type GitCommandRunner,
   isGitFailed,
   runRepositoryGit,
@@ -93,11 +94,17 @@ export async function restoreDiscarded(
     after.worktree,
     before.worktree,
   );
+  const unrestored = await runRepositoryGit(
+    git,
+    directory,
+    ["diff", "--cached", "--name-only", "--no-renames", "-z", before.index],
+    { ...fullListing, indexFile },
+  );
   await withPatch(
     git,
     directory,
     [after.index, before.index],
-    "all",
+    unrestored.split("\0").filter(Boolean),
     async (patchFile) => {
       if (patchFile === null) return;
       await applyPatchFile(git, directory, ["--cached"], patchFile, {

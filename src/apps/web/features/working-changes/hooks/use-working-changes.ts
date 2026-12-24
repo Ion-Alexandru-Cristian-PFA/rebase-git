@@ -1,5 +1,6 @@
 import { skipToken } from "@tanstack/react-query";
-import { type Dispatch, type SetStateAction, useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { z } from "zod";
 import {
   type ChangesScope,
   type ChangesWritten,
@@ -17,6 +18,7 @@ import {
   type CommandTarget,
   useCommand,
 } from "#web/platform/query/use-command.ts";
+import { useStoredStore } from "#web/platform/store/stored-store.ts";
 
 function changesScope({
   repositoryId,
@@ -65,18 +67,34 @@ export type Amend =
 
 export const amendOff: Amend = { on: false };
 
+const TakenFromCommit = z
+  .object({ head: z.string(), paths: z.array(z.string()).min(1).readonly() })
+  .nullable()
+  .catch(null);
+
+export function useTakenFromCommit(worktreeKey: string) {
+  return useStoredStore(
+    `rebase:amend-taken:v1:${worktreeKey}`,
+    TakenFromCommit.parse,
+  );
+}
+
 export function useAmendHead(
   amend: Amend,
-  setAmend: Dispatch<SetStateAction<Amend>>,
+  setAmend: (amend: Amend) => void,
   settled: RepositoryChanges | undefined,
   headMoved: () => void,
 ) {
+  const stopped = useRef<string>(undefined);
   useEffect(() => {
     if (!amend.on || settled === undefined) return;
     if (amend.head === undefined) {
       setAmend({ on: true, head: settled.head });
-    } else if (settled.head !== amend.head) {
-      setAmend(amendOff);
+    } else if (
+      settled.head !== amend.head &&
+      stopped.current !== settled.revision
+    ) {
+      stopped.current = settled.revision;
       headMoved();
     }
   }, [amend, settled, setAmend, headMoved]);
@@ -116,6 +134,12 @@ export function useChangeActions(target: CommandTarget) {
     changes: "Index",
     answers: (written, input) => changesAnswers(input, written),
   });
+  const leaveAmend = useCommand(RepositoryChangesApi.leaveAmend, {
+    target,
+    changes: "Index",
+    answers: (written, input) =>
+      changesAnswers({ ...input, amend: false }, written),
+  });
   const ignore = useCommand(RepositoryChangesApi.ignore, {
     target,
     changes: "Index",
@@ -125,9 +149,14 @@ export function useChangeActions(target: CommandTarget) {
     mutate,
     commit,
     undoDiscard,
+    leaveAmend,
     ignore,
     busy:
-      mutate.running || commit.running || undoDiscard.running || ignore.running,
+      mutate.running ||
+      commit.running ||
+      undoDiscard.running ||
+      leaveAmend.running ||
+      ignore.running,
   };
 }
 

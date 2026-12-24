@@ -29,6 +29,7 @@ import {
   useAmendHead,
   useChangeActions,
   useChangeDiff,
+  useTakenFromCommit,
   useWorkingChanges,
 } from "#web/features/working-changes/hooks/use-working-changes.ts";
 import { useIgnorePaths } from "#web/features/working-changes/ignore-paths.tsx";
@@ -37,6 +38,7 @@ import {
   describeFailure,
   rejection,
 } from "#web/platform/query/request-failure.ts";
+import { useStore } from "#web/platform/store/use-store.ts";
 
 const headMovedMessage = "Amend stopped because HEAD changed";
 
@@ -61,7 +63,11 @@ export function useWorkingChangesView({
   active,
   requested,
 }: WorkingChangesTarget) {
-  const [amend, setAmend] = useState<Amend>(amendOff);
+  const takenFromCommit = useTakenFromCommit(draftKey);
+  const taken = useStore(takenFromCommit);
+  const [chosenAmend, setAmend] = useState<Amend>(amendOff);
+  const amend: Amend =
+    taken === null ? chosenAmend : { on: true, head: taken.head };
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
   const scope: ChangesScope = { repositoryId, worktreePath, amend: amend.on };
@@ -89,8 +95,25 @@ export function useWorkingChangesView({
     changes,
     settled,
   );
-  useAmendHead(amend, setAmend, settled ? changes : undefined, () => {
-    if (!draft.edited()) statusToast.warning("commit", headMovedMessage);
+  const leaveAmend = async () => {
+    if (taken !== null) {
+      const result = await actions.leaveAmend.run({
+        ...viewing(selection),
+        paths: taken.paths,
+      });
+      if (result._tag !== "Ok") {
+        errorToast.failure("leaveAmend", result);
+        return false;
+      }
+      takenFromCommit.set(null);
+    }
+    setAmend(amendOff);
+    return true;
+  };
+  useAmendHead(amend, setAmend, settled ? changes : undefined, async () => {
+    const edited = draft.edited();
+    if ((await leaveAmend()) && !edited)
+      statusToast.warning("commit", headMovedMessage);
   });
   const loading =
     changes === undefined || (amend.on && amend.head === undefined);
@@ -125,6 +148,20 @@ export function useWorkingChangesView({
   const act: ChangeAction = async (action, section, selected) => {
     const current = begin();
     if (current === undefined) return undefined;
+    if (amend.on) setAmend(amend);
+    const paths = selectedPaths(current, section, selected);
+    const amended = section === "staged" && amend.on ? current.head : null;
+    if (amended !== null)
+      takenFromCommit.set({
+        head: amended,
+        paths: [
+          ...new Set([
+            ...(taken?.paths ?? []),
+            ...paths,
+            ...renameSources(current.staged, paths),
+          ]),
+        ],
+      });
     const result = await actions.mutate.run({
       amend: scope.amend,
       ...viewing(selection),
@@ -134,14 +171,23 @@ export function useWorkingChangesView({
       selection: selected,
     });
     if (result._tag !== "Ok") {
+      if (amended !== null && result._tag === "Rejected")
+        takenFromCommit.set(taken);
       errorToast.failure(action, result);
       return undefined;
+    }
+    if (action === "stage" && selected._tag !== "Lines" && taken !== null) {
+      const staged = new Set(paths);
+      const left = taken.paths.filter((path) => !staged.has(path));
+      takenFromCommit.set(
+        left.length === 0 ? null : { head: taken.head, paths: left },
+      );
     }
     const { discarded } = result.value;
     if (discarded !== null)
       discardUndo.add({
         discarded,
-        paths: selectedPaths(current, section, selected),
+        paths,
         lines: selected._tag === "Lines",
       });
     return result.value;
@@ -162,6 +208,7 @@ export function useWorkingChangesView({
       return undefined;
     }
     draft.clear();
+    takenFromCommit.set(null);
     setAmend(amendOff);
     return result.value.changes.head;
   };
@@ -177,10 +224,10 @@ export function useWorkingChangesView({
     amend: amend.on,
     toggleAmend: (on: boolean) => {
       if (!on) {
-        if (!busy) {
-          draft.stopAmend();
-          setAmend(amendOff);
-        }
+        if (!busy)
+          void leaveAmend().then((left) => {
+            if (left) draft.stopAmend();
+          });
       } else if (begin() !== undefined) setAmend({ on: true });
     },
     draft: draft.text,
@@ -213,6 +260,16 @@ export type WorkingChangesView = ReturnType<typeof useWorkingChangesView>;
 function viewing(selection: SelectedChange | null) {
   const viewed = viewedChange(selection);
   return viewed === null ? {} : { viewed };
+}
+
+function renameSources(
+  files: RepositoryChanges["staged"],
+  paths: readonly string[],
+) {
+  const selected = new Set(paths);
+  return files.flatMap(({ path, previousPath }) =>
+    previousPath !== null && selected.has(path) ? [previousPath] : [],
+  );
 }
 
 function selectedPaths(

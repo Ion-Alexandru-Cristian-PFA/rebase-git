@@ -97,7 +97,20 @@ async function fixture(
     target: IgnorePaths["target"] = "repository",
     untrack = false,
   ) => service.ignore({ ...scope, target, paths, untrack });
-  return { directory, git, service, scope, read, diff, mutate, undo, ignore };
+  const leaveAmend = (paths: readonly string[]) =>
+    service.leaveAmend({ ...scope, paths });
+  return {
+    directory,
+    git,
+    service,
+    scope,
+    read,
+    diff,
+    mutate,
+    undo,
+    ignore,
+    leaveAmend,
+  };
 }
 
 describe("working changes through Git", () => {
@@ -837,7 +850,7 @@ describe("working changes through Git", () => {
   });
   it("keeps an edit made while an undo is prepared", async () => {
     const f = await fixture(true, async (command) => {
-      if (command.arguments.includes("--binary"))
+      if (command.arguments.includes("--name-only"))
         await writeFile(join(f.directory, "file.txt"), "newer\n");
     });
     await writeFile(join(f.directory, "file.txt"), "edited\n");
@@ -953,19 +966,54 @@ describe("working changes through Git", () => {
     );
     await f.mutate("stage", "unstaged");
   });
-  it("exposes the old commit during amend and retains index edits when amend is disabled", async () => {
+  it("puts back what Amend took out of the last commit when Amend is left", async () => {
     const f = await fixture();
-    await writeFile(join(f.directory, "file.txt"), "latest\n");
+    await writeFile(join(f.directory, "file.txt"), "one\nTWO\nthree\n");
+    await writeFile(join(f.directory, "created.txt"), "created\n");
     await f.git("add", ".");
     await f.git("commit", "-m", "Latest message");
-    const head = (await f.read()).head;
-    expect((await f.read(true)).message).toBe("Latest message");
-    expect((await f.read(true)).staged).toHaveLength(1);
+    await writeFile(join(f.directory, "kept.txt"), "kept\n");
+    await f.git("add", ".");
+    const amending = await f.read(true);
+    expect(amending.message).toBe("Latest message");
+    await f.mutate(
+      "unstage",
+      "staged",
+      { _tag: "Files", paths: ["file.txt", "created.txt"] },
+      true,
+    );
+
+    const left = await f.leaveAmend(["file.txt", "created.txt"]);
+
+    expect(left.changes.staged.map((file) => file.path)).toEqual(["kept.txt"]);
+    expect(left.changes.unstaged).toEqual([]);
+    expect(await readFile(join(f.directory, "file.txt"), "utf8")).toBe(
+      "one\nTWO\nthree\n",
+    );
+  });
+  it("puts both sides of a rename back when Amend is left", async () => {
+    const f = await fixture();
+    await f.git("mv", "file.txt", "renamed.txt");
+    await f.git("commit", "-m", "Rename");
     await f.mutate("unstage", "staged", { _tag: "All" }, true);
-    expect((await f.read()).head).toBe(head);
-    expect((await f.read()).staged).toHaveLength(1);
-    expect((await f.diff("staged")).before).toBe("latest\n");
-    expect((await f.diff("staged")).after).toBe("one\ntwo\nthree\n");
+
+    const left = await f.leaveAmend(["renamed.txt", "file.txt"]);
+
+    expect([...left.changes.staged, ...left.changes.unstaged]).toEqual([]);
+  });
+  it("undoes a discard made during Amend after Amend is left", async () => {
+    const f = await fixture();
+    const file = join(f.directory, "file.txt");
+    await writeFile(file, "latest\n");
+    await f.git("commit", "-am", "Latest message");
+    const discard = await f.mutate("discard", "staged", { _tag: "All" }, true);
+
+    const left = await f.leaveAmend(["file.txt"]);
+    expect(left.changes.staged).toEqual([]);
+    const undone = await f.undo(discard);
+
+    expect([...undone.changes.staged, ...undone.changes.unstaged]).toEqual([]);
+    expect(await readFile(file, "utf8")).toBe("latest\n");
   });
   it("prefills the amend message without the signature check Git is set to print", async () => {
     const f = await fixture();

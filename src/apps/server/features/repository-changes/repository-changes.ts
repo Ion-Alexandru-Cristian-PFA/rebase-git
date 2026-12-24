@@ -7,6 +7,7 @@ import {
   type CommitChanges,
   changesFailed,
   type IgnorePaths,
+  type LeaveAmend,
   type MutateChanges,
   type ReadChangeDiff,
   type RepositoryChanges,
@@ -151,6 +152,40 @@ export async function undoRepositoryDiscard(
     restoreDiscarded(git, command.worktreePath, indexFile, command.discarded),
   );
   return readWritten(git, command, command.viewed);
+}
+
+export async function leaveRepositoryAmend(
+  command: LeaveAmend,
+  git: GitCommandRunner,
+) {
+  const scope = { ...command, amend: false };
+  await withChangeIndex(git, command.worktreePath, async (indexFile) => {
+    const current = await readChanges(git, scope);
+    const taken = new Set(command.paths);
+    const paths = current.snapshot.staged
+      .filter(
+        (file) =>
+          file.status !== "U" &&
+          (taken.has(file.path) || taken.has(file.previousPath ?? file.path)),
+      )
+      .map((file) => file.path);
+    if (paths.length === 0) return;
+    const { apply } = await planChanges(
+      git,
+      { indexFile },
+      {
+        ...scope,
+        revision: current.snapshot.revision,
+        action: "unstage",
+        section: "staged",
+        selection: { _tag: "Files", paths },
+      },
+      current,
+      true,
+    );
+    await apply(async () => {});
+  });
+  return readWritten(git, scope, command.viewed);
 }
 
 export async function ignoreRepositoryPaths(
@@ -346,6 +381,17 @@ export function repositoryChangesFeature(
           duringOperation: "block",
         }),
         undoRepositoryDiscard,
+      ),
+      command(
+        api.leaveAmend,
+        () => ({
+          name: "leave Amend",
+          locks: ["worktree"],
+          duringOperation: {
+            allowWhen: (operation) => operation.kind !== "unknown",
+          },
+        }),
+        leaveRepositoryAmend,
       ),
       command(
         api.ignore,

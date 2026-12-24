@@ -104,6 +104,12 @@ export const UndoDiscard = z.object({
   viewed: ViewedChange.exactOptional(),
 });
 export type UndoDiscard = z.infer<typeof UndoDiscard>;
+export const LeaveAmend = z.object({
+  ...WorktreeScope.shape,
+  paths: z.array(RepositoryPath).min(1).readonly(),
+  viewed: ViewedChange.exactOptional(),
+});
+export type LeaveAmend = z.infer<typeof LeaveAmend>;
 export const CommitChanges = z.object({
   ...ChangesScope.shape,
   revision: Revision,
@@ -176,6 +182,11 @@ export const RepositoryChangesApi = {
   }),
   undoDiscard: repositoryCommand("repositories/changes/undo-discard", {
     request: UndoDiscard,
+    success: ChangesWritten,
+    failure: ChangesFailure,
+  }),
+  leaveAmend: repositoryCommand("repositories/changes/leave-amend", {
+    request: LeaveAmend,
     success: ChangesWritten,
     failure: ChangesFailure,
   }),
