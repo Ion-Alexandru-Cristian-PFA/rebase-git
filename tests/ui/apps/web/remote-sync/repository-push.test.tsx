@@ -126,6 +126,7 @@ async function fixture(
     pulled,
     fetched,
     closeToolbar: () => view.rerender(tree(scope.worktreePath, false)),
+    leaveProject: () => view.rerender(null),
     switchWorktree: (worktreePath: string) => view.rerender(tree(worktreePath)),
   };
 }
@@ -242,21 +243,28 @@ describe("repository push", () => {
     await expect.element(failure).not.toBeInTheDocument();
   });
 
-  it("closes the offer to Pull when another branch is checked out", async () => {
-    const f = await fixture(
-      remoteSyncRefs("feature/444-push", { ahead: 1 }),
-      async () => remoteAhead,
-    );
-    await page
-      .getByRole("button", { name: "Push 1 commits to origin/main" })
-      .click();
-    const failure = page.getByRole("dialog", { name: "Couldn't push" });
-    await expect.element(failure).toBeVisible();
+  it.each(["while the project is shown", "while another project is shown"])(
+    "withdraws the offer to Pull when another branch is checked out %s",
+    async (when) => {
+      const f = await fixture(
+        remoteSyncRefs("feature/444-push", { ahead: 1 }),
+        async () => remoteAhead,
+      );
+      await page
+        .getByRole("button", { name: "Push 1 commits to origin/main" })
+        .click();
+      const failure = page.getByRole("dialog", { name: "Couldn't push" });
+      const offer = failure.getByRole("button", { name: "Pull" });
+      await expect.element(offer).toBeVisible();
 
-    f.moveHead("main", commitId);
+      if (when === "while another project is shown") await f.leaveProject();
+      f.moveHead("main", commitId);
+      await f.switchWorktree(scope.worktreePath);
 
-    await expect.element(failure).not.toBeInTheDocument();
-  });
+      await expect.element(offer).not.toBeInTheDocument();
+      await expect.element(failure).toBeVisible();
+    },
+  );
 
   it("still reports a push rejected after another branch was checked out", async () => {
     const answered = Promise.withResolvers<PushRejected>();

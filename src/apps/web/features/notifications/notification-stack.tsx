@@ -18,11 +18,17 @@ export type NoticeChoice = {
   readonly run: () => void;
 };
 
+export type BranchPlace = {
+  readonly branch: string;
+  readonly at: string;
+};
+
 export type NoticeData = {
   readonly repositoryId: string | undefined;
   readonly percent?: number;
   readonly choices?: readonly [NoticeChoice, ...NoticeChoice[]];
   readonly inPlace?: boolean;
+  readonly place?: BranchPlace;
 };
 
 export type NotifiedRepository = {

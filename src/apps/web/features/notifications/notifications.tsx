@@ -3,11 +3,13 @@ import {
   createContext,
   type ReactNode,
   useContext,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import {
+  type BranchPlace,
   type NoticeChoice,
   type NoticeData,
   NotificationStack,
@@ -114,6 +116,7 @@ type Notice = {
   readonly percent?: number | undefined;
   readonly action?: { readonly label: string; readonly run: () => void };
   readonly choices?: NoticeData["choices"];
+  readonly place?: BranchPlace | undefined;
 };
 
 type ProgressOptions = {
@@ -172,6 +175,7 @@ function useActionToasts() {
           ...(percent === undefined ? {} : { percent }),
           ...(notice.choices === undefined ? {} : { choices: notice.choices }),
           ...(confirmsInPlace(outlet, id) ? { inPlace: true } : {}),
+          ...(notice.place === undefined ? {} : { place: notice.place }),
         },
       });
     },
@@ -179,6 +183,32 @@ function useActionToasts() {
       update(idFor(action), { data: { repositoryId, percent } }),
     close: (action: ErrorAction) => close(idFor(action)),
   };
+}
+
+export function useOffersThatStillApply(
+  placeOf: ((branch: string) => BranchPlace) | undefined,
+) {
+  const { close, toasts, update } = Toast.useToastManager<NoticeData>();
+  const repositoryId = useRepositoryScope()?.repositoryId;
+  useEffect(() => {
+    if (placeOf === undefined) return;
+    for (const { id, data, transitionStatus } of toasts) {
+      if (
+        data?.place === undefined ||
+        data.repositoryId !== repositoryId ||
+        transitionStatus === "ending"
+      )
+        continue;
+      if (placeOf(data.place.branch).at === data.place.at) continue;
+      if (data.choices !== undefined) close(id);
+      else
+        update(id, {
+          actionProps: {},
+          timeout: undefined,
+          data: { repositoryId },
+        });
+    }
+  });
 }
 
 const OpenGitSettings = createContext<(repositoryId?: string) => void>(
@@ -193,11 +223,13 @@ export function useErrorToast() {
     action: ErrorAction,
     description?: string,
     button?: Notice["action"],
+    place?: BranchPlace,
   ) =>
     toasts.put(action, {
       type: "error",
       title: errorTitles[action],
       description,
+      place,
       ...(button === undefined ? {} : { action: button }),
     });
   return {
@@ -282,7 +314,8 @@ export function useStatusToast() {
       action: ErrorAction,
       title: string,
       choices: readonly [NoticeChoice, ...NoticeChoice[]],
-    ) => toasts.put(action, { type: "error", title, choices }),
+      place?: BranchPlace,
+    ) => toasts.put(action, { type: "error", title, choices, place }),
     close: toasts.close,
   };
 }
