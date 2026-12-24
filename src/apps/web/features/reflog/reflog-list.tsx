@@ -43,13 +43,13 @@ export function ReflogList({
   status,
   truncated,
   actionsFor,
-  onShowInGraph,
+  onSelect,
 }: {
   readonly entries: readonly ReflogEntry[] | undefined;
   readonly status: "pending" | "error" | "success";
   readonly truncated: boolean;
   readonly actionsFor: (row: ReflogRow) => readonly Action[];
-  readonly onShowInGraph: (oid: string) => void;
+  readonly onSelect: (oid: string) => void;
 }) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [activeId, setActiveId] = useState<string>();
@@ -90,10 +90,14 @@ export function ReflogList({
     });
   };
 
+  const select = (row: ReflogRow) => {
+    setActiveId(row.id);
+    onSelect(row.oid);
+  };
   const moveTo = (index: number) => {
     const row = rows[index];
     if (row === undefined) return;
-    setActiveId(row.id);
+    select(row);
     virtual.scrollToIndex(index);
   };
 
@@ -109,16 +113,23 @@ export function ReflogList({
     event.preventDefault();
   };
 
-  const selectRow = (event: MouseEvent<HTMLElement>) => {
-    event.currentTarget.focus({ preventScroll: true });
+  const rowAt = (event: MouseEvent<HTMLElement>) => {
     const id = (event.target as Element)
       .closest("[data-row-id]")
       ?.getAttribute("data-row-id");
-    if (id === null || id === undefined) {
-      if (event.type === "contextmenu") event.stopPropagation();
+    return rows.find((row) => row.id === id);
+  };
+  const selectRow = (event: MouseEvent<HTMLElement>) => {
+    event.currentTarget.focus({ preventScroll: true });
+    const row = rowAt(event);
+    if (row !== undefined) select(row);
+    else if (event.type === "contextmenu") event.stopPropagation();
+  };
+  const openRow = (event: MouseEvent<HTMLElement>) => {
+    const row = rowAt(event);
+    if (row === undefined || (event.target as Element).closest("button"))
       return;
-    }
-    setActiveId(id);
+    runAction(actionsFor(row).find(({ id }) => id === "openDetails"));
   };
 
   return (
@@ -134,9 +145,7 @@ export function ReflogList({
             className="min-h-0 flex-1 overflow-y-auto py-1 text-body outline-none"
             onClick={selectRow}
             onContextMenuCapture={selectRow}
-            onDoubleClick={() => {
-              if (active !== undefined) onShowInGraph(active.oid);
-            }}
+            onDoubleClick={openRow}
             onKeyDown={handleKeyDown}
             role="tree"
             tabIndex={0}

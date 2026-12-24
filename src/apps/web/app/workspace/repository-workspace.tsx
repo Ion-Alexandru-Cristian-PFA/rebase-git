@@ -244,6 +244,7 @@ function Workspace({
         <reflogPanel.Content
           reset={reset}
           onOpenDetails={openDetails}
+          onSelectCommit={followCommit}
           onShowInGraph={async (oid) => {
             if (newUi) screens.keepTab(oid);
             dispatch({ type: "expand", expanded: false });

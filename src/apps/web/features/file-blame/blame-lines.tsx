@@ -35,6 +35,7 @@ import {
   diffVirtualizerConfig,
 } from "#web/features/file-diff/diff-content.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
+import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import { useTheme } from "#web/features/theme/theme.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 import { focusWasLost } from "#web/lib/focus.ts";
@@ -145,6 +146,7 @@ function BlameList({
         {
           id: "openChanges",
           label: "Open in Changes",
+          keys: shortcutKeys("openDetails"),
           enabled: dispatch !== undefined,
           run: () => open(range),
         },
@@ -153,7 +155,8 @@ function BlameList({
     return [
       {
         id: "openCommit",
-        label: "Open commit details",
+        label: "Open details",
+        keys: shortcutKeys("openDetails"),
         enabled: onOpenDetails !== undefined,
         run: () => open(range),
       },
@@ -196,7 +199,7 @@ function BlameList({
   const onClick = (event: MouseEvent<HTMLElement>) => {
     event.currentTarget.focus({ preventScroll: true });
     const index = rangeAt(event);
-    if (index >= 0 && index !== selected) select(index);
+    if (index >= 0) select(index);
   };
   const onDoubleClick = (event: MouseEvent<HTMLElement>) => {
     const range = ranges[rangeAt(event)];
