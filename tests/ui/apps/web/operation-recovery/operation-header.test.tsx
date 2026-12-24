@@ -271,6 +271,21 @@ describe("operation header in the Changes tab", () => {
     );
   });
 
+  it("says that continuing a stage-only cherry-pick commits nothing", async () => {
+    showPanel(true);
+    const f = await fixture();
+    f.set({ ...ready(), kind: "cherry-pick", stagesOnly: true });
+    f.change("Index");
+
+    await expect
+      .element(
+        page.getByText(
+          "Continue stages the remaining changes without committing.",
+        ),
+      )
+      .toBeVisible();
+  });
+
   it("continues once more with the fresh revision after a stale rejection", async () => {
     showPanel(true);
     const f = await fixture();

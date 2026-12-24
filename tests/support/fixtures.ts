@@ -338,6 +338,7 @@ export function repositoryOperation(
     phase: "idle",
     revision: "idle",
     staged: "staged",
+    stagesOnly: false,
     branch: null,
     commit: null,
     mergedBranch: null,

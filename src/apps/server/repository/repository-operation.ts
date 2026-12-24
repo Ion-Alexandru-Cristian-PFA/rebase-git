@@ -172,6 +172,7 @@ export async function readRepositoryOperation(
       leftovers,
     }),
     staged: digest({ values, head: worktree.head, staged: worktree.staged }),
+    stagesOnly: kind === "cherry-pick" && stagesOnly(metadata),
     branch: branchName(
       metadata["rebase-merge/head-name"] ??
         metadata["rebase-apply/head-name"] ??
