@@ -369,6 +369,22 @@ describe("commit graph states", () => {
       .toHaveTextContent("No cached commits in this history scope.");
   });
 
+  it("offers to rebuild a cleared cache instead of calling the history empty", async () => {
+    const reader = historyReader({ commits: [], status: "empty" });
+    await renderGraph(reader);
+    await act(() => reader.publish({ synchronization: "paused" }));
+
+    await expect
+      .element(page.getByText("History sync is paused."))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("status", { name: "Empty commit history" }))
+      .not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Rebuild cache" }).click();
+
+    expect(reader.asked).toContainEqual({ _tag: "Storage", action: "rebuild" });
+  });
+
   it("shows an unborn repository", async () => {
     const reader = historyReader({ commits: [], status: "empty" });
     await renderGraph(reader, []);

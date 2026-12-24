@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { commitInputOid } from "#web/features/commit-inspection/commit-input.ts";
 import { usesNewUi } from "#web/features/new-ui/new-ui.tsx";
+import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import type {
   WorkspacePanelState,
   WorkspacePanelTab,
@@ -18,7 +19,7 @@ const detailsClosed = createStoredStore(
 
 export type Screens = ReturnType<typeof useScreens>;
 
-export function useScreens() {
+export function useScreens(history: RepositoryHistory | undefined) {
   const { state, dispatch, store } = useWorkspacePanel();
   const selection = useRef<string | undefined>(undefined);
   const selectedIn = useRef<typeof store>(undefined);
@@ -33,6 +34,16 @@ export function useScreens() {
       had = has;
     });
   }, [store]);
+  useEffect(() => {
+    if (history === undefined) return;
+    const hideDetails = () => {
+      if (history.getSnapshot().synchronization !== "paused") return;
+      selection.current = undefined;
+      store.dispatch({ type: "close", tab: "commit" });
+    };
+    hideDetails();
+    return history.subscribe(hideDetails);
+  }, [history, store]);
   const active = state.open && !changes ? state.active : null;
   if (active !== null && active !== lastTab) setLastTab(active);
   const tabs = commitTabs(state);

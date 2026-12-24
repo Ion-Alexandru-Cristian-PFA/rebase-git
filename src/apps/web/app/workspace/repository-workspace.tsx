@@ -170,7 +170,7 @@ function Workspace({
     select: selectCommit,
   } = useCommitInspection(scope.connected);
   const newUi = useNewUi();
-  const screens = useScreens();
+  const screens = useScreens(history);
   const sidebar = useBranchesPanel();
   const followCommit = (oid: string) => {
     if (newUi) screens.keepTab(oid);

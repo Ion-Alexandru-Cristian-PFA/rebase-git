@@ -1,5 +1,12 @@
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
@@ -32,6 +39,7 @@ import {
   ExperimentalSettings,
   saveNewUi,
 } from "#web/features/new-ui/new-ui.tsx";
+import { openRepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
@@ -74,6 +82,30 @@ describe("screens", () => {
     await screens.getByRole("button", { name: "Commits" }).click();
     await expect.element(details).toMatchTextContent("Inspected 1");
     await expect.element(editor).not.toBeInTheDocument();
+  });
+
+  it("hides the details while the history cache is cleared", async () => {
+    saveNewUi(true);
+    const { environmentId, repositoryId } = await renderWorkspace();
+    await graph.getByRole("row", { name: /^Commit 1,/ }).click();
+    await expect.element(details).toMatchTextContent("Inspected 1");
+    const history = openRepositoryHistory({
+      environmentId,
+      repositoryId,
+      logicalRepositoryId: repositoryId,
+    });
+    onTestFinished(() => history.close());
+
+    await history.ask({ _tag: "Storage", action: "clear" });
+
+    await expect
+      .element(page.getByText("History sync is paused."))
+      .toBeVisible();
+    await expect.element(details).not.toBeInTheDocument();
+    await screens.getByRole("button", { name: /^Changes/ }).click();
+    await screens.getByRole("button", { name: "Commits" }).click();
+    await expect.element(graph).toBeVisible();
+    await expect.element(details).not.toBeInTheDocument();
   });
 
   it("shows the next commit as the selection moves through the graph", async () => {
@@ -280,7 +312,7 @@ async function renderWorkspace(settings: ReactNode = null, width = 1280) {
       }),
     ),
   );
-  return render(
+  const screen = await render(
     <div style={{ height: 720, width }}>
       <RepositoryScopeProvider
         scope={repositoryScope({
@@ -303,4 +335,5 @@ async function renderWorkspace(settings: ReactNode = null, width = 1280) {
     </div>,
     { environment: { environmentId, requests } },
   );
+  return { ...screen, environmentId, repositoryId };
 }

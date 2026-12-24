@@ -36,6 +36,7 @@ import {
   CommitGraphFailure,
   CommitGraphLoading,
   CommitGraphPageRetry,
+  CommitGraphPaused,
 } from "#web/features/commit-graph/components/commit-graph-status.tsx";
 import {
   type CommitGraphViewportHandle,
@@ -343,6 +344,7 @@ export function CommitGraph({
   const failure =
     rows.failure ??
     (snapshot.status === "error" ? snapshot.failure : undefined);
+  const paused = snapshot.synchronization === "paused";
   const loading =
     history === undefined ||
     scopeQuery === undefined ||
@@ -600,7 +602,10 @@ export function CommitGraph({
                   retry={retry}
                 />
               ) : null}
-              {!loading && failure === undefined && total === 0 ? (
+              {paused && history !== undefined ? (
+                <CommitGraphPaused history={history} />
+              ) : null}
+              {!loading && !paused && failure === undefined && total === 0 ? (
                 <div
                   aria-label="Empty commit history"
                   className="pointer-events-none absolute inset-0 grid place-items-center text-body text-muted-foreground"

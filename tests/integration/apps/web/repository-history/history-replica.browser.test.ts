@@ -179,8 +179,12 @@ describe("history replica in browser storage", () => {
     await f.replica.clear();
 
     expect(await f.oids(["c1"])).toEqual([]);
-    expect(f.snapshot().status).toBe("empty");
+    expect(f.snapshot()).toMatchObject({
+      status: "empty",
+      synchronization: "paused",
+    });
     await f.replica.rebuild();
+    expect(f.snapshot().synchronization).toBe("idle");
     await f.synchronize(tips(["c1"]), [historyCommit("c1", [], 1)]);
     expect(f.requests.at(-1)?.knownTips).toEqual([]);
     expect(await f.oids(["c1"])).toEqual(["c1"]);
