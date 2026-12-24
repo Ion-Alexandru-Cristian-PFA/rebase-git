@@ -44,6 +44,11 @@ export const PlacesOfProgress = createContext(
   new Map<string, PlaceOfProgress>(),
 );
 
+const aboutTheApplication: ReadonlySet<string> = new Set([
+  "clone",
+  "closeProject",
+]);
+
 export function useActionToasts() {
   const { add, close, update, toasts } = Toast.useToastManager<NoticeData>();
   const shown = useRef(toasts);
@@ -62,8 +67,10 @@ export function useActionToasts() {
     const button = notice.action;
     const onlyHere = button?.onlyHere === true || notice.choices !== undefined;
     const ofWorktree =
+      notice.type !== "loading" &&
+      !aboutTheApplication.has(action) &&
       notice.inAnyWorktree !== true &&
-      (onlyHere || notice.applies !== undefined);
+      (button ?? notice.choices ?? notice.applies) !== undefined;
     const previous = shown.current.find((toast) => toast.id === id);
     const percent =
       notice.type === "success" &&
@@ -95,7 +102,9 @@ export function useActionToasts() {
               },
             },
       data: {
-        repositoryId,
+        repositoryId: aboutTheApplication.has(action)
+          ? undefined
+          : repositoryId,
         ...(percent === undefined ? {} : { percent }),
         ...(notice.choices === undefined ? {} : { choices: notice.choices }),
         ...(notice.applies === undefined ? {} : { applies: notice.applies }),

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import {
@@ -10,6 +10,7 @@ import { repositoryRefs, repositoryScope } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import type { OpenNotified } from "#web/features/notifications/notification-stack.tsx";
 import {
+  NotificationsProvider,
   useErrorToast,
   useOffersThatStillApply,
   useStatusToast,
@@ -321,6 +322,47 @@ describe("notifications", () => {
     await notified("/code/api-login");
     await page.getByRole("button", { name: "Diverge" }).click();
     await expect.element(answer).toBeVisible();
+  });
+
+  it("drops the offers of a project when it closes and keeps those of the others", async () => {
+    const undo = vi.fn();
+    let close = () => {};
+    const Projects = ({ children }: { readonly children: ReactNode }) => {
+      const [open, setOpen] = useState(["api", "web"]);
+      close = () => setOpen(["web"]);
+      return (
+        <NotificationsProvider
+          currentRepositoryId="web"
+          currentWorktreePath={undefined}
+          openGitSettings={() => {}}
+          openRepository={() => {}}
+          repositories={open.map((id) => ({ id, name: `${id}-project` }))}
+        >
+          {children}
+        </NotificationsProvider>
+      );
+    };
+    await render(
+      <Projects>
+        {["api", "web"].map((repositoryId) => (
+          <RepositoryScopeProvider
+            key={repositoryId}
+            scope={repositoryScope({ repositoryId })}
+          >
+            <Undoable undo={undo} />
+          </RepositoryScopeProvider>
+        ))}
+      </Projects>,
+    );
+    const offers = page.getByRole("button", { name: "Undo" });
+    for (const button of page.getByRole("button", { name: "Delete" }).all())
+      await button.click();
+    await expect.poll(() => offers.all().length).toBe(2);
+
+    close();
+
+    await expect.poll(() => offers.all().length).toBe(1);
+    await expect.element(page.getByText("api-project")).not.toBeInTheDocument();
   });
 
   it.each([

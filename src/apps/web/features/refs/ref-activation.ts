@@ -112,6 +112,7 @@ export function useRefActivation({
       await stashes.restore(
         { oid, restoreIndex: true, drop: true, onlyOn: branch },
         `Your changes are back on ${branch}`,
+        scope?.worktreePath,
       );
   };
   const reportLeftOut = (
@@ -170,7 +171,12 @@ export function useRefActivation({
       });
     statusToast.choose("pull", title, [{ label: "Pull", run: pull }], (now) => {
       const tracked = upstreamIn(now.refs);
-      return tracked?.name === upstream && tracked.behind !== 0;
+      return (
+        tracked?.name === upstream &&
+        (tracked.behind ?? behind) === behind &&
+        scope !== undefined &&
+        activeHead(now.refs, scope.worktreePath)?.branch === name
+      );
     });
   };
   const offline = (target: RevisionTarget) =>

@@ -31,6 +31,20 @@ function draftStorageKey(key: string, amendHead: string | null | undefined) {
   return `rebase:commit-draft:v1:${key}${suffix}`;
 }
 
+const openedDrafts = new Map<string, Store<BranchDrafts>>();
+
+function branchDraftsOf(key: string) {
+  const opened = openedDrafts.get(key);
+  if (opened !== undefined) return opened;
+  const drafts = createStoredStore(
+    draftStorageKey(key, undefined),
+    decodeDrafts,
+    { followOtherWindows: true },
+  );
+  openedDrafts.set(key, drafts);
+  return drafts;
+}
+
 export function useCommitDraft(
   key: string,
   amendHead: string | null | undefined,
@@ -38,11 +52,7 @@ export function useCommitDraft(
   checkedOut: string | undefined,
   settled: boolean,
 ) {
-  const branchDrafts = useStoredStore(
-    draftStorageKey(key, undefined),
-    decodeDrafts,
-    true,
-  );
+  const branchDrafts = branchDraftsOf(key);
   const checkout =
     checkedOut !== undefined && checkedOutBranch(checkedOut) === null
       ? detached

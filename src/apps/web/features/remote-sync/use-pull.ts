@@ -171,11 +171,11 @@ export function usePull() {
   const openChanges = useOpenChanges();
   const openConflicts = useOpenConflicts();
 
-  const applyStash = ({ oid, worktreePath }: PullStash) => ({
+  const applyStash = ({ oid, worktreePath }: PullStash, branch: string) => ({
     label: "Apply",
     run: () =>
       void stashes.restore(
-        { oid, restoreIndex: true, drop: true },
+        { oid, restoreIndex: true, drop: true, onlyOn: branch },
         `Your changes are back in ${worktreeName(worktreePath)}`,
         worktreePath,
       ),
@@ -228,7 +228,7 @@ export function usePull() {
       errorToast.show(
         "pull",
         `${failure.busy ? "Another Git operation is running.\n" : ""}${inStashes(failure.stash)}`,
-        applyStash(failure.stash),
+        applyStash(failure.stash, branch),
       );
     else if (result._tag !== "Ok")
       errorToast.failure("pull", result, pullFailureMessages);
@@ -243,7 +243,7 @@ export function usePull() {
         "pull",
         pulledTitle(result.value.outcome, branch),
         inStashes(result.value.movedToStash),
-        applyStash(result.value.movedToStash),
+        applyStash(result.value.movedToStash, branch),
       );
     else if (result.value.stashKept)
       statusToast.warning(

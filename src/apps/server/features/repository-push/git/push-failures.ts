@@ -16,24 +16,22 @@ export function pushError(
   return { _tag: "PushRejected", reason, detail: detail.slice(0, 2_048) };
 }
 
-export function pushRefStatus(stdout: string, destinationRef: string) {
-  for (const line of stdout.split("\n")) {
+export function pushRefStatuses(stdout: string, destinationRef: string) {
+  return stdout.split("\n").flatMap((line) => {
     const [flag, refs, summary] = line.split("\t");
-    if (
-      flag !== undefined &&
+    return flag !== undefined &&
       summary !== undefined &&
       refs?.endsWith(`:${destinationRef}`)
-    )
-      return { flag, summary };
-  }
-  return undefined;
+      ? [{ flag, summary }]
+      : [];
+  });
 }
 
 export function classifyPushFailure(
   output: GitCommandOutput,
   destinationRef: string,
 ) {
-  const status = pushRefStatus(output.stdout, destinationRef);
+  const [status] = pushRefStatuses(output.stdout, destinationRef);
   const remoteMessages = output.stderr
     .split("\n")
     .filter((line) => line.startsWith("remote:"))

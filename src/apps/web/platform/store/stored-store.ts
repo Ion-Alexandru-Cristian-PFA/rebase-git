@@ -11,23 +11,40 @@ export function createStoredStore<T>(
   decode: (saved: unknown) => T,
   options: StoredStoreOptions = {},
 ): Store<T> {
-  const read = () => {
+  const load = () => {
     try {
-      return decode(JSON.parse(storage(options).getItem(key) ?? "null"));
+      return storage(options).getItem(key);
+    } catch {
+      return null;
+    }
+  };
+  const parse = (text: string | null) => {
+    try {
+      return decode(JSON.parse(text ?? "null"));
     } catch {
       return decode(null);
     }
   };
-  const store = createStore(read());
+  let saved = load();
+  const store = createStore(parse(saved));
+  const catchUp = () => {
+    const latest = load();
+    if (latest === saved) return;
+    saved = latest;
+    store.set(parse(latest));
+  };
   const reload = (event: StorageEvent) => {
-    if (event.key === key || event.key === null) store.set(read());
+    if (event.key === key || event.key === null) catchUp();
   };
   let subscribers = 0;
   return {
-    getSnapshot: store.getSnapshot,
+    getSnapshot: () => {
+      if (subscribers === 0 && options.followOtherWindows) catchUp();
+      return store.getSnapshot();
+    },
     subscribe: (listener) => {
       if (subscribers++ === 0 && options.followOtherWindows) {
-        store.set(read());
+        catchUp();
         window.addEventListener("storage", reload);
       }
       const unsubscribe = store.subscribe(listener);
@@ -44,6 +61,7 @@ export function createStoredStore<T>(
         if (next === null) storage(options).removeItem(key);
         else storage(options).setItem(key, JSON.stringify(next));
       } catch {}
+      saved = load();
     },
   };
 }
@@ -51,12 +69,8 @@ export function createStoredStore<T>(
 export function useStoredStore<T>(
   key: string,
   decode: (saved: unknown) => T,
-  followOtherWindows = false,
 ): Store<T> {
-  return useMemo(
-    () => createStoredStore(key, decode, { followOtherWindows }),
-    [key, decode, followOtherWindows],
-  );
+  return useMemo(() => createStoredStore(key, decode), [key, decode]);
 }
 
 function storage({ session }: StoredStoreOptions) {

@@ -497,22 +497,56 @@ describe("pushing tags", () => {
     );
   });
 
-  it("counts what a tag publishes at the address pushes go to, not at the one it fetches from", async () => {
+  it("always asks when tags go to another address than the one it fetches from", async () => {
     const f = await fixture();
     const fork = join(f.root, "public.git");
     await git(f.root, "init", "--bare", "-b", "main", fork);
     await git(f.local, "remote", "set-url", "--push", "origin", fork);
     await git(f.local, "tag", "--no-sign", "private");
-    const push = () =>
-      f.service.pushTags({ ...f.scope, remote: "origin", tags: ["private"] });
+    const push = (confirmation = "") =>
+      f.service.pushTags({
+        ...f.scope,
+        remote: "origin",
+        tags: ["private"],
+        confirmation,
+      });
 
-    expect(await f.failure(push())).toMatchObject({
-      _tag: "TagsUnpublished",
-      commits: 1,
+    const asked = z
+      .object({ commits: z.null(), fingerprint: z.string() })
+      .parse(await f.failure(push()));
+    expect(await git(fork, "tag", "--list")).toBe("");
+
+    await expect(push(asked.fingerprint)).resolves.toMatchObject({
+      pushed: ["private"],
     });
+  });
 
-    await git(f.local, "push", "origin", "main");
-    await expect(push()).resolves.toMatchObject({ pushed: ["private"] });
+  it("says which tags arrived when only some of the addresses take them", async () => {
+    const f = await fixture();
+    const fork = join(f.root, "public.git");
+    await git(f.root, "init", "--bare", "-b", "main", fork);
+    await commit(f.other, "their release");
+    await git(f.other, "tag", "--no-sign", "v2.0");
+    await git(f.other, "push", "origin", "v2.0");
+    await git(f.local, "remote", "set-url", "--add", "origin", fork);
+    await git(f.local, "tag", "--no-sign", "v2.0");
+    const push = (confirmation = "") =>
+      f.service.pushTags({
+        ...f.scope,
+        remote: "origin",
+        tags: ["v2.0"],
+        confirmation,
+      });
+    const { fingerprint } = z
+      .object({ fingerprint: z.string() })
+      .parse(await f.failure(push()));
+
+    expect(await f.failure(push(fingerprint))).toMatchObject({
+      _tag: "PushRejected",
+      reason: "PartlyPushed",
+      detail: "v2.0",
+    });
+    expect(await git(fork, "tag", "--list")).toBe("v2.0");
   });
 
   it("pushes nothing when a confirmed tag moved to a commit the remote has", async () => {

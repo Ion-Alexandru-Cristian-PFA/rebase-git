@@ -1,6 +1,6 @@
 import { Toast } from "@base-ui/react/toast";
 import { IconChevronDown, IconX } from "@tabler/icons-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type { RepositoryStash } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
@@ -78,7 +78,7 @@ export function NotificationStack({
   readonly openRepository: OpenNotified;
   readonly persistentOutlet: (element: HTMLDivElement | null) => void;
 }) {
-  const { toasts } = Toast.useToastManager<NoticeData>();
+  const { close, toasts } = Toast.useToastManager<NoticeData>();
   const repositoryOf = (toast: NoticeObject) =>
     repositories.find(({ id }) => id === toast.data?.repositoryId);
   const elsewhere = (toast: NoticeObject): NotifiedElsewhere | undefined => {
@@ -95,6 +95,14 @@ export function NotificationStack({
       : { name: worktreeName(worktreePath), open };
   };
   useBackgroundNotifications(toasts, repositoryOf, openRepository);
+  useClosedRepositories(repositories, (closed) => {
+    for (const { id, data, actionProps } of toasts)
+      if (
+        data?.repositoryId === closed &&
+        (actionProps?.children ?? data.choices) !== undefined
+      )
+        close(id);
+  });
   return (
     <Toast.Portal>
       <div
@@ -307,6 +315,20 @@ function SplitChoice({
       </DropdownMenu>
     </div>
   );
+}
+
+function useClosedRepositories(
+  repositories: readonly NotifiedRepository[],
+  onClosed: (repositoryId: string) => void,
+) {
+  const open = useRef<readonly string[]>([]);
+  const ids = repositories.map(({ id }) => id);
+  const report = useEffectEvent(onClosed);
+  useEffect(() => {
+    const closed = open.current.filter((id) => !ids.includes(id));
+    open.current = ids;
+    for (const id of closed) report(id);
+  });
 }
 
 function useBackgroundNotifications(

@@ -84,6 +84,7 @@ export const PushRejectedReason = z.enum([
   "RemoteMissing",
   "InvalidBranch",
   "TagExists",
+  "PartlyPushed",
   "NonFastForward",
   "LeaseRejected",
   "SourceMoved",
@@ -102,7 +103,7 @@ export type PushRejected = z.infer<typeof PushRejected>;
 
 export const TagsUnpublished = z.object({
   _tag: z.literal("TagsUnpublished"),
-  commits: z.int().positive(),
+  commits: z.int().positive().nullable(),
   fingerprint: z.string().max(128),
 });
 export type TagsUnpublished = z.infer<typeof TagsUnpublished>;

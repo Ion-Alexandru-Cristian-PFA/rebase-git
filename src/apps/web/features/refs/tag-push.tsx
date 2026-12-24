@@ -80,9 +80,11 @@ export function TagPushConfirmation({
       onConfirm={confirm}
       title={`Push ${tagList(tags)} to ${remote}?`}
     >
-      {commits === 1
-        ? `This also publishes 1 commit that no branch on ${remote} has.`
-        : `This also publishes ${commits.toLocaleString()} commits that no branch on ${remote} has.`}
+      {commits === null
+        ? `${remote} pushes to another address than it fetches from, so this may also publish commits that aren't there yet.`
+        : commits === 1
+          ? `This also publishes 1 commit that no branch on ${remote} has.`
+          : `This also publishes ${commits.toLocaleString()} commits that no branch on ${remote} has.`}
     </ConfirmNotice>
   );
 }
@@ -102,6 +104,8 @@ function describeRejection({ reason, detail }: PushRejected) {
       return `The remote already has ${detail} on another commit. Nothing was pushed.`;
     case "SourceMoved":
       return "The tags changed since you confirmed. Nothing was pushed.";
+    case "PartlyPushed":
+      return `Only some of the addresses this remote pushes to took ${detail}.`;
     case "HookDeclined":
       return gitMessage(detail, "The remote rejected the tags.");
     case "Authentication":

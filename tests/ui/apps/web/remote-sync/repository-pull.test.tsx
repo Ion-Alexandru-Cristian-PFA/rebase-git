@@ -384,6 +384,7 @@ describe("repository pull", () => {
         ...stash,
         restoreIndex: true,
         drop: true,
+        onlyOn: "main",
       });
     await expect
       .element(page.getByText("Your changes are back in linked"))

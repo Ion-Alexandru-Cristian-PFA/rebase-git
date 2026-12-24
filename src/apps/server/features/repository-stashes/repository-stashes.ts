@@ -123,7 +123,7 @@ async function requireBranch(
   if (head.trim() !== `refs/heads/${branch}`)
     throw repositoryRejected(
       "Incompatible",
-      `${branch} is no longer checked out. The stash was kept.`,
+      `${branch} is no longer checked out.`,
     );
 }
 
