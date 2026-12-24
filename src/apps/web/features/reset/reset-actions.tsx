@@ -4,11 +4,18 @@ import {
   type ResetMode,
 } from "#contracts/repository-reflog/repository-reflog.contract.ts";
 import type { Action } from "#web/components/ui/action-menu.tsx";
-import { useErrorToast } from "#web/features/notifications/notifications.tsx";
+import {
+  useErrorToast,
+  useStatusToast,
+} from "#web/features/notifications/notifications.tsx";
 import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
 import { operationKindLabel } from "#web/features/operation-recovery/operation-messages.ts";
-import { useOperation } from "#web/features/operation-recovery/use-operation.ts";
 import {
+  useOperation,
+  useUndoMove,
+} from "#web/features/operation-recovery/use-operation.ts";
+import {
+  isUnborn,
   type RefSourceTarget,
   refSource,
   useActiveHead,
@@ -26,16 +33,17 @@ export interface ResetActions {
   readonly actionFor: (
     target: RefSourceTarget,
   ) => Action<ResetActionId> | undefined;
-  readonly pending: PendingDiscard | undefined;
+  readonly pending: PendingReset | undefined;
   readonly running: boolean;
   readonly confirm: () => void;
   readonly cancel: () => void;
 }
 
-interface PendingDiscard {
-  readonly branch: string;
+interface PendingReset {
+  readonly branch: string | null;
   readonly label: string;
   readonly target: string;
+  readonly mode: ResetMode;
   readonly expectedHead: string;
   readonly failure: ResetDiscardsChanges;
 }
@@ -52,34 +60,46 @@ export function useResetActions(): ResetActions {
   const head = useActiveHead();
   const operation = useOperation(scope).data;
   const errorToast = useErrorToast();
+  const statusToast = useStatusToast();
+  const undoMove = useUndoMove();
   const command = useCommand(RepositoryReflogApi.reset);
-  const [asked, setPending] = useWorktreeState<PendingDiscard>();
-  const branch = head?.branch ?? "HEAD";
+  const [asked, setPending] = useWorktreeState<PendingReset>();
+  const branch = head?.branch ?? null;
   const pending = asked?.branch === branch ? asked : undefined;
 
   const run = async (
-    reset: Omit<PendingDiscard, "failure">,
-    mode: ResetMode,
+    {
+      branch,
+      label,
+      target,
+      mode,
+      expectedHead,
+    }: Omit<PendingReset, "failure">,
     discard?: string,
   ) => {
+    const name = branch ?? "HEAD";
     const result = await command.run({
-      target: reset.target,
+      branch,
+      target,
       mode,
-      expectedHead: reset.expectedHead,
+      expectedHead,
       ...(discard === undefined ? {} : { discard }),
     });
     const failure = result._tag === "Rejected" ? result.failure : undefined;
     setPending(
       failure?._tag === "ResetDiscardsChanges"
-        ? { ...reset, failure }
+        ? { branch, label, target, mode, expectedHead, failure }
         : undefined,
     );
     if (failure?._tag === "ResetDiscardsChanges") return;
     errorToast.failure("reset", result, {
-      HeadMoved: () =>
-        `${reset.branch} moved before the reset ran. Nothing changed.`,
+      HeadMoved: () => `${name} moved before the reset ran. Nothing changed.`,
       RefMissing: () => "That commit no longer exists.",
     });
+    if (result._tag === "Ok")
+      statusToast.success("reset", `Reset ${name} to ${label}`, () =>
+        undoMove({ branch, from: expectedHead, to: result.value.head }, mode),
+      );
   };
 
   const actionFor = (
@@ -89,6 +109,7 @@ export function useResetActions(): ResetActions {
     if (
       source === undefined ||
       head === undefined ||
+      isUnborn(head.commit) ||
       scope?.writable !== true ||
       source.commit === head.commit
     )
@@ -119,7 +140,7 @@ export function useResetActions(): ResetActions {
           id: `reset.${mode}`,
           label,
           enabled: true,
-          run: () => void run(reset, mode),
+          run: () => void run({ ...reset, mode }),
         })),
       },
     };
@@ -130,8 +151,7 @@ export function useResetActions(): ResetActions {
     pending,
     running: command.running,
     confirm: () => {
-      if (pending !== undefined)
-        void run(pending, "hard", pending.failure.fingerprint);
+      if (pending !== undefined) void run(pending, pending.failure.fingerprint);
     },
     cancel: () => setPending(undefined),
   };
@@ -140,23 +160,40 @@ export function useResetActions(): ResetActions {
 export function ResetConfirmation({ reset }: { readonly reset: ResetActions }) {
   const { pending } = reset;
   if (pending === undefined) return null;
-  const { count, fingerprint } = pending.failure;
+  const { count, onlyHere, onUpstream, fingerprint } = pending.failure;
+  const name = pending.branch ?? "HEAD";
   return (
     <ConfirmNotice
       notice="reset"
-      action="Discard and reset"
+      action={count === 0 ? "Reset" : "Discard and reset"}
       busy={reset.running ? "Resetting" : undefined}
       key={fingerprint}
       onCancel={reset.cancel}
       onConfirm={reset.confirm}
-      title={`Reset ${pending.branch} and discard changes?`}
+      title={
+        count === 0
+          ? `Reset ${name} to ${pending.label}?`
+          : `Reset ${name} and discard changes?`
+      }
     >
-      <p>
-        {count === 1
-          ? "Uncommitted edits in 1 file will be lost."
-          : `Uncommitted edits in ${count} files will be lost.`}{" "}
-        The reflog can't bring them back.
-      </p>
+      {onlyHere === 0 ? null : (
+        <p>{leaving(onlyHere, name, "on no other branch ")}</p>
+      )}
+      {onUpstream === 0 ? null : (
+        <p>{leaving(onUpstream, name, "", "pushed ")}</p>
+      )}
+      {count === 0 ? null : (
+        <p>
+          {count === 1
+            ? "Uncommitted edits in 1 file will be lost."
+            : `Uncommitted edits in ${count} files will be lost.`}{" "}
+          The reflog can't bring them back.
+        </p>
+      )}
     </ConfirmNotice>
   );
+}
+
+function leaving(count: number, branch: string, where: string, kind = "") {
+  return `${count} ${kind}${count === 1 ? "commit" : "commits"} ${where}will leave ${branch}.`;
 }

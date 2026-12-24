@@ -10,6 +10,7 @@ import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { PersistentNotification } from "#web/features/notifications/persistent-notification.tsx";
 import { OperationControls } from "#web/features/operation-recovery/operation-controls.tsx";
 import { operationHeading } from "#web/features/operation-recovery/operation-messages.ts";
+import { useUndoMove } from "#web/features/operation-recovery/use-operation.ts";
 import {
   type OperationRecoveryState,
   showsOperationHeader,
@@ -36,6 +37,7 @@ export function OperationRecoveryToast({
   readonly dismiss: () => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
+  const undoMove = useUndoMove();
   const operation = state.operation;
   if (
     operation?.kind === "idle" &&
@@ -45,6 +47,7 @@ export function OperationRecoveryToast({
     return null;
   if (operation === null && state.error === null) return null;
   const active = operation !== null && operation.kind !== "idle";
+  const moved = state.completed?.moved;
   const branch = (state.completed?.operation ?? operation)?.branch;
   const conflicts = operation?.unresolvedPaths.length ?? 0;
   const ready = operation?.actions.find(
@@ -72,9 +75,23 @@ export function OperationRecoveryToast({
           {operationHeading(state)}
         </h2>
         {state.completed ? (
-          <Button size="xs" variant="ghost" onClick={dismiss}>
-            Dismiss
-          </Button>
+          <>
+            {moved === undefined ? null : (
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => {
+                  dismiss();
+                  undoMove(moved, "hard");
+                }}
+              >
+                Undo
+              </Button>
+            )}
+            <Button size="xs" variant="ghost" onClick={dismiss}>
+              Dismiss
+            </Button>
+          </>
         ) : (
           <Button
             size="icon-xs"

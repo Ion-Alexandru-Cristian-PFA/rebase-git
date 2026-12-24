@@ -17,9 +17,11 @@ describe("Writes whose request is cancelled once Git started", () => {
   it("finishes a hard reset", async () => {
     const f = await fixture("reset --hard");
     const target = await git(f.directory, "rev-parse", "HEAD~1");
+    await git(f.directory, "branch", "kept");
 
     await f.routes(RepositoryReflogApi).reset({
       ...f.scope,
+      branch: "main",
       target,
       mode: "hard",
       expectedHead: await git(f.directory, "rev-parse", "HEAD"),

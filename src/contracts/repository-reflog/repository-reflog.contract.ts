@@ -72,10 +72,10 @@ export type ResetMode = z.infer<typeof ResetMode>;
 
 export const ResetToCommit = z.object({
   ...WorktreeScope.shape,
+  branch: RefName.nullable(),
   target: ObjectId,
   mode: ResetMode,
   expectedHead: ObjectId,
-  expectedCheckout: z.string().optional(),
   discard: z.string().max(128).optional(),
 });
 export type ResetToCommit = z.infer<typeof ResetToCommit>;
@@ -90,6 +90,8 @@ export const ResetDiscardsChanges = z.object({
   _tag: z.literal("ResetDiscardsChanges"),
   paths: z.array(z.string()).max(20).readonly(),
   count: z.int().nonnegative(),
+  onlyHere: z.int().nonnegative(),
+  onUpstream: z.int().nonnegative(),
   fingerprint: z.string().max(128),
 });
 export type ResetDiscardsChanges = z.infer<typeof ResetDiscardsChanges>;

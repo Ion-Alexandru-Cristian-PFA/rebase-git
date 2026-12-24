@@ -16,6 +16,10 @@ import {
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
 import {
+  movedFrom,
+  undoMove,
+} from "#server/features/repository-operations/moved-head.ts";
+import {
   autostashConflict,
   operationError,
   requireLanded,
@@ -24,7 +28,10 @@ import {
 import { continueStagedSequence } from "#server/features/repository-operations/staged-sequence.ts";
 import { startOperation } from "#server/features/repository-operations/start-operation.ts";
 import type { RepositoryChangePublisher } from "#server/features/repository-refs/repository-change-publisher.ts";
-import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
+import {
+  atRebaseEditStop,
+  type RepositoryCoordination,
+} from "#server/repository/repository-coordination.ts";
 
 export function repositoryOperationsFeature(
   dependencies: RepositoryDependencies & {
@@ -84,6 +91,15 @@ export function repositoryOperationsFeature(
         }),
         (input, git) => startOperation(git, coordination, input),
       ),
+      command(
+        api.undo,
+        {
+          name: "undo",
+          locks: ["refs", "worktree"],
+          duringOperation: atRebaseEditStop,
+        },
+        (input, git) => undoMove(git, input),
+      ),
     ],
   };
 }
@@ -117,9 +133,15 @@ async function recoverRepositoryOperation(
       operation.kind === "idle" ||
       (command.action !== "abort" && advanced(state, operation)),
   );
-  return operation.kind === "idle" && autostashConflict(exit) !== undefined
-    ? { ...operation, stashKept: true }
-    : operation;
+  if (operation.kind !== "idle") return operation;
+  if (autostashConflict(exit) !== undefined)
+    return { ...operation, stashKept: true };
+  return command.action === "abort" || state.origin === null
+    ? operation
+    : {
+        ...operation,
+        ...(await movedFrom(git, command.worktreePath, state.origin)),
+      };
 }
 
 function advancedToStop(

@@ -10,6 +10,7 @@ import {
   RepositoryPath,
   WorktreeScope,
 } from "#contracts/git/git-values.contract.ts";
+import { ResetMode } from "#contracts/repository-reflog/repository-reflog.contract.ts";
 
 export const OperationAction = z.enum(["continue", "skip", "abort"]);
 export type OperationAction = z.infer<typeof OperationAction>;
@@ -53,6 +54,7 @@ export const RepositoryOperation = z.object({
   staged: z.string(),
   stagesOnly: z.boolean(),
   autostash: z.boolean(),
+  origin: ObjectId.nullable(),
   editing: z.string().nullable(),
   branch: z.string().nullable(),
   commit: z.string().nullable(),
@@ -74,8 +76,21 @@ export const RepositoryOperation = z.object({
   steps: z.array(RebaseStep).readonly().nullable(),
 });
 export type RepositoryOperation = z.infer<typeof RepositoryOperation>;
+export const MovedHead = z.object({
+  branch: RefName.nullable(),
+  from: ObjectId,
+  to: ObjectId,
+});
+export type MovedHead = z.infer<typeof MovedHead>;
+export const UndoMove = z.object({
+  ...WorktreeScope.shape,
+  ...MovedHead.shape,
+  mode: ResetMode,
+});
+export type UndoMove = z.infer<typeof UndoMove>;
 export const OperationExecuted = RepositoryOperation.extend({
   stashKept: z.literal(true).exactOptional(),
+  moved: MovedHead.exactOptional(),
 });
 export type OperationExecuted = z.infer<typeof OperationExecuted>;
 export const ExecuteOperation = z.object({
@@ -137,6 +152,7 @@ export const OperationStarted = z.object({
   ]),
   operation: RepositoryOperation,
   stashKept: z.literal(true).exactOptional(),
+  moved: MovedHead.exactOptional(),
 });
 export type OperationStarted = z.infer<typeof OperationStarted>;
 export const OperationFailure = z.object({
@@ -180,6 +196,11 @@ export const RepositoryOperationsApi = {
   start: repositoryCommand("repositories/operations/start", {
     request: StartOperation,
     success: OperationStarted,
+    failure: OperationFailure,
+  }),
+  undo: repositoryCommand("repositories/operations/undo", {
+    request: UndoMove,
+    success: z.object({ onUpstream: z.int().nonnegative() }),
     failure: OperationFailure,
   }),
 };

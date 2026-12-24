@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import type { RepositoryOperation } from "#contracts/repository-operations/repository-operations.contract.ts";
+import type {
+  RepositoryOperation,
+  UndoMove,
+} from "#contracts/repository-operations/repository-operations.contract.ts";
 import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
 import {
   RepositoryReflogApi,
@@ -37,7 +40,7 @@ import {
 } from "#web/features/reset/reset-actions.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
-const main = historyOid(0);
+const main = historyOid(3);
 const parent = historyOid(1);
 const base = historyOid(2);
 const commits = [
@@ -85,6 +88,18 @@ describe("reset actions", () => {
           target: parent,
           mode: "mixed",
           expectedHead: main,
+          branch: "main",
+        }),
+      ]);
+    await screen.getByRole("button", { name: "Undo" }).click();
+    await expect
+      .poll(() => reset.undone)
+      .toEqual([
+        expect.objectContaining({
+          branch: "main",
+          from: main,
+          to: parent,
+          mode: "mixed",
         }),
       ]);
   });
@@ -107,6 +122,29 @@ describe("reset actions", () => {
       mode: "hard",
       discard: "f".repeat(64),
     });
+  });
+
+  it("asks before unpushed and pushed commits leave the branch", async () => {
+    const reset = resetFixture();
+    reset.failures.push({ ...resetDiscards(), onlyHere: 2, onUpstream: 1 });
+    const screen = await renderReset(reset);
+    await openReset(screen, /^Base,/);
+    await screen.getByRole("menuitem", { name: "Discard changes…" }).click();
+
+    const confirmation = screen.getByRole("alertdialog", {
+      name: /^Reset main to /,
+    });
+    await expect
+      .element(confirmation)
+      .toMatchTextContent("2 commits on no other branch will leave main.");
+    await expect
+      .element(confirmation)
+      .toMatchTextContent("1 pushed commit will leave main.");
+    await expect
+      .element(confirmation)
+      .not.toHaveTextContent("Uncommitted edits");
+    await screen.getByRole("button", { name: "Reset", exact: true }).click();
+    await expect.poll(() => reset.calls).toHaveLength(2);
   });
 
   it("keeps a pending discard with the worktree it was asked for", async () => {
@@ -197,6 +235,7 @@ describe("reset actions", () => {
 function resetFixture(operation: RepositoryOperation = repositoryOperation()) {
   const calls: ResetToCommit[] = [];
   const failures: ResetFailure[] = [];
+  const undone: UndoMove[] = [];
   const { queryClient, publish } = testChanges();
   let branch = "main";
   let answered = Promise.resolve();
@@ -210,12 +249,17 @@ function resetFixture(operation: RepositoryOperation = repositoryOperation()) {
       if (failure !== undefined) throw rejected(failure);
       return { head: command.target };
     }),
+    respond(RepositoryOperationsApi.undo, async (input) => {
+      undone.push(input);
+      return { onUpstream: 0 };
+    }),
   );
   return {
     requests,
     queryClient,
     calls,
     failures,
+    undone,
     checkOut: (next: string) => {
       branch = next;
       publish([repositoryId], "Refs");

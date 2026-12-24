@@ -65,6 +65,7 @@ const metadataNames = [
   "rebase-apply/original-commit",
   "rebase-apply/head-name",
   "rebase-apply/onto",
+  "rebase-apply/orig-head",
   "rebase-apply/autostash",
   "sequencer/head",
   "sequencer/todo",
@@ -183,6 +184,11 @@ export async function readRepositoryOperation(
       (metadata["rebase-merge/autostash"] ??
         metadata["rebase-apply/autostash"] ??
         metadata.MERGE_AUTOSTASH) !== null,
+    origin:
+      metadata["rebase-merge/orig-head"]?.trim() ??
+      metadata["rebase-apply/orig-head"]?.trim() ??
+      metadata["sequencer/head"]?.trim() ??
+      worktree.head,
     editing: edit && worktree.head === stopped ? stopped : null,
     branch: branchName(
       metadata["rebase-merge/head-name"] ??

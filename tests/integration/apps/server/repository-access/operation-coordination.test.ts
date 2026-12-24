@@ -179,6 +179,7 @@ it("splits the commit at a rebase edit stop with a reset and plain commits", asy
     .split("\n");
   await f.reflog.reset({
     ...f.scope,
+    branch: null,
     target: parent,
     mode: "mixed",
     expectedHead: head,

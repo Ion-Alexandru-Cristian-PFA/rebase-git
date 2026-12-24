@@ -157,27 +157,29 @@ describe("repository reflog", () => {
     expect(await readFile(join(path, "cache/other"), "utf8")).toBe("keep");
   });
 
-  it("refuses to reset another branch that is at the same commit", async () => {
+  it("asks before a reset takes commits off the branch that are only there or already pushed", async () => {
     const path = await temporaryRepository();
-    const first = await commitFile(path, "one\n");
-    const second = await commitFile(path, "two\n");
-    await git(path, "switch", "-c", "topic");
+    const base = await commitFile(path, "base\n");
+    const pushed = await commitFile(path, "pushed\n");
+    await git(path, "remote", "add", "origin", path);
+    await git(path, "update-ref", "refs/remotes/origin/main", pushed);
+    await git(path, "branch", "--set-upstream-to=origin/main");
+    const head = await commitFile(path, "local\n");
     const reflog = await reflogClient(path);
-    const reset = (expectedCheckout: string) =>
-      reflog.reset({
-        target: first,
-        mode: "soft",
-        expectedHead: second,
-        expectedCheckout,
-      });
+    const reset = (mode: ResetToCommit["mode"], discard?: string) =>
+      reflog.reset({ target: base, mode, expectedHead: head, discard });
 
-    await expect(reset("refs/heads/main")).rejects.toEqual({
-      _tag: "HeadMoved",
-      head: second,
+    const hard = await discardWarning(reset("hard"));
+    expect(hard).toMatchObject({ count: 0, onlyHere: 1, onUpstream: 1 });
+    const soft = await discardWarning(reset("soft"));
+    expect(soft).toMatchObject({ count: 0, onlyHere: 0, onUpstream: 1 });
+    await expect(reset("hard", soft.fingerprint)).rejects.toMatchObject({
+      _tag: "ResetDiscardsChanges",
     });
-    expect(await git(path, "rev-parse", "HEAD")).toBe(second);
-    await reset("refs/heads/topic");
-    expect(await git(path, "rev-parse", "HEAD")).toBe(first);
+    expect(await git(path, "rev-parse", "HEAD")).toBe(head);
+
+    await reset("hard", hard.fingerprint);
+    expect(await git(path, "rev-parse", "HEAD")).toBe(base);
   });
 
   it("refuses a stale head and a reset during a rebase", async () => {
@@ -188,6 +190,10 @@ describe("repository reflog", () => {
 
     await expect(
       reflog.reset({ target: first, mode: "soft", expectedHead: first }),
+    ).rejects.toEqual({ _tag: "HeadMoved", head: second });
+    await git(path, "switch", "-c", "other");
+    await expect(
+      reflog.reset({ target: first, mode: "soft", expectedHead: second }),
     ).rejects.toEqual({ _tag: "HeadMoved", head: second });
 
     const rebasing = await createConflictedRebase(await temporaryDirectory());
@@ -215,8 +221,10 @@ async function reflogClient(path: string) {
   const scope = { repositoryId, worktreePath: path };
   return {
     read: (ref: ReflogRef) => routes.read({ ...scope, ref }),
-    reset: (command: Omit<ResetToCommit, "repositoryId" | "worktreePath">) =>
-      routes.reset({ ...scope, ...command }),
+    reset: (
+      command: Omit<ResetToCommit, "repositoryId" | "worktreePath" | "branch"> &
+        Partial<Pick<ResetToCommit, "branch">>,
+    ) => routes.reset({ ...scope, branch: "main", ...command }),
   };
 }
 

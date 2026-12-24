@@ -1607,6 +1607,7 @@ describe("taking changes out of the last commit through Git", () => {
       run: async (f) =>
         f.routes(RepositoryReflogApi).reset({
           ...f.scope,
+          branch: "main",
           target: await f.commit("HEAD~"),
           mode: "mixed",
           expectedHead: await f.commit(),

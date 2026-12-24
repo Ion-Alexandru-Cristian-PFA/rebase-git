@@ -26,6 +26,7 @@ import type { ChangeDiff } from "#contracts/repository-comparison/repository-com
 import {
   type OperationStarted,
   RepositoryOperationsApi,
+  type UndoMove,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
 import {
   type PullBranch,
@@ -35,10 +36,6 @@ import {
   type PushBranch,
   RepositoryPushApi,
 } from "#contracts/repository-push/repository-push.contract.ts";
-import {
-  RepositoryReflogApi,
-  type ResetToCommit,
-} from "#contracts/repository-reflog/repository-reflog.contract.ts";
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   RepositoryStashesApi,
@@ -605,12 +602,12 @@ describe("changes screen", () => {
     await page.getByRole("button", { name: "Undo" }).click();
 
     await expect.element(subject).toHaveValue("note");
-    expect(f.reset).toHaveBeenCalledWith(
+    expect(f.commitUndone).toHaveBeenCalledWith(
       expect.objectContaining({
         mode: "soft",
-        target: "a".repeat(40),
-        expectedHead: committedOid,
-        expectedCheckout: "refs/heads/main",
+        branch: "main",
+        from: "a".repeat(40),
+        to: committedOid,
       }),
     );
   });
@@ -735,7 +732,7 @@ async function fixture({
   const fetched =
     vi.fn<(command: RouteInput<typeof RepositoryPullApi.fetch>) => void>();
   const undone = vi.fn<() => void>();
-  const reset = vi.fn<(command: ResetToCommit) => void>();
+  const commitUndone = vi.fn<(command: UndoMove) => void>();
   const identitySaved = vi.fn<(identity: GitIdentity) => void>();
   const { queryClient, publish } = testChanges();
   let operation = repositoryOperation();
@@ -799,10 +796,10 @@ async function fixture({
       stashed(command);
       return { oid: committedOid };
     }),
-    respond(RepositoryReflogApi.reset, (command) => {
-      reset(command);
-      changes = { ...changes, head: command.target, message: "" };
-      return { head: command.target };
+    respond(RepositoryOperationsApi.undo, (command) => {
+      commitUndone(command);
+      changes = { ...changes, head: command.from, message: "" };
+      return { onUpstream: 0 };
     }),
     respond(GitIdentityApi.read, () => ({ email: "robin@example.test" })),
     respond(GitIdentityApi.save, ({ value }) => {
@@ -905,7 +902,7 @@ async function fixture({
     read,
     stashed,
     committed,
-    reset,
+    commitUndone,
     identitySaved,
     pushed,
     pulled,

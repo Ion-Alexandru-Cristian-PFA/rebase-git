@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
 import type {
+  MovedHead,
   OperationAction,
   RepositoryOperation,
   RepositoryOperationsApi,
@@ -32,6 +33,7 @@ export interface OperationRecoveryState {
 interface CompletedOperation {
   readonly operation: RepositoryOperation;
   readonly action: OperationAction;
+  readonly moved: MovedHead | undefined;
 }
 
 type ExecuteRoute = typeof RepositoryOperationsApi.execute;
@@ -141,7 +143,11 @@ export function useOperationRecovery(
       observed !== null &&
       finished !== null &&
       finished.submittedAt > forgotten
-        ? { operation: observed, action: finished.action }
+        ? {
+            operation: observed,
+            action: finished.action,
+            moved: finished.moved,
+          }
         : null,
   };
   return {
@@ -161,7 +167,11 @@ function lastExecution(
 ) {
   const last = action.lastOk;
   return scope !== undefined && last?.value.kind === "idle"
-    ? { submittedAt: last.submittedAt, action: last.input.action }
+    ? {
+        submittedAt: last.submittedAt,
+        action: last.input.action,
+        moved: last.value.moved,
+      }
     : null;
 }
 

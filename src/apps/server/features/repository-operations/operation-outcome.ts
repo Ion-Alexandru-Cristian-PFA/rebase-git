@@ -100,7 +100,7 @@ export async function runChange(
   git: GitCommandRunner,
   command: Pick<
     GitCommand,
-    "arguments" | "directory" | "globalArguments" | "input"
+    "arguments" | "directory" | "environment" | "globalArguments" | "input"
   >,
 ): Promise<GitExit> {
   try {

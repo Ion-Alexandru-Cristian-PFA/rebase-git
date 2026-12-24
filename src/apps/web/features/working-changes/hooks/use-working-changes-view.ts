@@ -13,7 +13,10 @@ import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
-import { useOperationInProgress } from "#web/features/operation-recovery/use-operation.ts";
+import {
+  useOperationInProgress,
+  useUndoMove,
+} from "#web/features/operation-recovery/use-operation.ts";
 import {
   splitConflicts,
   useConflicts,
@@ -74,6 +77,7 @@ export function useWorkingChangesView({
   const startAmend = useCallback(() => setAmend({ on: true }), []);
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
+  const undoMove = useUndoMove();
   const scope: ChangesScope = { repositoryId, worktreePath, amend: amend.on };
   const read = useWorkingChanges(scope, active);
   const shown = useMemo(() => splitConflicts(read.data), [read.data]);
@@ -202,26 +206,21 @@ export function useWorkingChangesView({
     return result.value;
   };
 
-  const undoCommit = async (
-    { head: target, checkout }: Pick<RepositoryChanges, "head" | "checkout">,
-    expectedHead: string,
+  const undoCommit = (
+    { head, checkout }: Pick<RepositoryChanges, "head" | "checkout">,
+    to: string,
     restoreDraft: () => void,
   ) => {
-    if (target === null) return;
-    const result = await actions.undoCommit.run({
-      target,
-      mode: "soft",
-      expectedHead,
-      expectedCheckout: checkout,
-    });
-    if (result._tag === "Ok") {
-      restoreDraft();
-      if (amend.on) setAmend({ on: true });
-      document.getElementById(commitSubjectId)?.focus();
-    } else
-      errorToast.failure("undoCommit", result, {
-        HeadMoved: () => "The branch moved after that commit. Nothing changed.",
-      });
+    if (head === null) return;
+    undoMove(
+      { branch: checkedOutBranch(checkout), from: head, to },
+      "soft",
+      () => {
+        restoreDraft();
+        if (amend.on) setAmend({ on: true });
+        document.getElementById(commitSubjectId)?.focus();
+      },
+    );
   };
 
   const committed = (from: RepositoryChanges, head: string) => {
@@ -232,7 +231,7 @@ export function useWorkingChangesView({
       `${amend.on ? "Amended" : "Committed"} ${head.slice(0, 8)}`,
       from.head === null
         ? undefined
-        : () => void undoCommit(from, head, restoreDraft),
+        : () => undoCommit(from, head, restoreDraft),
     );
   };
 
@@ -355,4 +354,9 @@ function selectedPaths(
   if (selection._tag === "All")
     return changes[section].map((file) => file.path);
   return selection._tag === "Files" ? selection.paths : [selection.path];
+}
+
+function checkedOutBranch(checkout: string) {
+  const prefix = "refs/heads/";
+  return checkout.startsWith(prefix) ? checkout.slice(prefix.length) : null;
 }

@@ -328,6 +328,8 @@ export function resetDiscards(...paths: string[]): ResetDiscardsChanges {
     _tag: "ResetDiscardsChanges",
     paths,
     count: paths.length,
+    onlyHere: 0,
+    onUpstream: 0,
     fingerprint: "f".repeat(64),
   };
 }
@@ -342,6 +344,7 @@ export function repositoryOperation(
     staged: "staged",
     stagesOnly: false,
     autostash: false,
+    origin: null,
     editing: null,
     branch: null,
     commit: null,

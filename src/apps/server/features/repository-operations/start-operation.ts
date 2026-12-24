@@ -14,6 +14,7 @@ import {
   runRepositoryGitOutput,
 } from "#server/adapters/local-git/git-commands.ts";
 import { startCherryPick } from "#server/features/repository-operations/cherry-pick.ts";
+import { movedFrom } from "#server/features/repository-operations/moved-head.ts";
 import {
   autostashConflict,
   exitCodeOf,
@@ -34,6 +35,20 @@ import { recordedReverts } from "#server/features/repository-operations/staged-s
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
 
 export async function startOperation(
+  git: GitCommandRunner,
+  coordination: RepositoryCoordination,
+  command: StartOperation,
+): Promise<OperationStarted> {
+  const started = await runOperation(git, coordination, command);
+  return started.outcome === "Stopped"
+    ? started
+    : {
+        ...started,
+        ...(await movedFrom(git, command.worktreePath, command.expectedHead)),
+      };
+}
+
+async function runOperation(
   git: GitCommandRunner,
   coordination: RepositoryCoordination,
   command: StartOperation,
