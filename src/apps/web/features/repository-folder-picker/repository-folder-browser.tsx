@@ -16,20 +16,21 @@ import {
   DialogDescription,
   DialogTitle,
 } from "#web/components/ui/dialog.tsx";
-import { Input } from "#web/components/ui/input.tsx";
+import { FilterInput, Input } from "#web/components/ui/input.tsx";
 import {
   directoryOptionId,
-  isRepository,
   listedDirectories,
   RepositoryDirectoryList,
 } from "#web/features/repository-folder-picker/repository-directory-list.tsx";
 import {
   folderName,
   isBareRepository,
+  isRepository,
 } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 import {
   type FolderAction,
   type FolderPickerPurpose,
+  type FolderStart,
   useFolderBrowser,
 } from "#web/features/repository-folder-picker/use-folder-browser.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
@@ -50,6 +51,7 @@ export function RepositoryFolderBrowser({
   title,
   environment,
   purpose,
+  start = {},
 }: {
   readonly title: string;
   readonly environment: {
@@ -57,8 +59,9 @@ export function RepositoryFolderBrowser({
     readonly status: string;
   };
   readonly purpose: FolderPickerPurpose;
+  readonly start?: FolderStart;
 }): JSX.Element {
-  const browser = useFolderBrowser(environment, purpose);
+  const browser = useFolderBrowser(environment, purpose, start);
   const { directory, loading, query } = browser;
   const filterRef = useRef<HTMLInputElement>(null);
   const directories = listedDirectories(browser.entries);
@@ -106,10 +109,7 @@ export function RepositoryFolderBrowser({
     else if (event.key === "ArrowUp") moveSelection(-1);
     else if (event.key === "Enter" && enterEntry !== undefined)
       activate(enterEntry);
-    else if (event.key === "Escape" && query !== "") {
-      event.stopPropagation();
-      browser.filter("");
-    } else return;
+    else return;
     event.preventDefault();
   };
 
@@ -176,11 +176,12 @@ export function RepositoryFolderBrowser({
             aria-hidden="true"
             className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
           />
-          <Input
+          <FilterInput
             aria-label="Filter current directory"
             autoFocus
             className="h-8 pl-8 text-control sm:h-8"
             onChange={(event) => browser.filter(event.target.value)}
+            onClear={() => browser.filter("")}
             onKeyDown={handleFilterKeyDown}
             placeholder="Filter"
             ref={filterRef}
@@ -281,10 +282,12 @@ function scrollIntoReach(element: HTMLElement | null) {
 }
 
 export function RepositoryFolderPicker({
+  start,
   onOpenChange,
   onRepositoryOpened,
   open,
 }: {
+  readonly start: FolderStart;
   readonly onOpenChange: (open: boolean) => void;
   readonly onRepositoryOpened: (repository: RepositoryCatalogEntry) => void;
   readonly open: boolean;
@@ -302,6 +305,7 @@ export function RepositoryFolderPicker({
             onOpenChange(false);
           },
         }}
+        start={start}
         title="Choose repository"
       />
     </FolderDialog>
@@ -310,11 +314,13 @@ export function RepositoryFolderPicker({
 
 export function FolderPicker({
   title,
+  folder,
   onChosen,
   onOpenChange,
   open,
 }: {
   readonly title: string;
+  readonly folder: string | undefined;
   readonly onChosen: (path: string) => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
@@ -331,6 +337,7 @@ export function FolderPicker({
             onOpenChange(false);
           },
         }}
+        start={{ folder }}
         title={title}
       />
     </FolderDialog>

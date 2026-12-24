@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import { EnvironmentFilesystemApi } from "#contracts/environment-filesystem/environment-filesystem.contract.ts";
+import {
+  EnvironmentFilesystemApi,
+  type ListEnvironmentDirectory,
+} from "#contracts/environment-filesystem/environment-filesystem.contract.ts";
 import {
   type InitializeRepository,
   RepositoryCatalogApi,
@@ -13,6 +16,7 @@ import {
 import { catalogEntry } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { RepositoryFolderPicker } from "#web/features/repository-folder-picker/repository-folder-browser.tsx";
+import type { FolderStart } from "#web/features/repository-folder-picker/use-folder-browser.ts";
 
 describe("repository folder picker", () => {
   it("clears the selection only when the filter hides the selected folder", async () => {
@@ -74,8 +78,8 @@ describe("repository folder picker", () => {
       .toEqual([{ path: "/home/alex/code/billing-worker", branch: "trunk" }]);
   });
 
-  it("selects nothing after entering a folder that holds no repository", async () => {
-    await renderPicker();
+  it("offers to initialize the entered folder when it holds no repository", async () => {
+    const { initialized } = await renderPicker();
     const picker = page.getByRole("dialog", { name: "Choose repository" });
 
     await picker.getByRole("button", { name: /^notes-app Folder/ }).dblClick();
@@ -83,9 +87,36 @@ describe("repository folder picker", () => {
     await expect
       .element(picker.getByText("This folder is empty"))
       .toBeVisible();
+    await picker.getByRole("button", { name: "Initialize notes-app" }).click();
+
     await expect
-      .element(picker.getByRole("button", { name: "Open repository" }))
-      .toBeDisabled();
+      .poll(() => initialized)
+      .toEqual([{ path: "/home/alex/code/notes-app", branch: "trunk" }]);
+  });
+
+  it("starts near the given folder and lists hidden folders for a leading dot", async () => {
+    const { listed } = await renderPicker({ folder: "/home/alex/gone" });
+    const picker = page.getByRole("dialog", { name: "Choose repository" });
+
+    await picker
+      .getByRole("textbox", { name: "Filter current directory" })
+      .fill(".dot");
+
+    await expect
+      .element(picker.getByRole("button", { name: /^\.dotfiles Repository/ }))
+      .toBeVisible();
+    expect(listed).toEqual([
+      { path: "/home/alex/gone", nearest: true },
+      { path: "/home/alex/gone", nearest: true, includeHidden: true },
+    ]);
+  });
+
+  it("asks for the new folder's name right away when creating a repository", async () => {
+    await renderPicker({ naming: true });
+
+    await expect
+      .element(page.getByRole("textbox", { name: "New folder name" }))
+      .toHaveFocus();
   });
 
   it("opens the first match with Enter and keeps the keyboard in the filter between folders", async () => {
@@ -189,7 +220,7 @@ const longPath = Array.from({ length: 12 }, (_, index) => ({
   path: `/long-${index}`,
 }));
 
-function listing(path: string) {
+function listing(path: string, includeHidden = false) {
   const folder = (name: string, kind = "Folder") => ({
     kind,
     name,
@@ -203,6 +234,7 @@ function listing(path: string) {
     entries:
       path === codeFolder
         ? [
+            ...(includeHidden ? [folder(".dotfiles", "Repository")] : []),
             folder("notes-app"),
             folder("storefront", "Repository"),
             folder("upstream.git", "Bare repository"),
@@ -217,7 +249,8 @@ function listing(path: string) {
   };
 }
 
-async function renderPicker() {
+async function renderPicker(start: FolderStart = {}) {
+  const listed: ListEnvironmentDirectory[] = [];
   const initialized: InitializeRepository[] = [];
   const remembered: string[] = [];
   const opened = vi.fn();
@@ -226,13 +259,18 @@ async function renderPicker() {
       onOpenChange={() => {}}
       onRepositoryOpened={opened}
       open
+      start={start}
     />,
     {
       environment: {
         requests: fakeRequests(
-          respond(EnvironmentFilesystemApi.listDirectory, ({ path }) =>
-            listing(path ?? codeFolder),
-          ),
+          respond(EnvironmentFilesystemApi.listDirectory, (input) => {
+            listed.push(input);
+            return listing(
+              input.nearest ? codeFolder : (input.path ?? codeFolder),
+              input.includeHidden,
+            );
+          }),
           respond(RepositoryCatalogApi.defaults, () => ({
             cloneFolder: "/home/alex/code",
             initialBranch: "trunk",
@@ -254,5 +292,5 @@ async function renderPicker() {
       },
     },
   );
-  return { initialized, opened, remembered };
+  return { initialized, listed, opened, remembered };
 }

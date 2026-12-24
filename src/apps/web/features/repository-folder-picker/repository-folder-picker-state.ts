@@ -21,6 +21,10 @@ export function childPath(folder: string, name: string) {
     : `${folder}${separator}${name}`;
 }
 
+export function parentFolder(path: string) {
+  return /^(.*[\\/])[^\\/]+[\\/]*$/.exec(path)?.[1];
+}
+
 export function folderName(path: string) {
   return path.split(/[\\/]/).findLast((segment) => segment !== "") ?? path;
 }
@@ -30,10 +34,24 @@ export function filterDirectoryEntries(
   query: string,
 ) {
   const normalizedQuery = query.trim().toLocaleLowerCase();
-  if (normalizedQuery.length === 0) return entries;
-  return entries.filter((entry) =>
-    entry.name.toLocaleLowerCase().includes(normalizedQuery),
+  if (normalizedQuery.length === 0 && !entries.some(isHidden)) return entries;
+  return entries.filter(
+    (entry) =>
+      (searchesHidden(query) || !isHidden(entry)) &&
+      entry.name.toLocaleLowerCase().includes(normalizedQuery),
   );
+}
+
+export function searchesHidden(query: string) {
+  return query.trimStart().startsWith(".");
+}
+
+function isHidden({ name }: EnvironmentDirectoryEntry) {
+  return name.startsWith(".");
+}
+
+export function isRepository(entry: EnvironmentDirectoryEntry) {
+  return entry.type === "directory" && entry.kind === "Repository";
 }
 
 export function isBareRepository(entry: EnvironmentDirectoryEntry | undefined) {
@@ -69,7 +87,7 @@ const directoryProblems: Record<
   EnvironmentDirectoryRejected["reason"],
   string
 > = {
-  NotFound: "This folder no longer exists.",
+  NotFound: "This folder doesn't exist.",
   NotDirectory: "This path is not a folder.",
   PermissionDenied: "Rebase does not have permission to open this folder.",
   MalformedPath: "This folder path is invalid.",

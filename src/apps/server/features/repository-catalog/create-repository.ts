@@ -1,4 +1,4 @@
-import { readdir, realpath, rm, stat } from "node:fs/promises";
+import { readdir, realpath, rm, rmdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -15,6 +15,7 @@ import {
   isGitFailed,
 } from "#server/adapters/local-git/git-commands.ts";
 import type { CommandProgress } from "#server/features/command-progress/command-progress.ts";
+import { expandHome } from "#server/features/environment-filesystem/environment-filesystem.ts";
 import type { RepositoryCatalog } from "#server/features/repository-catalog/repository-catalog.ts";
 import {
   downloadLargeFiles,
@@ -29,7 +30,10 @@ const cloneDeadlineMilliseconds = 6 * 60 * 60 * 1_000;
 const leftoverRemovalRetryDelay = 100;
 const leftoverRemovalRetryCount = 10;
 
-type Destination = "Missing" | "Empty" | "Used" | "File";
+interface Destination {
+  readonly state: "Missing" | "Empty" | "Used" | "File";
+  readonly existingParent: string;
+}
 
 export function createRepositoryCreation({
   catalog,
@@ -91,10 +95,11 @@ export function createRepositoryCreation({
       );
     },
     clone: async (
-      { repositoryId, url, path }: CloneRepository,
+      { repositoryId, url, path: requestedPath }: CloneRepository,
       signal?: AbortSignal,
     ) => {
-      const before = await destination(path);
+      const path = expandHome(requestedPath);
+      const { state: before, existingParent } = await destination(path);
       if (before === "Used" || before === "File")
         throw notCreated("DestinationNotEmpty");
       const report = progress.reporter(
@@ -103,7 +108,7 @@ export function createRepositoryCreation({
       );
       const output = await git
         .run({
-          directory: dirname(path),
+          directory: existingParent,
           arguments: ["clone", "--progress", "--", url, path],
           environment: { GIT_LFS_SKIP_SMUDGE: "1" },
           progress: report,
@@ -113,10 +118,12 @@ export function createRepositoryCreation({
         .catch(async (error: unknown) => {
           if (signal?.aborted && before === "Missing")
             await removeLeftover(path);
+          await removeEmptyFolders(dirname(path), existingParent);
           return rejectAsNotCreated(error);
         });
       if (output.exitCode !== 0) {
-        const after = await destination(path);
+        const { state: after } = await destination(path);
+        await removeEmptyFolders(dirname(path), existingParent);
         throw {
           ...notCreated("GitFailed", withoutCredentials(output.stderr)),
           ...(before === "Missing" && after !== "Missing"
@@ -143,9 +150,9 @@ export function createRepositoryCreation({
       return remembered;
     },
     initialize: async ({ path, branch }: InitializeRepository) => {
-      const target = await destination(path);
+      const { state: target, existingParent } = await destination(path);
       if (target === "File") throw notCreated("MalformedPath");
-      const validBranch = await succeeds(git, dirname(path), [
+      const validBranch = await succeeds(git, existingParent, [
         "check-ref-format",
         "--branch",
         branch,
@@ -153,13 +160,13 @@ export function createRepositoryCreation({
       if (!validBranch) throw notCreated("InvalidBranch");
       const inside = await succeeds(
         git,
-        target === "Missing" ? dirname(path) : path,
+        target === "Missing" ? existingParent : path,
         ["rev-parse", "--git-dir"],
       );
       if (inside) throw notCreated("InsideRepository");
       const output = await git
         .run({
-          directory: dirname(path),
+          directory: existingParent,
           arguments: ["init", `--initial-branch=${branch}`, "--", path],
         })
         .catch(rejectAsNotCreated);
@@ -180,6 +187,16 @@ async function removeLeftover(path: string) {
   }
 }
 
+async function removeEmptyFolders(folder: string, existingParent: string) {
+  if (folder === existingParent) return;
+  try {
+    await rmdir(folder);
+  } catch {
+    return;
+  }
+  await removeEmptyFolders(dirname(folder), existingParent);
+}
+
 export function withoutCredentials(text: string) {
   return text
     .trim()
@@ -190,18 +207,36 @@ export function withoutCredentials(text: string) {
 async function destination(path: string): Promise<Destination> {
   if (!validPath(path)) throw notCreated("MalformedPath");
   try {
-    const parent = await stat(dirname(path));
-    if (!parent.isDirectory()) throw new Error("parent");
-    const target = await stat(path).catch((cause: unknown) => {
-      if (errorCode(cause) === "ENOENT") return undefined;
-      throw cause;
-    });
-    if (target === undefined) return "Missing";
-    if (!target.isDirectory()) return "File";
-    return (await readdir(path)).length === 0 ? "Empty" : "Used";
+    const existingParent = await existingFolderAbove(path);
+    const target = await statIfPresent(path);
+    const state =
+      target === undefined
+        ? "Missing"
+        : !target.isDirectory()
+          ? "File"
+          : (await readdir(path)).length === 0
+            ? "Empty"
+            : "Used";
+    return { state, existingParent };
   } catch {
     throw notCreated("MalformedPath");
   }
+}
+
+async function existingFolderAbove(path: string): Promise<string> {
+  const parent = dirname(path);
+  const found = await statIfPresent(parent);
+  if (found === undefined && parent !== path)
+    return existingFolderAbove(parent);
+  if (!found?.isDirectory()) throw new Error("parent");
+  return parent;
+}
+
+function statIfPresent(path: string) {
+  return stat(path).catch((cause: unknown) => {
+    if (errorCode(cause) === "ENOENT") return undefined;
+    throw cause;
+  });
 }
 
 async function succeeds(

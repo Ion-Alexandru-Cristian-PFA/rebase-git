@@ -17,4 +17,32 @@ function Input({ className, type, ...props }: React.ComponentProps<"input">) {
   );
 }
 
-export { Input };
+function FilterInput({
+  onClear,
+  onKeyDown,
+  value,
+  ...props
+}: Omit<React.ComponentProps<typeof Input>, "value"> & {
+  readonly value: string;
+  readonly onClear: () => void;
+}) {
+  return (
+    <Input
+      onKeyDown={(event) => {
+        if (
+          event.key === "Escape" &&
+          value !== "" &&
+          !event.nativeEvent.isComposing
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          onClear();
+        } else onKeyDown?.(event);
+      }}
+      value={value}
+      {...props}
+    />
+  );
+}
+
+export { FilterInput, Input };

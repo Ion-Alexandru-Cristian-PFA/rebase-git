@@ -1,3 +1,4 @@
+import type { EnvironmentDirectory } from "#contracts/environment-filesystem/environment-filesystem.contract.ts";
 import type { RepositoryCatalogEntry } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import type {
   GitHostKind,
@@ -97,8 +98,14 @@ export interface CloneGroup {
   readonly sources: readonly CloneSource[];
 }
 
+export interface FolderItem {
+  readonly key: string;
+  readonly folder: EnvironmentDirectory;
+}
+
 export type OpenProjectKeyboardItem =
   | OpenProjectRepositoryItem
+  | FolderItem
   | { readonly key: string; readonly source: CloneSource };
 
 const sourcesShownWithoutQuery = 8;
@@ -168,8 +175,19 @@ function minorityVisibility({ repositories }: HostRepositories) {
   return privateCount < publicCount;
 }
 
+export function folderPath(query: string): string | undefined {
+  const path = unquoted(query.trim());
+  return /^(?:~(?:[\\/]|$)|\/|\\\\|[a-z]:[\\/])/i.test(path) ? path : undefined;
+}
+
 export function urlSource(query: string): CloneSource | undefined {
-  const url = query.trim();
+  const words = query.trim().split(/\s+/).map(unquoted);
+  const command = words[0] === "git" && words[1] === "clone";
+  if (!command && words.length > 1) return undefined;
+  const url = (command ? words.slice(2) : words)
+    .map(withScheme)
+    .find((word) => remoteLocation(word) !== undefined);
+  if (url === undefined) return undefined;
   const location = remoteLocation(url);
   const name = location?.split("/").at(-1);
   if (location === undefined || name === undefined || name === "")
@@ -177,10 +195,20 @@ export function urlSource(query: string): CloneSource | undefined {
   return { key: "clone:url", name, label: location, url };
 }
 
+function unquoted(text: string) {
+  return text.replace(/^(["'])(.*)\1$/, "$2");
+}
+
+function withScheme(address: string) {
+  return /^[\w-]+(?:\.[\w-]+)+(?::\d+)?\/[^\s/]+\/[^\s/]+/.test(address)
+    ? `https://${address}`
+    : address;
+}
+
 function remoteLocation(url: string) {
   const scp = /^[\w.-]+@([\w.-]+):(?!\/)(\S+)$/.exec(url);
   if (scp !== null) return trimRepositoryPath(`${scp[1]}/${scp[2]}`);
-  if (!/^(?:https?|ssh|git):\/\/\S+$/i.test(url)) return undefined;
+  if (!/^(?:https?|ssh|git|file):\/\/\S+$/i.test(url)) return undefined;
   try {
     const parsed = new URL(url);
     return trimRepositoryPath(`${parsed.host}${parsed.pathname}`);

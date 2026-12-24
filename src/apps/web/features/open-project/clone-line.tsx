@@ -11,7 +11,10 @@ import type { CloneSource } from "#web/features/open-project/open-project-state.
 import { notCreatedMessage } from "#web/features/repository-catalog/repository-not-created.ts";
 import { catalogWith } from "#web/features/repository-catalog/use-repository-catalog.ts";
 import { FolderPicker } from "#web/features/repository-folder-picker/repository-folder-browser.tsx";
-import { childPath } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
+import {
+  childPath,
+  parentFolder,
+} from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { describeFailure } from "#web/platform/query/request-failure.ts";
 import {
@@ -195,6 +198,7 @@ export function CloneLine({
         </p>
       )}
       <FolderPicker
+        folder={parentFolder(destination)}
         onChosen={(folder) => chooseDestination(childPath(folder, source.name))}
         onOpenChange={setChoosing}
         open={choosing}

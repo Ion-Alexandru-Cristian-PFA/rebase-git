@@ -45,6 +45,7 @@ export function CloneFolderRow(): JSX.Element {
         Change
       </Button>
       <FolderPicker
+        folder={folder}
         onChosen={async (path) =>
           errorToast.failure("saveCloneFolder", await save.run({ path }))
         }

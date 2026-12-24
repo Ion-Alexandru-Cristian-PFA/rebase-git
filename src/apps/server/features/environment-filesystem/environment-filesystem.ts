@@ -17,9 +17,12 @@ import {
   type EnvironmentDirectoryRejected,
   EnvironmentFilesystemApi,
   type EnvironmentPathBreadcrumb,
+  type ListEnvironmentDirectory,
 } from "#contracts/environment-filesystem/environment-filesystem.contract.ts";
 import type { EnvironmentFeature } from "#server/adapters/environment-transport/environment-routes.ts";
 import { route } from "#server/adapters/environment-transport/environment-routes.ts";
+
+type ListOptions = Pick<ListEnvironmentDirectory, "includeHidden" | "nearest">;
 
 const maximumEntries = 500;
 const maximumPathLength = 4_096;
@@ -35,7 +38,7 @@ export function environmentFilesystemFeature(): EnvironmentFeature {
   return {
     routes: [
       route(EnvironmentFilesystemApi.listDirectory, (directory) =>
-        filesystem.listDirectory(directory.path, directory.includeHidden),
+        filesystem.listDirectory(directory.path, directory),
       ),
     ],
   };
@@ -43,17 +46,33 @@ export function environmentFilesystemFeature(): EnvironmentFeature {
 
 export function createEnvironmentFilesystem(homeDirectory = homedir()) {
   return {
-    listDirectory: (requestedPath?: string, includeHidden = false) =>
-      listEnvironmentDirectory(requestedPath ?? homeDirectory, includeHidden),
+    listDirectory: (
+      requestedPath = homeDirectory,
+      options: ListOptions = {},
+    ) => {
+      const path = expandHome(requestedPath, homeDirectory);
+      return listEnvironmentDirectory(
+        options.nearest && !validPath(path) ? homeDirectory : path,
+        options,
+      );
+    },
   };
+}
+
+export function expandHome(path: string, homeDirectory = homedir()) {
+  return path === "~" || path.startsWith("~/") || path.startsWith(`~${sep}`)
+    ? join(homeDirectory, path.slice(1))
+    : path;
 }
 
 async function listEnvironmentDirectory(
   requestedPath: string,
-  includeHidden: boolean,
+  { includeHidden = false, nearest = false }: ListOptions,
 ): Promise<EnvironmentDirectory> {
   if (!validPath(requestedPath)) throw directoryRejected("MalformedPath");
-  const path = await canonicalizeDirectory(requestedPath);
+  const path = await (nearest ? nearestDirectory : canonicalizeDirectory)(
+    requestedPath,
+  );
   const directoryEntries = await readDirectory(path, includeHidden);
   const [inspectedEntries, repositoryPath] = await Promise.all([
     inspectEntries(path, directoryEntries.slice(0, maximumEntries)),
@@ -68,6 +87,16 @@ async function listEnvironmentDirectory(
     ...(repositoryPath === undefined ? {} : { repositoryPath }),
     truncated: directoryEntries.length > inspectedEntries.length,
   };
+}
+
+async function nearestDirectory(path: string): Promise<string> {
+  try {
+    return await canonicalizeDirectory(path);
+  } catch (error) {
+    const parent = dirname(path);
+    if (parent === path) throw error;
+    return nearestDirectory(parent);
+  }
 }
 
 async function canonicalizeDirectory(path: string) {

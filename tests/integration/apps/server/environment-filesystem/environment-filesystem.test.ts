@@ -36,6 +36,23 @@ describe("Environment filesystem", () => {
     expect(inside.repositoryPath).toBe(join(root, "storefront"));
   });
 
+  it("lists a path in the home folder and the closest folder above a missing one", async () => {
+    const root = await createTemporaryDirectory();
+    await mkdir(join(root, "code"));
+    const filesystem = createEnvironmentFilesystem(root);
+
+    const home = await filesystem.listDirectory("~/code");
+    const nearest = await filesystem.listDirectory(
+      join(root, "code", "new", "nested"),
+      { nearest: true },
+    );
+
+    expect([home.path, nearest.path]).toEqual([
+      join(root, "code"),
+      join(root, "code"),
+    ]);
+  });
+
   it("tells a bare repository from a folder", async () => {
     const root = await createTemporaryDirectory();
     await git(root, "init", "--bare", "upstream.git");
@@ -101,7 +118,7 @@ describe("Environment filesystem", () => {
       entries: [],
     });
     await expect(
-      filesystem.listDirectory(undefined, true),
+      filesystem.listDirectory(undefined, { includeHidden: true }),
     ).resolves.toMatchObject({
       entries: [expect.objectContaining({ name: ".hidden" })],
     });
