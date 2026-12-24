@@ -12,7 +12,9 @@ import {
   type CommitGraphSelection,
   type CommitGraphSelectionMode,
   emptySelection,
+  type GraphOpening,
   inspectedOid,
+  landingCommit,
   reconcile,
   type SelectedCommits,
   selectAll,
@@ -51,11 +53,13 @@ export function useCommitGraphSelection({
   version,
   total,
   resident,
+  opening,
   pageSize,
   merges,
   toggleMerge,
   followFarEdge,
   scrollToIndex,
+  revealIndex,
   onSelectionIntent,
   onActiveCommitChange,
 }: {
@@ -64,6 +68,7 @@ export function useCommitGraphSelection({
   readonly version: string | undefined;
   readonly total: number;
   readonly resident: ResidentRows;
+  readonly opening: GraphOpening;
   readonly pageSize: number;
   readonly merges: ReadonlyMap<string, "collapsed" | "expanded">;
   readonly toggleMerge: (oid: string, expand: boolean) => void;
@@ -72,6 +77,7 @@ export function useCommitGraphSelection({
     direction: FarEdgeEnd["direction"],
   ) => boolean;
   readonly scrollToIndex: (index: number) => void;
+  readonly revealIndex: (index: number) => void;
   readonly onSelectionIntent?: () => void;
   readonly onActiveCommitChange?:
     | ((oid: string | undefined) => void)
@@ -81,11 +87,16 @@ export function useCommitGraphSelection({
   const current = useRef(selection);
   const intent = useRef(0);
   const pending = useRef<PendingSelection | undefined>(undefined);
+  const arrival = useRef<{ key: string; state: "opening" | "head" | "chosen" }>(
+    { key: opening.key, state: "opening" },
+  );
+  const [landed, setLanded] = useState<{ readonly index: number }>();
   const activeChanged = useRef(onActiveCommitChange);
   useLayoutEffect(() => {
     activeChanged.current = onActiveCommitChange;
   });
   const begin = (next?: PendingSelection) => {
+    arrival.current = { key: opening.key, state: "chosen" };
     pending.current = next;
     intent.current += 1;
     return intent.current;
@@ -219,11 +230,47 @@ export function useCommitGraphSelection({
   const reconcileSelection = useEffectEvent(() => {
     const request = ++intent.current;
     const previous = current.current;
-    void reconcile(history, scope, previous, total, oidsBetween).then(
-      (next) => {
+    if (arrival.current.key !== opening.key)
+      arrival.current = { key: opening.key, state: "opening" };
+    const landing =
+      arrival.current.state === "opening"
+        ? landingCommit(history, scope, opening)
+        : Promise.resolve(undefined);
+    const settle = async () => {
+      const found = await landing;
+      if (found === undefined)
+        return opening.loading &&
+          opening.head !== undefined &&
+          arrival.current.state === "opening" &&
+          inspectedOid(previous) === undefined
+          ? emptySelection
+          : reconcile(history, scope, previous, total, oidsBetween);
+      const { oid, index } = found;
+      if (oid === opening.selected)
+        return selectCommit(emptySelection, oid, index, "replace");
+      return previous.activeOid === oid
+        ? reconcile(history, scope, previous, total, oidsBetween)
+        : {
+            ...emptySelection,
+            activeOid: oid,
+            activeIndex: index,
+            anchorOid: oid,
+            anchorIndex: index,
+          };
+    };
+    void Promise.all([settle(), landing]).then(
+      ([next, found]) => {
         const interrupted = pending.current;
         if (!finish(request) || next === undefined) return;
-        update(next);
+        if (found !== undefined) {
+          if (found.oid === opening.selected) arrival.current.state = "chosen";
+          else {
+            if (opening.headKnown) arrival.current.state = "head";
+            if (found.oid !== previous.activeOid)
+              setLanded({ index: found.index });
+          }
+        }
+        update(next, found !== undefined);
         if (total === 0 || interrupted === undefined) return;
         if (interrupted.type === "all") selectEverything(interrupted.menu);
         else if (interrupted.type === "move")
@@ -239,9 +286,23 @@ export function useCommitGraphSelection({
       () => finish(request),
     );
   });
+  const moment =
+    version === undefined
+      ? undefined
+      : JSON.stringify([
+          version,
+          opening.key,
+          opening.head,
+          opening.headKnown,
+          opening.loading,
+        ]);
   useEffect(() => {
-    if (version !== undefined) reconcileSelection();
-  }, [version]);
+    if (moment !== undefined) reconcileSelection();
+  }, [moment]);
+  const reveal = useEffectEvent(revealIndex);
+  useEffect(() => {
+    if (landed !== undefined) reveal(landed.index);
+  }, [landed]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.defaultPrevented || event.nativeEvent.isComposing) return;
@@ -330,6 +391,13 @@ export function useCommitGraphSelection({
     move,
     onKeyDown,
     onClick,
+    arrived: () =>
+      arrival.current.key === opening.key &&
+      (arrival.current.state !== "opening" || opening.head === undefined),
+    chosenOid: () =>
+      arrival.current.state === "chosen"
+        ? inspectedOid(current.current)
+        : undefined,
     isSelectingAll: () => pending.current?.type === "all",
     withSelection: (menu: SelectionMenu) => {
       if (pending.current?.type === "all")

@@ -37,6 +37,7 @@ interface WantedRows {
   readonly scope: HistoryScopeQuery | undefined;
   readonly key: string | undefined;
   readonly revision: number;
+  readonly place: { readonly key: string; readonly top: string | undefined };
 }
 
 export function useGraphRows({
@@ -45,12 +46,14 @@ export function useGraphRows({
   revision,
   scrollRef,
   activeOid,
+  place,
 }: {
   readonly history: RepositoryHistory | undefined;
   readonly scope: HistoryScopeQuery | undefined;
   readonly revision: number;
   readonly scrollRef: RefObject<HTMLElement | null>;
   readonly activeOid: RefObject<string | undefined>;
+  readonly place: { readonly key: string; readonly top: string | undefined };
 }) {
   const key = scope === undefined ? undefined : JSON.stringify(scope);
   const [answer, setAnswer] = useState<GraphRowsAnswer>();
@@ -62,6 +65,7 @@ export function useGraphRows({
   const failed = useRef(false);
   const inFlight = useRef(false);
   const reread = useRef(false);
+  const placed = useRef<string | undefined>(undefined);
   const sequence = useRef(0);
 
   const request = useCallback(() => {
@@ -79,6 +83,7 @@ export function useGraphRows({
       (current?.history === target.history &&
         current.key === target.key &&
         current.revision === target.revision &&
+        placed.current === target.place.key &&
         first >= (current.start === 0 ? 0 : current.start + prefetch) &&
         last <
           (current.end >= current.total ? current.end : current.end - prefetch))
@@ -94,13 +99,25 @@ export function useGraphRows({
     const moved =
       current?.history === targetHistory &&
       (current.key !== targetKey || current.revision !== targetRevision);
-    const pinned = moved
-      ? anchor(current, targetScope, scrollRef.current, activeOid.current)
-      : undefined;
+    const { key: placeKey, top } = target.place;
+    const returning = placed.current !== placeKey && top !== undefined;
+    const pinned = returning
+      ? {
+          oid: top,
+          index: Math.floor(
+            (scrollRef.current?.scrollTop ?? 0) / graphRowHeight,
+          ),
+        }
+      : moved
+        ? anchor(current, targetScope, scrollRef.current, activeOid.current)
+        : undefined;
     const start = Math.max(0, first - margin);
     const end = last + margin + 1;
     const missing = missingRows(
-      current?.history === targetHistory && !moved && !reread.current
+      current?.history === targetHistory &&
+        !moved &&
+        !returning &&
+        !reread.current
         ? current
         : undefined,
       start,
@@ -123,6 +140,7 @@ export function useGraphRows({
             request();
             return;
           }
+          placed.current = placeKey;
           sequence.current += 1;
           const next = {
             history: targetHistory,
@@ -149,9 +167,15 @@ export function useGraphRows({
   }, [scrollRef, activeOid]);
 
   useEffect(() => {
-    wanted.current = { history, scope, key, revision };
+    wanted.current = {
+      history,
+      scope,
+      key,
+      revision,
+      place: { key: place.key, top: place.top },
+    };
     request();
-  }, [history, scope, key, revision, request]);
+  }, [history, scope, key, revision, place.key, place.top, request]);
 
   const onRange = useCallback(
     (first: number, last: number) => {

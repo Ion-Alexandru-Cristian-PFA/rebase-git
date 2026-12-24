@@ -141,6 +141,29 @@ export async function selectAll(
       };
 }
 
+export interface GraphOpening {
+  readonly key: string;
+  readonly selected: string | undefined;
+  readonly head: string | undefined;
+  readonly headKnown: boolean;
+  readonly loading: boolean;
+}
+
+export async function landingCommit(
+  history: RepositoryHistory | undefined,
+  scope: HistoryScopeQuery | undefined,
+  { selected, head }: GraphOpening,
+) {
+  const oids = [selected, head].filter((oid) => oid !== undefined);
+  if (history === undefined || scope === undefined || oids.length === 0)
+    return undefined;
+  const rows = await history.ask({ _tag: "Locate", scope, oids });
+  return oids.flatMap((oid, at) => {
+    const index = rows[at];
+    return index === undefined ? [] : [{ oid, index }];
+  })[0];
+}
+
 export async function reconcile(
   history: RepositoryHistory | undefined,
   scope: HistoryScopeQuery | undefined,

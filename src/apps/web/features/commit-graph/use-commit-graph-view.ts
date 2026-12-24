@@ -14,7 +14,13 @@ import { historyLabelTarget } from "#web/features/commit-graph/components/commit
 import { graphRowHeight } from "#web/features/commit-graph/layout/graph-geometry.ts";
 import type { HistorySelection } from "#web/features/commit-graph/scope/history-scope.ts";
 import { useCommitGraphSelection } from "#web/features/commit-graph/use-commit-graph-selection.ts";
+import { useGraphPlace } from "#web/features/commit-graph/use-graph-place.ts";
 import { useGraphRows } from "#web/features/commit-graph/use-graph-rows.ts";
+import {
+  isUnborn,
+  useActiveHead,
+  useScopedRepositoryRefs,
+} from "#web/features/refs/repository-refs.ts";
 import type { FarEdgeEnd } from "#web/features/repository-history/commit-lanes.ts";
 import { useRepositoryHistoryOrder } from "#web/features/repository-history/history-order.ts";
 import type { HistoryScopeQuery } from "#web/features/repository-history/history-view.ts";
@@ -23,6 +29,7 @@ import {
   emptyHistorySnapshot,
   type RepositoryHistory,
 } from "#web/features/repository-history/repository-history.ts";
+import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import { createStore } from "#web/platform/store/store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
 
@@ -54,9 +61,36 @@ export function useCommitGraphView({
   readonly onRevealHistoryRef: (target: HistorySelection) => void;
   readonly onActiveCommitChange: (oid: string | undefined) => void;
 }) {
+  const worktreePath = useRepositoryScope()?.worktreePath;
+  const placeKey = JSON.stringify([
+    historyIdentity.environmentId,
+    historyIdentity.repositoryId,
+    worktreePath,
+  ]);
+  const place = useGraphPlace(placeKey, () => {
+    const index = Math.round(
+      (scrollRef.current?.scrollTop ?? 0) / graphRowHeight,
+    );
+    return worktreePath === undefined ||
+      windowRows.length === 0 ||
+      !navigation.arrived()
+      ? undefined
+      : {
+          selected: navigation.chosenOid(),
+          top: index === 0 ? undefined : oids[index - start],
+          expanded: [...expanded],
+        };
+  });
+  const [shownPlace, setShownPlace] = useState(placeKey);
   const [expanded, setExpanded] = useState<
     ReadonlyMap<string, readonly string[]>
-  >(new Map());
+  >(() => new Map(place?.expanded));
+  if (shownPlace !== placeKey) {
+    setShownPlace(placeKey);
+    setExpanded(new Map(place?.expanded));
+  }
+  const head = useActiveHead()?.commit;
+  const refsRestored = useScopedRepositoryRefs().restored;
   const order = useRepositoryHistoryOrder(
     historyIdentity.environmentId,
     historyIdentity.repositoryId,
@@ -84,6 +118,7 @@ export function useCommitGraphView({
     revision: snapshot.revision,
     scrollRef,
     activeOid,
+    place: { key: placeKey, top: place?.top },
   });
   const answer = rows.answer;
   const current = rows.loading ? undefined : answer;
@@ -166,11 +201,21 @@ export function useCommitGraphView({
       current === undefined ? undefined : `${current.key}\0${current.revision}`,
     total: current?.total ?? 0,
     resident,
+    opening: {
+      key: placeKey,
+      selected: place?.selected,
+      head: head === undefined || isUnborn(head) ? undefined : head,
+      headKnown: !refsRestored,
+      loading:
+        snapshot.synchronization === "syncing" ||
+        snapshot.synchronization === "idle",
+    },
     pageSize,
     merges,
     toggleMerge,
     followFarEdge,
     scrollToIndex: (index) => viewportRef.current?.scrollToIndex(index),
+    revealIndex: (index) => viewportRef.current?.revealIndex(index),
     onSelectionIntent: () => beginNavigation(),
     onActiveCommitChange,
   });

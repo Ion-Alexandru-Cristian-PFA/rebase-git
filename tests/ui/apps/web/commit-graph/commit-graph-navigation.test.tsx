@@ -5,6 +5,7 @@ import type {
   RepositoryCommit,
   RepositoryHistoryRefTarget,
 } from "#contracts/repository-history/repository-history.contract.ts";
+import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   CommitGraphFixture,
   history,
@@ -13,14 +14,85 @@ import {
   mergeHistory,
   renderGraph,
 } from "#tests-support/commit-graph-fixture.tsx";
+import {
+  fakeRequests,
+  idleOperation,
+  respond,
+} from "#tests-support/fake-requests.ts";
+import {
+  mainPath,
+  repositoryRefs,
+  repositoryScope,
+  topicPath,
+} from "#tests-support/fixtures.ts";
 import { historyCommit } from "#tests-support/history.ts";
 import { waitForObservation } from "#tests-support/observation.ts";
 import { render } from "#tests-support/render.tsx";
 import type { CommitGraphHandle } from "#web/features/commit-graph/commit-graph.tsx";
 import { saveRepositoryHistoryOrder } from "#web/features/repository-history/history-order.ts";
 import type { HistoryQuery } from "#web/features/repository-history/history-worker-protocol.ts";
+import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 describe("commit graph navigation", () => {
+  it("opens on HEAD and returns to the place left in each worktree", async () => {
+    const reader = historyReader({ commits: history(200), status: "ready" });
+    const checkouts = [
+      { path: mainPath, commit: 60 },
+      { path: topicPath, commit: 120 },
+    ];
+    const environment = {
+      requests: fakeRequests(
+        idleOperation,
+        respond(RepositoryRefsApi.read, async () =>
+          repositoryRefs({
+            worktrees: checkouts.map(({ path, commit }) => ({
+              path,
+              main: path === mainPath,
+              head: { commit: historyOid(commit) },
+            })),
+          }),
+        ),
+      ),
+    };
+    const graphIn = (worktreePath: string) => (
+      <div style={{ height: 520, width: 900 }}>
+        <RepositoryScopeProvider scope={repositoryScope({ worktreePath })}>
+          <CommitGraphFixture
+            reader={reader}
+            repositoryName="rebase-test"
+            roots={[{ name: "main", oid: historyOid(0), type: "branch" }]}
+          />
+        </RepositoryScopeProvider>
+      </div>
+    );
+    const first = await render(graphIn(mainPath), { environment });
+    const grid = first.getByRole("grid");
+    const row = (index: number) =>
+      grid.getByRole("row", { name: new RegExp(`^Commit ${index},`) });
+    await expect.element(row(60)).toBeInViewport({ ratio: 1 });
+    await expect.element(row(60)).toHaveAttribute("data-active", "true");
+
+    await row(64).click();
+    grid.element().scrollTop += 26 * 3;
+    const left = grid.element().scrollTop;
+
+    await first.rerender(graphIn(topicPath));
+    await expect.element(row(120)).toBeInViewport({ ratio: 1 });
+    await expect.element(row(120)).toHaveAttribute("data-active", "true");
+
+    await first.rerender(graphIn(mainPath));
+    await expect.element(row(64)).toHaveAttribute("aria-selected", "true");
+    await expect.poll(() => grid.element().scrollTop).toBe(left);
+
+    await first.unmount();
+    const second = await render(graphIn(mainPath), { environment });
+    const reopened = second.getByRole("grid");
+    await expect
+      .element(reopened.getByRole("row", { name: /^Commit 64,/ }))
+      .toHaveAttribute("aria-selected", "true");
+    await expect.poll(() => reopened.element().scrollTop).toBe(left);
+  });
+
   it("selects a loaded row in the same task as the arrow key", async () => {
     const reader = historyReader({ commits: history(20), status: "ready" });
     const screen = await renderGraph(reader);
