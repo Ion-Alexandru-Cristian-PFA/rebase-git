@@ -134,6 +134,10 @@ export const IgnorePaths = z.object({
   ...ChangesScope.shape,
   target: IgnoreTarget.nullable(),
   paths: z.array(RepositoryPath).min(1).readonly(),
+  extension: z
+    .string()
+    .regex(/^\.[^./\r\n]+$/)
+    .optional(),
   untrack: z.boolean(),
   viewed: ViewedChange.exactOptional(),
 });

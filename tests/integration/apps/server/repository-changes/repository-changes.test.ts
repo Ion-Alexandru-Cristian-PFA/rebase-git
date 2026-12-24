@@ -2066,6 +2066,48 @@ describe("ignoring paths through Git", () => {
     expect(written.changes.unstaged).toEqual([]);
     await expect(access(join(linked, ".gitignore"))).rejects.toThrow();
   });
+  it("ignores every file of a type and untracks only the one asked for", async () => {
+    const f = await fixture();
+    await writeFile(join(f.directory, "other.txt"), "other\n");
+    await f.git("add", "other.txt");
+    await f.git("commit", "-m", "Other");
+    await writeFile(join(f.directory, "new.txt"), "new\n");
+    await writeFile(join(f.directory, "file.txt"), "local edit\n");
+    const request = {
+      ...f.scope,
+      target: "repository" as const,
+      paths: ["file.txt"],
+      extension: ".txt",
+    };
+
+    await expect(
+      f.service.ignore({ ...request, untrack: false }),
+    ).rejects.toMatchObject(ignoreTracked("file.txt", 1));
+    const written = await f.service.ignore({ ...request, untrack: true });
+
+    expect(await readFile(join(f.directory, ".gitignore"), "utf8")).toBe(
+      "*.txt\n",
+    );
+    expect(written.changes.staged.map(({ path }) => path)).toEqual([
+      "file.txt",
+    ]);
+    expect(written.changes.unstaged.map(({ path }) => path)).toEqual([
+      ".gitignore",
+    ]);
+  });
+  it("refuses to untrack a file whose staged edits are nowhere else", async () => {
+    const f = await fixture();
+    await writeFile(join(f.directory, "file.txt"), "staged\n");
+    await f.git("add", "file.txt");
+    await writeFile(join(f.directory, "file.txt"), "newer\n");
+
+    await expect(
+      f.ignore(["file.txt"], "repository", true),
+    ).rejects.toMatchObject({ reason: "Conflict" });
+
+    expect((await f.git("show", ":file.txt")).stdout).toBe("staged\n");
+    await expect(access(join(f.directory, ".gitignore"))).rejects.toThrow();
+  });
   it("asks before untracking a tracked file and keeps it on disk", async () => {
     const f = await fixture();
     await writeFile(join(f.directory, "file.txt"), "local edit\n");
