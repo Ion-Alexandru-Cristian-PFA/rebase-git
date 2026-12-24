@@ -6,11 +6,15 @@ interface StoredStoreOptions {
   readonly session?: boolean;
 }
 
+export interface StoredStore<T> extends Store<T> {
+  readonly catchUp: () => void;
+}
+
 export function createStoredStore<T>(
   key: string,
   decode: (saved: unknown) => T,
   options: StoredStoreOptions = {},
-): Store<T> {
+): StoredStore<T> {
   const load = () => {
     try {
       return storage(options).getItem(key);
@@ -38,6 +42,7 @@ export function createStoredStore<T>(
   };
   let subscribers = 0;
   return {
+    catchUp,
     getSnapshot: () => {
       if (subscribers === 0 && options.followOtherWindows) catchUp();
       return store.getSnapshot();

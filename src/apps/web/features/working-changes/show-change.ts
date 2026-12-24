@@ -63,6 +63,7 @@ export function useOpenChanges() {
   return (worktreePath?: string) => ({
     label: "Open changes",
     onlyHere: true,
+    worktreePath,
     run: () => show({ type: "open", kind: "changes" }, worktreePath),
   });
 }

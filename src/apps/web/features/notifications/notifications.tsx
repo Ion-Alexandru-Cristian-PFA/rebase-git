@@ -284,7 +284,7 @@ export function useStatusToast() {
         title,
         description,
         choices,
-        applies: applies && onceTrue(applies),
+        applies,
       }),
     close: toasts.close,
   };

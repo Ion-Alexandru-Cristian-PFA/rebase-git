@@ -22,6 +22,7 @@ export type Notice = {
     readonly label: string;
     readonly run: () => void;
     readonly onlyHere?: boolean;
+    readonly worktreePath?: string | undefined;
   };
   readonly choices?: NoticeData["choices"];
   readonly applies?: StillApplies | undefined;
@@ -65,7 +66,13 @@ export function useActionToasts() {
   const addToast = (action: string, notice: Notice) => {
     const id = idFor(action);
     const button = notice.action;
-    const onlyHere = button?.onlyHere === true || notice.choices !== undefined;
+    const actsIn = button?.worktreePath ?? worktreePath;
+    const onlyHere =
+      button?.onlyHere !== true && notice.choices === undefined
+        ? undefined
+        : button?.worktreePath === undefined
+          ? "worktree"
+          : "repository";
     const ofWorktree =
       notice.type !== "loading" &&
       !aboutTheApplication.has(action) &&
@@ -108,8 +115,8 @@ export function useActionToasts() {
         ...(percent === undefined ? {} : { percent }),
         ...(notice.choices === undefined ? {} : { choices: notice.choices }),
         ...(notice.applies === undefined ? {} : { applies: notice.applies }),
-        ...(onlyHere ? { onlyHere } : {}),
-        ...(ofWorktree && worktreePath !== undefined ? { worktreePath } : {}),
+        ...(onlyHere === undefined ? {} : { onlyHere }),
+        ...(ofWorktree && actsIn !== undefined ? { worktreePath: actsIn } : {}),
       },
     });
   };

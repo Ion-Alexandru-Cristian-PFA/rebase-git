@@ -1,6 +1,6 @@
 import { Toast } from "@base-ui/react/toast";
 import { IconChevronDown, IconX } from "@tabler/icons-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type { RepositoryStash } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
@@ -35,7 +35,7 @@ export type NoticeData = {
   readonly percent?: number;
   readonly choices?: readonly [NoticeChoice, ...NoticeChoice[]];
   readonly applies?: StillApplies;
-  readonly onlyHere?: boolean;
+  readonly onlyHere?: "repository" | "worktree";
 };
 
 export type OpenNotified = (
@@ -95,14 +95,7 @@ export function NotificationStack({
       : { name: worktreeName(worktreePath), open };
   };
   useBackgroundNotifications(toasts, repositoryOf, openRepository);
-  useClosedRepositories(repositories, (closed) => {
-    for (const { id, data, actionProps } of toasts)
-      if (
-        data?.repositoryId === closed &&
-        (actionProps?.children ?? data.choices) !== undefined
-      )
-        close(id);
-  });
+  useOffersOfClosedRepositories(toasts, repositories, close);
   return (
     <Toast.Portal>
       <div
@@ -119,9 +112,9 @@ export function NotificationStack({
               waiting={waiting}
               elsewhere={place}
               offers={
-                toast.data?.onlyHere !== true ||
+                toast.data?.onlyHere === undefined ||
                 (toast.data.repositoryId === currentRepositoryId &&
-                  place === undefined)
+                  (toast.data.onlyHere === "repository" || place === undefined))
               }
             />
           );
@@ -317,17 +310,26 @@ function SplitChoice({
   );
 }
 
-function useClosedRepositories(
+function useOffersOfClosedRepositories(
+  toasts: readonly NoticeObject[],
   repositories: readonly NotifiedRepository[],
-  onClosed: (repositoryId: string) => void,
+  close: (id: string) => void,
 ) {
-  const open = useRef<readonly string[]>([]);
-  const ids = repositories.map(({ id }) => id);
-  const report = useEffectEvent(onClosed);
+  const opened = useRef(new Set<string>());
   useEffect(() => {
-    const closed = open.current.filter((id) => !ids.includes(id));
-    open.current = ids;
-    for (const id of closed) report(id);
+    const open = new Set(repositories.map(({ id }) => id));
+    for (const id of open) opened.current.add(id);
+    for (const { id, data, actionProps, transitionStatus } of toasts) {
+      const repositoryId = data?.repositoryId;
+      if (
+        repositoryId !== undefined &&
+        opened.current.has(repositoryId) &&
+        !open.has(repositoryId) &&
+        transitionStatus !== "ending" &&
+        (actionProps?.children ?? data?.choices) !== undefined
+      )
+        close(id);
+    }
   });
 }
 

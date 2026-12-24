@@ -3,6 +3,7 @@ import type { RepositoryChanges } from "#contracts/repository-changes/repository
 import type { Store } from "#web/platform/store/store.ts";
 import {
   createStoredStore,
+  type StoredStore,
   useStoredStore,
 } from "#web/platform/store/stored-store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
@@ -31,7 +32,7 @@ function draftStorageKey(key: string, amendHead: string | null | undefined) {
   return `rebase:commit-draft:v1:${key}${suffix}`;
 }
 
-const openedDrafts = new Map<string, Store<BranchDrafts>>();
+const openedDrafts = new Map<string, StoredStore<BranchDrafts>>();
 
 function branchDraftsOf(key: string) {
   const opened = openedDrafts.get(key);
@@ -115,6 +116,7 @@ export function useCommitDraft(
   const stopAmend = () => {
     if (amendHead) forget(amendHead);
   };
+  const message = () => commitMessage(store.getSnapshot() ?? fallback);
   const left = useStore(branchDrafts, ({ latest, drafts }) =>
     checkout !== undefined &&
     drafts[checkout] === undefined &&
@@ -138,12 +140,15 @@ export function useCommitDraft(
       dismiss: () => forget(interrupted.head),
     },
     text: { store, fallback },
-    message: () => commitMessage(store.getSnapshot() ?? fallback),
-    clear: () => {
+    message,
+    clear: (committed: string) => {
+      branchDrafts.catchUp();
+      if (message() !== committed) return undefined;
       const cleared = store.getSnapshot();
       store.set(null);
       stopAmend();
       return () => {
+        branchDrafts.catchUp();
         if (!isEdited(store.getSnapshot())) store.set(cleared);
       };
     },
@@ -171,13 +176,14 @@ export function checkedOutBranch(checkout: string) {
 }
 
 function draftOf(
-  store: Store<BranchDrafts>,
+  store: StoredStore<BranchDrafts>,
   checkout: string,
 ): Store<CommitDraft | null> {
   return {
     getSnapshot: () => store.getSnapshot().drafts[checkout] ?? null,
     subscribe: store.subscribe,
     set: (draft) => {
+      store.catchUp();
       const { [checkout]: _, ...others } = store.getSnapshot().drafts;
       store.set({
         latest: checkout,
@@ -187,7 +193,7 @@ function draftOf(
   };
 }
 
-function moveDraft(store: Store<BranchDrafts>, from: string, to: string) {
+function moveDraft(store: StoredStore<BranchDrafts>, from: string, to: string) {
   const source = draftOf(store, from);
   const draft = source.getSnapshot();
   source.set(null);

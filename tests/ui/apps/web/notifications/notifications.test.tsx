@@ -363,6 +363,8 @@ describe("notifications", () => {
 
     await expect.poll(() => offers.all().length).toBe(1);
     await expect.element(page.getByText("api-project")).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Delete" }).first().click();
+    await expect.poll(() => offers.all().length).toBe(1);
   });
 
   it.each([

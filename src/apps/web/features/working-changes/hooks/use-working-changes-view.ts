@@ -251,8 +251,7 @@ export function useWorkingChangesView(
     head: string,
     message: string,
   ) => {
-    const restoreDraft =
-      draft.message() === message ? draft.clear() : undefined;
+    const restoreDraft = draft.clear(message);
     setAmend(amendOff);
     statusToast.success(
       "commit",

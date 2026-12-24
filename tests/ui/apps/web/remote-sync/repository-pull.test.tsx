@@ -374,6 +374,9 @@ describe("repository pull", () => {
       )
       .toBeVisible();
 
+    await expect
+      .element(page.getByRole("button", { name: "Open linked" }))
+      .toBeVisible();
     await f.switchWorktree("/elsewhere");
     await page.getByRole("button", { name: "Apply" }).click();
 
@@ -536,7 +539,11 @@ async function fixture({
   const view = await render(tree("/repo"), {
     environment: { requests },
     queryClient,
-    notifications: { currentRepositoryId: repositoryId },
+    notifications: {
+      currentRepositoryId: repositoryId,
+      currentWorktreePath: "/repo",
+      repositories: [{ id: repositoryId, name: "rebase" }],
+    },
   });
   return {
     fetch,

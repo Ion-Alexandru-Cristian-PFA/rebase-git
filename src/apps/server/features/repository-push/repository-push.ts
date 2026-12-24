@@ -106,7 +106,15 @@ async function pushTagsToRemote(
   const refs = tags.map((tag) => `refs/tags/${tag}`);
   await requireRemote(git, worktreePath, remote);
   const objects = await readTagObjects(git, worktreePath, refs);
-  await requirePublished(git, worktreePath, remote, objects, confirmation);
+  const addresses = await readAddresses(git, worktreePath, remote);
+  await requirePublished(
+    git,
+    worktreePath,
+    remote,
+    addresses,
+    objects,
+    confirmation,
+  );
   let output: GitCommandOutput;
   try {
     output = await git.run({
@@ -116,12 +124,18 @@ async function pushTagsToRemote(
         "--porcelain",
         "--atomic",
         remote,
-        ...refs.map((ref) => `${objects.get(ref)?.object ?? ref}:${ref}`),
+        ...refs.map((ref) => {
+          const object = objects.get(ref)?.object;
+          return object === undefined
+            ? `${ref}:${ref}`
+            : `${object}^{object}:${ref}`;
+        }),
       ],
       timeoutMilliseconds: pushTimeoutMilliseconds,
     });
   } catch (error) {
     if (!isGitFailed(error)) throw error;
+    if (addresses.elsewhere) throw processFailure(error);
     await requireRemoteTags(git, worktreePath, remote, objects, error);
     return { remote, pushed: [...tags], upToDate: [] };
   }
@@ -190,34 +204,23 @@ async function requirePublished(
   git: GitCommandRunner,
   directory: string,
   remote: string,
+  { pushedTo, elsewhere }: RemoteAddresses,
   tags: ReadonlyMap<string, TagObject>,
   confirmation: string | undefined,
 ) {
-  const [[fetchedFrom], pushedTo] = await Promise.all([
-    readRemoteUrls(git, directory, remote, []),
-    readRemoteUrls(git, directory, remote, ["--push"]),
-  ]);
   const current = fingerprint(
     remote,
     ...pushedTo,
     ...[...tags].flatMap(([ref, { object }]) => [ref, object]),
   );
-  const tagged = [...tags.values()].flatMap(({ commit }) => commit ?? []);
-  if (confirmation === current || tagged.length === 0) return;
-  if (pushedTo.some((url) => url !== fetchedFrom))
+  if (confirmation === current) return;
+  if (elsewhere)
     throw {
       _tag: "TagsUnpublished",
       commits: null,
       fingerprint: current,
     } satisfies TagsUnpublished;
-  const count = await runRepositoryGit(git, directory, [
-    "rev-list",
-    "--count",
-    ...tagged,
-    "--not",
-    `--remotes=${remote}`,
-  ]);
-  const commits = Number.parseInt(count.trim(), 10);
+  const commits = await countUnpublished(git, directory, remote, tags);
   if (commits > 0)
     throw {
       _tag: "TagsUnpublished",
@@ -226,6 +229,41 @@ async function requirePublished(
     } satisfies TagsUnpublished;
   if (confirmation !== undefined)
     throw pushError("SourceMoved", "The tags changed after you confirmed.");
+}
+
+async function countUnpublished(
+  git: GitCommandRunner,
+  directory: string,
+  remote: string,
+  tags: ReadonlyMap<string, TagObject>,
+) {
+  const tagged = [...tags.values()].flatMap(({ commit }) => commit ?? []);
+  if (tagged.length === 0) return 0;
+  const count = await runRepositoryGit(git, directory, [
+    "rev-list",
+    "--count",
+    ...tagged,
+    "--not",
+    `--remotes=${remote}`,
+  ]);
+  return Number.parseInt(count.trim(), 10);
+}
+
+interface RemoteAddresses {
+  readonly pushedTo: readonly string[];
+  readonly elsewhere: boolean;
+}
+
+async function readAddresses(
+  git: GitCommandRunner,
+  directory: string,
+  remote: string,
+): Promise<RemoteAddresses> {
+  const [[fetchedFrom], pushedTo] = await Promise.all([
+    readRemoteUrls(git, directory, remote, []),
+    readRemoteUrls(git, directory, remote, ["--push"]),
+  ]);
+  return { pushedTo, elsewhere: pushedTo.some((url) => url !== fetchedFrom) };
 }
 
 async function readRemoteUrls(

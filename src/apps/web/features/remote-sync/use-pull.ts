@@ -173,6 +173,7 @@ export function usePull() {
 
   const applyStash = ({ oid, worktreePath }: PullStash, branch: string) => ({
     label: "Apply",
+    worktreePath,
     run: () =>
       void stashes.restore(
         { oid, restoreIndex: true, drop: true, onlyOn: branch },

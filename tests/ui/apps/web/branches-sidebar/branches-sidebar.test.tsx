@@ -39,8 +39,12 @@ import {
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import { historyRefKey } from "#web/features/commit-graph/scope/history-scope.ts";
+import { useOffersThatStillApply } from "#web/features/notifications/notifications.tsx";
 import { refIntents } from "#web/features/refs/ref-intents.ts";
-import { revisionName } from "#web/features/refs/repository-refs.ts";
+import {
+  revisionName,
+  useScopedRepositoryRefs,
+} from "#web/features/refs/repository-refs.ts";
 import {
   type RepositoryScope,
   RepositoryScopeProvider,
@@ -986,28 +990,8 @@ describe("branches sidebar", () => {
   });
 
   it("says how far the local branch of a remote one is behind and pulls it on request", async () => {
-    const current = refs();
     const pulls = pullRequests();
-    const { screen } = await renderSidebar({
-      refs: {
-        ...current,
-        branches: current.branches.map((branch) =>
-          branch.name === "feature"
-            ? { ...branch, upstream: upstream("origin/feature", { behind: 3 }) }
-            : branch,
-        ),
-        remoteBranches: [{ name: "feature", remote: "origin" }],
-      },
-      routes: [
-        ...pulls.routes,
-        respond(RepositoryRefsApi.checkout, async ({ worktreePath }) => ({
-          head: { branch: "feature", commit: commitId },
-          stash: "none" as const,
-          behind: 3,
-          worktreePath,
-        })),
-      ],
-    });
+    const { screen } = await renderBehind(pulls.routes);
     await screen.getByRole("treeitem", { name: "origin (1)" }).click();
     await screen
       .getByRole("treeitem", { name: "feature", exact: true })
@@ -1020,6 +1004,27 @@ describe("branches sidebar", () => {
     await screen.getByRole("button", { name: "Pull" }).click();
     await expect.poll(() => pulls.pulled).toHaveBeenCalledWith("feature");
     pulls.finish();
+  });
+
+  it.each([
+    ["its upstream changes", { behind: 3, upstream: "fork/feature" }],
+    ["the count changes", { behind: 7 }],
+    ["it is left", { behind: 3, checkedOut: "main" }],
+  ])("stops offering to pull a branch once %s", async (_, next) => {
+    const { screen, change } = await renderBehind();
+    await screen.getByRole("treeitem", { name: "origin (1)" }).click();
+    await screen
+      .getByRole("treeitem", { name: "feature", exact: true })
+      .last()
+      .dblClick();
+    const offer = screen.getByText(
+      "feature is 3 commits behind origin/feature",
+    );
+    await expect.element(offer).toBeVisible();
+
+    change(next);
+
+    await expect.element(offer).not.toBeInTheDocument();
   });
 
   it("says why a double-clicked branch is not checked out during a merge", async () => {
@@ -1096,6 +1101,63 @@ function pullRequests() {
   };
 }
 
+async function renderBehind(routes: readonly FakeRoute[] = []) {
+  const state = (next: {
+    readonly behind: number;
+    readonly upstream?: string;
+    readonly checkedOut?: string;
+  }): RepositoryRefs => {
+    const current = refs();
+    return {
+      ...current,
+      branches: current.branches.map((branch) =>
+        branch.name === "feature"
+          ? {
+              ...branch,
+              upstream: upstream(next.upstream ?? "origin/feature", {
+                behind: next.behind,
+              }),
+            }
+          : branch,
+      ),
+      remoteBranches: [{ name: "feature", remote: "origin" }],
+      worktrees: current.worktrees.map((shown) =>
+        shown.path === mainPath && next.checkedOut !== undefined
+          ? worktree(mainPath, next.checkedOut)
+          : shown,
+      ),
+    };
+  };
+  const rendered = await renderSidebar({
+    refs: state({ behind: 3 }),
+    routes: [
+      ...routes,
+      respond(RepositoryRefsApi.checkout, async ({ worktreePath }) => {
+        rendered.answerRefs(state({ behind: 3, checkedOut: "feature" }));
+        return {
+          head: { branch: "feature", commit: commitId },
+          stash: "none" as const,
+          behind: 3,
+          worktreePath,
+        };
+      }),
+    ],
+  });
+  return {
+    screen: rendered.screen,
+    change: (next: Parameters<typeof state>[0]) =>
+      rendered.publish(state({ checkedOut: "feature", ...next })),
+  };
+}
+
+function Offers() {
+  const { refs } = useScopedRepositoryRefs();
+  useOffersThatStillApply(
+    refs && { refs, worktreePath: mainPath, stashes: undefined },
+  );
+  return null;
+}
+
 async function renderSidebar({
   environmentId = crypto.randomUUID(),
   refs: initial = refs(),
@@ -1137,6 +1199,7 @@ async function renderSidebar({
         ...(switchWorktree === undefined ? {} : { switchWorktree }),
       })}
     >
+      <Offers />
       <div style={{ height: 480, width: 320 }}>
         <BranchesSidebarFixture
           onShowTip={onShowTip}
@@ -1165,6 +1228,9 @@ async function renderSidebar({
     checkouts,
     onShowTip,
     onToggleHistoryRef,
+    answerRefs: (next: RepositoryRefs) => {
+      current = next;
+    },
     publish: (next: RepositoryRefs) => {
       current = next;
       changes.publish([repositoryId], "Refs");

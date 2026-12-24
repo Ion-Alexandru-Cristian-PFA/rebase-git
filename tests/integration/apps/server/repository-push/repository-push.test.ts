@@ -521,6 +521,29 @@ describe("pushing tags", () => {
     });
   });
 
+  it("does not call an interrupted tag push done when only the address it fetches from has the tag", async () => {
+    const f = await fixture(interruptGit("push", false));
+    const fork = join(f.root, "public.git");
+    await git(f.root, "init", "--bare", "-b", "main", fork);
+    await git(f.local, "tag", "--no-sign", "v1.0");
+    await git(f.local, "push", "origin", "v1.0");
+    await git(f.local, "remote", "set-url", "--push", "origin", fork);
+    const push = (confirmation = "") =>
+      f.service.pushTags({
+        ...f.scope,
+        remote: "origin",
+        tags: ["v1.0"],
+        confirmation,
+      });
+    const { fingerprint } = z
+      .object({ fingerprint: z.string() })
+      .parse(await f.failure(push()));
+
+    expect(await f.failure(push(fingerprint))).toMatchObject({
+      reason: "GitFailed",
+    });
+  });
+
   it("says which tags arrived when only some of the addresses take them", async () => {
     const f = await fixture();
     const fork = join(f.root, "public.git");
@@ -549,7 +572,22 @@ describe("pushing tags", () => {
     expect(await git(fork, "tag", "--list")).toBe("v2.0");
   });
 
-  it("pushes nothing when a confirmed tag moved to a commit the remote has", async () => {
+  it("publishes the tagged commit even when a branch is named after it", async () => {
+    const f = await fixture();
+    const published = await f.tip(f.local, "main");
+    await git(f.local, "tag", "--no-sign", "v1.0");
+    const hidden = await commit(f.local, "private");
+    await git(f.local, "update-ref", `refs/heads/${published}`, hidden);
+
+    await f.service.pushTags({ ...f.scope, remote: "origin", tags: ["v1.0"] });
+
+    expect(await f.tip(f.remote, "refs/tags/v1.0")).toBe(published);
+  });
+
+  it.each([
+    ["a commit the remote has", "HEAD~1"],
+    ["a tree", "HEAD^{tree}"],
+  ])("pushes nothing when a confirmed tag moved to %s", async (_, target) => {
     const f = await fixture();
     await commit(f.local, "unpublished");
     await git(f.local, "tag", "--no-sign", "early");
@@ -563,7 +601,7 @@ describe("pushing tags", () => {
     const { fingerprint } = z
       .object({ fingerprint: z.string() })
       .parse(await f.failure(push()));
-    await git(f.local, "tag", "--no-sign", "--force", "early", "HEAD~1");
+    await git(f.local, "tag", "--no-sign", "--force", "early", target);
 
     expect(await f.failure(push(fingerprint))).toMatchObject({
       _tag: "PushRejected",
