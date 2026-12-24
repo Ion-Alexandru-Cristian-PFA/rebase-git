@@ -70,11 +70,10 @@ export function useTerminals(environmentId: string, scope: RepositoryScope) {
   };
   const open = async () => {
     const result = await start.run({ cols: 80, rows: 24 });
+    errorToast.failure("openTerminal", result, {
+      TerminalUnavailable: ({ detail }) => detail,
+    });
     if (result._tag === "Ok") show(result.value.id);
-    else
-      errorToast.failure("openTerminal", result, {
-        TerminalUnavailable: ({ detail }) => detail,
-      });
   };
   const openExisting = async () => {
     const known = await list.refetch({ cancelRefetch: false });

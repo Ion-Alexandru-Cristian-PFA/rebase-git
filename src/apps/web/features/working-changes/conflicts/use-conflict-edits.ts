@@ -32,14 +32,13 @@ export function useConflictEdits(input: ConflictPath) {
       .finally(() => {
         busy.current = false;
       });
-    if (result._tag === "Ok") return result.value.file.revision;
-    if (conflictReason(result) === "Stale")
+    if (result._tag !== "Ok" && conflictReason(result) === "Stale")
       errorToast.show(
         "resolveConflict",
         "The file changed on disk. That version was kept.",
       );
     else errorToast.failure("resolveConflict", result);
-    return undefined;
+    return result._tag === "Ok" ? result.value.file.revision : undefined;
   };
   return {
     running: edit.running,

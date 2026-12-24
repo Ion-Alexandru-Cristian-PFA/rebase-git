@@ -145,10 +145,8 @@ export function useWorkingChangesView(
         ...viewing(selection),
         revision: shown.changes.revision,
       });
-      if (result._tag !== "Ok") {
-        errorToast.failure("leaveAmend", result);
-        return;
-      }
+      errorToast.failure("leaveAmend", result);
+      if (result._tag !== "Ok") return;
     }
     endAmend();
   };
@@ -219,10 +217,8 @@ export function useWorkingChangesView(
       selection: selected,
     });
     moveLostFocus(focusNext);
-    if (result._tag !== "Ok") {
-      errorToast.failure(action, result);
-      return undefined;
-    }
+    errorToast.failure(action, result);
+    if (result._tag !== "Ok") return undefined;
     const { discarded, changes } = result.value;
     if (discarded === null) discardUndo.otherWrite();
     else
