@@ -197,6 +197,14 @@ export async function hasStagedChanges(
   return exitCode === 1;
 }
 
+export async function readIndexTree(git: GitCommandRunner, directory: string) {
+  return (
+    await runRepositoryGit(git, directory, ["write-tree"], {
+      exitCodes: [0, 128],
+    })
+  ).trim();
+}
+
 export function operationError(
   reason: OperationFailure["reason"],
   detail: string,

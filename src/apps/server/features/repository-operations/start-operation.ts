@@ -21,6 +21,7 @@ import {
   headMoved,
   operationError,
   readCommit,
+  readIndexTree,
   requireGitSuccess,
   requireLanded,
   runChange,
@@ -261,6 +262,7 @@ async function revertCommits(
       "Incompatible",
       `${foreign.slice(0, 8)} is not in the checked-out branch.`,
     );
+  const index = commit ? "" : await readIndexTree(git, directory);
   const exit = await uninterruptible(async () => {
     const reverted = await runChange(git, {
       directory,
@@ -287,7 +289,7 @@ async function revertCommits(
   const output = exit.output;
   const empty =
     output.exitCode === 0
-      ? !commit && !(await hasStagedChanges(git, directory))
+      ? !commit && (await readIndexTree(git, directory)) === index
       : /nothing to commit/i.test(`${output.stdout}\n${output.stderr}`);
   if (output.exitCode === 0 && !empty) return started(outcome, state);
   if (state.kind === "revert" && (state.phase === "conflicts" || empty))

@@ -84,6 +84,24 @@ describe("revert commits", () => {
     );
   });
 
+  it("tells a stage-only revert that changes nothing apart from what was already staged", async () => {
+    const f = await fixture();
+    const addB = await f.oid("HEAD~4");
+    await f.revert([addB]);
+    await writeFile(join(f.directory, "staged.txt"), "staged\n");
+    await f.output("add", "staged.txt");
+
+    await expect(f.revert([addB], false)).rejects.toMatchObject({
+      reason: "Empty",
+    });
+    await expect(
+      f.revert([await f.oid("HEAD~4")], false),
+    ).resolves.toMatchObject({ outcome: "Staged" });
+    expect(await f.output("diff", "--cached", "--name-only")).toBe(
+      "a.txt\nstaged.txt",
+    );
+  });
+
   it("keeps a conflicting stage-only revert open for recovery", async () => {
     const f = await fixture();
 
