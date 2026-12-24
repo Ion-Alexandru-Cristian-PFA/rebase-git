@@ -604,6 +604,7 @@ describe("commit inspection", () => {
     await expect
       .element(files.getByRole("button", { name: /first.bin/ }))
       .not.toBeInTheDocument();
+    await expect.element(screen.getByText("1 of 2 files")).toBeVisible();
     await expect
       .poll(() => client.diff)
       .toHaveBeenLastCalledWith(
