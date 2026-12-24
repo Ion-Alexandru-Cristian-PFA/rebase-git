@@ -108,6 +108,20 @@ describe("changes screen", () => {
       .toHaveBeenCalledWith(expect.objectContaining({ paths: [path] }));
   });
 
+  it("offers no stash before the first commit", async () => {
+    await fixture({ head: null });
+    await page
+      .getByRole("button", { name: `Unstaged ${path}`, exact: true })
+      .click({ button: "right" });
+    await expect
+      .element(page.getByRole("menuitem", { name: "Discard 1 file" }))
+      .toBeVisible();
+    expect(page.getByRole("menuitem", { name: "Stash" }).query()).toBeNull();
+    expect(
+      page.getByRole("button", { name: "Stash unstaged files" }).query(),
+    ).toBeNull();
+  });
+
   it("goes from the subject to the description, which closes when left empty or committed", async () => {
     await fixture();
     const subject = page.getByRole("textbox", { name: "Commit subject" });
@@ -228,6 +242,7 @@ async function fixture({
   remoteMoved = false,
   opened = true,
   otherPaths = [] as readonly string[],
+  head = "a".repeat(40) as string | null,
 } = {}) {
   const mutated = vi.fn<(command: MutateChanges) => void>();
   const stashed = vi.fn<(command: SaveStash) => void>();
@@ -237,6 +252,7 @@ async function fixture({
   const fetched =
     vi.fn<(command: RouteInput<typeof RepositoryPullApi.fetch>) => void>();
   const changes = repositoryChanges({
+    head,
     unstaged: [path, ...otherPaths].map((path) => changedFile(path)),
   });
   let refs = remoteSyncRefs("topic", { ahead: 0 });

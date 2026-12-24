@@ -153,11 +153,15 @@ export function ChangeFileSection({
         ...(action === "stage" ? lfsReason(paths) : {}),
         run: () => act(action, section, files),
       },
-      stashMenu(
-        stashable && !disabled
-          ? { revision: changes.revision, section, paths }
-          : undefined,
-      ),
+      ...(changes?.head == null
+        ? []
+        : [
+            stashMenu(
+              stashable && !disabled
+                ? { revision: changes.revision, section, paths }
+                : undefined,
+            ),
+          ]),
       ...fileHistory(tracked),
       ...blame(
         tracked.filter((path) => statusOf(path) !== "D"),
@@ -230,7 +234,7 @@ export function ChangeFileSection({
       headerActions={
         newUi && files.length > 0 ? (
           <div className="ml-auto flex shrink-0 gap-0.5">
-            {section === "unstaged" ? (
+            {section === "unstaged" && changes?.head != null ? (
               <Button
                 aria-label={filter ? undefined : "Stash unstaged files"}
                 size="xs"
