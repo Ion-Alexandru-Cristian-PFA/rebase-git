@@ -1,5 +1,5 @@
 import { IconAlertTriangle, IconCopy, IconX } from "@tabler/icons-react";
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Button, buttonVariants } from "#web/components/ui/button.tsx";
 import { IconSwitch } from "#web/components/ui/icon-switch.tsx";
 import {
@@ -18,7 +18,10 @@ import { NoticeCard } from "#web/features/notifications/notice-card.tsx";
 import { PersistentNotification } from "#web/features/notifications/persistent-notification.tsx";
 import { OperationHeader } from "#web/features/operation-recovery/operation-controls.tsx";
 import type { HunkChoice } from "#web/features/working-changes/components/change-diff-viewer.tsx";
-import { ChangeFileTree } from "#web/features/working-changes/components/change-file-tree.tsx";
+import {
+  ChangeFileTree,
+  DiscardUndo,
+} from "#web/features/working-changes/components/change-file-tree.tsx";
 import { CommitEditor } from "#web/features/working-changes/components/commit-editor.tsx";
 import { CommitRow } from "#web/features/working-changes/components/commit-row.tsx";
 import { ConflictViewer } from "#web/features/working-changes/conflicts/conflict-viewer.tsx";
@@ -34,6 +37,7 @@ import {
 } from "#web/features/working-changes/ignore-paths.tsx";
 import { isShowChangeInput } from "#web/features/working-changes/show-change.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
+import { focusWasLost } from "#web/lib/focus.ts";
 import { cn } from "#web/lib/utils.ts";
 
 const ChangeDiffViewer = lazy(
@@ -54,6 +58,7 @@ export function WorkingChanges({
   const newUi = useNewUi();
   const view = useWorkingChangesView(target);
   const [area, setArea] = useState<"diff" | "files">("diff");
+  const [filter, setFilter] = useState("");
   const changed = useMemo(
     () => [...(view.changes?.unstaged ?? []), ...(view.changes?.staged ?? [])],
     [view.changes],
@@ -63,6 +68,11 @@ export function WorkingChanges({
     (HunkChoice & { readonly file: string }) | null
   >(null);
   const { selection } = view;
+  const root = useRef<HTMLElement>(null);
+  const resolving = view.conflicts.rows.length > 0;
+  useEffect(() => {
+    if (!resolving && focusWasLost()) root.current?.focus();
+  }, [resolving]);
   const viewed = viewedChange(selection);
   const file = `${viewed?.section}:${viewed?.path}`;
   const ignoreRule = useChangeIgnoreRule(view, viewed);
@@ -89,12 +99,16 @@ export function WorkingChanges({
             key={`${selection.section}:${selection.folder}`}
             view={view}
             folder={selection}
+            filter={filter}
           />
         ) : (
           <ChangeDiffViewer
             key={file}
             view={view}
-            writable={writable}
+            writable={
+              writable &&
+              !(viewed !== null && largeFiles.blocked([viewed.path]))
+            }
             act={view.act}
             ignoreRule={ignoreRule}
             hunk={hunk?.file === file ? hunk : null}
@@ -109,9 +123,21 @@ export function WorkingChanges({
         )}
       </Suspense>
     );
+  const tree = (
+    <ChangeFileTree
+      view={view}
+      filter={filter}
+      onFilter={setFilter}
+      writable={writable}
+      act={view.act}
+    />
+  );
   return (
     <section
-      className="@container/changes flex h-full min-h-0 flex-col"
+      ref={root}
+      id={view.rootId}
+      tabIndex={-1}
+      className="@container-size/changes flex h-full min-h-0 flex-col outline-none"
       aria-label="Working changes"
       aria-busy={view.busy}
     >
@@ -165,7 +191,7 @@ export function WorkingChanges({
             minSize="14rem"
             maxSize="30rem"
           >
-            <ChangeFileTree view={view} writable={writable} act={view.act} />
+            {tree}
           </ResizablePanel>
           <ResizableHandle
             aria-label="Resize changed-file tree"
@@ -211,11 +237,7 @@ export function WorkingChanges({
               )}
             >
               <ResizablePanel id="change-files" minSize="10rem">
-                <ChangeFileTree
-                  view={view}
-                  writable={writable}
-                  act={view.act}
-                />
+                {tree}
               </ResizablePanel>
               <ResizableHandle
                 aria-label="Resize commit editor"
@@ -236,6 +258,11 @@ export function WorkingChanges({
           </ResizablePanel>
         </ResizablePanelGroup>
       )}
+      {area === "diff" && view.discardNotice !== null ? (
+        <div className="shrink-0 pt-2 @min-[35rem]/changes:hidden">
+          <DiscardUndo notice={view.discardNotice} />
+        </div>
+      ) : null}
     </section>
   );
 }

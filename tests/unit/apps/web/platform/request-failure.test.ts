@@ -57,7 +57,10 @@ describe("describeFailure", () => {
         "To github.com:team/app.git\nremote: GH006: Protected branch update failed.\nhint: Use a pull request.\nerror: failed to push some refs to 'origin'",
       ),
     ).toBe(
-      "Failed to push some refs to 'origin'.\n\nTo github.com:team/app.git\nremote: GH006: Protected branch update failed.\nerror: failed to push some refs to 'origin'",
+      "Failed to push some refs to 'origin'.\n\nTo github.com:team/app.git\nremote: GH006: Protected branch update failed.",
+    );
+    expect(gitMessage("Checking files\na.ts: error\n1 problem\n")).toBe(
+      "Checking files\na.ts: error\n1 problem",
     );
     expect(
       gitMessage("remote: Protected branch.", "The remote rejected the push."),

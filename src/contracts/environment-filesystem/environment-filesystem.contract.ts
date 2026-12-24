@@ -36,7 +36,7 @@ export const EnvironmentDirectory = z.object({
   entries: z.array(EnvironmentDirectoryEntry).max(500).readonly(),
   parentPath: EnvironmentPath.optional(),
   path: EnvironmentPath,
-  repository: z.boolean(),
+  repositoryPath: EnvironmentPath.optional(),
   truncated: z.boolean(),
 });
 export type EnvironmentDirectory = z.infer<typeof EnvironmentDirectory>;

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import {
   changesFailed,
+  type RepositoryChanges,
   RepositoryChangesApi,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
@@ -9,6 +10,7 @@ import {
   type ApplyStash,
   RepositoryStashesApi,
   type SaveStash,
+  type StashRejected,
   type StashTarget,
 } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import { BranchesSidebarFixture } from "#tests-support/branches-sidebar-fixture.tsx";
@@ -67,8 +69,8 @@ describe("stashes", () => {
       ]),
     );
 
-    screen.getByRole("tree", { name: "Branches" }).element().focus();
-    await userEvent.keyboard("{Delete}");
+    await row.click({ button: "right" });
+    await screen.getByRole("menuitem", { name: /^Drop/ }).click();
     await screen
       .getByRole("alertdialog", { name: "Drop Try larger limits?" })
       .getByRole("button", { name: "Drop" })
@@ -76,10 +78,14 @@ describe("stashes", () => {
     await vi.waitFor(() =>
       expect(dropped).toEqual([expect.objectContaining({ oid: limits.oid })]),
     );
+    await expect.element(row).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("tree", { name: "Branches" }))
+      .toHaveFocus();
   });
 
   it("stashes the files selected in Changes into a stash or a new named one", async () => {
-    const { screen, saved, changeOutside } = await renderStashes();
+    const { screen, saved, changeOutside, rejectSave } = await renderStashes();
     await screen
       .getByRole("button", { name: "Unstaged a.ts", exact: true })
       .click();
@@ -128,12 +134,23 @@ describe("stashes", () => {
     await expect.element(name).toHaveValue("WIP on main");
     await expect.element(name).toHaveFocus();
     changeOutside();
-    await userEvent.keyboard("Split reads{Enter}");
+    await userEvent.keyboard("Split reads");
+    await screen.getByRole("textbox", { name: "Filter branches" }).click();
+    await expect.element(name).toHaveValue("Split reads");
+    await name.click();
+    await userEvent.keyboard("{Enter}");
     await expect
       .element(screen.getByText("Couldn't stash the changes"))
       .toBeVisible();
     await expect.element(name).toHaveFocus();
+    rejectSave({ _tag: "StashRejected", reason: "DoesNotFit" });
     await userEvent.keyboard("{Enter}");
+    await expect
+      .element(screen.getByText(/The unstaged edits in a\.ts change lines/))
+      .toBeVisible();
+    rejectSave(undefined);
+    await screen.getByRole("button", { name: "Dismiss notification" }).click();
+    await screen.getByRole("button", { name: "Stash", exact: true }).click();
     await expect.element(name).not.toBeInTheDocument();
     expect(saved.at(-1)).toEqual(
       expect.objectContaining({
@@ -144,6 +161,31 @@ describe("stashes", () => {
       }),
     );
   });
+
+  it.each([
+    { name: "another branch", moved: { checkout: "refs/heads/topic" } },
+    { name: "another commit", moved: { head: "c".repeat(40) } },
+  ])(
+    "drops the stash being named when the worktree moves to $name",
+    async ({ moved }) => {
+      const { screen, saved, moveOutside } = await renderStashes();
+      await screen
+        .getByRole("button", { name: "Unstaged a.ts", exact: true })
+        .click({ button: "right" });
+      await screen.getByRole("menuitem", { name: "Stash" }).click();
+      await screen.getByRole("menuitem", { name: "New stash" }).click();
+      const name = screen.getByRole("textbox", { name: "Stash name" });
+      await expect.element(name).toHaveFocus();
+
+      moveOutside(moved);
+
+      await expect.element(name).not.toBeInTheDocument();
+      await expect
+        .element(screen.getByRole("button", { name: "Collapse unstaged" }))
+        .toHaveFocus();
+      expect(saved).toEqual([]);
+    },
+  );
 
   it("applies a stash once while the server is still applying it", async () => {
     const { screen, applied, holdApply } = await renderStashes();
@@ -172,6 +214,9 @@ async function renderStashes() {
   const saved: SaveStash[] = [];
   const opened = vi.fn<(oid: string) => void>();
   let revision = "r1";
+  let checkedOut: Partial<Pick<RepositoryChanges, "head" | "checkout">> = {};
+  const { queryClient, publish } = testChanges();
+  let saveRejection: StashRejected | undefined;
   let applying = Promise.resolve();
   const requests = fakeRequests(
     idleOperation,
@@ -199,11 +244,13 @@ async function renderStashes() {
     respond(RepositoryStashesApi.save, async (command) => {
       if (command.revision !== revision)
         throw rejected(changesFailed("Stale", "The repository changed."));
+      if (saveRejection !== undefined) throw rejected(saveRejection);
       saved.push(command);
       return { oid: "3".repeat(40) };
     }),
     respond(RepositoryChangesApi.read, async () =>
       repositoryChanges({
+        ...checkedOut,
         revision,
         unstaged: [changedFile("a.ts"), changedFile("b.ts")],
       }),
@@ -233,7 +280,7 @@ async function renderStashes() {
         </div>
       </div>
     </RepositoryScopeProvider>,
-    { environment: { requests }, queryClient: testChanges().queryClient },
+    { environment: { requests }, queryClient },
   );
   return {
     screen,
@@ -243,6 +290,14 @@ async function renderStashes() {
     opened,
     changeOutside: () => {
       revision = "r2";
+    },
+    moveOutside: (moved: typeof checkedOut) => {
+      revision = "moved";
+      checkedOut = moved;
+      publish([repositoryId], "Index");
+    },
+    rejectSave: (rejection: StashRejected | undefined) => {
+      saveRejection = rejection;
     },
     holdApply: () => {
       const held = Promise.withResolvers<void>();

@@ -132,7 +132,7 @@ async function integrate(
   upstreamTarget: string,
 ): Promise<BranchPulled> {
   const expected = { worktreePath: directory, expectedHead: tracked.target };
-  const upstream = { ref: tracked.upstreamRef, commit: upstreamTarget };
+  const upstream = { ref: tracked.upstream, commit: upstreamTarget };
   try {
     const { started, autostashConflict } =
       kind === "merge"

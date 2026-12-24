@@ -8,15 +8,17 @@ import type {
   RepositoryDependencies,
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
-  type ConfigScope,
   type ScopedConfig,
   scopedValue,
+  writtenValue,
 } from "#server/adapters/local-git/git-config-scopes.ts";
 import { gitConfigSettingRoutes } from "#server/features/git-config-settings/git-config-setting.ts";
 
 const keys = { name: "user.name", email: "user.email" } as const;
 
-type IdentityConfig = ScopedConfig<(typeof keys)[keyof typeof keys]>;
+type IdentityKey = (typeof keys)[keyof typeof keys];
+
+type IdentityConfig = ScopedConfig<IdentityKey>;
 
 export function gitIdentityFeature(
   dependencies: RepositoryDependencies & {
@@ -28,10 +30,10 @@ export function gitIdentityFeature(
       {
         api: GitIdentityApi,
         keys: [keys.name, keys.email],
-        server: (values) => pick(values, "--global"),
+        server: inherited,
         repository: (values) => ({
-          local: pick(values, "--local"),
-          inherited: pick(values, "--global"),
+          local: pick((key) => writtenValue(values, "--local", key)),
+          inherited: inherited(values),
         }),
         writes: (identity: GitIdentity | null) => ({
           [keys.name]: identity?.name ?? null,
@@ -43,9 +45,13 @@ export function gitIdentityFeature(
   } satisfies EnvironmentFeature;
 }
 
-function pick(values: IdentityConfig, scope: ConfigScope): GitIdentity {
-  const name = scopedValue(values, scope, keys.name);
-  const email = scopedValue(values, scope, keys.email);
+function inherited(values: IdentityConfig) {
+  return pick((key) => scopedValue(values, "--global", key));
+}
+
+function pick(value: (key: IdentityKey) => string | undefined): GitIdentity {
+  const name = value(keys.name);
+  const email = value(keys.email);
   return {
     ...(name === undefined ? {} : { name }),
     ...(email === undefined ? {} : { email }),

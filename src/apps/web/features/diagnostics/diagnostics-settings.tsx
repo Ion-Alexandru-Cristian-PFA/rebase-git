@@ -265,7 +265,7 @@ function diagnosticsReport(
     `- Git ${server.gitVersion ?? "…"}`,
     `- Up ${formatDuration(sample.sampledAt - server.startedAt)}`,
     `- Process monitor: ${monitor._tag === "Unavailable" ? `unavailable (${monitor.detail})` : monitor._tag.toLowerCase()}`,
-    `- ${footprint.processes} processes · ${footprint.gitRuns} Git runs, ${footprint.gitFailures} failed`,
+    `- ${footprint.processes === null ? "" : `${footprint.processes} processes · `}${footprint.gitRuns} Git runs, ${footprint.gitFailures} failed`,
     "",
     "### Slowest Git commands",
     "",

@@ -15,6 +15,7 @@ import {
   headMoved,
   operationError,
   readCommit,
+  readIndexTree,
   requireLanded,
   runChange,
   started,
@@ -164,14 +165,6 @@ async function readParentCounts(
     .split("\n")
     .filter((line) => line.length > 0)
     .map((line) => line.split(" ").length - 1);
-}
-
-async function readIndexTree(git: GitCommandRunner, directory: string) {
-  return (
-    await runRepositoryGit(git, directory, ["write-tree"], {
-      exitCodes: [0, 128],
-    })
-  ).trim();
 }
 
 async function hasUnmergedPaths(git: GitCommandRunner, directory: string) {

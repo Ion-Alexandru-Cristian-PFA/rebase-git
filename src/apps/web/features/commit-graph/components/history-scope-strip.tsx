@@ -5,20 +5,23 @@ import {
   useHorizontalScroll,
 } from "#web/components/ui/horizontal-scroll.tsx";
 import { CommitRefPill } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
-import type {
-  HistoryScope,
-  HistorySelection,
+import {
+  type HistoryScope,
+  type HistorySelection,
+  historyRefKey,
 } from "#web/features/commit-graph/scope/history-scope.ts";
 
 export function HistoryScopeStrip({
   onRemove,
   onReset,
+  removableRefKeys,
   roots,
   scope,
   selections,
 }: {
   readonly onRemove: (target: HistorySelection) => void;
-  readonly onReset: (() => void) | undefined;
+  readonly onReset: () => void;
+  readonly removableRefKeys: ReadonlySet<string>;
   readonly roots: readonly RepositoryHistoryRefTarget[];
   readonly scope: HistoryScope;
   readonly selections: readonly HistorySelection[];
@@ -56,7 +59,11 @@ export function HistoryScopeStrip({
                           ? "commit"
                           : "branch",
                 }}
-                onRemove={() => onRemove(selection)}
+                onRemove={
+                  removableRefKeys.has(historyRefKey(selection))
+                    ? () => onRemove(selection)
+                    : undefined
+                }
               />
             ))}
             {selections.length === 0 && detachedHead !== undefined ? (
@@ -86,7 +93,7 @@ export function HistoryScopeStrip({
           />
         ) : null}
       </div>
-      {scope._tag !== "Custom" || onReset === undefined ? null : (
+      {scope._tag !== "Custom" ? null : (
         <button
           type="button"
           onClick={onReset}

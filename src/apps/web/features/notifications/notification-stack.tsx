@@ -18,11 +18,17 @@ export type NoticeChoice = {
   readonly run: () => void;
 };
 
+export type BranchPlace = {
+  readonly branch: string;
+  readonly at: string;
+};
+
 export type NoticeData = {
   readonly repositoryId: string | undefined;
   readonly percent?: number;
   readonly choices?: readonly [NoticeChoice, ...NoticeChoice[]];
   readonly inPlace?: boolean;
+  readonly place?: BranchPlace;
 };
 
 export type NotifiedRepository = {
@@ -83,6 +89,10 @@ export function NotificationStack({
                     ? undefined
                     : repository
                 }
+                offers={
+                  toast.data?.place === undefined ||
+                  toast.data.repositoryId === currentRepositoryId
+                }
                 openRepository={openRepository}
               />
             );
@@ -96,10 +106,12 @@ export function NotificationStack({
 function Notice({
   toast,
   elsewhere,
+  offers,
   openRepository,
 }: {
   readonly toast: NoticeObject;
   readonly elsewhere: NotifiedRepository | undefined;
+  readonly offers: boolean;
   readonly openRepository: (repositoryId: string) => void;
 }) {
   const { notice, filled } = usePacedNotice(toast);
@@ -177,7 +189,7 @@ function Notice({
                     Open
                   </Button>
                 )}
-                {notice.data?.choices !== undefined ? (
+                {!offers ? null : notice.data?.choices !== undefined ? (
                   <SplitChoice choices={notice.data.choices} />
                 ) : notice.actionProps?.children === undefined ? null : (
                   <Button size="xs" variant="outline" {...notice.actionProps} />

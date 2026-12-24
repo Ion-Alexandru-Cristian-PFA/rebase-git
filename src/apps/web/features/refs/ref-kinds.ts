@@ -44,6 +44,8 @@ export function commitStartPoint(oid: string): StartPoint {
   return { label: oid.slice(0, 7), name: "", oid };
 }
 
+export const unbornProblem = "Make a first commit before creating a branch.";
+
 export function refNameProblem(
   kind: RefKind,
   name: string,

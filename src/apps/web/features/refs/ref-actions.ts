@@ -20,7 +20,10 @@ import {
   type RefKind,
   type StartPoint,
 } from "#web/features/refs/ref-kinds.ts";
-import { refSource } from "#web/features/refs/repository-refs.ts";
+import {
+  refSource,
+  resolveRefActivation,
+} from "#web/features/refs/repository-refs.ts";
 import type { ResetActionId } from "#web/features/reset/reset-actions.tsx";
 import {
   worktreeDrafts,
@@ -73,6 +76,7 @@ export type RefAction = Action<
 export interface RefActionAccess {
   readonly activeWorktreePath: string;
   readonly writable: boolean;
+  readonly checkoutBlocked: string | undefined;
 }
 
 export interface RefActionHandlers {
@@ -101,7 +105,7 @@ export interface TagPushHandler {
 export function refActions(
   row: RefActionRow,
   refs: RepositoryRefs,
-  { activeWorktreePath, writable }: RefActionAccess,
+  { activeWorktreePath, writable, checkoutBlocked }: RefActionAccess,
   {
     checkout,
     compare,
@@ -133,17 +137,21 @@ export function refActions(
       ? refs.branches.find(({ name }) => name === target.name)
       : undefined;
   const holder = branch?.worktreePath;
-  const current = holder === activeWorktreePath;
+  const activation = resolveRefActivation(refs, activeWorktreePath, target);
   const common: readonly RefAction[] = [
-    ...(current
+    ...(activation._tag === "AlreadyCurrent"
       ? []
       : [
           action({
             id: "checkout",
             label:
-              holder === undefined
+              activation._tag === "Checkout"
                 ? "Checkout"
-                : `Switch to ${worktreeName(holder)}`,
+                : `Switch to ${worktreeName(activation.worktreePath)}`,
+            reason:
+              activation._tag === "Checkout"
+                ? (readOnly ?? checkoutBlocked)
+                : undefined,
             run: () => checkout(target),
           }),
         ]),
@@ -423,15 +431,19 @@ function branchDeleteMenu(
 function pullAction(
   branch: string,
   checkedOut: boolean,
-  { ahead = 0, behind = 0 }: BranchUpstream,
+  { ahead = 0, behind = 0, gone }: BranchUpstream,
   pull: NonNullable<RefActionHandlers["pull"]>,
 ): RefAction {
-  const blocked = !checkedOut && ahead > 0 && behind > 0;
+  const reason = gone
+    ? "Remote branch deleted"
+    : !checkedOut && ahead > 0 && behind > 0
+      ? "Diverged"
+      : undefined;
   return {
     id: "pull",
     label: checkedOut ? "Pull" : "Fast-forward",
-    enabled: !pull.pulling && !blocked,
-    ...(blocked ? { reason: "Diverged" } : {}),
+    enabled: !pull.pulling && reason === undefined,
+    ...(reason === undefined ? {} : { reason }),
     run: () => pull.run(branch),
   };
 }

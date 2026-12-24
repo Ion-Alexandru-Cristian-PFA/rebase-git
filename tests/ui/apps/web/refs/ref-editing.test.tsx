@@ -7,7 +7,6 @@ import type {
   RouteInput,
   RouteSuccess,
 } from "#contracts/environment-connection/environment-route.contract.ts";
-import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
 import { RepositoryPushApi } from "#contracts/repository-push/repository-push.contract.ts";
 import {
   type BranchDeletion,
@@ -20,9 +19,11 @@ import {
   RepositoryRefsApi,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryTagsApi } from "#contracts/repository-refs/repository-tags.contract.ts";
+import { RepositoryStashesApi } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import { BranchesSidebarFixture } from "#tests-support/branches-sidebar-fixture.tsx";
 import {
   fakeRequests,
+  idleOperation,
   rejected,
   respond,
 } from "#tests-support/fake-requests.ts";
@@ -32,7 +33,6 @@ import {
   mainAndTopicWorktrees,
   mainPath,
   repositoryId,
-  repositoryOperation,
   repositoryRefs,
   repositoryScope,
   topicPath,
@@ -42,7 +42,6 @@ import { render } from "#tests-support/render.tsx";
 import { CommitActionMenu } from "#web/features/commit-graph/commit-actions.tsx";
 import { CommitRefPill } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
 import { createRefActions } from "#web/features/refs/ref-actions.ts";
-import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 const main = commitId;
@@ -119,7 +118,7 @@ describe("ref editing", () => {
     });
 
     await name.fill("feature/next");
-    const reread = environment.holdOperationsRead();
+    const reread = environment.holdStashesRead();
     await userEvent.keyboard("{Enter}");
     const tree = screen.getByRole("tree", { name: "Branches" });
     await expect
@@ -380,6 +379,7 @@ describe("ref editing", () => {
     const settled = tree.getByRole("treeitem", { name: /^Settled \(\d+\)$/ });
     await expect.element(settled).toHaveTextContent("Settled (2)");
     await expect.element(spike).not.toBeInTheDocument();
+    await expect.element(tree).toHaveFocus();
 
     await settled.click();
     await spike.click({ button: "right" });
@@ -632,7 +632,11 @@ describe("ref editing", () => {
     await expect
       .element(screen.getByText("Annotated", { exact: true }))
       .toBeVisible();
-    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await screen.getByRole("textbox", { name: "Filter branches" }).click();
+    await expect
+      .element(screen.getByRole("textbox", { name: "Tag message" }))
+      .toHaveValue("Release 2.0");
+    await screen.getByRole("button", { name: "Create tag" }).click();
 
     await expect
       .element(screen.getByRole("treeitem", { name: "v2.0" }))
@@ -760,7 +764,7 @@ async function refsEnvironment() {
   const unmergedBranches = new Map<string, UnmergedCommits>();
   let remoteFailure: RepositoryBranchesDeleted["failure"];
   let current = refs();
-  let operationsRead: Promise<void> | undefined;
+  let stashesRead: Promise<void> | undefined;
   const reply = <Route extends EnvironmentRoute>(
     name: RefRoute,
     route: Route,
@@ -786,9 +790,10 @@ async function refsEnvironment() {
     current = { ...current, branches: change(current.branches) };
   };
   const requests = fakeRequests(
-    respond(RepositoryOperationsApi.read, async () => {
-      await operationsRead;
-      return repositoryOperation();
+    idleOperation,
+    respond(RepositoryStashesApi.list, async () => {
+      await stashesRead;
+      return { stashes: [], truncated: false };
     }),
     respond(RepositoryRefsApi.read, async () => current),
     reply("create", RepositoryBranchesApi.create, ({ name }) => {
@@ -906,9 +911,9 @@ async function refsEnvironment() {
     ) => {
       remoteFailure = failure;
     },
-    holdOperationsRead: () => {
+    holdStashesRead: () => {
       const held = Promise.withResolvers<void>();
-      operationsRead = held.promise;
+      stashesRead = held.promise;
       return held;
     },
     environment: { requests },
@@ -963,19 +968,11 @@ function BranchWorkspace({
           )}
         </CommitActionMenu>
       )}
-      <OperationReader />
       <div style={{ height: 520, width: 320 }}>
         <BranchesSidebarFixture onBranchRenamed={onBranchRenamed} />
       </div>
     </>
   );
-}
-
-function OperationReader() {
-  useEnvironmentQuery(RepositoryOperationsApi.read, scope, {
-    changes: "refs",
-  });
-  return null;
 }
 
 function refs(): RepositoryRefs {

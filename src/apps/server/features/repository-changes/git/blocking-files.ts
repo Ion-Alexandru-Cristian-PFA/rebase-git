@@ -3,6 +3,7 @@ import { join, relative, sep } from "node:path";
 import {
   type ChangedFile,
   changesFailed,
+  type MutateChanges,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   fullListing,
@@ -65,7 +66,7 @@ export async function requireEditsSaved(
 ) {
   const selected = new Set(selection);
   const files = staged.filter(({ path }) => selected.has(path));
-  const originals = await onDisk(
+  const originals = await filesOnDisk(
     directory,
     files.flatMap(({ path, previousPath, status }) =>
       status === "D" ? [path] : previousPath === null ? [] : [previousPath],
@@ -90,7 +91,7 @@ export async function requireEditsSaved(
           `${path} would be overwritten. Move it first.`,
         );
   }
-  const [hidden] = await onDisk(
+  const [hidden] = await filesOnDisk(
     directory,
     (await hiddenFiles(git, directory)).filter((path) => selected.has(path)),
   );
@@ -101,7 +102,7 @@ export async function requireEditsSaved(
     );
 }
 
-async function onDisk(directory: string, paths: readonly string[]) {
+export async function filesOnDisk(directory: string, paths: readonly string[]) {
   const found = await changeIo(() =>
     mapConcurrently(paths, async (path) => {
       const entry = await worktreeEntry(directory, path);
@@ -129,10 +130,16 @@ export async function hiddenFiles(
 }
 
 export function requireWholeReplacements(
+  action: MutateChanges["action"],
   files: readonly ChangedFile[],
   selection: readonly string[],
 ) {
   const selected = new Set(selection);
+  const separable = new Set(
+    files.flatMap(({ path, status }) =>
+      action === "unstage" && (status === "A" || status === "R") ? [path] : [],
+    ),
+  );
   const changed = new Set(
     files.flatMap(({ path, previousPath }) =>
       previousPath === null ? [path] : [path, previousPath],
@@ -141,12 +148,15 @@ export function requireWholeReplacements(
   for (const path of changed) {
     const parent = parentFolders(path).find(
       (folder) =>
-        changed.has(folder) && selected.has(folder) !== selected.has(path),
+        changed.has(folder) &&
+        (selected.has(folder)
+          ? !selected.has(path)
+          : selected.has(path) && !separable.has(path)),
     );
     if (parent !== undefined)
       throw changesFailed(
         "Conflict",
-        `${parent} and ${path} replace each other. Select both to discard them.`,
+        `${parent} and ${path} replace each other. Select both.`,
       );
   }
 }

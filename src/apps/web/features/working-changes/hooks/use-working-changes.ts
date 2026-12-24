@@ -1,5 +1,5 @@
 import { skipToken } from "@tanstack/react-query";
-import { type Dispatch, type SetStateAction, useEffect } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import {
   type ChangesScope,
   type ChangesWritten,
@@ -8,6 +8,7 @@ import {
   RepositoryChangesApi,
   type ViewedChange,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
+import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
 import { useDiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
 import { splitConflicts } from "#web/features/working-changes/conflicts/use-conflicts.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
@@ -61,25 +62,48 @@ export function useWorkingChanges(
 
 export type Amend =
   | { readonly on: false }
-  | { readonly on: true; readonly head?: string | null };
+  | {
+      readonly on: true;
+      readonly at?: Pick<RepositoryChanges, "head" | "checkout">;
+    };
 
 export const amendOff: Amend = { on: false };
 
 export function useAmendHead(
   amend: Amend,
-  setAmend: Dispatch<SetStateAction<Amend>>,
+  setAmend: (amend: Amend) => void,
   settled: RepositoryChanges | undefined,
-  headMoved: () => void,
+  headMoved: (sameCommit: boolean) => void,
 ) {
   useEffect(() => {
-    if (!amend.on || settled === undefined) return;
-    if (amend.head === undefined) {
-      setAmend({ on: true, head: settled.head });
-    } else if (settled.head !== amend.head) {
-      setAmend(amendOff);
-      headMoved();
-    }
+    if (settled === undefined) return;
+    const { head, checkout, amending } = settled;
+    const at = amend.on ? amend.at : undefined;
+    if (head === at?.head && checkout === at.checkout) return;
+    if (amending || (amend.on && at === undefined))
+      setAmend({ on: true, at: { head, checkout } });
+    else if (at !== undefined) headMoved(head === at.head);
   }, [amend, settled, setAmend, headMoved]);
+}
+
+export function useStagedOperation(
+  target: CommandTarget,
+  onStarted: () => void,
+) {
+  const { latest } = useCommand(RepositoryOperationsApi.start, { target });
+  const result = latest?.result;
+  const startedAt =
+    result?._tag === "Ok" &&
+    (result.value.outcome === "Staged" || result.value.outcome === "Stopped")
+      ? latest?.submittedAt
+      : undefined;
+  const seen = useRef(startedAt);
+  const started = useEffectEvent(onStarted);
+  useEffect(() => {
+    if (startedAt === undefined || startedAt === seen.current) return;
+    seen.current = startedAt;
+    started();
+  }, [startedAt]);
 }
 
 export function useChangeDiff(
@@ -116,6 +140,12 @@ export function useChangeActions(target: CommandTarget) {
     changes: "Index",
     answers: (written, input) => changesAnswers(input, written),
   });
+  const leaveAmend = useCommand(RepositoryChangesApi.leaveAmend, {
+    target,
+    changes: "Index",
+    answers: (written, input) =>
+      changesAnswers({ ...input, amend: false }, written),
+  });
   const ignore = useCommand(RepositoryChangesApi.ignore, {
     target,
     changes: "Index",
@@ -125,9 +155,14 @@ export function useChangeActions(target: CommandTarget) {
     mutate,
     commit,
     undoDiscard,
+    leaveAmend,
     ignore,
     busy:
-      mutate.running || commit.running || undoDiscard.running || ignore.running,
+      mutate.running ||
+      commit.running ||
+      undoDiscard.running ||
+      leaveAmend.running ||
+      ignore.running,
   };
 }
 

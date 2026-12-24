@@ -6,13 +6,21 @@ import {
   IconSettings,
   IconX,
 } from "@tabler/icons-react";
-import { type JSX, useState } from "react";
+import {
+  type JSX,
+  type MouseEvent,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { RepositoryCatalogEntry } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
 import { ProjectOperations } from "#web/features/operation-recovery/project-operations.tsx";
 import { RepositoryBadge } from "#web/features/repository-catalog/repository-badge.tsx";
 import { RepositorySettingsButton } from "#web/features/repository-settings/repository-settings-button.tsx";
+import { useRefocus } from "#web/lib/focus.ts";
 import {
   type EnvironmentStatus,
   useEnvironment,
@@ -61,6 +69,9 @@ export function ProjectsSidebar({
     environmentStatus.connectionState === "PairingRequired"
       ? []
       : navigation.openRepositories;
+  const openProjectRef = useRef<HTMLButtonElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  useRefocus(navigation.sidebarCollapsed, () => toggleRef.current?.focus());
 
   return (
     <nav
@@ -76,6 +87,7 @@ export function ProjectsSidebar({
           openSettings={openSettings}
           projects={projects}
           selectRepository={selectRepository}
+          toggleRef={toggleRef}
         />
       ) : (
         <ExpandedProjectsSidebar
@@ -85,11 +97,13 @@ export function ProjectsSidebar({
           filterQuery={filterQuery}
           navigation={navigation}
           openProject={openProject}
+          openProjectRef={openProjectRef}
           openSettings={openSettings}
           openRepositorySettings={openRepositorySettings}
           projects={filterRepositories(projects, filterQuery)}
           selectRepository={selectRepository}
           setFilterQuery={setFilterQuery}
+          toggleRef={toggleRef}
         />
       )}
     </nav>
@@ -103,11 +117,13 @@ function ExpandedProjectsSidebar({
   filterQuery,
   navigation,
   openProject,
+  openProjectRef,
   openSettings,
   openRepositorySettings,
   projects,
   selectRepository,
   setFilterQuery,
+  toggleRef,
 }: {
   readonly closeRepository: RepositoryAction;
   readonly collapse: () => void;
@@ -115,12 +131,30 @@ function ExpandedProjectsSidebar({
   readonly filterQuery: string;
   readonly navigation: ProjectsNavigation;
   readonly openProject: () => void;
+  readonly openProjectRef: RefObject<HTMLButtonElement | null>;
   readonly openSettings: () => void;
   readonly openRepositorySettings: RepositoryAction;
   readonly projects: readonly OpenRepository[];
   readonly selectRepository: SelectRepository;
   readonly setFilterQuery: (query: string) => void;
+  readonly toggleRef: RefObject<HTMLButtonElement | null>;
 }) {
+  const listRef = useCurrentProjectInView<HTMLUListElement>(
+    navigation,
+    projects,
+  );
+  const close = (
+    { currentTarget }: MouseEvent<HTMLElement>,
+    repository: OpenRepository,
+  ) => {
+    const row = currentTarget.closest("li");
+    const next = row?.nextElementSibling ?? row?.previousElementSibling;
+    const target =
+      next?.querySelector<HTMLElement>("button:not(:disabled)") ??
+      openProjectRef.current;
+    target?.focus();
+    closeRepository(repository);
+  };
   return (
     <>
       <div className="flex h-12 shrink-0 items-center gap-2 px-3">
@@ -145,6 +179,7 @@ function ExpandedProjectsSidebar({
           aria-label="Open project"
           className={`!size-7.5 shrink-0 border-0 ${navigation.workspaceView === "open-project" ? "bg-sidebar-accent text-sidebar-accent-foreground" : ""}`}
           onClick={openProject}
+          ref={openProjectRef}
           size="icon"
           variant="ghost"
         >
@@ -154,6 +189,7 @@ function ExpandedProjectsSidebar({
           aria-label="Collapse Projects sidebar"
           className="shrink-0"
           onClick={collapse}
+          ref={toggleRef}
           size="icon"
           variant="ghost"
         >
@@ -172,10 +208,10 @@ function ExpandedProjectsSidebar({
           >
             {environmentStatus.status}
           </span>
-          <ul aria-label="Open projects">
+          <ul aria-label="Open projects" ref={listRef}>
             {projects.map((repository) => (
               <li
-                className={`group relative grid h-11 w-full min-w-0 grid-cols-[minmax(0,1fr)_1.875rem_1.875rem] items-center rounded-control pr-1.5 pl-2.5 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground ${navigation.selectedRepositoryId === repository.id ? "bg-sidebar-accent text-sidebar-accent-foreground" : ""}`}
+                className={`group relative grid h-11 w-full min-w-0 grid-cols-[minmax(0,1fr)_1.875rem_1.875rem] items-center rounded-control pr-1.5 pl-2.5 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground ${isCurrentProject(navigation, repository.id) ? "bg-sidebar-accent text-sidebar-accent-foreground" : ""}`}
                 key={repository.id}
               >
                 <button
@@ -208,7 +244,7 @@ function ExpandedProjectsSidebar({
                 <button
                   aria-label={`Close ${repository.name}`}
                   className="grid size-7.5 place-items-center rounded-control text-muted-foreground outline-none hover:bg-sidebar-accent-foreground/10 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/40"
-                  onClick={() => closeRepository(repository)}
+                  onClick={(event) => close(event, repository)}
                   type="button"
                 >
                   <IconX aria-hidden="true" className="size-4" />
@@ -231,6 +267,7 @@ function CollapsedProjectsSidebar({
   openSettings,
   projects,
   selectRepository,
+  toggleRef,
 }: {
   readonly environmentStatus: EnvironmentStatus;
   readonly expand: () => void;
@@ -239,7 +276,9 @@ function CollapsedProjectsSidebar({
   readonly openSettings: () => void;
   readonly projects: readonly OpenRepository[];
   readonly selectRepository: SelectRepository;
+  readonly toggleRef: RefObject<HTMLButtonElement | null>;
 }) {
+  const listRef = useCurrentProjectInView<HTMLDivElement>(navigation, projects);
   return (
     <>
       <button
@@ -247,6 +286,7 @@ function CollapsedProjectsSidebar({
         aria-label="Expand Projects sidebar"
         className={`mx-auto mt-1 grid size-10 shrink-0 place-items-center rounded-control outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 ${environmentStatus.availability === "unavailable" ? "text-destructive" : "text-muted-foreground"}`}
         onClick={expand}
+        ref={toggleRef}
       >
         <IconLayoutSidebarLeftExpand aria-hidden="true" className="size-5" />
       </button>
@@ -263,7 +303,10 @@ function CollapsedProjectsSidebar({
         <IconFolderPlus aria-hidden="true" className="size-5" />
       </button>
 
-      <div className="flex min-h-0 flex-1 flex-col items-center gap-1.5 overflow-x-hidden overflow-y-auto py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div
+        className="flex min-h-0 flex-1 flex-col items-center gap-1.5 overflow-x-hidden overflow-y-auto py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        ref={listRef}
+      >
         <span className="sr-only" role="status">
           {environmentStatus.status}
         </span>
@@ -274,7 +317,7 @@ function CollapsedProjectsSidebar({
                 isCurrentProject(navigation, repository.id) ? "page" : undefined
               }
               aria-label={repository.name}
-              className={`rounded-control outline-none hover:brightness-125 focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 disabled:pointer-events-none disabled:opacity-40 ${navigation.selectedRepositoryId === repository.id ? "ring-[1.5px] ring-sidebar-accent-foreground ring-offset-2 ring-offset-sidebar" : ""}`}
+              className={`scroll-my-3 rounded-control outline-none hover:brightness-125 focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 disabled:pointer-events-none disabled:opacity-40 ${isCurrentProject(navigation, repository.id) ? "ring-[1.5px] ring-sidebar-accent-foreground ring-offset-2 ring-offset-sidebar" : ""}`}
               disabled={environmentStatus.availability === "unavailable"}
               onClick={() => selectRepository(repository)}
               type="button"
@@ -308,6 +351,23 @@ function filterRepositories(
     : repositories.filter(({ name }) =>
         name.toLocaleLowerCase().includes(normalizedQuery),
       );
+}
+
+function useCurrentProjectInView<List extends HTMLElement>(
+  navigation: ProjectsNavigation,
+  projects: readonly OpenRepository[],
+) {
+  const list = useRef<List>(null);
+  const currentId = projects.find(({ id }) =>
+    isCurrentProject(navigation, id),
+  )?.id;
+  useEffect(() => {
+    if (currentId !== undefined)
+      list.current
+        ?.querySelector("[aria-current=page]")
+        ?.scrollIntoView({ block: "nearest" });
+  }, [currentId]);
+  return list;
 }
 
 function isCurrentProject(

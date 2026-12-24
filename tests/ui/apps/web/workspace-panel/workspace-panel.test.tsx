@@ -112,6 +112,53 @@ describe("workspace panel", () => {
       .not.toBeInTheDocument();
   });
 
+  it("asks before closing the tab of an edited rebase plan", async () => {
+    const scope = workspacePanelScope();
+    const commit = "a".repeat(40);
+    saveWorkspacePanel(scope, {
+      tabs: ["rebase"],
+      active: "rebase",
+      open: true,
+      inputs: {
+        rebase: {
+          ref: "main",
+          commit,
+          from: false,
+          draft: {
+            head: { branch: "topic", commit },
+            onto: commit,
+            rows: [{ commit, action: "drop", subject: "Edited", merge: false }],
+            edits: {},
+          },
+        },
+      },
+    });
+    await render(
+      <div className="dark" style={{ width: 1200, height: 600 }}>
+        <TestWorkspacePanel scope={scope}>
+          <WorkspacePanel.Group>
+            <WorkspacePanel.Sidebar />
+            <WorkspacePanel.Main>{() => null}</WorkspacePanel.Main>
+            <WorkspacePanel.Pane contents={{ rebase: null }} />
+          </WorkspacePanel.Group>
+        </TestWorkspacePanel>
+      </div>,
+    );
+    const tab = page.getByRole("tab", { name: "Rebase" });
+    await tab.click();
+
+    await userEvent.keyboard("{Delete}");
+    const question = page.getByRole("alertdialog", {
+      name: "Discard this plan?",
+    });
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(tab).toBeVisible();
+    await page.getByRole("button", { name: "Close Rebase tab" }).click();
+    await question.getByRole("button", { name: "Discard" }).click();
+
+    await expect.element(tab).not.toBeInTheDocument();
+  });
+
   it("uses one toggle without remounting the graph", async () => {
     await renderPanel();
     const graph = page

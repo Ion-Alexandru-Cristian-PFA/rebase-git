@@ -12,6 +12,7 @@ import {
 import { DiffDisplayControls } from "#web/features/file-diff/diff-display-controls.tsx";
 import { createChangeDiffModel } from "#web/features/file-diff/diff-model.ts";
 import { LineCounts } from "#web/features/file-diff/file-row-name.tsx";
+import { fileFilter } from "#web/features/file-diff/file-tree.ts";
 import { changeSectionLabels } from "#web/features/working-changes/components/change-file-section.tsx";
 import {
   type FolderSelection,
@@ -28,13 +29,16 @@ type FolderView = Pick<
 export default function FolderDiff({
   view,
   folder,
+  filter,
 }: {
   readonly view: FolderView;
   readonly folder: FolderSelection;
+  readonly filter: string;
 }) {
   const region = useRef<HTMLElement>(null);
-  const files = (view.changes?.[folder.section] ?? []).filter((file) =>
-    inFolder(folder.folder, file.path),
+  const matches = fileFilter(filter);
+  const files = (view.changes?.[folder.section] ?? []).filter(
+    ({ path }) => inFolder(folder.folder, path) && matches(path),
   );
   return (
     <section
@@ -52,6 +56,11 @@ export default function FolderDiff({
         className="min-h-0 flex-1 overflow-auto"
         config={diffVirtualizerConfig}
       >
+        {files.length === 0 ? (
+          <p className="p-4 text-body text-muted-foreground">
+            No matching files
+          </p>
+        ) : null}
         {files.map((file) => (
           <FolderFile
             key={file.path}

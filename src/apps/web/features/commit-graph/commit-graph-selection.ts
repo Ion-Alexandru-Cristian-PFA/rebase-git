@@ -28,6 +28,7 @@ export interface CommitGraphSelection {
   readonly selectedOids: readonly string[];
   readonly span: SelectionSpan | undefined;
   readonly activeOid?: string;
+  readonly hiddenOid?: string;
   readonly activeIndex: number;
   readonly anchorOid?: string;
   readonly anchorIndex?: number;
@@ -38,6 +39,10 @@ export const emptySelection: CommitGraphSelection = {
   span: undefined,
   activeIndex: 0,
 };
+
+export function inspectedOid({ activeOid, hiddenOid }: CommitGraphSelection) {
+  return activeOid ?? hiddenOid;
+}
 
 export interface SelectedCommits {
   readonly count: number;
@@ -145,11 +150,15 @@ export async function reconcile(
   ) => Promise<readonly string[] | undefined>,
 ): Promise<CommitGraphSelection | undefined> {
   if (history === undefined || scope === undefined) return undefined;
-  if (total === 0) return emptySelection;
+  const inspected = inspectedOid(state);
+  if (total === 0)
+    return inspected === undefined
+      ? emptySelection
+      : { ...emptySelection, hiddenOid: inspected };
   const tracked = [
     ...new Set([
       ...state.selectedOids,
-      ...(state.activeOid === undefined ? [] : [state.activeOid]),
+      ...(inspected === undefined ? [] : [inspected]),
       ...(state.anchorOid === undefined ? [] : [state.anchorOid]),
       ...(state.span === undefined
         ? []
@@ -167,13 +176,18 @@ export async function reconcile(
     }),
   );
   const activeRow =
-    state.activeOid === undefined ? undefined : positions.get(state.activeOid);
+    inspected === undefined ? undefined : positions.get(inspected);
   const activeIndex =
     activeRow ?? Math.max(0, Math.min(state.activeIndex, total - 1));
-  const activeOid =
-    activeRow !== undefined
-      ? state.activeOid
-      : (await oidsBetween(activeIndex, activeIndex))?.[0];
+  const hidden =
+    inspected !== undefined &&
+    activeRow === undefined &&
+    (await history.ask({ _tag: "Find", scope, oid: inspected })) !== undefined;
+  const activeOid = hidden
+    ? undefined
+    : activeRow === undefined
+      ? (await oidsBetween(activeIndex, activeIndex))?.[0]
+      : inspected;
   const anchorRow =
     state.anchorOid === undefined ? undefined : positions.get(state.anchorOid);
   const selected =
@@ -191,6 +205,7 @@ export async function reconcile(
   return {
     ...selected,
     activeIndex,
+    ...(hidden ? { hiddenOid: inspected } : {}),
     ...(activeOid === undefined ? {} : { activeOid }),
     ...(anchorRow === undefined || state.anchorOid === undefined
       ? activeOid === undefined

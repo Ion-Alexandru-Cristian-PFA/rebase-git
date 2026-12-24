@@ -25,6 +25,7 @@ import {
   fetchLargeFiles,
   type GitLfs,
 } from "#server/features/repository-lfs/git-lfs.ts";
+import { parseForEachRef } from "#server/features/repository-refs/git/parse-for-each-ref.ts";
 import { isGitRejected } from "#server/features/repository-refs/git/ref-git.ts";
 import { countConflicts } from "#server/features/repository-stashes/repository-stashes.ts";
 import type { RepositoryAccess } from "#server/repository/repository-access.ts";
@@ -116,7 +117,8 @@ async function resolveTarget(
   ]);
   if (!local) return target;
   const tracked = await readUpstream(git, directory, target.name);
-  return tracked.length === 0 || tracked === `${target.remote}/${target.name}`
+  return tracked.length === 0 ||
+    tracked === `refs/remotes/${target.remote}/${target.name}`
     ? { _tag: "LocalBranch", name: target.name }
     : {
         _tag: "DetachedRemoteBranch",
@@ -130,19 +132,14 @@ async function readUpstream(
   directory: string,
   branch: string,
 ) {
-  try {
-    return (
-      await runRepositoryGit(
-        git,
-        directory,
-        ["rev-parse", "--abbrev-ref", "--quiet", `${branch}@{upstream}`],
-        checkoutCommand,
-      )
-    ).trim();
-  } catch (error) {
-    if (isGitRejected(error)) return "";
-    throw error;
-  }
+  const ref = `refs/heads/${branch}`;
+  const output = await runRepositoryGit(
+    git,
+    directory,
+    ["for-each-ref", "--format=%(refname)%00%(upstream)", ref],
+    checkoutCommand,
+  );
+  return parseForEachRef(output).find(([name]) => name === ref)?.[1] ?? "";
 }
 
 function rejectBranchCheckedOutElsewhere(

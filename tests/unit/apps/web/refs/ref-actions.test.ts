@@ -188,11 +188,32 @@ describe("ref actions", () => {
       enabled: false,
       reason: "Diverged",
     });
+    expect(pullAction("feature", { ahead: 0, gone: true })).toMatchObject({
+      enabled: false,
+      reason: "Remote branch deleted",
+    });
+  });
+
+  it("says why a checkout has to wait but still switches to another worktree", () => {
+    const blocked = (name: string) =>
+      reasons(name, true, undefined, "Merge in progress");
+    expect(blocked("feature")).toMatchObject({ checkout: "Merge in progress" });
+    expect(blocked("topic")).toMatchObject({ checkout: undefined });
+  });
+
+  it("switches to the worktree that holds the local branch of a remote one", () => {
+    expect(
+      actionsFor("origin/topic", false, undefined, "Merge in progress")[0],
+    ).toMatchObject({
+      id: "checkout",
+      label: "Switch to topic",
+      enabled: true,
+    });
   });
 
   it("disables every write without repository write access", () => {
     expect(reasons("feature", false)).toEqual({
-      checkout: undefined,
+      checkout: "Read only",
       deleteLocal: "Read only",
       newBranch: "Read only",
       newWorktree: "Read only",
@@ -203,12 +224,19 @@ describe("ref actions", () => {
   });
 });
 
-function reasons(
+function reasons(...row: Parameters<typeof actionsFor>) {
+  return Object.fromEntries(
+    actionsFor(...row).map((action) => [action.id, action.reason]),
+  );
+}
+
+function actionsFor(
   name: string,
   writable = true,
   remoteProviders: RepositoryRefs["remoteProviders"] = [
     { remote: "origin", provider: "git" },
   ],
+  checkoutBlocked?: string,
 ) {
   const repository = { ...refs(), remoteProviders };
   const row = sidebarRows(
@@ -224,20 +252,21 @@ function reasons(
         : candidate.name) === name,
   );
   if (row === undefined) throw new Error(`Missing row ${name}`);
-  return Object.fromEntries(
-    everyAction(
-      refActions(
-        row,
-        repository,
-        { activeWorktreePath: mainPath, writable },
-        handlers,
-      ),
-    ).map((action) => [action.id, action.reason]),
+  return everyAction(
+    refActions(
+      row,
+      repository,
+      { activeWorktreePath: mainPath, writable, checkoutBlocked },
+      handlers,
+    ),
   );
 }
 
-function pullAction(name: string, { ahead }: { readonly ahead: number }) {
-  const tracked = upstream(`origin/${name}`, { ahead, behind: 1 });
+function pullAction(
+  name: string,
+  { ahead, gone = false }: { readonly ahead: number; readonly gone?: boolean },
+) {
+  const tracked = upstream(`origin/${name}`, { ahead, behind: 1, gone });
   const repository = repositoryRefs({
     branches: [
       {
@@ -257,7 +286,11 @@ function pullAction(name: string, { ahead }: { readonly ahead: number }) {
       upstream: tracked,
     },
     repository,
-    { activeWorktreePath: mainPath, writable: true },
+    {
+      activeWorktreePath: mainPath,
+      writable: true,
+      checkoutBlocked: undefined,
+    },
     { ...handlers, pull: { pulling: false, run: () => undefined } },
   ).find((action) => action.id === "pull");
 }
@@ -297,7 +330,10 @@ function refs() {
         upstream: upstream("origin/release"),
       },
     ],
-    remoteBranches: [{ name: "release", remote: "origin", target: commitId }],
+    remoteBranches: [
+      { name: "release", remote: "origin", target: commitId },
+      { name: "topic", remote: "origin", target: commitId },
+    ],
     tags: [{ name: "v1.0", target: commitId }],
     worktrees: mainAndTopicWorktrees(),
   });

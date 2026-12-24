@@ -58,11 +58,12 @@ export function repositoryOperationsFeature(
       query(api.read, (input) => coordination.operation(input.worktreePath)),
       command(
         api.execute,
-        {
+        ({ action }) => ({
           name: "recover",
           locks: ["refs", "worktree"],
           duringOperation: "proceed",
-        },
+          duringAmend: action === "continue" ? "block" : "end",
+        }),
         (input, git) =>
           uninterruptible(() =>
             recoverRepositoryOperation(git, coordination, input),

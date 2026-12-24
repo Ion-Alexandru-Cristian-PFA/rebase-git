@@ -123,6 +123,8 @@ export function CommitInspection({
                 match === undefined ? undefined : (
                   <MatchFilter
                     text={match.text}
+                    shown={details.files.length}
+                    total={inspection.data?.files.length ?? 0}
                     onClear={() => setWidened(input)}
                   />
                 )
@@ -197,15 +199,22 @@ function narrowToMatch(
 
 function MatchFilter({
   text,
+  shown,
+  total,
   onClear,
 }: {
   readonly text: string;
+  readonly shown: number;
+  readonly total: number;
   readonly onClear: () => void;
 }) {
   return (
     <div className="mx-1 mt-1 flex h-7 shrink-0 items-center gap-1.5 rounded-control bg-primary/10 pr-0.5 pl-2 text-body">
       <IconCode aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
       <span className="min-w-0 flex-1 truncate">{text}</span>
+      <span className="shrink-0 text-muted-foreground">
+        {shown} of {total} files
+      </span>
       <Button
         aria-label="Show all files"
         className="shrink-0 text-muted-foreground"

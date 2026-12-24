@@ -89,6 +89,31 @@ describe("Git identity", () => {
       reason: "IdentityMissing",
     });
   });
+
+  it("blames the repository when it blanks a name that is set globally", async () => {
+    const f = await fixture();
+    await f.save({ name: "Ada Lovelace", email: "ada@example.com" });
+    await f.git("-C", f.repository, "config", "user.name", "");
+    await writeFile(join(f.repository, "file.txt"), "content\n");
+    await f.git("-C", f.repository, "add", ".");
+    const snapshot = await f.changes.read(f.scope);
+
+    const commit = f.changes.commit({
+      ...f.scope,
+      revision: snapshot.revision,
+      message: "First",
+    });
+
+    await expect(commit).rejects.toEqual({
+      _tag: "RepositoryRejected",
+      reason: "IdentityBlank",
+      detail: "This repository sets a blank name.",
+    });
+    expect(await f.readRepository()).toEqual({
+      local: { name: "" },
+      inherited: { name: "Ada Lovelace", email: "ada@example.com" },
+    });
+  });
 });
 
 async function fixture() {
@@ -109,6 +134,7 @@ async function fixture() {
     globalConfig: (...args: string[]) => git("config", "--global", ...args),
     read: () => identity.read(undefined),
     save: (value: GitIdentity) => identity.save({ value }),
+    readRepository: () => identity.readRepository({ repositoryId }),
     saveRepository: (value: GitIdentity) =>
       identity.saveRepository({ repositoryId, value }),
   };

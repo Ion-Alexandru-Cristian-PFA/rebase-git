@@ -60,6 +60,7 @@ const removedWorktreePolicy: RepositoryWritePolicy = {
   name: "remove the worktree",
   locks: ["worktree"],
   duringOperation: "proceed",
+  duringAmend: "proceed",
 };
 
 export function repositoryWorktreesFeature(

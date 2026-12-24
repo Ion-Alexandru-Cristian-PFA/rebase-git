@@ -141,6 +141,7 @@ export function repositoryLfsFeature(
           name: "track large files",
           locks: ["worktree"],
           duringOperation: "block",
+          duringAmend: "proceed",
         },
         setTracked,
       ),
@@ -150,6 +151,7 @@ export function repositoryLfsFeature(
           name: "download large files",
           locks: ["worktree"],
           duringOperation: "block",
+          duringAmend: "proceed",
         },
         (input, git) =>
           downloadLargeFiles(

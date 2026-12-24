@@ -12,6 +12,7 @@ import {
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import {
+  filesOnDisk,
   parentFolders,
   requireEditsSaved,
   requireNothingInTheWay,
@@ -60,7 +61,7 @@ export async function planChanges(
     if (file === undefined)
       throw changesFailed(
         "Stale",
-        "A selected file has changed. Refresh the changes and try again.",
+        "A selected file has changed. Review the changes and try again.",
       );
     if (file.lfs && !lfsInstalled && command.action !== "unstage")
       throw changesFailed(
@@ -94,8 +95,9 @@ export async function planChanges(
     unstagedDiscard && selection._tag !== "Lines"
       ? paths.filter((path) => byPath.get(path)?.status === "A")
       : [];
+  if (command.section === "staged")
+    requireWholeReplacements(command.action, files, touched);
   if (command.action === "discard") {
-    if (!unstagedDiscard) requireWholeReplacements(files, touched);
     await requireNothingInTheWay(git, command.worktreePath, index, {
       source: unstagedDiscard ? null : base,
       restored: touched.filter(
@@ -116,6 +118,15 @@ export async function planChanges(
         { paths, sources },
         verify,
       );
+      if (command.action === "unstage")
+        await keepIgnoredFiles(
+          git,
+          index,
+          command.worktreePath,
+          paths.filter((path) =>
+            ["A", "R"].includes(byPath.get(path)?.status ?? ""),
+          ),
+        );
       if (intentToAdd.length > 0)
         await runRepositoryGit(
           git,
@@ -125,6 +136,37 @@ export async function planChanges(
         );
     },
   };
+}
+
+async function keepIgnoredFiles(
+  git: GitCommandRunner,
+  index: GitCommandOptions,
+  directory: string,
+  paths: readonly string[],
+) {
+  const created = await filesOnDisk(directory, paths);
+  if (created.length === 0) return;
+  const ignored = await runRepositoryGit(
+    git,
+    directory,
+    ["check-ignore", "-z", "--stdin"],
+    {
+      ...index,
+      input: created.map((path) => `./${path}\0`).join(""),
+      exitCodes: [0, 1],
+      literalPathspecs: false,
+    },
+  );
+  await pathspecGit(
+    git,
+    index,
+    directory,
+    ["add", "--force", "--intent-to-add"],
+    ignored
+      .split("\0")
+      .filter(Boolean)
+      .map((path) => path.slice("./".length)),
+  );
 }
 
 async function applyMutation(
@@ -365,7 +407,7 @@ function overlappingChanges(error: unknown): never {
   throw isGitFailed(error)
     ? changesFailed(
         "Conflict",
-        "These changes overlap other edits or no longer apply. Nothing was discarded. Refresh the diff and review the overlapping lines.",
+        "These changes overlap unstaged edits or no longer apply. Nothing was discarded. Stage or discard the unstaged edits first.",
       )
     : error;
 }
@@ -404,7 +446,7 @@ export function selectedChangeText(
   }
   if (found.size !== selected.size || found.size === 0)
     throw new Error(
-      "The selected lines have changed. Refresh the diff and select them again.",
+      "The selected lines have changed. Review the diff and select them again.",
     );
   return output.join("");
 }

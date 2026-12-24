@@ -106,6 +106,7 @@ function pullInCheckout(
         name: "pull",
         locks: ["remote", "refs", "worktree"],
         duringOperation: "block",
+        duringAmend: checkout === undefined ? "proceed" : "block",
       },
       async () => {
         if ((await findCheckout(git, command)) !== checkout)

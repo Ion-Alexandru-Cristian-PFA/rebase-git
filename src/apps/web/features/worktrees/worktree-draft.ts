@@ -6,6 +6,7 @@ import type {
 import {
   refNameProblem,
   type StartPoint,
+  unbornProblem,
 } from "#web/features/refs/ref-kinds.ts";
 import { listenerBus } from "#web/lib/listener-bus.ts";
 
@@ -79,7 +80,7 @@ export function planWorktree(
     return { _tag: "Create", start: { _tag: "Branch", name } };
   const message = refNameProblem("branch", name, refs.branches);
   if (message !== undefined || start === undefined)
-    return { _tag: "Invalid", message };
+    return { _tag: "Invalid", message: message ?? unbornProblem };
   return {
     _tag: "Create",
     start: {

@@ -75,11 +75,6 @@ export interface BranchesSidebarStashRow extends RowHierarchy {
   readonly stash: RepositoryStash;
 }
 
-export interface BranchesSidebarStashes {
-  readonly list: readonly RepositoryStash[];
-  readonly drafting: boolean;
-}
-
 export type BranchesSidebarRow =
   | BranchesSidebarRefRow
   | BranchesSidebarFolderRow
@@ -98,7 +93,6 @@ export type BranchesSidebarItem =
       readonly row: BranchesSidebarRow;
     }
   | { readonly id: "ref-draft"; readonly kind: "draft" }
-  | { readonly id: "stash-draft"; readonly kind: "stash-draft" }
   | {
       readonly id: "tag-details";
       readonly kind: "details";
@@ -127,7 +121,7 @@ export function buildBranchesSidebarRows(
   query: string,
   scope: BranchesSidebarScope,
   tree: BranchesSidebarTreeOptions,
-  stashes: BranchesSidebarStashes,
+  stashes: readonly RepositoryStash[],
 ): readonly BranchesSidebarRow[] {
   const matches = createMatcher(query);
   const searching = query.trim().length > 0;
@@ -170,8 +164,8 @@ export function buildBranchesSidebarRows(
             }),
       }));
   const listedStashes = searching
-    ? stashes.list.filter((stash) => matches(stash.name))
-    : stashes.list;
+    ? stashes.filter((stash) => matches(stash.name))
+    : stashes;
   const sections: readonly SectionDraft[] = [
     {
       ...listed(
@@ -242,19 +236,17 @@ export function buildBranchesSidebarRows(
     .filter(sectionMatchesScope(scope))
     .filter(
       (section) =>
-        (section.scope === "stashes" && stashes.drafting) ||
-        ((!filtering || section.size > 0) &&
-          ((section.scope !== "tags" && section.scope !== "settled") ||
-            section.size > 0 ||
-            section.truncated) &&
-          (section.scope !== "stashes" || section.size > 0)),
+        (!filtering || section.size > 0) &&
+        ((section.scope !== "tags" && section.scope !== "settled") ||
+          section.size > 0 ||
+          section.truncated) &&
+        (section.scope !== "stashes" || section.size > 0),
     );
   return visibleSections.flatMap((section, index): BranchesSidebarRow[] => {
     const expanded =
       searching ||
       section.scope === scope ||
-      expandedSections.has(section.sectionId) ||
-      (section.scope === "stashes" && stashes.drafting);
+      expandedSections.has(section.sectionId);
     const header: BranchesSidebarSectionRow = {
       level: 1,
       position: index + 1,
@@ -316,7 +308,6 @@ export function branchesSidebarItems(
   rows: readonly BranchesSidebarRow[],
   draftSectionId: string | undefined,
   detailsRowId: string | undefined,
-  stashDraft: boolean,
 ): readonly BranchesSidebarItem[] {
   const items: BranchesSidebarItem[] = rows.flatMap(
     (row): BranchesSidebarItem[] =>
@@ -332,15 +323,6 @@ export function branchesSidebarItems(
       id: "ref-draft",
       kind: "draft",
     });
-  if (stashDraft) {
-    const header = items.findIndex(
-      (item) => item.id === `section:${stashesSectionId}`,
-    );
-    items.splice(header < 0 ? items.length : header + 1, 0, {
-      id: "stash-draft",
-      kind: "stash-draft",
-    });
-  }
   return items;
 }
 
@@ -365,7 +347,6 @@ export function firstDockedIndex(items: readonly BranchesSidebarItem[]) {
 
 export function estimateItemHeight(item: BranchesSidebarItem | undefined) {
   if (item?.kind === "draft") return 40;
-  if (item?.kind === "stash-draft") return 52;
   if (item?.kind === "details") return 56;
   return 32;
 }

@@ -1,6 +1,7 @@
 import { IconX } from "@tabler/icons-react";
-import { type ReactNode, useLayoutEffect } from "react";
+import { type ReactNode, useLayoutEffect, useState } from "react";
 import { Button } from "#web/components/ui/button.tsx";
+import { Confirmation } from "#web/components/ui/confirmation.tsx";
 import {
   HorizontalScrollButton,
   horizontalScrollViewport,
@@ -29,6 +30,7 @@ import {
   commitTabs,
   tabKind,
 } from "#web/features/workspace-panel/workspace-panel-state.ts";
+import { focusWasLost } from "#web/lib/focus.ts";
 import { cn } from "#web/lib/utils.ts";
 
 export interface WorkspacePanelTabsProps {
@@ -53,6 +55,18 @@ export function WorkspacePanelTabs({
   const { tabListRef, settleFocus } = panel;
   const { viewport, content, edges, measure, scroll } = useHorizontalScroll();
   const labels = tabLabels(panel.state);
+  const [closing, setClosing] = useState<WorkspacePanelTab>();
+  const unsaved = (tab: WorkspacePanelTab) =>
+    workspacePanelDefinitions[tabKind(tab)].unsaved?.(
+      panel.state.inputs?.[tab],
+    );
+  const question =
+    closing !== undefined && closing === active ? unsaved(closing) : undefined;
+  const close = (tab: WorkspacePanelTab) => {
+    const asks = unsaved(tab) !== undefined && tab !== lockedTab;
+    setClosing(asks ? tab : undefined);
+    panel.dispatch({ type: asks ? "select" : "close", tab });
+  };
   useLayoutEffect(() => {
     if (active === null) return;
     const tab = tabListRef.current?.querySelector<HTMLElement>(
@@ -102,6 +116,7 @@ export function WorkspacePanelTabs({
                         active={tab === active}
                         locked={tab === lockedTab}
                         label={labels.get(tab) ?? tab}
+                        close={() => close(tab)}
                       />
                     ))}
                   </TabsList>
@@ -129,6 +144,19 @@ export function WorkspacePanelTabs({
         </div>
         <div className="max-w-1/2 empty:hidden">{status}</div>
       </div>
+      {question === undefined ? null : (
+        <Confirmation
+          title={question}
+          action="Discard"
+          onCancel={() => setClosing(undefined)}
+          onConfirm={() => {
+            setClosing(undefined);
+            if (closing !== undefined)
+              panel.dispatch({ type: "close", tab: closing });
+          }}
+          className="shrink-0 border-border border-b px-3 py-2"
+        />
+      )}
       {tabs.map((tab) => {
         return (
           <TabsContent
@@ -155,13 +183,14 @@ function PanelTab({
   label,
   active,
   locked,
+  close,
 }: {
   readonly tab: WorkspacePanelTab;
   readonly active: boolean;
   readonly label: string;
   readonly locked: boolean;
+  readonly close: () => void;
 }) {
-  const panel = useWorkspacePanel();
   const feature = workspacePanelDefinitions[tabKind(tab)];
   const extension = label.lastIndexOf(".");
   return (
@@ -179,7 +208,7 @@ function PanelTab({
         size="icon-xs"
         variant="ghost"
         className="size-4 text-inherit hover:bg-muted sm:size-4"
-        onClick={() => panel.dispatch({ type: "close", tab })}
+        onClick={close}
       >
         <feature.icon
           aria-hidden="true"
@@ -197,7 +226,7 @@ function PanelTab({
         onKeyDown={(event) => {
           if (event.key === "Delete" && !locked) {
             event.preventDefault();
-            panel.dispatch({ type: "close", tab });
+            close();
           }
         }}
       >
@@ -285,15 +314,5 @@ function tabLabels(state: WorkspacePanelState) {
           : instance.title,
       ];
     }),
-  );
-}
-
-function focusWasLost() {
-  const focused = document.activeElement;
-  return (
-    focused === null ||
-    focused === document.body ||
-    focused.closest('[role="menu"]') !== null ||
-    !focused.checkVisibility()
   );
 }

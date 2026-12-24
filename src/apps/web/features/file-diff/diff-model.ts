@@ -45,13 +45,12 @@ export function createChangeDiffModel(
     metadata.name = diff.path;
     delete metadata.prevName;
     metadata.lang = getFiletypeFromFileName(diff.path);
-    if (diff.kind === "text")
-      metadata.type =
-        diff.before === null
-          ? "new"
-          : diff.after === null
-            ? "deleted"
-            : "change";
+    const partial = diff.kind === "partial";
+    metadata.type = (partial ? diff.beforeBytes === 0 : diff.before === null)
+      ? "new"
+      : (partial ? diff.afterBytes === 0 : diff.after === null)
+        ? "deleted"
+        : "change";
     if (previousPath !== null && previousPath !== diff.path) {
       metadata.prevName = previousPath;
       metadata.type = "rename-changed";

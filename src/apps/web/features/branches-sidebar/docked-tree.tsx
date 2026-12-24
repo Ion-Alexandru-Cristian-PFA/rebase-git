@@ -7,6 +7,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -57,9 +58,7 @@ export function DockedTree({
   const headers = useMemo(() => sectionIndexes(items), [items]);
   const dockIndex = useMemo(() => firstDockedIndex(items), [items]);
   const activeIndex = items.findIndex((item) => item.id === activeRowId);
-  const draftIndex = items.findIndex(
-    (item) => item.kind === "draft" || item.kind === "stash-draft",
-  );
+  const draftIndex = items.findIndex((item) => item.kind === "draft");
   const rangeExtractor = useCallback(
     (range: Range) => pinnedRange(range, [...headers, activeIndex, draftIndex]),
     [activeIndex, draftIndex, headers],
@@ -76,8 +75,10 @@ export function DockedTree({
     paddingEnd: listPadding,
     rangeExtractor,
     scrollPaddingEnd:
-      headersAfter(headers, draftIndex < 0 ? activeIndex : draftIndex) *
-      headerHeight,
+      Math.max(
+        headersAfter(headers, activeIndex),
+        headersAfter(headers, draftIndex),
+      ) * headerHeight,
     scrollPaddingStart: headerHeight,
   });
   const total = virtualizer.getTotalSize();
@@ -105,9 +106,10 @@ export function DockedTree({
   useRowMotion(listRef, items, placed, viewport);
 
   const draftHeight = placed.find(({ index }) => index === draftIndex)?.size;
+  const showDraft = useEffectEvent(() => virtualizer.scrollToIndex(draftIndex));
   useEffect(() => {
-    if (draftHeight !== undefined) virtualizer.scrollToIndex(draftIndex);
-  }, [draftHeight, draftIndex, virtualizer]);
+    if (draftHeight !== undefined) showDraft();
+  }, [draftHeight]);
 
   const shown = useRef<{
     rowId: string | undefined;
@@ -115,12 +117,16 @@ export function DockedTree({
     removed: boolean;
   }>({ rowId: undefined, visible: false, removed: false });
   const expansions = useRef<ReadonlyMap<string, boolean>>(new Map());
+  const drafting = draftIndex >= 0;
+  const wasDrafting = useRef(false);
   useEffect(() => {
     const previous = expansions.current;
     expansions.current = new Map(
       items.filter(isSectionItem).map((item) => [item.id, item.row.expanded]),
     );
-    if (draftIndex >= 0) return;
+    const draftOpened = drafting && !wasDrafting.current;
+    wasDrafting.current = drafting;
+    if (draftOpened) return;
     const toggled = items.findIndex(
       (item) =>
         isSectionItem(item) &&
@@ -139,12 +145,29 @@ export function DockedTree({
       virtualizer.scrollToOffset(header.start);
       return;
     }
+    const nextHeader = headers.find((index) => index > toggled) ?? items.length;
+    const firstRow = virtualizer.measurementsCache[toggled + 1];
+    const lastRow = virtualizer.measurementsCache[nextHeader - 1];
+    const visibleEnd = height - headersAfter(headers, toggled) * headerHeight;
+    if (
+      header !== undefined &&
+      nextHeader > toggled + 1 &&
+      !(activeIndex > toggled && activeIndex < nextHeader) &&
+      firstRow !== undefined &&
+      lastRow !== undefined &&
+      firstRow.end > top + visibleEnd
+    ) {
+      virtualizer.scrollToOffset(
+        Math.min(header.start, lastRow.end - visibleEnd),
+      );
+      return;
+    }
     const scrolledAway =
       (shown.current.rowId === activeRowId || shown.current.removed) &&
       !shown.current.visible;
     if (activeIndex >= 0 && !scrolledAway)
       virtualizer.scrollToIndex(activeIndex, { align: "auto" });
-  }, [activeIndex, activeRowId, draftIndex, items, virtualizer]);
+  }, [activeIndex, activeRowId, drafting, headers, items, virtualizer]);
   useEffect(() => {
     if (
       activeRowId !== undefined &&

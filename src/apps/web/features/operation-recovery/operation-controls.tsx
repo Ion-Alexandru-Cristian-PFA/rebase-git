@@ -17,6 +17,7 @@ import {
   showsOperationHeader,
   useOperationRecovery,
 } from "#web/features/operation-recovery/use-operation-recovery.ts";
+import { useFocusSurroundings } from "#web/lib/focus.ts";
 import { cn } from "#web/lib/utils.ts";
 
 export function OperationControls({
@@ -145,12 +146,20 @@ export function OperationHeader({ scope }: { readonly scope: WorktreeScope }) {
   const recovery = useOperationRecovery(scope);
   const { state } = recovery;
   const operation = state.operation;
-  if (operation === null || !showsOperationHeader(state)) return null;
+  const shown = operation !== null && showsOperationHeader(state);
+  const section = useRef<HTMLElement>(null);
+  useFocusSurroundings(shown, section);
+  if (!shown) return null;
   const meta = [operation.branch, operation.commit?.slice(0, 8)]
     .filter((part) => part)
     .join(" · ");
+  const reason =
+    operation.phase === "ready" || operation.phase === "edit"
+      ? operation.actions.find(({ action }) => action === "continue")?.reason
+      : null;
   return (
     <section
+      ref={section}
       aria-label="Operation"
       className="shrink-0 border-border border-b bg-muted"
     >
@@ -170,6 +179,9 @@ export function OperationHeader({ scope }: { readonly scope: WorktreeScope }) {
           {meta}
         </span>
       </OperationControls>
+      {reason ? (
+        <p className="px-3 pb-2 text-meta text-muted-foreground">{reason}</p>
+      ) : null}
     </section>
   );
 }

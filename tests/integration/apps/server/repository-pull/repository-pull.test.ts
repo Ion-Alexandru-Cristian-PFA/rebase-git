@@ -477,6 +477,19 @@ describe("diverged pull", () => {
     expect(await git(f.repositoryPath, "rev-parse", "HEAD^1", "HEAD^2")).toBe(
       `${f.local}\n${f.incoming}`,
     );
+    expect(await git(f.repositoryPath, "log", "-1", "--format=%s")).toMatch(
+      /^Merge remote-tracking branch 'origin\/main'/,
+    );
+  });
+
+  it("merges the upstream when a local branch has the same short name", async () => {
+    const f = await divergedFixture();
+    await git(f.repositoryPath, "branch", "origin/main");
+    await f.save("merge");
+
+    await f.pull("main");
+
+    expect(await git(f.repositoryPath, "rev-parse", "HEAD^2")).toBe(f.incoming);
   });
 
   it("refuses a choice made for an upstream commit that has since moved", async () => {

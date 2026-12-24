@@ -198,6 +198,36 @@ describe("history search controls", () => {
       .toHaveAttribute("maxlength", "256");
   });
 
+  it("reports no matches only once the whole history was searched", async () => {
+    const reader = searchable(
+      vi.fn<Search>().mockResolvedValue({ ...result([]), complete: false }),
+    );
+    const controls = (synchronization: HistorySnapshot["synchronization"]) => (
+      <RepositoryHistorySearchControls
+        history={reader}
+        snapshot={{ ...snapshot, synchronization }}
+        onNavigate={vi.fn()}
+        code={noCode}
+      />
+    );
+    const screen = await render(controls("syncing"));
+    await page.getByRole("searchbox").fill("needle");
+    await expect
+      .element(page.getByText("No matches yet. Still loading history…"))
+      .toBeVisible();
+
+    await screen.rerender(controls("idle"));
+    await expect
+      .element(page.getByText("No matches in the history loaded so far."))
+      .toBeVisible();
+
+    reader.search.mockResolvedValue(result([]));
+    await screen.rerender(controls("complete"));
+    await expect
+      .element(page.getByText("No matches.", { exact: true }))
+      .toBeVisible();
+  });
+
   it("uses the same navigation handlers for result clicks, Enter, Shift Enter", async () => {
     const reader = searchable(
       vi
@@ -672,6 +702,78 @@ describe("history search controls", () => {
 
     await match.click();
     expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells a stopped code search from a finished one and searches again", async () => {
+    const { runs, subscribe } = codeSearches();
+    await render(
+      <RepositoryScopeProvider scope={repositoryScope()}>
+        <RepositoryHistorySearchControls
+          history={searchable(vi.fn<Search>())}
+          snapshot={snapshot}
+          onNavigate={async () => {}}
+          code={{ roots: [commit(0).oid], open: async () => {} }}
+        />
+      </RepositoryScopeProvider>,
+      { environment: { subscribe } },
+    );
+    await page.getByRole("button", { name: "Search mode, Commits" }).click();
+    await page.getByRole("menuitemradio", { name: "Code" }).click();
+    await page.getByRole("searchbox", { name: "Search code" }).fill("needle");
+    await page.getByRole("button", { name: "Stop" }).click();
+
+    await expect.element(page.getByText("Search stopped")).toBeVisible();
+    await expect.element(page.getByText("No matches.")).not.toBeInTheDocument();
+    const again = page.getByRole("button", { name: "Search again" });
+    await expect.element(again).toHaveFocus();
+    const searches = runs.length;
+    await again.click();
+    await expect.poll(() => runs.length).toBe(searches + 1);
+    await expect.element(page.getByRole("progressbar")).toBeVisible();
+    await expect
+      .element(page.getByText("Search stopped"))
+      .not.toBeInTheDocument();
+  });
+
+  it("opens a match with Enter from Path and clears the path with the query", async () => {
+    const { runs, subscribe } = codeSearches();
+    const open = vi.fn(async () => {});
+    await render(
+      <RepositoryScopeProvider scope={repositoryScope()}>
+        <RepositoryHistorySearchControls
+          history={searchable(vi.fn<Search>())}
+          snapshot={snapshot}
+          onNavigate={async () => {}}
+          code={{ roots: [commit(0).oid], open }}
+        />
+      </RepositoryScopeProvider>,
+      { environment: { subscribe } },
+    );
+    await page.getByRole("button", { name: "Search mode, Commits" }).click();
+    await page.getByRole("menuitemradio", { name: "Code" }).click();
+    await page.getByRole("searchbox", { name: "Search code" }).fill("needle");
+    const path = page.getByRole("textbox", { name: "Path" });
+    await path.fill("src");
+    await expect.poll(() => runs.at(-1)?.input).toMatchObject({ path: "src" });
+    act(() => {
+      runs.at(-1)?.accept({
+        _tag: "CodeMatches",
+        matches: [{ oid: commit(1).oid, paths: ["src/a.ts"] }],
+      });
+    });
+    await expect
+      .element(page.getByRole("button", { name: /Repair shallow history 1/ }))
+      .toBeVisible();
+
+    await path.click();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => open).toHaveBeenCalledOnce();
+    await page.getByRole("button", { name: "Clear history search" }).click();
+
+    await expect.element(path).toHaveValue("");
+    await expect
+      .element(page.getByRole("searchbox", { name: "Search code" }))
+      .toHaveValue("");
   });
 
   it("reports a failed match lookup instead of searching forever", async () => {

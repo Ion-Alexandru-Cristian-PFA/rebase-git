@@ -2,11 +2,13 @@ import { useState } from "react";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
 import type {
   OperationAction,
-  OperationKind,
   RepositoryOperation,
   RepositoryOperationsApi,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
-import { useErrorToast } from "#web/features/notifications/notifications.tsx";
+import {
+  useErrorToast,
+  useStatusToast,
+} from "#web/features/notifications/notifications.tsx";
 import {
   useOperationAction,
   useWorktreeOperation,
@@ -27,11 +29,16 @@ export interface OperationRecoveryState {
 }
 
 interface CompletedOperation {
-  readonly kind: OperationKind;
-  readonly aborted: boolean;
+  readonly operation: RepositoryOperation;
+  readonly action: OperationAction;
 }
 
 type ExecuteRoute = typeof RepositoryOperationsApi.execute;
+
+const movedOn = {
+  OperationFailed: () =>
+    "The changes moved on. Review them, then continue again.",
+};
 
 const headerPhases: ReadonlySet<RepositoryOperation["phase"]> = new Set([
   "conflicts",
@@ -60,19 +67,31 @@ export function useOperationRecovery(
   const matched = status === null ? undefined : scope;
   const action = useOperationAction(matched);
   const errorToast = useErrorToast();
+  const statusToast = useStatusToast();
   const finished = lastExecution(action, matched);
   const [retrying, setRetrying] = useState(false);
-  const [observedKind, setObservedKind] = useState<OperationKind | null>(null);
+  const [observed, setObserved] = useState<RepositoryOperation | null>(null);
   const [forgotten, setForgotten] = useState(0);
   const operation = status?.revalidating ? null : (status?.operation ?? null);
   if (operation !== null && operation.kind !== "idle") {
-    if (operation.kind !== observedKind) setObservedKind(operation.kind);
+    if (operation !== observed) setObserved(operation);
     if (finished !== null && finished.submittedAt > forgotten)
       setForgotten(finished.submittedAt);
   }
   const connected = status !== null && (repository?.connected ?? false);
   const busy = (status?.busy ?? false) || retrying;
 
+  const report = (
+    choice: OperationAction,
+    result: CommandResult<ExecuteRoute>,
+    messages: Parameters<typeof errorToast.failure>[2] = {},
+  ) => {
+    errorToast.failure(choice, result, messages);
+    if (result._tag !== "Ok") return;
+    statusToast.close("continue");
+    statusToast.close("skip");
+    statusToast.close("abort");
+  };
   const execute = (choice: OperationAction, revision: string) => {
     if (
       matched === undefined ||
@@ -84,19 +103,21 @@ export function useOperationRecovery(
       !allows(operation, choice)
     )
       return;
-    const continueFresh = async () => {
+    const continueFresh = async (stale: CommandResult<ExecuteRoute>) => {
       setRetrying(true);
       const fresh = await status.read();
-      if (stillReady(fresh, operation.kind))
-        errorToast.failure(
+      if (fresh?.staged === operation.staged && allows(fresh, choice))
+        report(
           choice,
           await action.run({ action: choice, revision: fresh.revision }),
         );
+      else if (fresh?.kind !== "idle") report(choice, stale, movedOn);
       setRetrying(false);
     };
     void action.run({ action: choice, revision }).then((result) => {
-      if (choice === "continue" && staleRejection(result)) void continueFresh();
-      else errorToast.failure(choice, result);
+      if (choice === "continue" && staleRejection(result))
+        void continueFresh(result);
+      else report(choice, result);
     });
   };
 
@@ -108,10 +129,10 @@ export function useOperationRecovery(
     error: status?.error ?? null,
     completed:
       operation?.kind === "idle" &&
-      observedKind !== null &&
+      observed !== null &&
       finished !== null &&
       finished.submittedAt > forgotten
-        ? { kind: observedKind, aborted: finished.aborted }
+        ? { operation: observed, action: finished.action }
         : null,
   };
   return {
@@ -131,24 +152,12 @@ function lastExecution(
 ) {
   const last = action.lastOk;
   return scope !== undefined && last?.value.kind === "idle"
-    ? { submittedAt: last.submittedAt, aborted: last.input.action === "abort" }
+    ? { submittedAt: last.submittedAt, action: last.input.action }
     : null;
 }
 
 function staleRejection(result: CommandResult<ExecuteRoute>) {
   return result._tag === "Rejected" && result.failure.reason === "Stale";
-}
-
-function stillReady(
-  operation: RepositoryOperation | null,
-  kind: OperationKind,
-): operation is RepositoryOperation {
-  return (
-    operation !== null &&
-    operation.kind === kind &&
-    operation.phase === "ready" &&
-    operation.unresolvedPaths.length === 0
-  );
 }
 
 function allows(operation: RepositoryOperation, action: OperationAction) {

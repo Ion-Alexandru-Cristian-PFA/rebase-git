@@ -5,6 +5,10 @@ import {
   type GitCommandRunner,
   isGitFailed,
 } from "#server/adapters/local-git/git-commands.ts";
+import {
+  dropAmendRecord,
+  requireNothingTaken,
+} from "#server/repository/amend-record.ts";
 import type { WorktreeLocations } from "#server/repository/repository-access.ts";
 import {
   type GitDirectories,
@@ -20,6 +24,7 @@ export interface RepositoryWritePolicy {
     | "proceed"
     | "block"
     | { readonly allowWhen: (operation: OperationGate) => boolean };
+  readonly duringAmend?: "proceed" | "block" | "end";
 }
 
 export const atRebaseEditStop: RepositoryWritePolicy["duringOperation"] = {
@@ -71,7 +76,15 @@ export function createRepositoryCoordination(
         const paths = await directories(directory);
         const guarded = async () => {
           await requireCompatibleWrite(git, directory, paths, policy);
-          return operation();
+          if (
+            policy.locks.includes("worktree") &&
+            (policy.duringAmend ?? "block") === "block"
+          )
+            await requireNothingTaken(git, directory, paths.gitDirectory);
+          const value = await operation();
+          if (policy.duringAmend === "end")
+            await dropAmendRecord(paths.gitDirectory).catch(() => undefined);
+          return value;
         };
         const inWorktree = policy.locks.includes("worktree")
           ? () => withLock(`worktree:${paths.gitDirectory}`, guarded)

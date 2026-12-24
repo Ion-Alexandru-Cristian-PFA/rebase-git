@@ -6,8 +6,11 @@ import {
   it,
   vi,
 } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
-import { RepositoryPullApi } from "#contracts/repository-pull/repository-pull.contract.ts";
+import { page, userEvent } from "vite-plus/test/browser";
+import {
+  type FetchFailed,
+  RepositoryPullApi,
+} from "#contracts/repository-pull/repository-pull.contract.ts";
 import {
   type PushBranch,
   RepositoryPushApi,
@@ -80,6 +83,26 @@ describe("sync button", () => {
       .toContain(runs);
   });
 
+  it("offers no Publish before the first commit", async () => {
+    const unborn = remoteSyncRefs("main");
+    await fixture({
+      ...unborn,
+      branches: [],
+      remoteBranches: [],
+      worktrees: unborn.worktrees.map((worktree) => ({
+        ...worktree,
+        head: { branch: "main", commit: "0".repeat(40) },
+      })),
+    });
+
+    await page.getByRole("button", { name: "More sync actions" }).click();
+
+    await expect
+      .element(page.getByRole("menuitem", { name: "Fetch" }))
+      .toBeVisible();
+    await expect.element(page.getByText(/Publish/)).not.toBeInTheDocument();
+  });
+
   it("asks what to do when the branch has diverged", async () => {
     const ran = await fixture(remoteSyncRefs("topic", { ahead: 3, behind: 2 }));
 
@@ -111,6 +134,42 @@ describe("sync button", () => {
       );
   });
 
+  it.each([
+    {
+      refs: remoteSyncRefs("topic", { ahead: 1 }),
+      name: "Push 1 commit to origin/main, last fetch failed",
+      menu: "More sync actions",
+    },
+    {
+      refs: remoteSyncRefs("topic", { ahead: 1, behind: 1 }),
+      name: "Diverged from origin/main, 1 ahead and 1 behind, last fetch failed",
+      menu: "Diverged",
+    },
+  ])("marks $name and offers to try again", async ({ refs, name, menu }) => {
+    await fixture(refs, true, { _tag: "FetchFailed", reason: "Failed" });
+
+    await expect
+      .element(page.getByRole("button", { name, exact: true }))
+      .toBeVisible();
+    await page.getByRole("button", { name: menu }).click();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Fetch failed, try again" }))
+      .toBeVisible();
+  });
+
+  it("keeps the keyboard on the button while it works", async () => {
+    const ran = await fixture(remoteSyncRefs("topic", {}));
+    const button = page.getByRole("button", { name: "Fetch", exact: true });
+    await expect.element(button).toBeEnabled();
+    button.element().focus();
+
+    await userEvent.keyboard("{Enter}");
+
+    await expect.poll(() => ran).toHaveBeenCalledWith("fetch");
+    await expect.element(button).toHaveAttribute("aria-disabled", "false");
+    await expect.element(button).toHaveFocus();
+  });
+
   it("says the server is unreachable instead of offering a step", async () => {
     await fixture(remoteSyncRefs("topic", { ahead: 1 }), false);
 
@@ -120,12 +179,18 @@ describe("sync button", () => {
   });
 });
 
-async function fixture(refs: RepositoryRefs, connected = true) {
+async function fixture(
+  refs: RepositoryRefs,
+  connected = true,
+  failure?: FetchFailed,
+) {
   const ran = vi.fn<(step: string, command?: PushBranch) => void>();
   const requests = fakeRequests(
     idleOperation,
     respond(RepositoryRefsApi.read, async () => refs),
-    respond(RepositoryPullApi.fetchStatus, async () => fetchStatus()),
+    respond(RepositoryPullApi.fetchStatus, async () =>
+      fetchStatus(failure && { failure }),
+    ),
     respond(RepositoryPullApi.fetch, async () => {
       ran("fetch");
       return fetchStatus();

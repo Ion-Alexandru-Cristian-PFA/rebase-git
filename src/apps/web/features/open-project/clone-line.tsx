@@ -1,11 +1,12 @@
 import { IconDownload, IconFolder } from "@tabler/icons-react";
-import { type JSX, useState } from "react";
+import { type JSX, useEffect, useRef, useState } from "react";
 import {
   RepositoryCatalogApi,
   type RepositoryCatalogEntry,
 } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
+import { useStatusToast } from "#web/features/notifications/notifications.tsx";
 import type { CloneSource } from "#web/features/open-project/open-project-state.ts";
 import { notCreatedMessage } from "#web/features/repository-catalog/repository-not-created.ts";
 import { catalogWith } from "#web/features/repository-catalog/use-repository-catalog.ts";
@@ -13,7 +14,10 @@ import { FolderPicker } from "#web/features/repository-folder-picker/repository-
 import { childPath } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { describeFailure } from "#web/platform/query/request-failure.ts";
-import { useCommand } from "#web/platform/query/use-command.ts";
+import {
+  type CommandFailure,
+  useCommand,
+} from "#web/platform/query/use-command.ts";
 
 export function cloneDestinationId(key: string) {
   return `${key}-destination`;
@@ -48,12 +52,24 @@ export function CloneLine({
     (defaults.data === undefined
       ? ""
       : childPath(defaults.data.cloneFolder, source.name));
+  const statusToast = useStatusToast();
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   const failure =
     clone.running ||
     clone.failure === undefined ||
     clone.failure._tag === "Cancelled"
       ? undefined
-      : (notCreatedMessage(clone.failure) ?? describeFailure(clone.failure));
+      : cloneProblem(clone.failure);
+  const chooseDestination = (next: string) => {
+    clone.reset();
+    setPath(next);
+  };
 
   const start = async () => {
     if (clone.running || destination.trim() === "") return;
@@ -63,7 +79,21 @@ export function CloneLine({
       url: source.url,
       path: destination.trim(),
     });
-    if (result._tag === "Ok") onCloned(result.value);
+    if (shown.current) {
+      if (result._tag === "Ok") onCloned(result.value);
+    } else if (result._tag === "Ok")
+      statusToast.success(
+        "clone",
+        `Cloned ${result.value.name}`,
+        () => onCloned(result.value),
+        "Open",
+      );
+    else if (result._tag !== "Cancelled")
+      statusToast.warning(
+        "clone",
+        `Couldn't clone ${source.name}`,
+        cloneProblem(result),
+      );
   };
 
   if (clone.running)
@@ -126,7 +156,7 @@ export function CloneLine({
           autoFocus
           className="h-8 min-w-0 flex-1 font-mono text-control sm:h-8"
           id={cloneDestinationId(source.key)}
-          onChange={(event) => setPath(event.target.value)}
+          onChange={(event) => chooseDestination(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.preventDefault();
@@ -162,11 +192,17 @@ export function CloneLine({
         </p>
       )}
       <FolderPicker
-        onChosen={(folder) => setPath(childPath(folder, source.name))}
+        onChosen={(folder) => chooseDestination(childPath(folder, source.name))}
         onOpenChange={setChoosing}
         open={choosing}
         title="Clone into"
       />
     </div>
   );
+}
+
+function cloneProblem(
+  failure: CommandFailure<typeof RepositoryCatalogApi.clone>,
+) {
+  return notCreatedMessage(failure) ?? describeFailure(failure);
 }

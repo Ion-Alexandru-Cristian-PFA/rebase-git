@@ -54,6 +54,7 @@ export function FileListSection<File extends { readonly path: string }>({
   tree,
   filter,
   grow,
+  headerId,
   headerMenu,
   headerActions,
   notice,
@@ -73,9 +74,10 @@ export function FileListSection<File extends { readonly path: string }>({
   readonly tree: boolean;
   readonly filter: string;
   readonly grow: boolean;
+  readonly headerId?: string | undefined;
   readonly headerMenu?: readonly Action[];
   readonly headerActions?: ReactNode;
-  readonly notice?: ReactNode;
+  readonly notice?: (open: boolean) => ReactNode;
   readonly footer?: (open: boolean) => ReactNode;
   readonly chosen: (row: ChangeTreeRow<File>) => boolean;
   readonly current?: ((row: ChangeTreeRow<File>) => boolean) | undefined;
@@ -143,6 +145,7 @@ export function FileListSection<File extends { readonly path: string }>({
   const header = (
     <button
       type="button"
+      id={headerId}
       aria-label={`${open ? "Collapse" : "Expand"} ${title.toLowerCase()}`}
       aria-expanded={open}
       onClick={() => setOpen(!open)}
@@ -153,16 +156,19 @@ export function FileListSection<File extends { readonly path: string }>({
       )}
     >
       <look.Icon aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className="min-w-0 truncate">
-        {title} ({files.length})
+      <span className="flex min-w-0">
+        <span className="truncate">{title}</span>
+        <span className="shrink-0 whitespace-pre">{` (${files.length})`}</span>
       </span>
-      <span
-        aria-hidden="true"
-        className="h-px min-w-3 flex-1 bg-current opacity-40"
-      />
+      {headerActions ? null : (
+        <span
+          aria-hidden="true"
+          className="h-px min-w-3 flex-1 bg-current opacity-40"
+        />
+      )}
       <IconChevronDown
         aria-hidden="true"
-        className={`size-3.5 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+        className={`ml-auto size-3.5 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
       />
     </button>
   );
@@ -189,7 +195,7 @@ export function FileListSection<File extends { readonly path: string }>({
         )}
         {headerActions}
       </div>
-      {open ? notice : null}
+      {notice?.(open)}
       <div
         ref={scrollRef}
         className={cn("min-h-0 overflow-auto px-1", filled && "flex-1")}

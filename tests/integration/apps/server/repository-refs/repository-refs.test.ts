@@ -55,6 +55,41 @@ describe("repository refs", () => {
     ]);
   });
 
+  it("tells a remote upstream from a local one of the same name", async () => {
+    const fixture = await createFixture();
+    await git(fixture.repositoryPath, "branch", "--no-track", "origin/main");
+    await git(
+      fixture.repositoryPath,
+      "branch",
+      "--set-upstream-to=refs/heads/origin/main",
+      "topic",
+    );
+
+    const { branches } = await withRefsService(fixture, ({ refs }) =>
+      refs.read(),
+    );
+
+    const upstreamOf = (branch: string) =>
+      branches.find(({ name }) => name === branch)?.upstream?.name;
+    expect(upstreamOf("main")).toBe("origin/main");
+    expect(upstreamOf("topic")).toBe("refs/heads/origin/main");
+  });
+
+  it("checks out the local branch of a remote one when another local branch has the remote's name", async () => {
+    const fixture = await createFixture();
+    await git(fixture.repositoryPath, "branch", "--no-track", "origin/feature");
+
+    const { head } = await withRefsService(fixture, ({ refs, repositoryId }) =>
+      refs.checkout({
+        repositoryId,
+        target: { _tag: "RemoteBranch", name: "feature", remote: "origin" },
+        worktreePath: fixture.repositoryPath,
+      }),
+    );
+
+    expect(head.branch).toBe("feature");
+  });
+
   it("reads branches with tracking, worktrees, remotes, and tags", async () => {
     const fixture = await createFixture();
 
@@ -621,6 +656,27 @@ describe("repository refs", () => {
         },
       ]),
     );
+  });
+
+  it("detaches on a remote branch when the local branch tracks a local one of the same name", async () => {
+    const fixture = await createFixture();
+    await git(fixture.repositoryPath, "branch", "--no-track", "origin/feature");
+    await git(
+      fixture.repositoryPath,
+      "branch",
+      "--set-upstream-to=refs/heads/origin/feature",
+      "feature",
+    );
+
+    const { head } = await withRefsService(fixture, ({ refs, repositoryId }) =>
+      refs.checkout({
+        repositoryId,
+        target: { _tag: "RemoteBranch", name: "feature", remote: "origin" },
+        worktreePath: fixture.repositoryPath,
+      }),
+    );
+
+    expect(head.branch).toBeUndefined();
   });
 
   it("detaches on a remote branch when the local branch tracks another remote", async () => {

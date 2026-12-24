@@ -116,8 +116,10 @@ function Shell({
   )?.id;
   const showRepositorySettings = (repositoryId: string | undefined) =>
     navigate({ type: "show-repository-settings", repositoryId });
-  const openGitSettings = () =>
-    navigate({ type: "show-settings", section: "source-control" });
+  const openGitSettings = (repositoryId?: string) =>
+    repositoryId === undefined
+      ? navigate({ type: "show-settings", section: "source-control" })
+      : showRepositorySettings(repositoryId);
   const openNotifiedRepository = (repositoryId: string) => {
     const repository = navigation.openRepositories.find(
       ({ id }) => id === repositoryId,

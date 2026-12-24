@@ -8,6 +8,7 @@ const reasons: Record<RepositoryNotCreated["reason"], string> = {
   MalformedPath: "Choose a location inside an existing folder.",
   DestinationNotEmpty: "This folder already exists and isn't empty.",
   InsideRepository: "This folder is already inside a Git repository.",
+  InvalidBranch: "This isn't a valid branch name.",
   GitFailed: "Git couldn't finish.",
 };
 

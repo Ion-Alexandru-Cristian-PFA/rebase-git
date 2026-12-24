@@ -3,12 +3,18 @@ import { chmod, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   type OperationAction,
   RepositoryOperationsApi,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
-import { createDivergedRepository, startConflict } from "#tests-support/git.ts";
+import {
+  createDivergedRepository,
+  createRepository,
+  git,
+  startConflict,
+} from "#tests-support/git.ts";
 import { interruptGit, openTestEnvironment } from "#tests-support/server.ts";
 
 const exec = promisify(execFile);
@@ -34,11 +40,35 @@ async function fixture() {
     service,
     scope,
     read,
+    changes: () =>
+      environment.routes(RepositoryChangesApi).read({ ...scope, amend: false }),
     execute,
     interruptGit: (command: string, applied: boolean) => {
       wrap = interruptGit(command, applied);
     },
   };
+}
+
+async function submoduleFixture() {
+  const f = await fixture();
+  const library = join(f.directory, "library");
+  await createRepository(library, { commits: ["one", "two"] });
+  const checkout = (revision: string) =>
+    git(library, "checkout", "--quiet", "--detach", revision);
+  const change = async (text: string) => {
+    await writeFile(join(f.directory, "file.txt"), text);
+    await f.git("commit", "--all", "-m", text);
+  };
+  await checkout("main~1");
+  await f.git("add", "library");
+  await f.git("commit", "-m", "add a library");
+  await f.git("switch", "-C", "topic");
+  await checkout("main");
+  await change("topic library\n");
+  await f.git("switch", "main");
+  await checkout("main~1");
+  await change("main library\n");
+  return { ...f, library, checkout };
 }
 
 describe("Git operation recovery", () => {
@@ -107,6 +137,292 @@ describe("Git operation recovery", () => {
         .trim()
         .split(" "),
     ).toHaveLength(3);
+  });
+
+  it("does not finish a merge while files it changed are unstaged, but allows unrelated edits", async () => {
+    const f = await fixture();
+    const file = (name: string) => join(f.directory, name);
+    await writeFile(file("unrelated.txt"), "base\n");
+    await f.git("add", ".");
+    await f.git("commit", "-m", "unrelated");
+    await f.git("switch", "topic");
+    await writeFile(file("added.txt"), "topic\n");
+    await f.git("add", ".");
+    await f.git("commit", "-m", "add a file");
+    await f.git("switch", "main");
+    await writeFile(file("unrelated.txt"), "local\n");
+    await startConflict(f.git, "merge");
+    await writeFile(file("file.txt"), "resolved\n");
+    await f.git("add", "file.txt");
+    const proceed = async () =>
+      (await f.read()).actions.find((a) => a.action === "continue");
+    expect(await proceed()).toMatchObject({ enabled: true });
+
+    await f.git("reset", "--quiet", "--", "added.txt");
+    expect(await proceed()).toMatchObject({
+      enabled: false,
+      reason:
+        "1 file from the merge has unstaged changes. Stage them to continue.",
+    });
+    await f.git("reset", "--quiet", "--", ".");
+    expect(await proceed()).toMatchObject({
+      reason:
+        "2 files from the merge have unstaged changes. Stage them to continue.",
+    });
+    await expect(f.execute("continue")).rejects.toMatchObject({
+      reason: "Incompatible",
+    });
+
+    await f.git("add", "file.txt", "added.txt");
+    expect((await f.execute("continue")).kind).toBe("idle");
+    expect((await f.git("status", "--porcelain")).stdout.trim()).toBe(
+      "M unrelated.txt",
+    );
+  });
+
+  it.each([
+    { strategy: "ort", unrelated: true },
+    { strategy: "resolve", unrelated: false },
+  ])(
+    "waits for a resolution that keeps the version of HEAD with the $strategy strategy",
+    async ({ strategy, unrelated }) => {
+      const f = await fixture();
+      const file = (name: string) => join(f.directory, name);
+      await writeFile(file("same.txt"), "base\n");
+      await writeFile(file("gone.txt"), "base\n");
+      await f.git("add", ".");
+      await f.git("commit", "-m", "shared files");
+      await f.git("switch", "-c", "deletes");
+      await f.git("rm", "gone.txt");
+      await writeFile(file("same.txt"), "same\n");
+      await f.git("commit", "-am", "delete a file");
+      await f.git("switch", "main");
+      await writeFile(file("gone.txt"), "main\n");
+      await writeFile(file("same.txt"), "same\n");
+      await f.git("commit", "-am", "keep the file");
+      if (unrelated) await writeFile(file("same.txt"), "local\n");
+      await expect(
+        f.git("merge", "-s", strategy, "deletes"),
+      ).rejects.toBeDefined();
+      await f.git("add", "gone.txt");
+      if (!unrelated) await writeFile(file("same.txt"), "local\n");
+      const proceed = async () =>
+        (await f.read()).actions.find((a) => a.action === "continue");
+      expect(await proceed()).toMatchObject({ enabled: true });
+
+      await writeFile(file("gone.txt"), "resolved\n");
+      await f.git("add", "gone.txt");
+      await f.git("restore", "--staged", "gone.txt");
+      expect(await proceed()).toMatchObject({
+        enabled: false,
+        reason:
+          "1 file from the merge has unstaged changes. Stage them to continue.",
+      });
+
+      await f.git("add", "gone.txt");
+      expect((await f.execute("continue")).kind).toBe("idle");
+    },
+  );
+
+  it("waits for a cherry-pick that wrote no merge result until its files are staged", async () => {
+    const f = await fixture();
+    await f.git("switch", "topic");
+    await writeFile(join(f.directory, "added.txt"), "topic\n");
+    await f.git("add", ".");
+    await f.git("commit", "--amend", "--no-edit");
+    await f.git("switch", "main");
+    await expect(
+      f.git("cherry-pick", "--strategy=resolve", "topic"),
+    ).rejects.toBeDefined();
+    await writeFile(join(f.directory, "file.txt"), "resolved\n");
+    await f.git("add", "file.txt");
+    await f.git("restore", "--staged", "added.txt");
+
+    expect(await f.read()).toMatchObject({
+      phase: "ready",
+      actions: [
+        {
+          enabled: false,
+          reason:
+            "1 file from the cherry-pick has unstaged changes. Stage them to continue.",
+        },
+        { action: "skip" },
+        { action: "abort" },
+      ],
+    });
+  });
+
+  it.each(["cherry-pick", "revert"] as const)(
+    "asks to stage the resolution instead of skipping a %s whose only file is unstaged",
+    async (kind) => {
+      const f = await fixture();
+      await startConflict(f.git, kind);
+      await writeFile(join(f.directory, "file.txt"), "resolved\n");
+      await f.git("add", "file.txt");
+      await f.git("restore", "--staged", "file.txt");
+
+      expect(await f.read()).toMatchObject({
+        phase: "ready",
+        actions: [
+          {
+            enabled: false,
+            reason: `1 file from the ${kind} has unstaged changes. Stage them to continue.`,
+          },
+          { action: "skip" },
+          { action: "abort" },
+        ],
+      });
+
+      await f.git("restore", "file.txt");
+      expect((await f.read()).phase).toBe("empty");
+    },
+  );
+
+  it.each([
+    {
+      kind: "rebase",
+      start: ["rebase", "--apply", "main"],
+      reason: "Stage your changes before continuing the rebase.",
+    },
+    {
+      kind: "am",
+      start: ["am", "--3way", "topic.patch"],
+      reason:
+        "1 file from the patch has unstaged changes. Stage them to continue.",
+    },
+    {
+      kind: "cherry-pick",
+      start: [
+        "cherry-pick",
+        "--no-commit",
+        "--strategy=resolve",
+        "topic",
+        "later",
+      ],
+      reason:
+        "1 file from the cherry-pick has unstaged changes. Stage them to continue.",
+    },
+  ])(
+    "does not finish $start while a file it adds is unstaged",
+    async ({ kind, start, reason }) => {
+      const f = await fixture();
+      await f.git("switch", "topic");
+      await writeFile(join(f.directory, "added.txt"), "topic\n");
+      await f.git("add", ".");
+      await f.git("commit", "--amend", "--no-edit");
+      await f.git("switch", "-c", "later");
+      await f.git("commit", "--allow-empty", "-m", "later");
+      await f.git("switch", kind === "rebase" ? "topic" : "main");
+      if (kind === "am")
+        await f.git("format-patch", "-1", "--output=topic.patch", "topic");
+      await expect(f.git(...start)).rejects.toBeDefined();
+      await writeFile(join(f.directory, "file.txt"), "resolved\n");
+      await f.git("add", "file.txt");
+      await f.git("restore", "--staged", "added.txt");
+
+      expect(await f.read()).toMatchObject({
+        kind,
+        phase: "ready",
+        actions: expect.arrayContaining([
+          { action: "continue", enabled: false, reason },
+        ]),
+      });
+    },
+  );
+
+  it("does not finish a rebase step while a file it adds is unstaged", async () => {
+    const f = await fixture();
+    await f.git("switch", "topic");
+    await writeFile(join(f.directory, "added.txt"), "topic\n");
+    await f.git("add", ".");
+    await f.git("commit", "--amend", "--no-edit");
+    await expect(f.git("rebase", "main")).rejects.toBeDefined();
+    await writeFile(join(f.directory, "file.txt"), "resolved\n");
+    await f.git("add", "file.txt");
+    await f.git("restore", "--staged", "added.txt");
+    const proceed = async () =>
+      (await f.read()).actions.find((a) => a.action === "continue");
+    expect(await proceed()).toMatchObject({
+      enabled: false,
+      reason: "Stage your changes before continuing the rebase.",
+    });
+
+    await f.git("add", "added.txt");
+    expect((await f.execute("continue")).kind).toBe("idle");
+  });
+
+  it("counts a submodule commit left out of a merge but not an outdated or edited checkout", async () => {
+    const f = await submoduleFixture();
+    await expect(f.git("merge", "topic")).rejects.toBeDefined();
+    await writeFile(join(f.directory, "file.txt"), "resolved\n");
+    await f.git("add", "file.txt");
+    const proceed = async () =>
+      (await f.read()).actions.find((a) => a.action === "continue");
+    expect(await proceed()).toMatchObject({ enabled: true });
+
+    await f.git("restore", "--staged", "library");
+    await f.checkout("main");
+    expect(await proceed()).toMatchObject({
+      enabled: false,
+      reason:
+        "1 file from the merge has unstaged changes. Stage them to continue.",
+    });
+
+    await f.git("add", "library");
+    await writeFile(join(f.library, "code.txt"), "local\n");
+    expect(await proceed()).toMatchObject({ enabled: true });
+  });
+
+  it("continues a rebase whose submodule checkout is behind the rebased commit", async () => {
+    const f = await submoduleFixture();
+    await f.git("switch", "topic");
+    await expect(f.git("rebase", "main")).rejects.toBeDefined();
+    await writeFile(join(f.directory, "file.txt"), "resolved\n");
+    await f.git("add", "file.txt");
+
+    expect((await f.execute("continue")).kind).toBe("idle");
+  });
+
+  it("does not finish a rebase step while the submodule commit it brings is unstaged, even when Git ignores submodules", async () => {
+    const f = await submoduleFixture();
+    await f.git("config", "diff.ignoreSubmodules", "all");
+    await f.git("switch", "topic");
+    await expect(f.git("rebase", "main")).rejects.toBeDefined();
+    await writeFile(join(f.directory, "file.txt"), "resolved\n");
+    await f.git("add", "file.txt");
+    await f.checkout("main");
+    await f.git("restore", "--staged", "library");
+    const proceed = async () =>
+      (await f.read()).actions.find((a) => a.action === "continue");
+    expect(await proceed()).toMatchObject({
+      enabled: false,
+      reason: "Stage your changes before continuing the rebase.",
+    });
+    expect((await f.changes()).unstaged.map(({ path }) => path)).toEqual([
+      "library",
+    ]);
+
+    await f.git("add", "library");
+    expect((await f.execute("continue")).kind).toBe("idle");
+  });
+
+  it("identifies what Continue records by the staged content, not by when it was staged", async () => {
+    const f = await fixture();
+    await startConflict(f.git, "merge");
+    const file = join(f.directory, "file.txt");
+    await writeFile(file, "resolved\n");
+    await f.git("add", "file.txt");
+    const reviewed = await f.read();
+
+    await writeFile(file, "other\n");
+    await f.git("add", "file.txt");
+    expect((await f.read()).staged).not.toBe(reviewed.staged);
+
+    await writeFile(file, "resolved\n");
+    await f.git("add", "file.txt");
+    const restaged = await f.read();
+    expect(restaged.staged).toBe(reviewed.staged);
+    expect(restaged.revision).not.toBe(reviewed.revision);
   });
 
   it("detects an interactive edit stop without conflicts", async () => {

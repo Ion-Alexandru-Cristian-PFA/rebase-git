@@ -251,8 +251,6 @@ describe("terminal panel", () => {
     await expect
       .element(screen.getByRole("tab", { name: "Terminal 2" }))
       .not.toBeInTheDocument();
-
-    await screen.getByRole("tab", { name: "Terminal 1" }).click();
     await expect
       .element(screen.getByRole("textbox", { name: "Terminal input" }))
       .toHaveFocus();
@@ -308,6 +306,32 @@ describe("terminal panel", () => {
     await expect.poll(columns).toBe(initial);
 
     expect(server.writes).toEqual([]);
+  });
+
+  it("does not offer a new shell while the server is offline", async () => {
+    localStorage.clear();
+    const server = fakeTerminalServer();
+    const screen = await render(
+      <RepositoryScopeProvider scope={scope}>
+        <Workspace scope={scope} />
+      </RepositoryScopeProvider>,
+      {
+        environment: {
+          environmentId,
+          connected: false,
+          requests: fakeRequests(...server.routes),
+          subscribe: server.subscribe,
+        },
+      },
+    );
+
+    await expect
+      .element(screen.getByRole("button", { name: "Show terminal" }))
+      .toBeDisabled();
+    await userEvent.keyboard("{Control>}`{/Control}");
+    await expect
+      .element(screen.getByText("Couldn't open a terminal"))
+      .not.toBeInTheDocument();
   });
 
   it("hides the panel when the last shell exits", async () => {

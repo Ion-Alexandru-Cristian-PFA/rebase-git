@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
+import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
 import { RepositoryPullApi } from "#contracts/repository-pull/repository-pull.contract.ts";
 import {
   type CheckoutRepositoryRef,
@@ -25,6 +26,7 @@ import {
   mainAndTopicWorktrees,
   mainPath,
   repositoryId,
+  repositoryOperation,
   repositoryRefs,
   repositoryScope,
   tagAnnotation,
@@ -364,6 +366,9 @@ describe("branches sidebar", () => {
       .toHaveAttribute("aria-disabled", "true");
     await userEvent.keyboard("{Escape}");
     pulls.finish();
+    await expect
+      .element(screen.getByText("Fast-forwarded feature"))
+      .toBeVisible();
 
     tree.element().focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
@@ -372,10 +377,12 @@ describe("branches sidebar", () => {
   });
 
   it("adds and removes refs from history with pointer and keyboard", async () => {
+    const shown = new Set([
+      historyRefKey({ _tag: "LocalBranch", name: "main" }),
+    ]);
     const { onToggleHistoryRef, screen } = await renderSidebar({
-      selectedHistoryRefKeys: new Set([
-        historyRefKey({ _tag: "LocalBranch", name: "main" }),
-      ]),
+      removableHistoryRefKeys: shown,
+      selectedHistoryRefKeys: shown,
     });
 
     await screen
@@ -397,6 +404,21 @@ describe("branches sidebar", () => {
     await expect
       .element(screen.getByRole("button", { name: "Remove main from history" }))
       .toBeVisible();
+  });
+
+  it("offers no switch for a shown branch that cannot be removed", async () => {
+    const { screen } = await renderSidebar({
+      selectedHistoryRefKeys: new Set([
+        historyRefKey({ _tag: "LocalBranch", name: "main" }),
+      ]),
+    });
+
+    await expect
+      .element(screen.getByRole("img", { name: "main is shown in history" }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: /main (from|to) history/ }))
+      .not.toBeInTheDocument();
   });
 
   it("filters rows and switches ref scopes", async () => {
@@ -731,6 +753,45 @@ describe("branches sidebar", () => {
     await feature.dblClick();
     expect(checkouts).toHaveBeenCalledTimes(2);
   });
+
+  it("says why a double-clicked branch is not checked out during a merge", async () => {
+    const { screen, checkouts } = await renderSidebar({
+      routes: [
+        respond(RepositoryOperationsApi.read, async () =>
+          repositoryOperation({ kind: "merge", phase: "conflicts" }),
+        ),
+      ],
+    });
+    const feature = screen.getByRole("treeitem", { name: "feature" });
+    await feature.click({ button: "right" });
+    await expect
+      .element(screen.getByRole("menuitem", { name: /^Checkout/ }))
+      .toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
+
+    await feature.dblClick();
+
+    await expect.element(screen.getByText("Merge in progress")).toBeVisible();
+    expect(checkouts).not.toHaveBeenCalled();
+  });
+
+  it("shows the rows of the last section opened at the end of a scrolled list", async () => {
+    const { screen } = await renderSidebar({
+      refs: { ...refs(), remoteBranches: remoteBranches(30) },
+    });
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    await tree.getByRole("treeitem", { name: "origin (30)" }).click();
+    await userEvent.wheel(tree, { delta: { y: 4_000 } });
+    await expect
+      .element(tree.getByRole("treeitem", { name: "remote-29" }))
+      .toBeInViewport({ ratio: 1 });
+
+    await tree.getByRole("treeitem", { name: "Tags (1)" }).click();
+
+    await expect
+      .element(tree.getByRole("treeitem", { name: "v1.0.0" }))
+      .toBeInViewport({ ratio: 1 });
+  });
 });
 
 function activeDescendant(tree: Element) {
@@ -770,12 +831,14 @@ function pullRequests() {
 async function renderSidebar({
   refs: initial = refs(),
   routes = [],
-  selectedHistoryRefKeys,
+  removableHistoryRefKeys = new Set(),
+  selectedHistoryRefKeys = new Set(),
   stash = "none",
   switchWorktree,
 }: {
   readonly refs?: RepositoryRefs;
   readonly routes?: readonly FakeRoute[];
+  readonly removableHistoryRefKeys?: ReadonlySet<string>;
   readonly selectedHistoryRefKeys?: ReadonlySet<string>;
   readonly stash?: RepositoryCheckedOut["stash"];
   readonly switchWorktree?: (worktreePath: string) => void;
@@ -806,18 +869,17 @@ async function renderSidebar({
       <div style={{ height: 480, width: 320 }}>
         <BranchesSidebarFixture
           onToggleHistoryRef={onToggleHistoryRef}
-          {...(selectedHistoryRefKeys === undefined
-            ? {}
-            : { selectedHistoryRefKeys })}
+          removableHistoryRefKeys={removableHistoryRefKeys}
+          selectedHistoryRefKeys={selectedHistoryRefKeys}
         />
       </div>
     </RepositoryScopeProvider>,
     {
       environment: {
         requests: fakeRequests(
+          ...routes,
           idleOperation,
           respond(RepositoryRefsApi.read, async () => current),
-          ...routes,
           checkout,
         ),
       },

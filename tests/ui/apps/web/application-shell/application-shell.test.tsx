@@ -474,7 +474,6 @@ async function connectedSession(
     entries: [
       { kind: "Repository", name: "repo", path: "/repo", type: "directory" },
     ],
-    repository: false,
     truncated: false,
   };
   const refs = repositoryRefs({

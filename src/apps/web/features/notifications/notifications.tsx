@@ -3,11 +3,13 @@ import {
   createContext,
   type ReactNode,
   useContext,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import {
+  type BranchPlace,
   type NoticeChoice,
   type NoticeData,
   NotificationStack,
@@ -61,6 +63,7 @@ const errorTitles = {
   undoDiscard: "Couldn't undo the discard",
   ignore: "Couldn't ignore the files",
   commit: "Couldn't commit",
+  leaveAmend: "Couldn't turn off Amend",
   stash: "Couldn't stash the changes",
   applyStash: "Couldn't apply the stash",
   dropStash: "Couldn't drop the stash",
@@ -71,6 +74,7 @@ const errorTitles = {
   skip: "Couldn't skip the commit",
   abort: "Couldn't abort the operation",
   openRepository: "Couldn't open the repository",
+  clone: "Couldn't clone the repository",
   revealRepository: "Couldn't reveal the repository",
   removeRepository: "Couldn't remove the repository",
   saveHistoryOrder: "Couldn't save the history order",
@@ -112,6 +116,7 @@ type Notice = {
   readonly percent?: number | undefined;
   readonly action?: { readonly label: string; readonly run: () => void };
   readonly choices?: NoticeData["choices"];
+  readonly place?: BranchPlace | undefined;
 };
 
 type ProgressOptions = {
@@ -170,6 +175,7 @@ function useActionToasts() {
           ...(percent === undefined ? {} : { percent }),
           ...(notice.choices === undefined ? {} : { choices: notice.choices }),
           ...(confirmsInPlace(outlet, id) ? { inPlace: true } : {}),
+          ...(notice.place === undefined ? {} : { place: notice.place }),
         },
       });
     },
@@ -179,20 +185,51 @@ function useActionToasts() {
   };
 }
 
-const OpenGitSettings = createContext<() => void>(() => {});
+export function useOffersThatStillApply(
+  placeOf: ((branch: string) => BranchPlace) | undefined,
+) {
+  const { close, toasts, update } = Toast.useToastManager<NoticeData>();
+  const repositoryId = useRepositoryScope()?.repositoryId;
+  useEffect(() => {
+    if (placeOf === undefined) return;
+    for (const { id, data, transitionStatus } of toasts) {
+      if (
+        data?.place === undefined ||
+        data.repositoryId !== repositoryId ||
+        transitionStatus === "ending"
+      )
+        continue;
+      if (placeOf(data.place.branch).at === data.place.at) continue;
+      if (data.choices !== undefined) close(id);
+      else
+        update(id, {
+          actionProps: {},
+          timeout: undefined,
+          data: { repositoryId },
+        });
+    }
+  });
+}
+
+const OpenGitSettings = createContext<(repositoryId?: string) => void>(
+  () => {},
+);
 
 export function useErrorToast() {
   const toasts = useActionToasts();
   const openGitSettings = useContext(OpenGitSettings);
+  const repositoryId = useRepositoryScope()?.repositoryId;
   const show = (
     action: ErrorAction,
     description?: string,
     button?: Notice["action"],
+    place?: BranchPlace,
   ) =>
     toasts.put(action, {
       type: "error",
       title: errorTitles[action],
       description,
+      place,
       ...(button === undefined ? {} : { action: button }),
     });
   return {
@@ -212,7 +249,15 @@ export function useErrorToast() {
         action,
         describeFailure(result, messages),
         fixedInSettings(result)
-          ? { label: "Open settings", run: openGitSettings }
+          ? {
+              label: "Open settings",
+              run: () =>
+                openGitSettings(
+                  rejectionReason(result) === "IdentityBlank"
+                    ? repositoryId
+                    : undefined,
+                ),
+            }
           : undo === undefined
             ? undefined
             : { label: "Undo", run: undo },
@@ -242,11 +287,16 @@ export function useStatusToast() {
       });
     },
     advance: toasts.advance,
-    success: (action: ErrorAction, title: string, undo?: () => void) =>
+    success: (
+      action: ErrorAction,
+      title: string,
+      run?: () => void,
+      label = "Undo",
+    ) =>
       toasts.put(action, {
         type: "success",
         title,
-        ...(undo === undefined ? {} : { action: { label: "Undo", run: undo } }),
+        ...(run === undefined ? {} : { action: { label, run } }),
       }),
     warning: (
       action: ErrorAction,
@@ -264,7 +314,8 @@ export function useStatusToast() {
       action: ErrorAction,
       title: string,
       choices: readonly [NoticeChoice, ...NoticeChoice[]],
-    ) => toasts.put(action, { type: "error", title, choices }),
+      place?: BranchPlace,
+    ) => toasts.put(action, { type: "error", title, choices, place }),
     close: toasts.close,
   };
 }
@@ -287,7 +338,7 @@ export function NotificationsProvider({
   readonly repositories: readonly NotifiedRepository[];
   readonly currentRepositoryId: string | undefined;
   readonly openRepository: (repositoryId: string) => void;
-  readonly openGitSettings: () => void;
+  readonly openGitSettings: (repositoryId?: string) => void;
   readonly children: ReactNode;
 }) {
   const [outlet, setOutlet] = useState<HTMLDivElement | null>(null);
@@ -308,12 +359,19 @@ export function NotificationsProvider({
   );
 }
 
+const reasonsFixedInSettings = new Set<unknown>([
+  "IdentityMissing",
+  "IdentityBlank",
+  "SigningUnavailable",
+]);
+
 function fixedInSettings(result: RequestFailure<TaggedFailure>) {
+  return reasonsFixedInSettings.has(rejectionReason(result));
+}
+
+function rejectionReason(result: RequestFailure<TaggedFailure>) {
   const failure = rejection(result);
-  return (
-    failure?._tag === "RepositoryRejected" &&
-    "reason" in failure &&
-    (failure.reason === "IdentityMissing" ||
-      failure.reason === "SigningUnavailable")
-  );
+  return failure?._tag === "RepositoryRejected" && "reason" in failure
+    ? failure.reason
+    : undefined;
 }

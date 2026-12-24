@@ -78,7 +78,7 @@ export function useTerminals(environmentId: string, scope: RepositoryScope) {
     else show(shown.id);
   };
   const once = (action: () => Promise<void>) => {
-    if (opening) return;
+    if (opening || !start.canRun) return;
     setOpening(true);
     void action().finally(() => setOpening(false));
   };
@@ -91,6 +91,7 @@ export function useTerminals(environmentId: string, scope: RepositoryScope) {
     size: state.size,
     collapsed: state.collapsed,
     opening: opening === true,
+    canCreate: start.canRun && opening !== true,
     focusing,
     focused: () => setFocusing(undefined),
     create: () => once(open),

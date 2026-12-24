@@ -25,7 +25,7 @@ export function WorktreeForm({
 }: {
   readonly worktrees: Worktrees;
   readonly draft: WorktreeDraft;
-  readonly fallback: StartPoint;
+  readonly fallback: StartPoint | undefined;
   readonly onCancel: () => void;
   readonly onDone: () => void;
 }) {
@@ -57,9 +57,9 @@ export function WorktreeForm({
           : plan.message
         : plan.start._tag === "Branch"
           ? `Checks out ${branch}`
-          : start.track?.name === branch
+          : start?.track?.name === branch
             ? `Checks out ${start.label}`
-            : `New branch from ${start.label}`;
+            : `New branch from ${start?.label}`;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (plan._tag === "Switch") {

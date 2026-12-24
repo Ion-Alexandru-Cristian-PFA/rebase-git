@@ -1,6 +1,11 @@
 import { useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import {
+  type RepositoryRejected,
+  repositoryRejected,
+} from "#contracts/git/git-failures.contract.ts";
+import { rejected } from "#tests-support/fake-requests.ts";
 import { repositoryScope } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import {
@@ -228,9 +233,18 @@ describe("notifications", () => {
   it("names the repository a notification came from and opens it", async () => {
     const openRepository = vi.fn<(repositoryId: string) => void>();
     await render(
-      <RepositoryScopeProvider scope={repositoryScope({ repositoryId: "api" })}>
-        <Failure />
-      </RepositoryScopeProvider>,
+      <>
+        <RepositoryScopeProvider
+          scope={repositoryScope({ repositoryId: "api" })}
+        >
+          <Failure />
+        </RepositoryScopeProvider>
+        <RepositoryScopeProvider
+          scope={repositoryScope({ repositoryId: "closed" })}
+        >
+          <Diverged />
+        </RepositoryScopeProvider>
+      </>,
       {
         notifications: {
           currentRepositoryId: "web",
@@ -255,6 +269,30 @@ describe("notifications", () => {
     await page.getByRole("button", { name: "Open api-server" }).click();
 
     expect(openRepository).toHaveBeenCalledWith("api");
+
+    await page.getByRole("button", { name: "Diverge" }).click();
+    await expect.element(page.getByText("main has diverged")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Rebase" }))
+      .not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["IdentityMissing", undefined],
+    ["IdentityBlank", "api"],
+  ] as const)("opens the settings that fix %s", async (reason, settingsOf) => {
+    const openGitSettings = vi.fn();
+    await render(
+      <RepositoryScopeProvider scope={repositoryScope({ repositoryId: "api" })}>
+        <FailedCommit reason={reason} />
+      </RepositoryScopeProvider>,
+      { notifications: { openGitSettings } },
+    );
+
+    await page.getByRole("button", { name: "Commit" }).click();
+    await page.getByRole("button", { name: "Open settings" }).click();
+
+    expect(openGitSettings).toHaveBeenCalledExactlyOnceWith(settingsOf);
   });
 
   it("sends a system notification with the first line of a result that arrives in the background", async () => {
@@ -417,6 +455,25 @@ function Confirmed() {
   );
 }
 
+function Diverged() {
+  const statusToast = useStatusToast();
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        statusToast.choose(
+          "pull",
+          "main has diverged",
+          [{ label: "Rebase", run: () => undefined }],
+          { branch: "main", at: "/repo" },
+        )
+      }
+    >
+      Diverge
+    </button>
+  );
+}
+
 function Undoable({ undo }: { readonly undo: () => void }) {
   const statusToast = useStatusToast();
   return (
@@ -427,6 +484,27 @@ function Undoable({ undo }: { readonly undo: () => void }) {
       }
     >
       Delete
+    </button>
+  );
+}
+
+function FailedCommit({
+  reason,
+}: {
+  readonly reason: RepositoryRejected["reason"];
+}) {
+  const errorToast = useErrorToast();
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        errorToast.failure(
+          "commit",
+          rejected(repositoryRejected(reason, "No identity.")),
+        )
+      }
+    >
+      Commit
     </button>
   );
 }

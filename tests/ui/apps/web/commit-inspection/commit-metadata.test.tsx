@@ -72,6 +72,56 @@ describe("commit metadata", () => {
       .toHaveAttribute("aria-expanded", "false");
   });
 
+  it("scrolls the whole header instead of cutting a long message off inside it", async () => {
+    const lines = Array.from({ length: 40 }, (_, index) => `- point ${index}`);
+    const screen = await render(
+      <div className="flex flex-col" style={{ height: 300, width: 400 }}>
+        <CommitMetadata
+          signature={undefined}
+          details={{
+            ...details,
+            message: ["Refresh history", "", ...lines, "", "Fixes: #42"].join(
+              "\n",
+            ),
+          }}
+        />
+      </div>,
+    );
+    await screen.getByRole("button", { name: "More", exact: true }).click();
+    const text = screen.getByText("Fixes: #42", { exact: false }).element();
+
+    expect(text.scrollHeight).toBe(text.clientHeight);
+    const header = screen.getByRole("banner").element();
+    header.scrollTop = header.scrollHeight;
+    expect(text.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      header.getBoundingClientRect().bottom,
+    );
+  });
+
+  it("names the commit date when it differs from the author date", async () => {
+    const screen = await render(
+      <CommitMetadata
+        signature={undefined}
+        details={{
+          ...details,
+          author: { ...details.author, date: "2026-01-05T12:00:00Z" },
+          committer: { ...details.committer, date: "2026-12-23T12:00:00Z" },
+        }}
+      />,
+    );
+    const committed = screen.getByText(/^Committed/);
+    await expect.element(committed).toMatchTextContent(/23/);
+    await expect.element(committed).toMatchTextContent(/by Jamie$/);
+
+    await screen.rerender(
+      <CommitMetadata
+        signature={undefined}
+        details={{ ...details, committer: details.author }}
+      />,
+    );
+    await expect.element(committed).not.toBeInTheDocument();
+  });
+
   it("offers expansion only when the title or message is clipped at the current width", async () => {
     const info = {
       ...details,

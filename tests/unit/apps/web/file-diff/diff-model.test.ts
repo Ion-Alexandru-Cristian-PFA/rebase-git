@@ -16,11 +16,11 @@ function model(before: string | null, after: string | null, patch: string) {
   );
 }
 
-function partial(patch: string, beforeBytes = 200_000) {
+function partial(patch: string, beforeBytes = 200_000, afterBytes = 200_000) {
   return changeDiff("file.txt", {
     kind: "partial",
     beforeBytes,
-    afterBytes: 200_000,
+    afterBytes,
     patch: `--- file.txt\n+++ file.txt\n${patch}`,
   });
 }
@@ -62,11 +62,13 @@ describe("partial diffs", () => {
     expect(hasHiddenContext).toBe(true);
   });
 
-  it("offers nothing more for a new file", () => {
-    expect(
-      createChangeDiffModel(partial("@@ -0,0 +1 @@\n+new\n", 0))
-        .hasHiddenContext,
-    ).toBe(false);
+  it.each([
+    { type: "new", diff: partial("@@ -0,0 +1 @@\n+new\n", 0) },
+    { type: "deleted", diff: partial("@@ -1 +0,0 @@\n-old\n", 200_000, 0) },
+  ])("offers nothing more for a $type file", ({ type, diff }) => {
+    const { metadata, hasHiddenContext } = createChangeDiffModel(diff);
+    expect(metadata?.type).toBe(type);
+    expect(hasHiddenContext).toBe(false);
   });
 
   it("reports unchanged content when the patch has no changes", () => {

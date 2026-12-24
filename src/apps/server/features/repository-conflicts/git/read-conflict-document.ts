@@ -8,7 +8,11 @@ import {
   conflictFailed,
   requireConflict,
 } from "#server/features/repository-conflicts/git/conflict-files.ts";
-import { conflictExcerpts } from "#server/features/repository-conflicts/git/conflict-text.ts";
+import {
+  type ConflictBlock,
+  type ConflictText,
+  conflictExcerpts,
+} from "#server/features/repository-conflicts/git/conflict-text.ts";
 
 const textModes = new Set(["100644", "100755"]);
 const excerptByteLimit = 1_000_000;
@@ -16,10 +20,11 @@ const excerptByteLimit = 1_000_000;
 export async function readConflictDocument(
   git: GitCommandRunner,
   input: ConflictPath,
+  edited?: ConflictBlock,
 ) {
   const snapshot = await requireConflict(git, input.worktreePath, input.path);
   requireTextOnBothSides(snapshot);
-  const excerpts = documentExcerpts(snapshot);
+  const excerpts = documentExcerpts(snapshot, edited);
   return { file: snapshot.file, excerpts } satisfies ConflictDocument;
 }
 
@@ -42,13 +47,30 @@ function requireTextOnBothSides({ stages, file }: ConflictSnapshot) {
     );
 }
 
-function documentExcerpts({ worktree, text }: ConflictSnapshot) {
+function documentExcerpts(
+  { worktree, text }: ConflictSnapshot,
+  edited: ConflictBlock | undefined,
+) {
   if (worktree.identity === "missing") return [];
   if (text === null)
     throw conflictFailed(
       "Unsupported",
       "The working file is not text. Resolve it as a whole file.",
     );
+  const { content, blocks } = text;
+  if (blocks.length > 0) return limitedExcerpts(text);
+  if (content.length === 0) return [];
+  if (content.length <= excerptByteLimit)
+    return [{ line: 1, text: content.toString("utf8") }];
+  if (edited === undefined)
+    throw conflictFailed(
+      "TooLarge",
+      "This file is too large to show here. Check it in your editor, then mark it resolved.",
+    );
+  return limitedExcerpts({ ...text, blocks: [edited] });
+}
+
+function limitedExcerpts(text: ConflictText) {
   const excerpts = conflictExcerpts(text);
   const bytes = excerpts.reduce(
     (total, { text }) => total + Buffer.byteLength(text),

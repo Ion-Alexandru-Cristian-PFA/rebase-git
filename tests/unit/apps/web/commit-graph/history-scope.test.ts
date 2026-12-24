@@ -181,16 +181,67 @@ describe("history scope", () => {
     expect(resolved.roots).toEqual([root("head", "HEAD", 8)]);
   });
 
-  it("removes a selected group through any ref represented by that group", () => {
+  it("removes a branch and its upstream only through the ref that was selected", () => {
     const current = {
       _tag: "Custom",
       selections: [local("topic"), tag("v1.0.0")],
     } as const;
 
     expect(
+      resolveHistoryScope(current, refs(), "/repo").removableRefKeys,
+    ).toEqual(new Set(current.selections.map(historyRefKey)));
+    expect(
       toggleHistoryRef(current, remote("upstream", "topic"), refs(), "/repo"),
-    ).toEqual({ _tag: "Custom", selections: [tag("v1.0.0")] });
+    ).toBe(current);
+    expect(toggleHistoryRef(current, local("topic"), refs(), "/repo")).toEqual({
+      _tag: "Custom",
+      selections: [tag("v1.0.0")],
+    });
   });
+
+  it.each([
+    {
+      name: "the only automatic branch",
+      scope: automaticHistoryScope,
+      current: refs({ remoteDefaultBranches: [] }),
+      removable: [],
+    },
+    {
+      name: "one of two automatic branches",
+      scope: automaticHistoryScope,
+      current: refs(),
+      removable: [local("topic"), local("main")],
+    },
+    {
+      name: "a last custom branch that Automatic shows as well",
+      scope: { _tag: "Custom", selections: [local("topic")] } as const,
+      current: refs(),
+      removable: [],
+    },
+    {
+      name: "a last custom branch that Automatic does not show",
+      scope: { _tag: "Custom", selections: [local("release")] } as const,
+      current: refs(),
+      removable: [local("release")],
+    },
+  ])(
+    "offers removal only when it takes the ref out of the graph: $name",
+    ({ scope, current, removable }) => {
+      const resolved = resolveHistoryScope(scope, current, "/repo");
+
+      expect(resolved.removableRefKeys).toEqual(
+        new Set(removable.map(historyRefKey)),
+      );
+      for (const selection of resolved.selections) {
+        const next = toggleHistoryRef(scope, selection, current, "/repo");
+        expect(
+          resolveHistoryScope(next, current, "/repo").selectedRefKeys.has(
+            historyRefKey(selection),
+          ),
+        ).toBe(!resolved.removableRefKeys.has(historyRefKey(selection)));
+      }
+    },
+  );
 });
 
 function refs(overrides: Partial<RepositoryRefs> = {}): RepositoryRefs {

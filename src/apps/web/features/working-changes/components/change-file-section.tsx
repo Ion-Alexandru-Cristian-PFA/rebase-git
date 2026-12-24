@@ -6,7 +6,10 @@ import {
   IconTrash,
 } from "@tabler/icons-react";
 import { useMemo } from "react";
-import type { ChangeSection } from "#contracts/repository-changes/repository-changes.contract.ts";
+import type {
+  ChangeSection,
+  RepositoryChanges,
+} from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { Action } from "#web/components/ui/action-menu.tsx";
 import { Button } from "#web/components/ui/button.tsx";
 import { useBlameAction } from "#web/features/file-blame/file-blame.ts";
@@ -28,8 +31,10 @@ import {
   useLargeFiles,
 } from "#web/features/large-files/large-files.tsx";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
+import { StashNameField } from "#web/features/stashes/stash-name-field.tsx";
 import {
   newStashAction,
+  type StashSelection,
   useStashCommands,
   useStashMenu,
 } from "#web/features/stashes/stashes.ts";
@@ -41,6 +46,8 @@ import type {
   ChangeAction,
   WorkingChangesView,
 } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
+import { useRefocus } from "#web/lib/focus.ts";
+import { useWorktreeState } from "#web/platform/query/repository-scope.tsx";
 
 export type ChangeFileSectionView = Pick<
   WorkingChangesView,
@@ -52,6 +59,7 @@ export type ChangeFileSectionView = Pick<
   | "loading"
   | "ignore"
   | "scope"
+  | "discardBlocked"
 >;
 
 export const changeSectionLooks: Record<ChangeSection, SectionLook> = {
@@ -113,17 +121,68 @@ export function ChangeFileSection({
   const matches = fileFilter(filter);
   const shown = files.map((file) => file.path).filter(matches);
   const selected = shown.filter((path) => checked.has(path));
+  const targets = (row: { readonly paths: readonly string[] }) =>
+    row.paths.every((path) => checked.has(path)) ? selected : row.paths;
+  const actOn = (
+    chosen: typeof action | "discard",
+    paths: readonly string[],
+    from = paths[0] ?? "",
+    order: readonly string[] = shown,
+  ) =>
+    act(
+      chosen,
+      section,
+      { _tag: "Files", paths },
+      focusAfterFiles(section, order, paths, from),
+    );
   const disabled = !writable || busy || loading;
+  const discardDisabled = disabled || view.discardBlocked !== undefined;
   const label = changeSectionLabels[section];
   const action = section === "unstaged" ? "stage" : "unstage";
   const actionLabel = section === "unstaged" ? "Stage" : "Unstage";
   const ActionIcon = section === "unstaged" ? IconPlus : IconMinus;
   const newUi = useNewUi();
-  const stashMenu = useStashMenu();
+  const stashBlocked =
+    view.discardBlocked ?? (view.scope.amend ? "Amend is on" : undefined);
+  const [stashing, setStashing] = useWorktreeState<
+    StashSelection & Pick<RepositoryChanges, "head" | "checkout">
+  >();
+  if (
+    stashing !== undefined &&
+    (stashBlocked !== undefined ||
+      (changes !== undefined &&
+        !loading &&
+        (changes.head !== stashing.head ||
+          changes.checkout !== stashing.checkout)))
+  )
+    setStashing(undefined);
+  useRefocus(stashing, () =>
+    document.getElementById(headerId(section))?.focus(),
+  );
+  const startStash = (selection: StashSelection) => {
+    if (changes !== undefined)
+      setStashing({
+        ...selection,
+        head: changes.head,
+        checkout: changes.checkout,
+      });
+  };
+  const stashMenu = useStashMenu(startStash);
   const stashCommands = useStashCommands();
   const fileHistory = useFileHistoryAction();
   const blame = useBlameAction();
   const statusOf = (path: string) => byPath.get(path)?.status;
+  const stashable = (paths: readonly string[]): StashSelection | undefined =>
+    changes === undefined ||
+    disabled ||
+    stashBlocked !== undefined ||
+    paths.length === 0 ||
+    !paths.every((path) => {
+      const status = statusOf(path);
+      return status !== undefined && status !== "U";
+    })
+      ? undefined
+      : { revision: changes.revision, section, paths };
   const committed = (paths: readonly string[]) =>
     paths.filter((path) => {
       const status = statusOf(path);
@@ -136,14 +195,7 @@ export function ChangeFileSection({
     paths: readonly string[],
     ignored: readonly string[],
   ): readonly Action[] => {
-    const files = { _tag: "Files", paths } as const;
     const blocked = largeFiles.blocked(paths);
-    const stashable =
-      changes !== undefined &&
-      paths.every((path) => {
-        const status = statusOf(path);
-        return status !== undefined && status !== "U";
-      });
     const tracked = committed(paths);
     return [
       {
@@ -151,13 +203,11 @@ export function ChangeFileSection({
         label: actionLabel,
         enabled: !disabled && (action === "unstage" || !blocked),
         ...(action === "stage" ? lfsReason(paths) : {}),
-        run: () => act(action, section, files),
+        run: () => actOn(action, paths),
       },
-      stashMenu(
-        stashable && !disabled
-          ? { revision: changes.revision, section, paths }
-          : undefined,
-      ),
+      ...(changes?.head == null
+        ? []
+        : [stashMenu(stashable(paths), stashBlocked)]),
       ...fileHistory(tracked),
       ...blame(
         tracked.filter((path) => statusOf(path) !== "D"),
@@ -171,10 +221,13 @@ export function ChangeFileSection({
           paths.length === 1
             ? "Discard 1 file"
             : `Discard ${paths.length} files`,
-        enabled: !disabled && !blocked,
+        enabled: !discardDisabled && !blocked,
         ...lfsReason(paths),
+        ...(view.discardBlocked === undefined
+          ? {}
+          : { reason: view.discardBlocked }),
         group: "delete",
-        run: () => act("discard", section, files),
+        run: () => actOn("discard", paths),
       },
     ];
   };
@@ -192,17 +245,14 @@ export function ChangeFileSection({
         action,
         section,
         filter ? { _tag: "Files", paths: shown } : { _tag: "All" },
+        [headerId(section)],
       ),
   };
   const stashAll = newStashAction(
-    changes === undefined || disabled || view.scope.amend || shown.length === 0
-      ? undefined
-      : {
-          revision: changes.revision,
-          section,
-          paths: shown,
-        },
+    stashable(shown),
     stashCommands,
+    startStash,
+    stashBlocked,
   );
   return (
     <FileListSection
@@ -210,6 +260,7 @@ export function ChangeFileSection({
       title={label}
       look={changeSectionLooks[section]}
       grow={section === "unstaged"}
+      headerId={headerId(section)}
       files={files}
       tree={preferences.tree}
       filter={filter}
@@ -218,9 +269,7 @@ export function ChangeFileSection({
           return rowActions(filter ? row.paths.filter(matches) : row.paths, [
             row.key,
           ]);
-        const paths = row.paths.every((path) => checked.has(path))
-          ? selected
-          : row.paths;
+        const paths = targets(row);
         return rowActions(paths, paths);
       }}
       chosen={rowSelection.pressed}
@@ -230,7 +279,7 @@ export function ChangeFileSection({
       headerActions={
         newUi && files.length > 0 ? (
           <div className="ml-auto flex shrink-0 gap-0.5">
-            {section === "unstaged" ? (
+            {section === "unstaged" && changes?.head != null ? (
               <Button
                 aria-label={filter ? undefined : "Stash unstaged files"}
                 size="xs"
@@ -252,16 +301,25 @@ export function ChangeFileSection({
           </div>
         ) : null
       }
-      notice={
-        section === "staged" && changes?.renamesLimited ? (
-          <p
-            role="status"
-            className="shrink-0 px-3 py-1.5 text-meta text-muted-foreground"
-          >
-            Renames not detected: too many changed files.
-          </p>
-        ) : null
-      }
+      notice={(open) => (
+        <>
+          {stashing === undefined ? null : (
+            <StashNameField
+              commands={stashCommands}
+              onDone={() => setStashing(undefined)}
+              selection={stashing}
+            />
+          )}
+          {open && section === "staged" && changes?.renamesLimited ? (
+            <p
+              role="status"
+              className="shrink-0 px-3 py-1.5 text-meta text-muted-foreground"
+            >
+              Renames not detected: too many changed files.
+            </p>
+          ) : null}
+        </>
+      )}
       footer={(open) => (
         <>
           <UnlockConfirmation unlocking={largeFiles.unlocking} />
@@ -273,10 +331,8 @@ export function ChangeFileSection({
               <Button
                 size="xs"
                 variant="ghost"
-                disabled={disabled || largeFiles.blocked(selected)}
-                onClick={() =>
-                  act("discard", section, { _tag: "Files", paths: selected })
-                }
+                disabled={discardDisabled || largeFiles.blocked(selected)}
+                onClick={() => actOn("discard", selected)}
               >
                 Discard
               </Button>
@@ -287,9 +343,7 @@ export function ChangeFileSection({
                   disabled ||
                   (action === "stage" && largeFiles.blocked(selected))
                 }
-                onClick={() =>
-                  act(action, section, { _tag: "Files", paths: selected })
-                }
+                onClick={() => actOn(action, selected)}
               >
                 {actionLabel}
               </Button>
@@ -303,11 +357,22 @@ export function ChangeFileSection({
         const previousPath = row.file?.previousPath ?? null;
         const status = row.file?.status;
         const held = row.file ? largeFiles.lockOf(row.key) : undefined;
-        const blocked = largeFiles.blocked(row.paths);
+        const paths = targets(row);
+        const several = paths.length > 1;
+        const target = several ? `${paths.length} selected files` : row.key;
+        const blocked = largeFiles.blocked(paths);
+        const actOnRow = (chosen: typeof action | "discard") =>
+          actOn(
+            chosen,
+            paths,
+            row.key,
+            rows.flatMap(({ file }) => (file ? [file.path] : [])),
+          );
         return (
           <>
             <button
               type="button"
+              id={isFolder ? undefined : rowId(section, row.key)}
               className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none"
               aria-label={`${isFolder ? "Folder" : label} ${row.key}${previousPath ? ` renamed from ${previousPath}` : ""}`}
               aria-expanded={isFolder ? !collapsed.has(row.key) : undefined}
@@ -355,28 +420,23 @@ export function ChangeFileSection({
                 <span className="absolute right-0 flex items-center opacity-0 group-has-[:focus-visible]:opacity-100 group-hover:opacity-100">
                   <Button
                     variant="ghost"
-                    size="icon-xs"
-                    aria-label={`Discard ${label.toLowerCase()} ${row.key}`}
-                    disabled={disabled || blocked}
-                    onClick={() =>
-                      act("discard", section, {
-                        _tag: "Files",
-                        paths: row.paths,
-                      })
-                    }
+                    size={several ? "xs" : "icon-xs"}
+                    aria-label={`Discard ${several ? "" : `${label.toLowerCase()} `}${target}`}
+                    disabled={discardDisabled || blocked}
+                    onClick={() => actOnRow("discard")}
                   >
                     <IconTrash />
+                    {several ? paths.length : null}
                   </Button>
                   <Button
                     variant="ghost"
-                    size="icon-xs"
-                    aria-label={`${actionLabel} ${row.key}`}
+                    size={several ? "xs" : "icon-xs"}
+                    aria-label={`${actionLabel} ${target}`}
                     disabled={disabled || (action === "stage" && blocked)}
-                    onClick={() =>
-                      act(action, section, { _tag: "Files", paths: row.paths })
-                    }
+                    onClick={() => actOnRow(action)}
                   >
                     <ActionIcon />
+                    {several ? paths.length : null}
                   </Button>
                 </span>
               </span>
@@ -386,6 +446,33 @@ export function ChangeFileSection({
       }}
     </FileListSection>
   );
+}
+
+function headerId(section: ChangeSection) {
+  return `change-section-${section}`;
+}
+
+function rowId(section: ChangeSection, path: string) {
+  return `change-row-${section}-${encodeURIComponent(path)}`;
+}
+
+export function focusAfterFiles(
+  section: ChangeSection,
+  order: readonly string[],
+  paths: readonly string[],
+  from: string,
+) {
+  const acted = new Set(paths);
+  const stays = (path: string) => !acted.has(path);
+  const index = Math.max(order.indexOf(from), 0);
+  const next = order.slice(index).find(stays);
+  const previous = order.slice(0, index).findLast(stays);
+  return [
+    rowId(section, from),
+    ...(next === undefined ? [] : [rowId(section, next)]),
+    ...(previous === undefined ? [] : [rowId(section, previous)]),
+    headerId(section),
+  ];
 }
 
 function statusId(section: ChangeSection, path: string) {

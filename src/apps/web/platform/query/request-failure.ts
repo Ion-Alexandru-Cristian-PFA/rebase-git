@@ -103,15 +103,16 @@ export function gitMessage(detail: string, summary?: string) {
     .split("\n")
     .map((line) => line.trimEnd())
     .filter((line) => line.trim().length > 0 && !line.startsWith("hint:"));
-  const headline =
-    summary ??
-    sentence(
-      lines.find((line) => /^(fatal|error):/.test(line)) ?? lines[0] ?? "",
-    );
+  const cause = lines.findIndex((line) => /^(fatal|error):/.test(line));
+  if (summary === undefined && cause < 0 && lines.length > 1)
+    return lines.join("\n");
+  const headline = summary ?? sentence(lines[Math.max(cause, 0)] ?? "");
   if (headline === undefined) return "Git could not complete the operation.";
-  return lines.length > 1 || (summary !== undefined && lines.length > 0)
-    ? `${headline}\n\n${lines.join("\n")}`
-    : headline;
+  const rest =
+    summary === undefined
+      ? lines.filter((_, index) => index !== Math.max(cause, 0))
+      : lines;
+  return rest.length > 0 ? `${headline}\n\n${rest.join("\n")}` : headline;
 }
 
 function sentence(line: string) {

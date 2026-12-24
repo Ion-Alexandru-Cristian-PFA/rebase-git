@@ -3,23 +3,32 @@ import { rm } from "node:fs/promises";
 import {
   changesFailed,
   type DiscardedChanges,
+  type IndexEntry,
+  type UndoDiscard,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   type GitCommandRunner,
-  isGitFailed,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
+import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
 import { copyIndex } from "#server/features/repository-changes/git/change-index.ts";
 import {
-  applyPatchFile,
-  withPatch,
-} from "#server/features/repository-changes/git/change-patches.ts";
+  blockedPaths,
+  changedEntries,
+  mergeEntries,
+  readIndexEntries,
+  sameEntry,
+  writeIndexEntries,
+} from "#server/features/repository-changes/git/index-entries.ts";
 import {
   changedSinceDiscard,
   planRestore,
   readWorktree,
 } from "#server/features/repository-changes/git/restore-worktree.ts";
+import { entryWithoutAmend } from "#server/features/repository-changes/git/taken-from-commit.ts";
+import { readTaken, saveTaken } from "#server/repository/amend-record.ts";
+import { readCheckout, readHead } from "#server/repository/read-head.ts";
 
 export async function snapshotChanges(
   git: GitCommandRunner,
@@ -77,30 +86,67 @@ export async function snapshotChanges(
 
 export async function restoreDiscarded(
   git: GitCommandRunner,
-  directory: string,
   indexFile: string,
-  { before, after, intentToAdd }: DiscardedChanges,
+  { worktreePath: directory, discarded }: UndoDiscard,
 ) {
+  const { checkout, before, after, intentToAdd } = discarded;
+  if ((await readCheckout(git, directory)) !== checkout)
+    throw changesFailed(
+      "Stale",
+      `These changes were discarded on ${checkout.replace("refs/heads/", "")}. Switch back to it to undo.`,
+    );
   const restore = await planRestore(
     git,
     directory,
     after.worktree,
     before.worktree,
   );
-  await withPatch(
+  const changed = await changedEntries(git, directory, [
+    after.index,
+    before.index,
+  ]);
+  const index = await readIndexEntries(
     git,
     directory,
-    [after.index, before.index],
-    "all",
-    async (patchFile) => {
-      if (patchFile === null) return;
-      await applyPatchFile(git, directory, ["--cached"], patchFile, {
-        indexFile,
-      }).catch((error) => {
-        throw isGitFailed(error) ? changedSinceDiscard() : error;
-      });
-    },
+    indexFile,
+    before.index,
+    new Map(changed.map(({ path, to }) => [path, to])),
   );
+  const head = await readHead(git, directory);
+  const taken = new Map(await readTaken(indexFile, head));
+  const left = new Map(discarded.left.map((file) => [file.path, file]));
+  const next = new Map<string, IndexEntry>();
+  const undo = async (
+    current: IndexEntry,
+    made: Pick<DiscardedChanges["left"][number], "before" | "after">,
+  ) => {
+    const { after, before } = made;
+    const entry = await mergeEntries(git, directory, after, current, before);
+    if (entry === "conflict") throw changedSinceDiscard();
+    return entry;
+  };
+  await mapConcurrently(changed, async ({ path, from, to }) => {
+    const current = index.at(path);
+    if (current === "conflict" || to === "conflict")
+      throw changedSinceDiscard();
+    const file = taken.get(path);
+    const withoutAmend = left.get(path);
+    const inAmend = { after: from, before: to };
+    const entry = await undo(
+      current,
+      file === undefined ? (withoutAmend ?? inAmend) : inAmend,
+    );
+    if (!sameEntry(entry, current)) next.set(path, entry);
+    if (file === undefined || withoutAmend === undefined) return;
+    const kept = await undo(
+      await entryWithoutAmend(git, directory, file, current),
+      withoutAmend,
+    );
+    if (sameEntry(entry, kept)) taken.delete(path);
+    else taken.set(path, { path, after: entry, left: kept });
+  });
+  if (blockedPaths(index, next).length > 0) throw changedSinceDiscard();
+  await writeIndexEntries(git, directory, indexFile, next);
   await restore();
   if (intentToAdd.length > 0)
     await runRepositoryGit(
@@ -115,6 +161,7 @@ export async function restoreDiscarded(
       ],
       { indexFile, input: `${intentToAdd.join("\0")}\0` },
     );
+  return saveTaken(indexFile, head, taken);
 }
 
 export async function putBack(

@@ -110,6 +110,7 @@ describe("Starting a cherry-pick", () => {
     expect(conflict).toMatchObject({
       kind: "cherry-pick",
       phase: "conflicts",
+      stagesOnly: false,
       unresolvedPaths: ["a.txt"],
       progress: { current: 1, total: 3 },
     });
@@ -146,6 +147,7 @@ describe("Starting a cherry-pick", () => {
     expect(conflict).toMatchObject({
       kind: "cherry-pick",
       phase: "conflicts",
+      stagesOnly: true,
     });
     expect(conflict.actions.map(({ action }) => action)).toEqual([
       "continue",

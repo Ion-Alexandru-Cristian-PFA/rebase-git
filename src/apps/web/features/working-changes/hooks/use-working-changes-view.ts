@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import type {
   ChangeSection,
   ChangeSelection,
@@ -12,6 +12,7 @@ import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
+import { useOperationInProgress } from "#web/features/operation-recovery/use-operation.ts";
 import {
   splitConflicts,
   useConflicts,
@@ -29,14 +30,18 @@ import {
   useAmendHead,
   useChangeActions,
   useChangeDiff,
+  useStagedOperation,
   useWorkingChanges,
 } from "#web/features/working-changes/hooks/use-working-changes.ts";
 import { useIgnorePaths } from "#web/features/working-changes/ignore-paths.tsx";
 import type { ShowChangeInput } from "#web/features/working-changes/show-change.ts";
+import { useLostFocus } from "#web/lib/focus.ts";
 import {
   describeFailure,
   rejection,
 } from "#web/platform/query/request-failure.ts";
+
+export const commitSubjectId = "commit-subject";
 
 const headMovedMessage = "Amend stopped because HEAD changed";
 
@@ -52,6 +57,7 @@ export type ChangeAction = (
   action: MutateChanges["action"],
   section: ChangeSection,
   selection: ChangeSelection,
+  focusNext: readonly string[],
 ) => Promise<ChangesWritten | undefined>;
 
 export function useWorkingChangesView({
@@ -78,6 +84,12 @@ export function useWorkingChangesView({
     { repositoryId, worktreePath },
     shown.conflicted,
     selection?.section === "conflicts" ? selection.path : null,
+    (from, to) =>
+      select((current) =>
+        current !== null && "path" in current && current.path === from
+          ? { section: "conflicts", path: to }
+          : current,
+      ),
     active,
   );
   const [preferences, choosePreferences] = useDiffPreferences();
@@ -85,22 +97,47 @@ export function useWorkingChangesView({
   const settled = active && !read.isFetching && !read.isError && !actions.busy;
   const draft = useCommitDraft(
     draftKey,
-    amend.on ? amend.head : undefined,
+    amend.on ? amend.at?.head : undefined,
     changes,
     settled,
   );
-  useAmendHead(amend, setAmend, settled ? changes : undefined, () => {
-    if (!draft.edited()) statusToast.warning("commit", headMovedMessage);
+  const endAmend = () => {
+    setAmend(amendOff);
+    draft.stopAmend();
+  };
+  const leaveAmend = async () => {
+    if (shown.changes?.amending) {
+      const result = await actions.leaveAmend.run({
+        ...viewing(selection),
+        revision: shown.changes.revision,
+      });
+      if (result._tag !== "Ok") {
+        errorToast.failure("leaveAmend", result);
+        return;
+      }
+    }
+    endAmend();
+  };
+  useAmendHead(amend, setAmend, settled ? changes : undefined, (sameCommit) => {
+    if (sameCommit || !draft.edited())
+      statusToast.warning("commit", headMovedMessage);
+    setAmend(amendOff);
   });
-  const loading =
-    changes === undefined || (amend.on && amend.head === undefined);
+  useStagedOperation({ repositoryId, worktreePath }, endAmend);
+  const loading = changes === undefined || (amend.on && amend.at === undefined);
   const busy = actions.busy || conflicts.busy;
+  const rootId = useId();
+  const focusAfter = useLostFocus(busy);
+  const moveLostFocus = (candidates: readonly string[]) =>
+    focusAfter([...candidates, rootId]);
+  const discardBlocked = useOperationInProgress();
   const ignore = useIgnorePaths(actions.ignore, {
     amend: scope.amend,
     ...viewing(selection),
   });
   const discardUndo = useDiscardUndo(
     draftKey,
+    shown.changes?.checkout,
     async (discarded) => {
       const result = await actions.undoDiscard.run({
         amend: scope.amend,
@@ -115,15 +152,17 @@ export function useWorkingChangesView({
         : "Failed";
     },
     active,
+    discardBlocked,
   );
   const begin = (): RepositoryChanges | undefined => {
     if (changes === undefined || busy || loading) return undefined;
     return changes;
   };
 
-  const act: ChangeAction = async (action, section, selected) => {
+  const act: ChangeAction = async (action, section, selected, focusNext) => {
     const current = begin();
     if (current === undefined) return undefined;
+    const paths = selectedPaths(current, section, selected);
     const result = await actions.mutate.run({
       amend: scope.amend,
       ...viewing(selection),
@@ -132,6 +171,7 @@ export function useWorkingChangesView({
       section,
       selection: selected,
     });
+    moveLostFocus(focusNext);
     if (result._tag !== "Ok") {
       errorToast.failure(action, result);
       return undefined;
@@ -140,7 +180,7 @@ export function useWorkingChangesView({
     if (discarded !== null)
       discardUndo.add({
         discarded,
-        paths: selectedPaths(current, section, selected),
+        paths,
         lines: selected._tag === "Lines",
       });
     return result.value;
@@ -148,7 +188,7 @@ export function useWorkingChangesView({
 
   const commit = async () => {
     const current = begin();
-    if (current === undefined || (amend.on && amend.head !== current.head))
+    if (current === undefined || (amend.on && amend.at?.head !== current.head))
       return undefined;
     const result = await actions.commit.run({
       amend: scope.amend,
@@ -156,16 +196,19 @@ export function useWorkingChangesView({
       revision: current.revision,
       message: draft.message(),
     });
+    moveLostFocus([commitSubjectId]);
     if (result._tag !== "Ok") {
       errorToast.failure("commit", result);
       return undefined;
     }
+    statusToast.close("commit");
     draft.clear();
     setAmend(amendOff);
     return result.value.changes.head;
   };
 
   return {
+    rootId,
     changes: shown.changes,
     conflicts,
     diff,
@@ -176,15 +219,14 @@ export function useWorkingChangesView({
     amend: amend.on,
     toggleAmend: (on: boolean) => {
       if (!on) {
-        if (!busy) {
-          draft.stopAmend();
-          setAmend(amendOff);
-        }
+        if (!busy) void leaveAmend();
       } else if (begin() !== undefined) setAmend({ on: true });
     },
     draft: draft.text,
     busy,
+    committing: actions.commit.running,
     loading,
+    discardBlocked,
     discardNotice: discardUndo.notice,
     amendNotice: draft.notice && {
       ...draft.notice,

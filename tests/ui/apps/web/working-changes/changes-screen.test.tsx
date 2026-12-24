@@ -6,13 +6,22 @@ import {
   it,
   vi,
 } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
-import type { RouteInput } from "#contracts/environment-connection/environment-route.contract.ts";
+import { page, userEvent } from "vite-plus/test/browser";
+import type {
+  RouteFailure,
+  RouteInput,
+} from "#contracts/environment-connection/environment-route.contract.ts";
+import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import {
   changesFailed,
   type MutateChanges,
   RepositoryChangesApi,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
+import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
+import {
+  type OperationStarted,
+  RepositoryOperationsApi,
+} from "#contracts/repository-operations/repository-operations.contract.ts";
 import {
   type PullBranch,
   RepositoryPullApi,
@@ -28,7 +37,6 @@ import {
 } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import {
   fakeRequests,
-  idleOperation,
   rejected,
   respond,
 } from "#tests-support/fake-requests.ts";
@@ -36,17 +44,20 @@ import {
   branchUpToDate,
   changeDiff,
   changedFile,
+  discardedChanges,
   fetchStatus,
   mainPath,
   remoteBranchUpdated,
   remoteSyncRefs,
   repositoryChanges,
   repositoryId,
+  repositoryOperation,
   repositoryScope,
   upstream,
 } from "#tests-support/fixtures.ts";
-import { render } from "#tests-support/render.tsx";
+import { render, testChanges } from "#tests-support/render.tsx";
 import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
+import { useOperationStart } from "#web/features/operation-recovery/use-operation.ts";
 import { WorkingChanges } from "#web/features/working-changes/working-changes.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
@@ -81,6 +92,143 @@ describe("changes screen", () => {
     },
   );
 
+  it("moves focus to the hunk that follows a staged one", async () => {
+    const write = Promise.withResolvers<void>();
+    await fixture({ writeGate: write.promise });
+    const stage = page.getByRole("button", { name: "Stage hunk 2" });
+    await expect.element(stage).toBeEnabled();
+    stage.element().focus();
+
+    await userEvent.keyboard("{Enter}");
+
+    await expect.poll(() => document.activeElement).toBe(document.body);
+    write.resolve();
+    await expect.element(stage).toHaveFocus();
+  });
+
+  it("offers the hunk buttons for a deleted file", async () => {
+    const f = await fixture({
+      diff: { before: "a\n", after: null, patch: "@@ -1 +0,0 @@\n-a\n" },
+    });
+
+    await page.getByRole("button", { name: "Discard hunk 1" }).click();
+
+    await expect
+      .poll(() => f.mutated)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "discard",
+          selection: expect.objectContaining({ lines: ["-1"] }),
+        }),
+      );
+  });
+
+  it("offers whole-file buttons when the diff is only a part of the file", async () => {
+    const f = await fixture({
+      diff: { kind: "partial", before: null, after: null, patch: firstHunk },
+    });
+
+    await page.getByRole("button", { name: "Stage file" }).click();
+
+    await expect
+      .poll(() => f.mutated)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "stage",
+          selection: { _tag: "Files", paths: [path] },
+        }),
+      );
+  });
+
+  it("offers no whole-file buttons while the diff shown is out of date", async () => {
+    const f = await fixture({
+      diff: { kind: "partial", before: null, after: null, patch: firstHunk },
+    });
+    const discard = page.getByRole("button", { name: "Discard file" });
+    const stage = page.getByRole("button", { name: "Stage file" });
+    await expect.element(discard).toBeEnabled();
+
+    const showDiff = f.editOutside();
+
+    await expect.element(discard).toBeDisabled();
+    await expect.element(stage).toBeDisabled();
+    showDiff();
+    await expect.element(discard).toBeEnabled();
+    await expect.element(stage).toBeEnabled();
+  });
+
+  it("offers to stage, but not to discard or stash, during a merge", async () => {
+    const f = await fixture();
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await button(`Discard unstaged ${path}`).click();
+    await expect
+      .element(page.getByRole("button", { name: /to undo$/ }))
+      .toBeVisible();
+
+    f.startMerge();
+
+    await expect
+      .element(page.getByRole("status").filter({ hasText: "Discarded" }))
+      .toMatchTextContent(`Discarded ${path}. Merge in progress`);
+    for (const name of [
+      `Discard unstaged ${path}`,
+      "Discard hunk 1",
+      "Stash unstaged files",
+    ])
+      await expect.element(button(name)).toBeDisabled();
+    for (const name of [`Stage ${path}`, "Stage hunk 1", "Stage all"])
+      await expect.element(button(name)).toBeEnabled();
+    const row = button(`Unstaged ${path}`);
+    await row.click();
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await row.click({ button: "right" });
+    for (const name of ["Discard 1 file", "Stash"]) {
+      const item = page.getByRole("menuitem", { name });
+      await expect.element(item).toHaveAttribute("aria-disabled", "true");
+      await expect.element(item).toMatchTextContent("Merge in progress");
+    }
+    expect(f.undone).not.toHaveBeenCalled();
+  });
+
+  it("closes a stash being named when Amend starts and offers none until it ends", async () => {
+    await fixture();
+    const amend = page.getByRole("checkbox", { name: "Amend" });
+    const name = page.getByRole("textbox", { name: "Stash name" });
+    await page.getByRole("button", { name: "Stash unstaged files" }).click();
+    await expect.element(name).toBeVisible();
+
+    await amend.click();
+
+    await expect.element(name).not.toBeInTheDocument();
+    await page
+      .getByRole("button", { name: `Unstaged ${path}`, exact: true })
+      .click({ button: "right" });
+    const stash = page.getByRole("menuitem", { name: "Stash" });
+    await expect.element(stash).toHaveAttribute("aria-disabled", "true");
+    await expect.element(stash).toMatchTextContent("Amend is on");
+    await userEvent.keyboard("{Escape}");
+    await amend.click();
+    await expect.element(name).not.toBeInTheDocument();
+  });
+
+  it.each(["Staged", "Stopped"] as const)(
+    "leaves Amend when an operation started elsewhere ends as %s",
+    async (outcome) => {
+      await fixture({ outcome });
+      const amend = page.getByRole("checkbox", { name: "Amend" });
+      const start = page.getByRole("button", { name: "Start revert" });
+      await amend.click();
+      await expect.element(amend).toBeChecked();
+
+      await start.click();
+
+      await expect.element(amend).not.toBeChecked();
+      await amend.click();
+      await expect.element(amend).toBeChecked();
+    },
+  );
+
   it("stages and stashes from the header only the files the filter shows", async () => {
     const f = await fixture({ otherPaths: ["src/other.ts"] });
     const button = (name: string) =>
@@ -103,9 +251,68 @@ describe("changes screen", () => {
         }),
       );
     await button("Stash 1 shown").click();
+    await userEvent.keyboard("{Enter}");
     await expect
       .poll(() => f.stashed)
       .toHaveBeenCalledWith(expect.objectContaining({ paths: [path] }));
+  });
+
+  it("keeps the whole file count readable beside the header buttons", async () => {
+    await fixture({
+      otherPaths: Array.from({ length: 900 }, (_, i) => `file-${i}.txt`),
+    });
+    const count = page.getByText("(901)");
+    await expect.element(count).toBeVisible();
+    const { scrollWidth, clientWidth } = count.element();
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+  });
+
+  it("offers no stash before the first commit", async () => {
+    await fixture({ head: null });
+    await page
+      .getByRole("button", { name: `Unstaged ${path}`, exact: true })
+      .click({ button: "right" });
+    await expect
+      .element(page.getByRole("menuitem", { name: "Discard 1 file" }))
+      .toBeVisible();
+    expect(page.getByRole("menuitem", { name: "Stash" }).query()).toBeNull();
+    expect(
+      page.getByRole("button", { name: "Stash unstaged files" }).query(),
+    ).toBeNull();
+  });
+
+  it("goes from the subject to the description, which closes when left empty or committed", async () => {
+    await fixture();
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    const description = page.getByRole("textbox", {
+      name: "Commit description",
+    });
+    await subject.click();
+    await userEvent.keyboard("{Tab}");
+    await expect.element(description).toHaveFocus();
+    await page.getByRole("textbox", { name: "Filter changed files" }).click();
+    await expect.element(description).not.toBeInTheDocument();
+
+    await subject.fill("note");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await expect.element(subject).toHaveValue("");
+    await expect.element(description).not.toBeInTheDocument();
+  });
+
+  it("keeps the diff readable above a long description in a short window", async () => {
+    await fixture({ height: 340 });
+
+    await page.getByRole("textbox", { name: "Commit subject" }).click();
+    await page
+      .getByRole("textbox", { name: "Commit description" })
+      .fill("line\n".repeat(12));
+
+    expect(
+      page
+        .getByRole("region", { name: "File diff", exact: true })
+        .element()
+        .getBoundingClientRect().height,
+    ).toBeGreaterThan(150);
   });
 
   it("commits and then pushes the branch", async () => {
@@ -191,8 +398,41 @@ describe("changes screen", () => {
     await expect.element(button).toBeVisible();
   });
 
+  it("asks for a pull instead of pushing a branch that is behind", async () => {
+    await fixture({ behind: 1 });
+
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
+
+    await expect
+      .element(page.getByRole("button", { name: "Pull before pushing" }))
+      .toBeDisabled();
+    await expect
+      .element(page.getByRole("button", { name: "Commit 1 file" }))
+      .toBeEnabled();
+  });
+
+  it("drops the failure of a commit once it succeeds", async () => {
+    await fixture({
+      commitFailures: [repositoryRejected("IdentityMissing", "")],
+      otherPaths: ["src/other.ts"],
+    });
+    const failure = page.getByRole("dialog", { name: "Couldn't commit" });
+    const commit = page.getByRole("button", { name: "Commit all 2 files" });
+
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
+    await commit.click();
+    await expect
+      .element(failure.getByRole("button", { name: "Open settings" }))
+      .toBeVisible();
+    await commit.click();
+
+    await expect.element(failure).not.toBeInTheDocument();
+  });
+
   it("does not push when the commit fails", async () => {
-    const f = await fixture({ commitFails: true });
+    const f = await fixture({
+      commitFailures: [changesFailed("Conflict", "The hook said no.")],
+    });
 
     await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
     await page.getByRole("button", { name: "Commit and push" }).click();
@@ -202,14 +442,37 @@ describe("changes screen", () => {
   });
 });
 
+function StartRevert() {
+  const { run } = useOperationStart("Reverting…");
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        run({
+          expectedHead: committedOid,
+          operation: { _tag: "Revert", commits: [committedOid], commit: false },
+        })
+      }
+    >
+      Start revert
+    </button>
+  );
+}
+
 async function fixture({
-  commitFails = false,
+  commitFailures = [] as RouteFailure<typeof RepositoryChangesApi.commit>[],
+  behind = 0,
   branchAfterCommit = "topic",
   upstreamAfterCommit = "origin/main",
   commitGate = Promise.resolve(),
+  writeGate = Promise.resolve(),
   remoteMoved = false,
   opened = true,
   otherPaths = [] as readonly string[],
+  head = "a".repeat(40) as string | null,
+  diff = {} as Partial<ChangeDiff>,
+  height = 700,
+  outcome = undefined as OperationStarted["outcome"] | undefined,
 } = {}) {
   const mutated = vi.fn<(command: MutateChanges) => void>();
   const stashed = vi.fn<(command: SaveStash) => void>();
@@ -218,12 +481,18 @@ async function fixture({
   const pulled = vi.fn<(command: PullBranch) => void>();
   const fetched =
     vi.fn<(command: RouteInput<typeof RepositoryPullApi.fetch>) => void>();
-  const changes = repositoryChanges({
+  const undone = vi.fn<() => void>();
+  const { queryClient, publish } = testChanges();
+  let operation = repositoryOperation();
+  let diffGate = Promise.resolve();
+  let changes = repositoryChanges({
+    head,
     unstaged: [path, ...otherPaths].map((path) => changedFile(path)),
+    staged: outcome === undefined ? [] : [changedFile("staged.txt")],
   });
-  let refs = remoteSyncRefs("topic", { ahead: 0 });
+  let refs = remoteSyncRefs("topic", { ahead: 0, behind });
   const requests = fakeRequests(
-    idleOperation,
+    respond(RepositoryOperationsApi.read, () => operation),
     respond(RepositoryRefsApi.read, async (query) =>
       query.repositoryId === repositoryId ? refs : remoteSyncRefs("elsewhere"),
     ),
@@ -237,17 +506,32 @@ async function fixture({
       return branchUpToDate;
     }),
     respond(RepositoryChangesApi.read, () => changes),
-    respond(RepositoryChangesApi.diff, () =>
-      changeDiff(path, {
+    respond(RepositoryChangesApi.diff, async () => {
+      await diffGate;
+      return changeDiff(path, {
         kind: "text",
         before,
         after,
-        patch: `--- a/${path}\n+++ b/${path}\n${firstHunk}${lastHunk}`,
-      }),
-    ),
-    respond(RepositoryChangesApi.mutate, (command) => {
+        ...diff,
+        patch: `--- a/${path}\n+++ b/${path}\n${diff.patch ?? firstHunk + lastHunk}`,
+      });
+    }),
+    respond(RepositoryOperationsApi.start, () => ({
+      outcome: outcome ?? "UpToDate",
+      operation,
+    })),
+    respond(RepositoryChangesApi.undoDiscard, () => {
+      undone();
+      return { changes, diff: null };
+    }),
+    respond(RepositoryChangesApi.mutate, async (command) => {
       mutated(command);
-      return { changes, diff: null, discarded: null };
+      await writeGate;
+      return {
+        changes,
+        diff: null,
+        discarded: command.action === "discard" ? discardedChanges() : null,
+      };
     }),
     respond(RepositoryStashesApi.save, (command) => {
       stashed(command);
@@ -256,8 +540,8 @@ async function fixture({
     respond(RepositoryChangesApi.commit, async (command) => {
       committed(command.message);
       await commitGate;
-      if (commitFails)
-        throw rejected(changesFailed("Conflict", "The hook said no."));
+      const failure = commitFailures.shift();
+      if (failure !== undefined) throw rejected(failure);
       const next = remoteSyncRefs(branchAfterCommit, { ahead: 1 });
       refs = {
         ...next,
@@ -289,7 +573,7 @@ async function fixture({
   );
   const draftKey = crypto.randomUUID();
   const screen = (selected: string | undefined) => (
-    <div style={{ height: 700, width: 1100 }}>
+    <div style={{ height, width: 1100 }}>
       <RepositoryScopeProvider
         scope={
           selected === undefined
@@ -306,13 +590,28 @@ async function fixture({
           }}
           writable
         />
+        {outcome === undefined ? null : <StartRevert />}
       </RepositoryScopeProvider>
     </div>
   );
   const view = await render(screen(opened ? repositoryId : undefined), {
     environment: { requests },
+    queryClient,
+    notifications: { currentRepositoryId: repositoryId },
   });
   return {
+    undone,
+    editOutside: () => {
+      const held = Promise.withResolvers<void>();
+      diffGate = held.promise;
+      changes = { ...changes, revision: "edited" };
+      publish([repositoryId], "Index");
+      return held.resolve;
+    },
+    startMerge: () => {
+      operation = repositoryOperation({ kind: "merge", phase: "ready" });
+      publish([repositoryId], "Index");
+    },
     mutated,
     stashed,
     committed,

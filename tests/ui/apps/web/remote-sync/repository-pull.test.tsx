@@ -4,11 +4,15 @@ import type { CommandProgressUpdate } from "#contracts/command-progress/command-
 import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import {
   type BranchPulled,
+  type PullBranch,
   type PullFailure,
   type RepositoryFetchStatus,
   RepositoryPullApi,
 } from "#contracts/repository-pull/repository-pull.contract.ts";
-import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
+import {
+  RepositoryRefsApi,
+  type RepositoryWorktree,
+} from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryStashesApi } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import {
   CommitGraphFixture,
@@ -28,10 +32,12 @@ import {
   remoteSyncRefs,
   repositoryId,
   repositoryScope,
+  worktree,
 } from "#tests-support/fixtures.ts";
-import { render } from "#tests-support/render.tsx";
+import { render, testChanges } from "#tests-support/render.tsx";
 import { useOperation } from "#web/features/operation-recovery/use-operation.ts";
 import { RemoteSync } from "#web/features/remote-sync/remote-sync.tsx";
+import { usePull } from "#web/features/remote-sync/use-pull.ts";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 const status = fetchStatus();
@@ -230,12 +236,15 @@ describe("repository pull", () => {
       <RepositoryScopeProvider scope={repositoryScope({ repositoryId })}>
         <RemoteSync>{(actions) => actions}</RemoteSync>
       </RepositoryScopeProvider>,
-      { environment: { requests } },
+      {
+        environment: { requests },
+        notifications: { currentRepositoryId: repositoryId },
+      },
     );
 
     await page.getByRole("button", { name: /Diverged/ }).click();
     await page.getByRole("menuitem", { name: "Pull from origin/main" }).click();
-    await expect.element(page.getByText("Branch has diverged")).toBeVisible();
+    await expect.element(page.getByText("main has diverged")).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Rebase" }))
       .toBeVisible();
@@ -256,8 +265,76 @@ describe("repository pull", () => {
     merged.resolve({ outcome: "Merged", stashKept: false });
     await expect.element(page.getByText("Pulled and merged")).toBeVisible();
     await expect
-      .element(page.getByText("Branch has diverged"))
+      .element(page.getByText("main has diverged"))
       .not.toBeInTheDocument();
+  });
+
+  it("asks again when the remote moved after the question", async () => {
+    let upstreamCommit = "b".repeat(40);
+    const f = await fixture({
+      pull: ({ strategy }) => {
+        if (strategy === undefined)
+          throw rejected({
+            _tag: "PullDiverged" as const,
+            upstream: "origin/main",
+            upstreamCommit,
+          });
+        if (strategy.upstream !== upstreamCommit)
+          throw rejected({ _tag: "UpstreamMoved" as const });
+      },
+    });
+    await f.pull();
+    await expect.element(page.getByText("main has diverged")).toBeVisible();
+
+    upstreamCommit = "e".repeat(40);
+    await page.getByRole("button", { name: "Rebase" }).click();
+    await expect
+      .element(page.getByText("main has diverged further"))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Rebase" }).click();
+
+    await expect
+      .element(page.getByText("Pulled", { exact: true }))
+      .toBeVisible();
+    expect(f.requested).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        strategy: { kind: "rebase", upstream: upstreamCommit },
+      }),
+    );
+  });
+
+  it("drops the diverged question when another worktree is shown", async () => {
+    const f = await fixture({
+      failure: {
+        _tag: "PullDiverged",
+        upstream: "origin/main",
+        upstreamCommit: "b".repeat(40),
+      },
+    });
+    await f.pull();
+    const question = page.getByText("main has diverged");
+    await expect.element(question).toBeVisible();
+
+    await f.switchWorktree("/elsewhere");
+
+    await expect.element(question).not.toBeInTheDocument();
+  });
+
+  it("drops the diverged question when the other worktree leaves the pulled branch", async () => {
+    const f = await fixture({
+      failure: {
+        _tag: "PullDiverged",
+        upstream: "origin/topic",
+        upstreamCommit: "b".repeat(40),
+      },
+    });
+    await page.getByRole("button", { name: "Update topic" }).click();
+    const question = page.getByText("topic has diverged");
+    await expect.element(question).toBeVisible();
+
+    f.moveWorktrees([worktree("/repo", "main"), worktree("/topic", "other")]);
+
+    await expect.element(question).not.toBeInTheDocument();
   });
 
   it("says a copy of local changes is in Stashes when they conflict with the pull", async () => {
@@ -391,10 +468,12 @@ async function fixture({
   fetchFails = false,
   failure,
   pulled = pulledCleanly,
+  pull = () => {},
 }: {
   readonly fetchFails?: boolean;
   readonly failure?: PullFailure;
   readonly pulled?: BranchPulled;
+  readonly pull?: (command: PullBranch) => void;
 } = {}) {
   const fetch = vi.fn(async () => {
     if (fetchFails)
@@ -406,16 +485,20 @@ async function fixture({
   });
   const requested = vi.fn();
   const applied = vi.fn();
+  const { queryClient, publish } = testChanges();
+  let refs = {
+    ...remoteSyncRefs("main", { behind: 0 }),
+    worktrees: [worktree("/repo", "main"), worktree("/topic", "topic")],
+  };
   const requests = fakeRequests(
     idleOperation,
-    respond(RepositoryRefsApi.read, async () =>
-      remoteSyncRefs("main", { behind: 0 }),
-    ),
+    respond(RepositoryRefsApi.read, async () => refs),
     respond(RepositoryPullApi.fetchStatus, async () => status),
     respond(RepositoryPullApi.fetch, fetch),
     respond(RepositoryPullApi.pull, async (command) => {
       requested(command);
       if (failure !== undefined) throw rejected(failure);
+      pull(command);
       return pulled;
     }),
     respond(RepositoryStashesApi.apply, async (command) => {
@@ -428,17 +511,35 @@ async function fixture({
       scope={repositoryScope({ repositoryId, worktreePath })}
     >
       <RemoteSync>{(actions) => actions}</RemoteSync>
+      <PullTopic />
       <OperationProbe />
     </RepositoryScopeProvider>
   );
-  const view = await render(tree("/repo"), { environment: { requests } });
+  const view = await render(tree("/repo"), {
+    environment: { requests },
+    queryClient,
+    notifications: { currentRepositoryId: repositoryId },
+  });
   return {
     fetch,
     requested,
     applied,
+    moveWorktrees: (worktrees: RepositoryWorktree[]) => {
+      refs = { ...refs, worktrees };
+      publish([repositoryId], "Refs");
+    },
     switchWorktree: (worktreePath: string) => view.rerender(tree(worktreePath)),
     pull: () => page.getByRole("button", { name: "Pull" }).click(),
   };
+}
+
+function PullTopic() {
+  const { pull } = usePull();
+  return (
+    <button onClick={() => void pull("topic")} type="button">
+      Update topic
+    </button>
+  );
 }
 
 function OperationProbe() {

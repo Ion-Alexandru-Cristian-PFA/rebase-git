@@ -10,6 +10,7 @@ import {
 import { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
 
 const Revision = z.string().max(128);
+const Checkout = z.string();
 export const ChangeSection = z.enum(["unstaged", "staged"]);
 export type ChangeSection = z.infer<typeof ChangeSection>;
 export const ChangesScope = z.object({
@@ -32,10 +33,12 @@ export type ChangedFile = z.infer<typeof ChangedFile>;
 export const RepositoryChanges = z.object({
   revision: Revision,
   head: z.string().nullable(),
+  checkout: Checkout,
   message: z.string(),
   unstaged: z.array(ChangedFile).readonly(),
   staged: z.array(ChangedFile).readonly(),
   renamesLimited: z.boolean(),
+  amending: z.boolean(),
 });
 export type RepositoryChanges = z.infer<typeof RepositoryChanges>;
 export const ViewedChange = z.object({
@@ -73,6 +76,11 @@ export const ChangeSelection = z.discriminatedUnion("_tag", [
   }),
 ]);
 export type ChangeSelection = z.infer<typeof ChangeSelection>;
+const Tree = z.string().regex(/^[0-9a-f]{40,64}$/);
+export const IndexEntry = z
+  .object({ mode: z.string().regex(/^[0-7]{6}$/), oid: Tree })
+  .nullable();
+export type IndexEntry = z.infer<typeof IndexEntry>;
 export const MutateChanges = z.object({
   ...ChangesScope.shape,
   revision: Revision,
@@ -82,12 +90,17 @@ export const MutateChanges = z.object({
   viewed: ViewedChange.exactOptional(),
 });
 export type MutateChanges = z.infer<typeof MutateChanges>;
-const Tree = z.string().regex(/^[0-9a-f]{40,64}$/);
 const ChangesSnapshot = z.object({ index: Tree, worktree: Tree });
 export const DiscardedChanges = z.object({
+  checkout: Checkout,
   before: ChangesSnapshot,
   after: ChangesSnapshot,
   intentToAdd: z.array(RepositoryPath).readonly(),
+  left: z
+    .array(
+      z.object({ path: RepositoryPath, before: IndexEntry, after: IndexEntry }),
+    )
+    .readonly(),
 });
 export type DiscardedChanges = z.infer<typeof DiscardedChanges>;
 export const ChangesMutated = z.object({
@@ -101,6 +114,12 @@ export const UndoDiscard = z.object({
   viewed: ViewedChange.exactOptional(),
 });
 export type UndoDiscard = z.infer<typeof UndoDiscard>;
+export const LeaveAmend = z.object({
+  ...WorktreeScope.shape,
+  revision: Revision,
+  viewed: ViewedChange.exactOptional(),
+});
+export type LeaveAmend = z.infer<typeof LeaveAmend>;
 export const CommitChanges = z.object({
   ...ChangesScope.shape,
   revision: Revision,
@@ -173,6 +192,11 @@ export const RepositoryChangesApi = {
   }),
   undoDiscard: repositoryCommand("repositories/changes/undo-discard", {
     request: UndoDiscard,
+    success: ChangesWritten,
+    failure: ChangesFailure,
+  }),
+  leaveAmend: repositoryCommand("repositories/changes/leave-amend", {
+    request: LeaveAmend,
     success: ChangesWritten,
     failure: ChangesFailure,
   }),

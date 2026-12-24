@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  RepositoryRejected,
+  repositoryRejected,
+} from "#contracts/git/git-failures.contract.ts";
+import {
   ObjectId,
   RepositoryId,
   RepositoryPath,
 } from "#contracts/git/git-values.contract.ts";
 
-describe("git values contract", () => {
+describe("git contracts", () => {
   it("accepts sha1 and sha256 object ids only", () => {
     const decode = ObjectId.parse;
     expect(decode("a".repeat(40))).toBe("a".repeat(40));
@@ -27,5 +31,20 @@ describe("git values contract", () => {
     expect(decode("x".repeat(4_096))).toHaveLength(4_096);
     expect(() => decode("")).toThrow();
     expect(() => decode("x".repeat(4_097))).toThrow();
+  });
+
+  it("keeps the start and the end of Git output that is too long to send", () => {
+    const output = [
+      "error: Your local changes would be overwritten",
+      ...Array.from({ length: 2_000 }, (_, i) => `src/file-${i}.ts`),
+      "2000 problems",
+    ].join("\n");
+
+    const rejected = repositoryRejected("GitFailed", output);
+
+    expect(RepositoryRejected.parse(rejected)).toEqual(rejected);
+    expect(rejected.detail).toMatch(/^error: Your local changes/);
+    expect(rejected.detail).toMatch(/\n…\n/);
+    expect(rejected.detail).toMatch(/\n2000 problems$/);
   });
 });

@@ -8,6 +8,7 @@ import {
   ContextMenuContent,
   ContextMenuTrigger,
 } from "#web/components/ui/context-menu.tsx";
+import { useOperationInProgress } from "#web/features/operation-recovery/use-operation.ts";
 import {
   type RefActionHandlers,
   refActions,
@@ -59,13 +60,18 @@ export function TagLabelMenu({
 function TagLabelActions({ name }: { readonly name: string }) {
   const scope = useRepositoryScope();
   const { refs } = useScopedRepositoryRefs();
+  const checkoutBlocked = useOperationInProgress();
   if (scope === undefined || refs === undefined) return null;
   const target = { _tag: "Tag", name } as const;
   const actions = replaceRuns(
     refActions(
       { id: name, name, target },
       refs,
-      { activeWorktreePath: scope.worktreePath, writable: scope.writable },
+      {
+        activeWorktreePath: scope.worktreePath,
+        writable: scope.writable,
+        checkoutBlocked,
+      },
       collectedHandlers,
     ),
     (action) => () =>

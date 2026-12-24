@@ -47,13 +47,7 @@ export function RepositoryHistorySearchControls({
   const input = useRef<HTMLInputElement>(null);
   const resultsId = useId();
   const [opened, setOpened] = useState(false);
-  const search = useHistorySearch(
-    history,
-    snapshot.revision,
-    opened,
-    onNavigate,
-    code,
-  );
+  const search = useHistorySearch(history, snapshot, opened, onNavigate, code);
   const codeMode = search.mode === "Code";
   const running = codeMode && search.loading;
   const open = () => {
@@ -73,7 +67,7 @@ export function RepositoryHistorySearchControls({
     }
     if (
       event.key === "Enter" &&
-      event.target === input.current &&
+      event.target instanceof HTMLInputElement &&
       !event.altKey &&
       !event.ctrlKey &&
       !event.metaKey
@@ -91,10 +85,7 @@ export function RepositoryHistorySearchControls({
     (codeMode ||
       (search.text.trim() !== "" &&
         (!search.loading || search.commits.length > 0)));
-  const complete =
-    search.text.trim() === ""
-      ? snapshot.synchronization === "complete"
-      : search.complete;
+  const partial = !search.complete && search.commits.length > 0;
   const Mode = codeMode ? IconCode : IconSearch;
   const placeholder = codeMode ? "Search code" : "Search history";
 
@@ -161,13 +152,13 @@ export function RepositoryHistorySearchControls({
               {search.selected + 1}/{search.commits.length}
             </span>
           ) : null}
-          {search.text === "" ? null : (
+          {search.text === "" && (!codeMode || search.path === "") ? null : (
             <button
               type="button"
               aria-label="Clear history search"
               className="grid h-full w-7 place-items-center rounded-r-control text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-primary"
               onClick={() => {
-                search.setText("");
+                search.clear();
                 open();
               }}
             >
@@ -230,12 +221,18 @@ export function RepositoryHistorySearchControls({
                 <div aria-busy={busy}>
                   {!busy &&
                   !running &&
+                  !search.stopped &&
                   search.error === undefined &&
                   search.text.trim() !== "" &&
                   search.cursor === undefined &&
                   search.commits.length === 0 ? (
                     <p className="px-2 py-3 text-body text-muted-foreground">
-                      No matches.
+                      {codeMode || search.complete
+                        ? "No matches."
+                        : snapshot.synchronization === "syncing" ||
+                            snapshot.synchronization === "complete"
+                          ? "No matches yet. Still loading history…"
+                          : "No matches in the history loaded so far."}
                     </p>
                   ) : null}
                   {search.error === undefined ? null : (
@@ -252,29 +249,35 @@ export function RepositoryHistorySearchControls({
                     </div>
                   )}
                 </div>
-                {search.progress === undefined ? null : (
+                {search.progress === undefined && !search.stopped ? null : (
                   <div className="flex items-center gap-3 border-border border-t py-1 pr-1 pl-3">
-                    <progress
-                      aria-label="Code search progress"
-                      className="h-0.5 flex-1 appearance-none overflow-hidden rounded-full bg-border [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-border [&::-webkit-progress-value]:bg-primary"
-                      max={100}
-                      value={search.progress}
-                    />
+                    {search.stopped ? (
+                      <span className="flex-1 text-body text-muted-foreground">
+                        Search stopped
+                      </span>
+                    ) : (
+                      <progress
+                        aria-label="Code search progress"
+                        className="h-0.5 flex-1 appearance-none overflow-hidden rounded-full bg-border [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-border [&::-webkit-progress-value]:bg-primary"
+                        max={100}
+                        value={search.progress}
+                      />
+                    )}
                     <Button
                       className="text-control"
-                      onClick={search.stop}
+                      onClick={search.stopped ? search.retry : search.stop}
                       size="xs"
                       variant="ghost"
                     >
-                      Stop
+                      {search.stopped ? "Search again" : "Stop"}
                     </Button>
                   </div>
                 )}
-                {!codeMode && (offline || !complete) ? (
+                {!codeMode && (offline || partial) ? (
                   <div className="border-border border-t px-3 py-2 text-body text-muted-foreground">
                     {[
                       offline ? "Offline" : undefined,
-                      !complete ? "Partial results" : undefined,
+                      partial ? "Partial results" : undefined,
                     ]
                       .filter(Boolean)
                       .join(" · ")}

@@ -15,16 +15,30 @@ const commit = "a".repeat(40);
 describe("git ref parsing", () => {
   it("reads tracking, worktree, and upstream details from for-each-ref records", () => {
     const stdout = lines(
-      ["refs/heads/main", commit, "origin/main", "behind 2", "/repo", ""],
+      [
+        "refs/heads/main",
+        commit,
+        "refs/remotes/origin/main",
+        "behind 2",
+        "/repo",
+        "",
+      ],
       [
         "refs/heads/feature",
         commit,
-        "origin/feature",
+        "refs/remotes/origin/feature",
         "ahead 3, behind 1",
         "",
         "",
       ],
-      ["refs/heads/orphan", commit, "origin/orphan", "gone", "", ""],
+      [
+        "refs/heads/orphan",
+        commit,
+        "refs/remotes/origin/orphan",
+        "gone",
+        "",
+        "",
+      ],
       ["refs/heads/local", commit, "", "", "/repo/../worktrees/local", ""],
     );
 

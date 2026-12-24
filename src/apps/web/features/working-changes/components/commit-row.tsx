@@ -16,6 +16,7 @@ import {
   AmendCheckbox,
   type CommitEditorView,
   CommitSubject,
+  PreparedMessage,
   useCommitForm,
 } from "#web/features/working-changes/components/commit-editor.tsx";
 import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
@@ -25,39 +26,69 @@ import {
 } from "#web/platform/query/repository-scope.tsx";
 
 export function CommitRow({
-  view,
+  view: changesView,
   writable,
 }: {
   readonly view: CommitEditorView & Pick<WorkingChangesView, "scope">;
   readonly writable: boolean;
 }) {
+  const [describing, setDescribing] = useState(false);
+  const view = {
+    ...changesView,
+    commit: async () => {
+      const committed = await changesView.commit();
+      if (committed !== undefined) setDescribing(false);
+      return committed;
+    },
+  };
   const form = useCommitForm(view, writable);
   const { draft, editDraft } = form;
-  const [describing, setDescribing] = useState(false);
   const branch = useActiveHead()?.branch;
-  const disabled = view.loading || view.busy;
   const selected = useRepositoryScope();
   const [scope, setScope] = useState(selected);
   if (scope === undefined && selected !== undefined) setScope(selected);
   const { repositoryId, worktreePath } = view.scope;
+  if (form.preparedMessage !== null)
+    return <PreparedMessage>{form.preparedMessage}</PreparedMessage>;
   return (
     <section
       aria-label="Commit editor"
-      className="@container/commit flex shrink-0 flex-col gap-2 border-border border-t bg-background p-2.5"
+      className="@container/commit shrink-0 border-border border-t bg-background p-2.5"
+      onBlur={(event) => {
+        if (
+          !event.currentTarget.contains(event.relatedTarget) &&
+          draft.subject === "" &&
+          draft.description === ""
+        )
+          setDescribing(false);
+      }}
     >
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-48 flex-1 @max-[34rem]/commit:basis-full">
           <CommitSubject
             form={form}
-            disabled={disabled}
             onFocus={() => setDescribing(true)}
             placeholder={
               branch === undefined ? "Commit message" : `Commit to ${branch}`
             }
           />
         </div>
+        {describing || draft.description !== "" ? (
+          <textarea
+            aria-label="Commit description"
+            placeholder="Description"
+            className="field-sizing-content max-h-[min(12rem,20cqh)] order-last min-h-14 w-full resize-none rounded-control border border-input bg-field px-[calc(--spacing(3)-1px)] py-1.5 text-control text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            value={draft.description}
+            readOnly={form.fieldsReadOnly}
+            maxLength={28000}
+            onKeyDown={form.onFieldKeyDown}
+            onChange={(event) =>
+              editDraft({ ...draft, description: event.target.value })
+            }
+          />
+        ) : null}
         <AmendCheckbox form={form} view={view} label="Amend" />
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <RepositoryScopeProvider
             scope={scope && { ...scope, repositoryId, worktreePath }}
           >
@@ -72,26 +103,12 @@ export function CommitRow({
             disabled={!form.canCommit}
             onClick={view.commit}
           >
-            {form.count === 0 && !view.amend && !view.busy
+            {form.count === 0 && !view.amend && !view.committing
               ? "Commit"
               : form.label}
           </Button>
         </div>
       </div>
-      {describing || draft.description !== "" ? (
-        <textarea
-          aria-label="Commit description"
-          placeholder="Description"
-          className="field-sizing-content max-h-48 min-h-14 w-full resize-none rounded-control border border-input bg-field px-[calc(--spacing(3)-1px)] py-1.5 text-control text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-          value={draft.description}
-          disabled={disabled}
-          maxLength={28000}
-          onKeyDown={form.onFieldKeyDown}
-          onChange={(event) =>
-            editDraft({ ...draft, description: event.target.value })
-          }
-        />
-      ) : null}
     </section>
   );
 }
@@ -107,10 +124,14 @@ function CommitAndPush({
   const { refs, read } = useScopedRepositoryRefs();
   const errorToast = useErrorToast();
   const pull = usePull();
-  const push = usePush((name) => void pull.pull(name));
+  const push = usePush(pull);
   const branch = useActiveHead()?.branch;
   const target = resolvePushTarget(refs, branch);
   if (target === undefined) return null;
+  const behind =
+    target.upstream !== undefined &&
+    !target.upstream.gone &&
+    target.upstream.behind > 0;
   const run = async () => {
     const committed = await commit();
     if (committed === undefined || committed === null) return;
@@ -133,10 +154,10 @@ function CommitAndPush({
   return (
     <Button
       variant="outline"
-      disabled={disabled || !push.canRun || push.running}
+      disabled={disabled || behind || !push.canRun || push.running}
       onClick={run}
     >
-      Commit and push
+      {behind ? "Pull before pushing" : "Commit and push"}
     </Button>
   );
 }

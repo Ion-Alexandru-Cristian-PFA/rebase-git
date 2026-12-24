@@ -1,12 +1,19 @@
 import { IconCheck } from "@tabler/icons-react";
 import { type KeyboardEvent, useId } from "react";
+import type { RepositoryChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
+import { useLargeFiles } from "#web/features/large-files/large-files.tsx";
+import { operationKindLabel } from "#web/features/operation-recovery/operation-messages.ts";
 import { useWorktreeOperation } from "#web/features/operation-recovery/use-operation.ts";
 import { useDraftText } from "#web/features/working-changes/hooks/use-commit-draft.ts";
-import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
+import {
+  commitSubjectId,
+  type WorkingChangesView,
+} from "#web/features/working-changes/hooks/use-working-changes-view.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 
+const noFiles: RepositoryChanges["unstaged"] = [];
 const subjectSoftLimit = 50;
 const subjectHardLimit = 72;
 
@@ -17,6 +24,7 @@ export type CommitEditorView = Pick<
   | "amend"
   | "toggleAmend"
   | "busy"
+  | "committing"
   | "loading"
   | "commit"
   | "conflicts"
@@ -33,28 +41,44 @@ export function useCommitForm(view: CommitEditorView, writable: boolean) {
     (recovery.checking ||
       recovery.busy ||
       (operation?.kind !== "idle" && !editStop));
+  const continues =
+    operation != null &&
+    (operation.phase === "conflicts" || operation.phase === "ready") &&
+    operation.actions.some(({ action }) => action === "continue");
   const disabled = !writable || busy || loading;
+  const largeFiles = useLargeFiles(changes?.unstaged ?? noFiles);
   const staged = changes?.staged.length ?? 0;
   const all = staged === 0;
+  const conflicted = view.conflicts.rows.length > 0;
   const count = all
-    ? view.conflicts.rows.length > 0
+    ? conflicted
       ? 0
       : (changes?.unstaged.length ?? 0)
     : staged;
+  const needsLfs =
+    all && largeFiles.missing && changes?.unstaged.some(({ lfs }) => lfs);
   const canCommit =
     !disabled &&
     !blocked &&
+    !conflicted &&
     Boolean(draft.subject.trim()) &&
-    (amend || count > 0);
+    (amend || (count > 0 && !needsLfs));
   return {
     draft,
     editDraft,
     count,
     canCommit,
+    preparedMessage:
+      !continues || amend
+        ? null
+        : operation.stagesOnly
+          ? "Continue stages the remaining changes without committing."
+          : `Continue ${operationKindLabel(operation.kind).toLowerCase()} uses the message Git prepared.`,
     canAmend: amend
       ? writable && !busy
       : !disabled && changes?.head != null && !blocked,
-    label: busy
+    fieldsReadOnly: loading || view.committing,
+    label: view.committing
       ? "Working…"
       : amend
         ? "Amend commit"
@@ -81,25 +105,22 @@ export function CommitEditor({
   readonly view: CommitEditorView;
   readonly writable: boolean;
 }) {
-  const { busy, loading } = view;
   const form = useCommitForm(view, writable);
   const { draft, editDraft } = form;
+  if (form.preparedMessage !== null)
+    return <PreparedMessage>{form.preparedMessage}</PreparedMessage>;
   return (
     <section
       className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto border-border border-t bg-background p-3"
       aria-label="Commit editor"
     >
-      <CommitSubject
-        form={form}
-        disabled={loading || busy}
-        placeholder="Commit message"
-      />
+      <CommitSubject form={form} placeholder="Commit message" />
       <textarea
         aria-label="Commit description"
         placeholder="Description"
         className="min-h-12 w-full flex-1 resize-none rounded-control border border-input bg-field px-[calc(--spacing(3)-1px)] py-1.5 text-control text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
         value={draft.description}
-        disabled={loading || busy}
+        readOnly={form.fieldsReadOnly}
         maxLength={28000}
         onKeyDown={form.onFieldKeyDown}
         onChange={(event) =>
@@ -119,14 +140,23 @@ export function CommitEditor({
   );
 }
 
+export function PreparedMessage({ children }: { readonly children: string }) {
+  return (
+    <section
+      aria-label="Commit editor"
+      className="shrink-0 border-border border-t bg-background p-3 text-control text-muted-foreground"
+    >
+      {children}
+    </section>
+  );
+}
+
 export function CommitSubject({
   form,
-  disabled,
   placeholder,
   onFocus,
 }: {
   readonly form: CommitForm;
-  readonly disabled: boolean;
   readonly placeholder: string;
   readonly onFocus?: () => void;
 }) {
@@ -137,12 +167,13 @@ export function CommitSubject({
   return (
     <div className="relative">
       <Input
+        id={commitSubjectId}
         aria-label="Commit subject"
         aria-describedby={showSubjectCount ? subjectCountId : undefined}
         placeholder={placeholder}
         className={showSubjectCount ? "pr-13" : undefined}
         value={draft.subject}
-        disabled={disabled}
+        readOnly={form.fieldsReadOnly}
         maxLength={2000}
         onFocus={onFocus}
         onKeyDown={onFieldKeyDown}

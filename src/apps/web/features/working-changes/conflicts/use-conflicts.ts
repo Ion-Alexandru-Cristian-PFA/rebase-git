@@ -7,6 +7,7 @@ import type {
   RepositoryChanges,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
+  type ConflictDocument,
   type ConflictFailure,
   type ConflictFile,
   type ConflictList,
@@ -37,7 +38,19 @@ export interface ConflictRow {
 
 interface ConflictActionOptions {
   readonly revision: (path: string) => string | undefined;
-  readonly onResolved?: (list: ConflictList) => void;
+  readonly onResolved: (path: string, list: ConflictList) => void;
+}
+
+export interface ConflictEdit {
+  readonly line: number;
+  readonly count: number;
+  readonly text: string;
+}
+
+export interface MergeProgress {
+  readonly total: number;
+  readonly revision: string;
+  readonly steps: readonly ConflictEdit[];
 }
 
 const fresh = {
@@ -98,14 +111,18 @@ export function useConflictActions(
   };
   const stage = useCommand(RepositoryConflictsApi.stage, options);
   const choose = useCommand(RepositoryConflictsApi.choose, options);
-  const [markers, setMarkers] = useState<string | null>(null);
+  const [markers, setMarkers] = useState<{
+    readonly path: string;
+    readonly revision: string;
+  } | null>(null);
   const errorToast = useErrorToast();
   const settled = (
+    path: string,
     result: CommandResult<
       typeof RepositoryConflictsApi.stage | typeof RepositoryConflictsApi.choose
     >,
   ) => {
-    if (result._tag === "Ok") onResolved?.(result.value);
+    if (result._tag === "Ok") onResolved(path, result.value);
     else errorToast.failure("resolveConflict", result);
   };
   const input = (path: string) => {
@@ -115,7 +132,10 @@ export function useConflictActions(
   const cancel = () => setMarkers(null);
   return {
     busy: stage.running || choose.running,
-    confirming: markers,
+    confirming:
+      markers !== null && revision(markers.path) === markers.revision
+        ? markers.path
+        : null,
     resolve: async (path: string, allowMarkers: boolean) => {
       const request = input(path);
       if (request === undefined) return;
@@ -123,16 +143,58 @@ export function useConflictActions(
       const result = await stage.run({ ...request, allowMarkers });
       const markersRemain =
         result._tag !== "Ok" && conflictReason(result) === "Markers";
-      if (!allowMarkers && markersRemain) setMarkers(path);
-      else settled(result);
+      if (!allowMarkers && markersRemain) setMarkers(request);
+      else settled(path, result);
     },
     choose: async (path: string, choice: WholeFileChoice) => {
       const request = input(path);
       if (request === undefined) return;
       cancel();
-      settled(await choose.run({ ...request, choice }));
+      settled(path, await choose.run({ ...request, choice }));
     },
     cancel,
+  };
+}
+
+function useMergeProgress(
+  conflicted: readonly string[],
+  document: ConflictDocument | undefined,
+) {
+  const [files, setFiles] = useState<ReadonlyMap<string, MergeProgress>>(
+    new Map(),
+  );
+  const open = [...files].filter(([path]) => conflicted.includes(path));
+  if (open.length < files.size) setFiles(new Map(open));
+  const shown = document?.file;
+  const past = shown && files.get(shown.path);
+  if (
+    shown !== undefined &&
+    conflicted.includes(shown.path) &&
+    shown.openRegions > (past?.total ?? 0)
+  )
+    setFiles(
+      new Map(open).set(shown.path, {
+        revision: shown.revision,
+        steps: [],
+        ...past,
+        total: shown.openRegions,
+      }),
+    );
+  return {
+    of: (path: string) => files.get(path),
+    record: (
+      path: string,
+      revision: string,
+      steps: (past: MergeProgress | undefined) => readonly ConflictEdit[],
+    ) =>
+      setFiles((current) => {
+        const past = current.get(path);
+        return new Map(current).set(path, {
+          total: past?.total ?? 0,
+          revision,
+          steps: steps(past),
+        });
+      }),
   };
 }
 
@@ -140,6 +202,7 @@ export function useConflicts(
   scope: WorktreeScope,
   conflicted: readonly string[],
   selected: string | null,
+  advance: (from: string, to: string) => void,
   active: boolean,
 ) {
   const list = useConflictList(conflicted.length > 0 ? scope : null, active);
@@ -154,15 +217,32 @@ export function useConflicts(
       : skipToken,
     { ...fresh, enabled: active },
   );
+  const progress = useMergeProgress(conflicted, document.data);
+  const showNext = (path: string, left: ConflictList) => {
+    const after = conflicted.indexOf(path) + 1;
+    const next = conflictRows(
+      [...conflicted.slice(after), ...conflicted.slice(0, after)],
+      left,
+    ).find(({ file }) => file !== undefined);
+    if (next !== undefined) advance(path, next.path);
+  };
   const actions = useConflictActions(scope, {
     revision: (path) => rows.find((row) => row.path === path)?.file?.revision,
+    onResolved: showNext,
   });
   const documentOnlyWhole = wholeFileOnly(document.error);
+  const outdated =
+    documentOnlyWhole &&
+    !list.isFetching &&
+    rows.find(({ path }) => path === selected)?.file?.revision !==
+      document.data?.file.revision;
   return {
     ...actions,
+    progress,
+    showNext,
     rows,
     sides: list.data?.sides,
-    document: document.data,
+    document: outdated ? undefined : document.data,
     wholeFileOnly: documentOnlyWhole,
     documentProblem:
       document.error === null ||

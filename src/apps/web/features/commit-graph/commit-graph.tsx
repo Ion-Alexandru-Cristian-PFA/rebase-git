@@ -103,6 +103,7 @@ export interface CommitGraphScope {
   };
   readonly roots: readonly RepositoryHistoryRefTarget[] | undefined;
   readonly scope: HistoryScope;
+  readonly removableRefKeys: ReadonlySet<string>;
   readonly selections: readonly HistorySelection[];
   readonly toggleRef: (target: HistorySelection) => void;
   readonly reset: (() => void) | undefined;
@@ -219,6 +220,7 @@ export function CommitGraph({
     reset,
     compare,
     onOpenDetails,
+    onOpenChanges,
     refNames: (oid) => (labelsByOid.get(oid) ?? []).map(refLabelName),
   });
   const openDetails = (oid: string) =>
@@ -338,8 +340,15 @@ export function CommitGraph({
         remoteProviders={remoteProviders}
       >
         <HistoryScopeStrip
-          onRemove={historyScope.toggleRef}
-          onReset={historyScope.reset}
+          onRemove={(target) => {
+            historyScope.toggleRef(target);
+            scrollRef.current?.focus();
+          }}
+          onReset={() => {
+            historyScope.reset?.();
+            scrollRef.current?.focus();
+          }}
+          removableRefKeys={historyScope.removableRefKeys}
           roots={roots ?? []}
           scope={historyScope.scope}
           selections={historyScope.selections}

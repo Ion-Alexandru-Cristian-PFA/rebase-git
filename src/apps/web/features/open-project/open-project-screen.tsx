@@ -42,7 +42,7 @@ export function OpenProjectScreen({
     ReadonlySet<string>
   >(() => new Set());
   const [query, setQuery] = useState("");
-  const [activeKey, setActiveKey] = useState<string>();
+  const [chosenKey, setChosenKey] = useState<string>();
   const [expandedKey, setExpandedKey] = useState<string>();
   const inputRef = useRef<HTMLInputElement>(null);
   const {
@@ -53,19 +53,14 @@ export function OpenProjectScreen({
     keyboardItems,
     hasCloneSources,
   } = useOpenProjectResults(query, showAllProjects, collapsedGroupIds);
+  const activeItem =
+    keyboardItems.find((item) => item.key === chosenKey) ??
+    (query.trim() === "" ? undefined : keyboardItems[0]);
+  const activeKey = activeItem?.key;
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
-
-  useEffect(() => {
-    if (
-      activeKey !== undefined &&
-      !keyboardItems.some((item) => item.key === activeKey)
-    ) {
-      setActiveKey(undefined);
-    }
-  }, [activeKey, keyboardItems]);
 
   useEffect(() => {
     if (activeKey === undefined) return;
@@ -89,21 +84,23 @@ export function OpenProjectScreen({
   const cloneActions = {
     activeKey,
     expandedKey,
-    onActivate: setActiveKey,
-    onExpand: setExpandedKey,
+    onActivate: setChosenKey,
+    onExpand: (key: string | undefined) => {
+      setExpandedKey(key);
+      if (key === undefined) inputRef.current?.focus();
+    },
     onCloned: onRepositoryRemembered,
   };
 
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "Escape" && query.length > 0) {
       event.preventDefault();
-      setQuery("");
-      setActiveKey(undefined);
+      handleQueryChange("");
       return;
     }
 
     if (event.key === "Enter") {
-      const activeItem = keyboardItems.find((item) => item.key === activeKey);
       if (activeItem === undefined) return;
       event.preventDefault();
       if (!("source" in activeItem)) onOpenRepository(activeItem.repository);
@@ -126,12 +123,13 @@ export function OpenProjectScreen({
           : keyboardItems.length - 1
         : (activeIndex + direction + keyboardItems.length) %
           keyboardItems.length;
-    setActiveKey(keyboardItems[nextIndex]?.key);
+    setChosenKey(keyboardItems[nextIndex]?.key);
   };
 
   const handleQueryChange = (nextQuery: string) => {
     setQuery(nextQuery);
-    setActiveKey(undefined);
+    setChosenKey(undefined);
+    if (expandedKey === pastedUrl?.key) setExpandedKey(undefined);
   };
 
   return (
@@ -174,7 +172,7 @@ export function OpenProjectScreen({
               disabled={!available}
               hiddenCount={hiddenProjectCount}
               items={projects}
-              onActivate={setActiveKey}
+              onActivate={setChosenKey}
               onOpen={onOpenRepository}
               onOpenSettings={openSettings}
               onShowAll={() => {

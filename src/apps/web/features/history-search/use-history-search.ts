@@ -13,7 +13,10 @@ import {
 import type { RepositoryCommit } from "#contracts/repository-history/repository-history.contract.ts";
 import type { CodeMatchTarget } from "#web/features/commit-inspection/commit-input.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
-import type { HistorySearchPage } from "#web/features/repository-history/history-worker-protocol.ts";
+import type {
+  HistorySearchPage,
+  HistorySnapshot,
+} from "#web/features/repository-history/history-worker-protocol.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
@@ -55,6 +58,7 @@ interface HistorySearchState {
   readonly navigating: boolean;
   readonly selected: number;
   readonly progress: number | undefined;
+  readonly stopped: boolean;
   readonly error: string | undefined;
 }
 
@@ -72,12 +76,13 @@ const emptySearch: HistorySearchState = {
   navigating: false,
   selected: -1,
   progress: undefined,
+  stopped: false,
   error: undefined,
 };
 
 export function useHistorySearch(
   history: RepositoryHistory,
-  revision: number,
+  { revision, synchronization }: HistorySnapshot,
   opened: boolean,
   onNavigate: OpenCommitResult,
   code: CodeSearchScope,
@@ -245,13 +250,24 @@ export function useHistorySearch(
   useEffect(() => {
     const previous = searched.current;
     const switched = previous.history !== history;
-    if (!switched && (!opened || navigating || previous.revision === revision))
-      return;
+    const outdated =
+      previous.revision !== revision ||
+      (synchronization === "complete" && !state.loading && !state.complete);
+    if (!switched && (!opened || navigating || !outdated)) return;
     searched.current = { history, revision };
     if (switched) search();
     else if (latest.current.mode === "Commits" && latest.current.text !== "")
       search(true);
-  }, [history, revision, opened, navigating, search]);
+  }, [
+    history,
+    revision,
+    synchronization,
+    state.loading,
+    state.complete,
+    opened,
+    navigating,
+    search,
+  ]);
   useEffect(() => () => running.current?.abort(), []);
 
   const loadPage = async (signal: AbortSignal) => {
@@ -332,6 +348,7 @@ export function useHistorySearch(
       const text = value.slice(0, 256);
       if (text !== latest.current.text) restart({ text });
     },
+    clear: () => restart({ text: "", path: "" }),
     setMode: (mode: SearchMode) => {
       if (mode !== latest.current.mode) restart({ mode });
     },
@@ -346,6 +363,7 @@ export function useHistorySearch(
         loading: false,
         navigating: false,
         progress: undefined,
+        stopped: true,
       });
     },
     retry: () => search(),

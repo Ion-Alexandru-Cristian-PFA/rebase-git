@@ -61,6 +61,12 @@ export function useChangeRowSelection(
     setChecked(nothingChecked);
     select({ section, folder: row.key });
   };
+  const open = (row: Row) => {
+    if (row.file === undefined) return selectFolder(row);
+    anchors.current = { [section]: row.key };
+    setChecked({ ...nothingChecked, [section]: new Set(row.paths) });
+    select({ section, path: row.key });
+  };
   const extend = (
     row: Row,
     modifiers: Modifiers,
@@ -102,21 +108,15 @@ export function useChangeRowSelection(
       rows: readonly Row[],
       index: number,
     ) => {
-      if (row.file === undefined) return selectFolder(row);
-      if (modifiers.metaKey || modifiers.ctrlKey || modifiers.shiftKey)
+      if (
+        row.file !== undefined &&
+        (modifiers.metaKey || modifiers.ctrlKey || modifiers.shiftKey)
+      )
         return extend(row, modifiers, rows, index);
-      anchors.current = { [section]: row.key };
-      setChecked({ ...nothingChecked, [section]: new Set(row.paths) });
-      select({ section, path: row.key });
+      open(row);
     },
     menuOpened: (row: Row) => {
-      if (row.file === undefined) return selectFolder(row);
-      if (row.paths.every((path) => checked.has(path))) return;
-      anchors.current[section] = row.key;
-      setChecked((selected) => ({
-        ...selected,
-        [section]: new Set(row.paths),
-      }));
+      if (row.file === undefined || !checked.has(row.key)) open(row);
     },
   };
 }

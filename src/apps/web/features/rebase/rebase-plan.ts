@@ -55,6 +55,12 @@ export function isRebasePlanTarget(input: unknown): input is RebasePlanTarget {
   return RebasePlanTarget.safeParse(input).success;
 }
 
+export function editedPlanQuestion(input: unknown) {
+  return isRebasePlanTarget(input) && input.draft
+    ? "Discard this plan?"
+    : undefined;
+}
+
 export function planMismatch(
   target: RebasePlanTarget,
   head: RepositoryHead,

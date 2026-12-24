@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import type { ChangedFile } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
@@ -121,7 +121,15 @@ describe("large files in working changes", () => {
   });
 
   it("says Git LFS is missing and keeps large files from being staged", async () => {
-    await fixture({ largeFiles: { installed: false, patterns: ["*.psd"] } });
+    await fixture({
+      largeFiles: { installed: false, patterns: ["*.psd"] },
+      diff: changeDiff(model.path, {
+        kind: "text",
+        before: "a\n",
+        after: "b\n",
+        patch: `--- a/${model.path}\n+++ b/${model.path}\n@@ -1 +1 @@\n-a\n+b\n`,
+      }),
+    });
 
     await expect
       .element(page.getByText("Git LFS isn't installed on this server."))
@@ -142,6 +150,15 @@ describe("large files in working changes", () => {
     await expect
       .element(page.getByRole("menuitem", { name: "Stage all" }))
       .toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
+    await page.getByRole("button", { name: "Next hunk" }).click();
+    await expect
+      .element(page.getByRole("button", { name: "Stage hunk" }))
+      .toBeDisabled();
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("Art");
+    await expect
+      .element(page.getByRole("button", { name: "Commit all 2 files" }))
+      .toBeDisabled();
   });
 
   it("downloads a file that is not downloaded with large-file progress", async () => {

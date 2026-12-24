@@ -11,6 +11,7 @@ import {
   childPath,
   directoryListingError,
   filterDirectoryEntries,
+  isBareRepository,
   repositorySelectionError,
 } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
@@ -67,7 +68,8 @@ export function useFolderBrowser(
       : selection._tag === "Folder"
         ? selection.path
         : selection._tag === "Current" &&
-            (purpose._tag === "Choose" || directory.repository)
+            (purpose._tag === "Choose" ||
+              directory.repositoryPath !== undefined)
           ? directory.path
           : selection._tag === "NewFolder" && selection.name.trim() !== ""
             ? childPath(directory.path, selection.name.trim())
@@ -81,10 +83,17 @@ export function useFolderBrowser(
       ? "Choose"
       : selection._tag === "NewFolder" ||
           (selectedEntry !== undefined &&
-            selectedEntry.kind !== "Repository" &&
-            directory?.repository === false)
+            selectedEntry.kind === "Folder" &&
+            directory?.repositoryPath === undefined)
         ? "Initialize"
         : "Open";
+  const bare = purpose._tag === "Open" && isBareRepository(selectedEntry);
+  const targetPath =
+    selectedPath === undefined || bare
+      ? undefined
+      : action === "Open" && selectedEntry?.kind !== "Repository"
+        ? directory?.repositoryPath
+        : selectedPath;
   const initialBranch = branch ?? defaults.data?.initialBranch ?? "main";
 
   const reset = () => {
@@ -98,17 +107,30 @@ export function useFolderBrowser(
     setSelection({ _tag: "Current" });
   };
 
+  const select = (path: string) => {
+    reset();
+    setSelection({ _tag: "Folder", path });
+  };
+  const open = async (path: string) => {
+    if (purpose._tag !== "Open" || remember.running || initialize.running)
+      return;
+    const result = await remember.run({ path });
+    if (result._tag === "Ok") purpose.onRepositoryOpened(result.value);
+    else if (repositorySelectionError(result) === undefined)
+      errorToast.failure("openRepository", result);
+  };
+
   const run = async () => {
-    if (selectedPath === undefined || remember.running || initialize.running)
+    if (targetPath === undefined || remember.running || initialize.running)
       return;
     if (purpose._tag === "Choose") {
-      purpose.onChosen(selectedPath);
+      purpose.onChosen(targetPath);
       return;
     }
     if (action === "Initialize") {
       if (initialBranch.trim() === "") return;
       const result = await initialize.run({
-        path: selectedPath,
+        path: targetPath,
         branch: initialBranch.trim(),
       });
       if (result._tag === "Ok") purpose.onRepositoryOpened(result.value);
@@ -116,10 +138,7 @@ export function useFolderBrowser(
         errorToast.failure("openRepository", result);
       return;
     }
-    const result = await remember.run({ path: selectedPath });
-    if (result._tag === "Ok") purpose.onRepositoryOpened(result.value);
-    else if (repositorySelectionError(result) === undefined)
-      errorToast.failure("openRepository", result);
+    await open(targetPath);
   };
 
   return {
@@ -130,6 +149,7 @@ export function useFolderBrowser(
     query,
     newFolder: selection._tag === "NewFolder" ? selection.name : undefined,
     selectedPath,
+    targetPath,
     loading: environment.available && listing.isLoading,
     running: remember.running || initialize.running,
     directoryError: !environment.available
@@ -137,8 +157,9 @@ export function useFolderBrowser(
       : listing.isError
         ? directoryListingError(listing.error)
         : undefined,
-    selectionError:
-      remember.failure !== undefined
+    selectionError: bare
+      ? "This is a bare repository. It has no files to open."
+      : remember.failure !== undefined
         ? repositorySelectionError(remember.failure)
         : initialize.failure !== undefined
           ? notCreatedMessage(initialize.failure)
@@ -154,9 +175,10 @@ export function useFolderBrowser(
         setSelection(nothingSelected);
       }
     },
-    select: (path: string) => {
-      reset();
-      setSelection({ _tag: "Folder", path });
+    select,
+    open: (path: string) => {
+      select(path);
+      void open(path);
     },
     nameNewFolder: (name: string) => {
       reset();
@@ -166,7 +188,10 @@ export function useFolderBrowser(
       reset();
       setSelection({ _tag: "Current" });
     },
-    setBranch,
+    setBranch: (name: string) => {
+      reset();
+      setBranch(name);
+    },
     run,
   };
 }

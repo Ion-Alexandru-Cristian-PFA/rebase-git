@@ -31,7 +31,9 @@ export function CommitMetadata({
   const [subject, ...message] = details.message.trimEnd().split("\n");
   const body = reflowMessage(message.join("\n"));
   const lede = body.split(/\n\s*\n/, 1)[0] ?? "";
-  const date = new Date(details.author.date);
+  const { author, committer } = details;
+  const authored = formatDate(author.date);
+  const committed = formatDate(committer.date);
 
   useLayoutEffect(() => {
     if (expanded) return;
@@ -61,21 +63,20 @@ export function CommitMetadata({
       >
         {subject}
       </h2>
-      {body ? (
-        <p
-          ref={preview}
-          className={`mt-1 whitespace-pre-wrap break-words text-body text-muted-foreground ${expanded ? "max-h-40 overflow-y-auto" : "line-clamp-2"}`}
-        >
-          {expanded ? body : lede}
-        </p>
-      ) : null}
-      <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-muted-foreground">
-        <span className="min-w-0 break-words">{details.author.name}</span>
-        <time className="tabular-nums" dateTime={details.author.date}>
-          {Number.isNaN(date.getTime())
-            ? details.author.date
-            : dateFormat.format(date)}
+      <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-muted-foreground">
+        <span className="min-w-0 break-words">{author.name}</span>
+        <time className="tabular-nums" dateTime={author.date}>
+          {authored}
         </time>
+        {committed === authored ? null : (
+          <span className="min-w-0 break-words">
+            Committed{" "}
+            <time className="tabular-nums" dateTime={committer.date}>
+              {committed}
+            </time>
+            {committer.name === author.name ? "" : ` by ${committer.name}`}
+          </span>
+        )}
         <CopyPill
           value={details.oid}
           className="rounded-control font-mono hover:text-foreground focus-visible:outline-1 focus-visible:outline-primary"
@@ -101,8 +102,21 @@ export function CommitMetadata({
           </Button>
         ) : null}
       </div>
+      {body ? (
+        <p
+          ref={preview}
+          className={`mt-2 whitespace-pre-wrap break-words text-body text-muted-foreground ${expanded ? "" : "line-clamp-2"}`}
+        >
+          {expanded ? body : lede}
+        </p>
+      ) : null}
     </header>
   );
+}
+
+function formatDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : dateFormat.format(date);
 }
 
 function reflowMessage(message: string) {

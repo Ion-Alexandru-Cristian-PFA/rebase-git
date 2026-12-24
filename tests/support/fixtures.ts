@@ -303,19 +303,23 @@ export function repositoryChanges(
   return {
     revision: "one",
     head: commitId,
+    checkout: "refs/heads/main",
     message: "",
     unstaged: [],
     staged: [],
     renamesLimited: false,
+    amending: false,
     ...changes,
   };
 }
 
 export function discardedChanges(after = "d"): DiscardedChanges {
   return {
+    checkout: "refs/heads/main",
     before: { index: "b".repeat(40), worktree: "c".repeat(40) },
     after: { index: "b".repeat(40), worktree: after.repeat(40) },
     intentToAdd: [],
+    left: [],
   };
 }
 
@@ -335,6 +339,8 @@ export function repositoryOperation(
     kind: "idle",
     phase: "idle",
     revision: "idle",
+    staged: "staged",
+    stagesOnly: false,
     branch: null,
     commit: null,
     mergedBranch: null,

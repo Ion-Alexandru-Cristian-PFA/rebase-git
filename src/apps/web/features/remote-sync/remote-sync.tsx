@@ -14,7 +14,10 @@ import {
 } from "#web/components/ui/dropdown-menu.tsx";
 import { ToolbarButton } from "#web/components/ui/toolbar-button.tsx";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
-import { useStatusToast } from "#web/features/notifications/notifications.tsx";
+import {
+  useOffersThatStillApply,
+  useStatusToast,
+} from "#web/features/notifications/notifications.tsx";
 import {
   type Push,
   PushButton,
@@ -29,7 +32,11 @@ import {
   SyncButton,
   useBranchSync,
 } from "#web/features/remote-sync/sync-button.tsx";
-import { type Pull, usePull } from "#web/features/remote-sync/use-pull.ts";
+import {
+  type Pull,
+  useBranchPlace,
+  usePull,
+} from "#web/features/remote-sync/use-pull.ts";
 
 export function RemoteSync({
   children,
@@ -37,7 +44,8 @@ export function RemoteSync({
   readonly children: (actions: ReactNode) => ReactNode;
 }) {
   const pull = usePull();
-  const push = usePush((branch) => void pull.pull(branch));
+  const push = usePush(pull);
+  useOffersThatStillApply(useBranchPlace());
   const Sync = useNewUi() ? SyncButton : SyncActions;
   const toast = useStatusToast();
   const skipped = pull.skippedWorktrees?.join("\n");
@@ -60,7 +68,7 @@ export function RemoteSync({
 }
 
 const segment =
-  "h-full rounded-none border-0 border-border border-l px-1.5 first:border-l-0";
+  "h-full rounded-none border-0 border-border border-l px-1.5 first:border-l-0 data-disabled:pointer-events-none data-disabled:opacity-40";
 
 function SyncActions({
   pull,
@@ -101,6 +109,7 @@ function SyncActions({
               aria-label={pullLabel(pull.pulling, incoming)}
               className={segment}
               disabled={!ready || activeBranch === undefined}
+              focusableWhenDisabled
               onClick={pullBranch}
             >
               <IconArrowBarToDown aria-hidden="true" className="size-3.5" />

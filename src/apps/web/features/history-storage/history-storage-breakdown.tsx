@@ -6,8 +6,10 @@ import {
   SettingsRow,
   SettingsSection,
 } from "#web/components/ui/settings-layout.tsx";
-import { formatCacheSize } from "#web/features/history-storage/format-cache-size.ts";
-import { formatLastOpened } from "#web/features/open-project/open-project-state.ts";
+import {
+  formatCacheSize,
+  formatCommitCount,
+} from "#web/features/history-storage/format-cache-size.ts";
 import {
   RepositoryBadge,
   repositoryColors,
@@ -17,7 +19,7 @@ import type {
   HistoryCache,
   HistoryStorage,
 } from "#web/features/repository-history/history-worker-protocol.ts";
-import { useNow } from "#web/lib/age-label.ts";
+import { ageLabel, useNow } from "#web/lib/age-label.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 
 interface StoredHistory {
@@ -103,10 +105,10 @@ export function HistoryStorageBreakdown({
       <SettingsSection action={clearAll} title="Repositories">
         {histories.map(({ cache, repository, name, detail, label }) => (
           <SettingsRow
-            description={`${detail} · ${cache.commitCount.toLocaleString()} commits · ${
+            description={`${detail} · ${formatCommitCount(cache.commitCount)} · ${
               cache.open
                 ? "Open now"
-                : `Last opened ${formatLastOpened(new Date(cache.lastOpenedAt).toISOString(), now)}`
+                : `Last opened ${ageLabel(cache.lastOpenedAt / 1_000, now).replace("now", "just now")}`
             }`}
             icon={
               repository === undefined ? (
@@ -169,7 +171,7 @@ function storedHistories(
           cache,
           repository,
           ...unnamed,
-          label: `Clear history for ${unnamed.name.toLowerCase()} with ${cache.commitCount.toLocaleString()} commits`,
+          label: `Clear history for ${unnamed.name.toLowerCase()} with ${formatCommitCount(cache.commitCount)}`,
         };
       }
       return {

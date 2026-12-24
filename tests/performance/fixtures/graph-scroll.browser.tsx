@@ -162,6 +162,7 @@ export function mountGraph(laneCount: number) {
               identity: { environmentId: "performance", repositoryId: "graph" },
               roots,
               scope: automaticHistoryScope,
+              removableRefKeys: new Set(),
               selections: [],
               toggleRef: () => {},
               reset: undefined,

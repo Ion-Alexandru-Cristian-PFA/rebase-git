@@ -62,7 +62,7 @@ export function Footprint({
           icon={IconActivity}
           label="Processes"
           value={
-            footprint === undefined ? unknown : String(footprint.processes)
+            footprint?.processes == null ? unknown : String(footprint.processes)
           }
         />
         <Stat
@@ -151,7 +151,8 @@ export function Timeline({
   readonly onPeriodChange: (period: DiagnosticsPeriod) => void;
 }) {
   const timeline = sample?.timeline;
-  const cpuPeak = Math.max(0, ...(timeline?.cpu ?? []).map((cpu) => cpu ?? 0));
+  const cpu = timeline?.cpu.filter((value) => value !== null) ?? [];
+  const cpuPeak = Math.max(0, ...cpu);
   const cpuScale = Math.max(5, cpuPeak);
   const runsPeak = Math.max(0, ...(timeline?.gitRuns ?? []));
   return (
@@ -170,7 +171,10 @@ export function Timeline({
       title="Timeline"
     >
       <div className="space-y-3 px-4 py-4">
-        <Lane label="Processor" peak={formatPercent(cpuPeak)}>
+        <Lane
+          label="Processor"
+          peak={cpu.length === 0 ? "—" : formatPercent(cpuPeak)}
+        >
           {(timeline?.cpu ?? []).map((cpu, index) => (
             <span
               className="flex-1 rounded-t-sm bg-primary"

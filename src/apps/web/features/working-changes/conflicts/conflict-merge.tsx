@@ -1,6 +1,7 @@
 import {
   type MergeConflictRegion,
   type MergeConflictResolution,
+  File as ResolvedFile,
   UnresolvedFile,
 } from "@pierre/diffs";
 import { useWorkerPool } from "@pierre/diffs/react";
@@ -19,7 +20,6 @@ import {
 import type {
   ConflictDocument,
   ConflictExcerpt,
-  ConflictList,
   ConflictPath,
 } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
@@ -30,13 +30,17 @@ import {
 } from "#web/features/file-diff/diff-content.tsx";
 import { useTheme } from "#web/features/theme/theme.ts";
 import {
-  type ConflictEdit,
   resolutionEdit,
   useConflictEdits,
 } from "#web/features/working-changes/conflicts/use-conflict-edits.ts";
-import { useConflictActions } from "#web/features/working-changes/conflicts/use-conflicts.ts";
+import {
+  type ConflictEdit,
+  type MergeProgress,
+  useConflictActions,
+} from "#web/features/working-changes/conflicts/use-conflicts.ts";
 import { WholeFileMenu } from "#web/features/working-changes/conflicts/whole-file-menu.tsx";
 import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
+import { focusWasLost } from "#web/lib/focus.ts";
 
 const diffsStyle = {
   "--diffs-font-family": "var(--font-mono)",
@@ -46,36 +50,30 @@ const diffsStyle = {
 
 const blockLead = 48;
 
-interface UndoHistory {
-  readonly revision: string;
-  readonly steps: readonly ConflictEdit[];
-}
-
 export function ConflictMerge({
-  view,
+  conflicts,
   input,
   document,
   writable,
 }: {
-  readonly view: Pick<WorkingChangesView, "select">;
+  readonly conflicts: Pick<
+    WorkingChangesView["conflicts"],
+    "progress" | "showNext"
+  >;
   readonly input: ConflictPath;
   readonly document: ConflictDocument;
   readonly writable: boolean;
 }) {
   const revision = document.file.revision;
-  const [history, setHistory] = useState<UndoHistory>();
+  const progress = conflicts.progress.of(input.path);
   const [failures, setFailures] = useState(0);
   const edits = useConflictEdits(input);
   const actions = useConflictActions(input, {
     revision: () => revision,
-    onResolved: (list: ConflictList) => {
-      const next =
-        list.files.find(({ openRegions }) => openRegions > 0) ?? list.files[0];
-      if (next !== undefined)
-        view.select({ section: "conflicts", path: next.path });
-    },
+    onResolved: conflicts.showNext,
   });
-  const [total] = useState(document.file.openRegions);
+  const total = Math.max(progress?.total ?? 0, document.file.openRegions);
+  const root = useRef<HTMLElement>(null);
   const pane = useRef<HTMLElement>(null);
   const keys = useMemo(
     () => excerptKeys(document.excerpts),
@@ -93,13 +91,15 @@ export function ConflictMerge({
     overscan: 2,
   });
   const disabled = !writable || actions.busy || edits.running;
-  const undoable = stepsAt(history, revision);
+  const undoable = stepsAt(progress, revision);
   const undo = async () => {
     const previous = undoable.at(-1);
     if (previous === undefined || disabled) return;
     const restored = await edits.apply(revision, previous);
     if (restored)
-      setHistory({ revision: restored, steps: undoable.slice(0, -1) });
+      conflicts.progress.record(input.path, restored, () =>
+        undoable.slice(0, -1),
+      );
   };
   const resolveBlock = (
     from: string,
@@ -111,10 +111,10 @@ export function ConflictMerge({
     return edits.apply(from, edit)?.then((applied) => {
       if (applied === undefined) setFailures((count) => count + 1);
       else
-        setHistory((past) => ({
-          revision: applied,
-          steps: [...stepsAt(past, from), reverse],
-        }));
+        conflicts.progress.record(input.path, applied, (past) => [
+          ...stepsAt(past, from),
+          reverse,
+        ]);
     });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -124,16 +124,21 @@ export function ConflictMerge({
     if (key === "undo") void undo();
     else jumpToBlock(pane.current, key);
   };
+  useEffect(() => {
+    const inMenu = window.document.activeElement?.closest('[role="menu"]');
+    if (!inMenu && focusWasLost()) root.current?.focus({ preventScroll: true });
+  });
   return (
     <section
-      className="flex h-full min-h-0 min-w-0 flex-col bg-background"
+      ref={root}
+      tabIndex={-1}
+      className="flex h-full min-h-0 min-w-0 flex-col bg-background outline-none"
       aria-label="Conflict"
       onKeyDown={onKeyDown}
     >
       <div className="flex shrink-0 flex-wrap items-center gap-1 border-border border-b p-2">
         <span className="px-1 text-meta whitespace-nowrap text-muted-foreground">
-          {document.file.openRegions}/
-          {Math.max(total, document.file.openRegions)} open
+          {document.file.openRegions}/{total} open
         </span>
         <Button
           variant="ghost"
@@ -212,6 +217,7 @@ export function ConflictMerge({
                   path={input.path}
                   revision={revision}
                   excerpt={excerpt}
+                  resolved={document.file.openRegions === 0}
                   onResolve={resolveBlock}
                 />
               </div>
@@ -228,12 +234,14 @@ function ExcerptBlocks({
   path,
   revision,
   excerpt,
+  resolved,
   onResolve,
 }: {
   readonly id: string;
   readonly path: string;
   readonly revision: string;
   readonly excerpt: ConflictExcerpt;
+  readonly resolved: boolean;
   readonly onResolve: (
     revision: string,
     edit: ConflictEdit,
@@ -254,20 +262,25 @@ function ExcerptBlocks({
   useEffect(() => {
     const element = container.current;
     if (element === null) return;
-    const file = new UnresolvedFile(
-      {
-        theme: diffThemes,
-        themeType: theme,
-        unsafeCSS: diffSurfaceCSS,
-        overflow: "scroll",
-        disableFileHeader: true,
-        disableLineNumbers: true,
-        maxContextLines: Number.POSITIVE_INFINITY,
-        onMergeConflictAction: ({ resolution, conflict }) =>
-          act(conflict, resolution),
-      },
-      pool,
-    );
+    const options = {
+      theme: diffThemes,
+      themeType: theme,
+      unsafeCSS: diffSurfaceCSS,
+      overflow: "scroll",
+      disableFileHeader: true,
+      disableLineNumbers: true,
+    } as const;
+    const file = resolved
+      ? new ResolvedFile(options, pool)
+      : new UnresolvedFile(
+          {
+            ...options,
+            maxContextLines: Number.POSITIVE_INFINITY,
+            onMergeConflictAction: ({ resolution, conflict }) =>
+              act(conflict, resolution),
+          },
+          pool,
+        );
     file.render({
       file: {
         name: path,
@@ -277,7 +290,7 @@ function ExcerptBlocks({
       containerWrapper: element,
     });
     return () => file.cleanUp();
-  }, [id, text, path, pool, theme]);
+  }, [id, text, path, resolved, pool, theme]);
 
   return (
     <>
@@ -289,8 +302,8 @@ function ExcerptBlocks({
   );
 }
 
-function stepsAt(history: UndoHistory | undefined, revision: string) {
-  return history?.revision === revision ? history.steps : [];
+function stepsAt(progress: MergeProgress | undefined, revision: string) {
+  return progress?.revision === revision ? progress.steps : [];
 }
 
 function excerptKeys(excerpts: readonly ConflictExcerpt[]) {

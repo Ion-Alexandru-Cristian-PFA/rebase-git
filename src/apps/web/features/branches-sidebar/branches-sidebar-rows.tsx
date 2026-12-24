@@ -110,7 +110,7 @@ export function SectionRow({
       ) : (
         <>
           <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="min-w-0 truncate first-letter:uppercase">
+          <span className="min-w-0 truncate">
             {row.title} ({row.count}
             {row.truncated ? "+" : ""})
           </span>
@@ -136,6 +136,7 @@ export function RefRow({
   onActivate,
   onToggleHistory,
   pullRequests,
+  removableFromHistory,
   row,
   selectedInHistory,
 }: {
@@ -147,6 +148,7 @@ export function RefRow({
   readonly onToggleHistory: () => void;
   readonly pullRequests: readonly PullRequest[];
   readonly row: BranchesSidebarRefRow;
+  readonly removableFromHistory: boolean;
   readonly selectedInHistory: boolean;
 }) {
   const acted = useRef(false);
@@ -203,6 +205,7 @@ export function RefRow({
             <HistorySelectionButton
               active={active}
               onToggle={onToggleHistory}
+              removable={removableFromHistory}
               row={row}
               selected={selectedInHistory}
             />
@@ -245,14 +248,26 @@ function withCard(
 function HistorySelectionButton({
   active,
   onToggle,
+  removable,
   row,
   selected,
 }: {
   readonly active: boolean;
   readonly onToggle: () => void;
+  readonly removable: boolean;
   readonly row: BranchesSidebarRefRow;
   readonly selected: boolean;
 }) {
+  if (selected && !removable)
+    return (
+      <span
+        aria-label={`${row.name} is shown in history`}
+        className="grid size-6 shrink-0 place-items-center text-muted-foreground/50"
+        role="img"
+      >
+        <IconEye aria-hidden="true" className="size-3.5" />
+      </span>
+    );
   const Icon = selected ? IconEye : IconEyePlus;
   return (
     <button

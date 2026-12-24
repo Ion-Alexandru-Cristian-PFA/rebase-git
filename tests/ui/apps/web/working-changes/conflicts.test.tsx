@@ -22,7 +22,7 @@ import {
   conflictDocument,
   repositoryChanges,
 } from "#tests-support/fixtures.ts";
-import { render } from "#tests-support/render.tsx";
+import { render, testChanges } from "#tests-support/render.tsx";
 import { WorkingChanges } from "#web/features/working-changes/working-changes.tsx";
 
 const current = "c".repeat(40);
@@ -71,12 +71,19 @@ const files: readonly ConflictFile[] = [
   },
 ];
 
-async function fixture() {
+async function fixture({
+  waitForStage = async () => {},
+}: {
+  readonly waitForStage?: () => Promise<void>;
+} = {}) {
+  const { queryClient, publish } = testChanges();
+  let tooLarge = false;
   const unresolved = new Set(files.map((file) => file.path));
   const stages: StageConflict[] = [];
   const choices: ChooseConflict[] = [];
   const mutations: MutateChanges[] = [];
   const edits: EditConflict[] = [];
+  let saved = app;
   const markersLeft = () =>
     !edits.some(
       (edit) => edit.path === conflicted && !edit.text.includes("<<<"),
@@ -98,7 +105,9 @@ async function fixture() {
     });
   const list = (): ConflictList => ({
     sides,
-    files: files.filter((file) => unresolved.has(file.path)),
+    files: files
+      .filter((file) => unresolved.has(file.path))
+      .map((file) => (file.path === conflicted ? saved.file : file)),
   });
   const document = (path: string) => {
     if (path !== conflicted)
@@ -107,18 +116,29 @@ async function fixture() {
         reason: "Unsupported",
         detail: "Resolve it as a whole file.",
       });
-    return app;
+    if (tooLarge)
+      throw rejected({
+        _tag: "ConflictFailed",
+        reason: "TooLarge",
+        detail: "Too large to show.",
+      });
+    return saved;
   };
   const requests = fakeRequests(
     respond(RepositoryChangesApi.read, () => changes()),
     respond(RepositoryChangesApi.mutate, (command) => {
       mutations.push(command);
-      return { changes: changes(), diff: null, discarded: null };
+      return {
+        changes: changes(),
+        diff: null,
+        discarded: null,
+      };
     }),
     respond(RepositoryConflictsApi.list, () => list()),
     respond(RepositoryConflictsApi.document, ({ path }) => document(path)),
-    respond(RepositoryConflictsApi.stage, (command) => {
+    respond(RepositoryConflictsApi.stage, async (command) => {
       stages.push(command);
+      await waitForStage();
       if (command.path === conflicted && !command.allowMarkers && markersLeft())
         throw rejected({
           _tag: "ConflictFailed",
@@ -133,10 +153,11 @@ async function fixture() {
       const file = files.find(({ path }) => path === command.path);
       if (file === undefined)
         throw new Error(`No conflict for ${command.path}`);
-      return {
+      saved = {
         file: { ...file, revision: `${file.revision}-saved`, openRegions: 0 },
         excerpts: [],
       };
+      return saved;
     }),
     respond(RepositoryConflictsApi.choose, (command) => {
       choices.push(command);
@@ -163,12 +184,32 @@ async function fixture() {
         writable
       />
     </div>,
-    { environment: { requests } },
+    { environment: { requests }, queryClient },
   );
   await expect
     .element(page.getByRole("region", { name: "Conflicted files" }))
     .toBeVisible();
-  return { stages, choices, mutations, edits };
+  return {
+    stages,
+    choices,
+    mutations,
+    edits,
+    editOutside: (
+      revision: string,
+      change: { readonly tooLarge?: boolean },
+    ) => {
+      tooLarge = change.tooLarge ?? false;
+      saved = {
+        ...app,
+        file: {
+          ...app.file,
+          revision,
+          openRegions: tooLarge ? 0 : app.file.openRegions,
+        },
+      };
+      publish([repositoryId], "Index");
+    },
+  };
 }
 
 const row = (path: string) =>
@@ -240,6 +281,115 @@ describe("conflicts in the Changes tab", () => {
         allowMarkers: false,
       }),
     ]);
+  });
+
+  it("keeps the undo of a file while another one is viewed", async () => {
+    const f = await fixture();
+    const undo = page.getByRole("button", { name: "Undo", exact: true });
+    await page.getByRole("button", { name: "Accept incoming change" }).click();
+    await expect.element(undo).toBeEnabled();
+
+    await row(removed).click();
+    await expect.element(page.getByText("No file")).toBeVisible();
+    await row(conflicted).click();
+
+    await expect.element(page.getByText("0/1 open")).toBeVisible();
+    await undo.click();
+    await expect
+      .poll(() => f.edits.at(-1)?.text)
+      .toBe(`${marker.join("\n")}\n`);
+  });
+
+  it("goes on with the next file in the list after resolving one", async () => {
+    await fixture();
+    await row(removed).click();
+    await page.getByRole("button", { name: "Whole file" }).click();
+    await page.getByRole("menuitem", { name: "Keep deletion" }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Keep deletion" })
+      .click();
+
+    await expect.element(row(removed)).not.toBeInTheDocument();
+    await expect.element(row(logo)).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("stays on a file chosen while another one is being resolved", async () => {
+    let complete: () => void = () => {};
+    const staging = new Promise<void>((resolve) => {
+      complete = resolve;
+    });
+    const f = await fixture({ waitForStage: () => staging });
+    await row(removed).click();
+    await page
+      .getByRole("button", { name: `Mark ${removed} resolved` })
+      .click();
+    await expect.poll(() => f.stages.length).toBe(1);
+
+    await row(conflicted).click();
+    complete();
+
+    await expect.element(row(removed)).not.toBeInTheDocument();
+    await expect
+      .element(row(conflicted))
+      .toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("asks about remaining markers again once the file changed outside the app", async () => {
+    const f = await fixture();
+    const resolve = page.getByRole("button", {
+      name: `Mark ${conflicted} resolved`,
+    });
+    const anyway = page.getByRole("button", { name: "Mark resolved anyway" });
+    await resolve.click();
+    await expect.element(anyway).toBeVisible();
+
+    f.editOutside("app-2", {});
+
+    await expect.element(anyway).not.toBeInTheDocument();
+    await resolve.click();
+    await expect.element(anyway).toBeVisible();
+    expect(f.stages.map(({ allowMarkers }) => allowMarkers)).toEqual([
+      false,
+      false,
+    ]);
+  });
+
+  it("replaces the open merge once the file is resolved outside but too large to show", async () => {
+    const f = await fixture();
+    await expect
+      .element(page.getByRole("region", { name: "Working file" }))
+      .toBeVisible();
+
+    f.editOutside("app-2", { tooLarge: true });
+
+    await expect.element(page.getByText("Too large to show.")).toBeVisible();
+    await expect
+      .element(page.getByRole("region", { name: "Working file" }))
+      .not.toBeInTheDocument();
+    await page
+      .getByRole("button", { name: `Mark ${conflicted} resolved` })
+      .click();
+    expect(f.stages).toEqual([
+      expect.objectContaining({ path: conflicted, revision: "app-2" }),
+    ]);
+  });
+
+  it("commits and amends only once every conflict is resolved", async () => {
+    await fixture();
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("Merge");
+    await page
+      .getByRole("button", { name: `Mark ${conflicted} resolved` })
+      .click();
+    await page.getByRole("button", { name: "Mark resolved anyway" }).click();
+    const commit = page.getByRole("button", { name: "Commit 1 file" });
+    await expect.element(commit).toBeDisabled();
+
+    await page.getByRole("checkbox", { name: "Amend last commit" }).click();
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("Reword");
+    await expect
+      .element(page.getByRole("button", { name: "Amend commit" }))
+      .toBeDisabled();
   });
 
   it("keeps a block resolution and its undo when whole-file replacement is cancelled", async () => {

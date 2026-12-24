@@ -123,6 +123,39 @@ describe("creating repositories", () => {
     expect(await exists(join(outer, "nested"))).toBe(false);
   });
 
+  it("creates nothing when the branch name is invalid", async () => {
+    const root = await temporaryDirectory();
+    const folder = join(root, "orders");
+    await mkdir(folder);
+    await writeFile(join(folder, "README.md"), "# orders");
+    const { routes } = await environment();
+
+    for (const path of [folder, join(root, "fresh")])
+      await expect(
+        routes.initialize({ path, branch: "bad name" }),
+      ).rejects.toEqual({
+        _tag: "RepositoryNotCreated",
+        reason: "InvalidBranch",
+      });
+
+    expect(await readdir(root)).toEqual(["orders"]);
+    expect(await readdir(folder)).toEqual(["README.md"]);
+  });
+
+  it("never creates a repository inside a bare one", async () => {
+    const root = await temporaryDirectory();
+    const remote = await bareRemote(root);
+    const { routes } = await environment();
+
+    await expect(
+      routes.initialize({ path: remote, branch: "main" }),
+    ).rejects.toEqual({
+      _tag: "RepositoryNotCreated",
+      reason: "InsideRepository",
+    });
+    expect(await exists(join(remote, ".git"))).toBe(false);
+  });
+
   it("keeps the clone folder the user picked and refuses one that does not exist", async () => {
     const root = await temporaryDirectory();
     const { routes } = await environment();

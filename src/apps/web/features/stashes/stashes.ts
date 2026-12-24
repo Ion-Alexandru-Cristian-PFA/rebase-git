@@ -8,18 +8,15 @@ import {
   type StashRejected,
 } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import { type Action, submenu } from "#web/components/ui/action-menu.tsx";
+import { fileName } from "#web/features/file-diff/file-row-name.tsx";
 import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
-import { listenerBus, useListener } from "#web/lib/listener-bus.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
-import {
-  useRepositoryScope,
-  useWorktreeState,
-} from "#web/platform/query/repository-scope.tsx";
+import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import {
   describeFailure,
   type FailureMessages,
@@ -49,8 +46,6 @@ const stashFailureMessages: FailureMessages<StashFailure> = {
   StashRejected: ({ reason }) => rejectionMessage(reason),
 };
 
-const stashDrafts = listenerBus<StashSelection>();
-
 export function isStashInput(input: unknown): input is StashInput {
   return (
     typeof input === "object" &&
@@ -60,16 +55,6 @@ export function isStashInput(input: unknown): input is StashInput {
     "oid" in input &&
     typeof input.oid === "string"
   );
-}
-
-export function useStashDraft(onDraft: () => void) {
-  const [selection, setSelection] = useWorktreeState<StashSelection>();
-  useListener(stashDrafts, (next) => {
-    setSelection(next);
-    onDraft();
-  });
-  const cancel = () => setSelection(undefined);
-  return { selection, cancel };
 }
 
 export function useStashes() {
@@ -86,17 +71,20 @@ export function useStashes() {
 
 const noStashes: readonly RepositoryStash[] = [];
 
-export function useStashMenu() {
+export function useStashMenu(onNew: (selection: StashSelection) => void) {
   const stashes = useStashes();
   const commands = useStashCommands();
   const branch = useActiveHead()?.branch;
-  return (selection: StashSelection | undefined): Action => {
+  return (
+    selection: StashSelection | undefined,
+    reason: string | undefined,
+  ): Action => {
     const enabled = selection !== undefined && commands.writable;
     const store = (into: RepositoryStash | undefined) => {
       if (selection !== undefined) void commands.store(selection, into);
     };
     return submenu({ id: "stash", label: "Stash", group: "operation" }, [
-      newStashAction(selection, commands),
+      newStashAction(selection, commands, onNew, reason),
       ...stashesForMenu(stashes, branch).map(
         (stash): Action => ({
           id: `stash.${stash.oid}`,
@@ -112,15 +100,17 @@ export function useStashMenu() {
 
 export function newStashAction(
   selection: StashSelection | undefined,
-  commands: Pick<StashCommands, "store" | "writable">,
+  { writable }: Pick<StashCommands, "writable">,
+  onNew: (selection: StashSelection) => void,
+  reason: string | undefined,
 ): Action {
   return {
     id: "stash.new",
     label: "New stash",
-    enabled: selection !== undefined && commands.writable,
+    enabled: selection !== undefined && writable,
+    ...(reason === undefined ? {} : { reason }),
     run: () => {
-      if (selection !== undefined && !stashDrafts.emit(selection))
-        void commands.store(selection, undefined);
+      if (selection !== undefined) onNew(selection);
     },
   };
 }
@@ -205,7 +195,13 @@ export function useStashCommands() {
       ...(name === undefined ? {} : { name }),
     });
     if (result._tag !== "Ok") {
-      errorToast.failure("stash", result, stashFailureMessages);
+      errorToast.failure("stash", result, {
+        ...stashFailureMessages,
+        StashRejected: ({ reason }) =>
+          reason === "DoesNotFit" && into === undefined
+            ? dependsOnStaged(selection.paths)
+            : rejectionMessage(reason),
+      });
       return false;
     }
     statusToast.success(
@@ -291,6 +287,15 @@ function rejectionMessage(reason: StashRejected["reason"]) {
     case "Unborn":
       return "Make a first commit before stashing.";
   }
+}
+
+function dependsOnStaged(paths: readonly string[]) {
+  const [only] = paths;
+  const subject =
+    paths.length === 1 && only !== undefined
+      ? `The unstaged edits in ${fileName(only)} change`
+      : "Some unstaged edits change";
+  return `${subject} lines that are also staged. Unstage those first to stash both together. Nothing was stashed.`;
 }
 
 function files(count: number) {

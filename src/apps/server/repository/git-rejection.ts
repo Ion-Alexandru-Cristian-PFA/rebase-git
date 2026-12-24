@@ -3,6 +3,11 @@ import {
   repositoryRejected,
 } from "#contracts/git/git-failures.contract.ts";
 import { signingKeyName } from "#contracts/git-signing/git-signing.contract.ts";
+import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
+import {
+  readScopedConfig,
+  writtenValue,
+} from "#server/adapters/local-git/git-config-scopes.ts";
 
 export function rejectionFromGit(detail: string): RepositoryRejected {
   if (
@@ -24,6 +29,26 @@ export function rejectionFromGit(detail: string): RepositoryRejected {
       "Git LFS isn't installed on this server.",
     );
   return signingRejection(detail) ?? repositoryRejected("GitFailed", detail);
+}
+
+export async function blankIdentityRejection(
+  git: GitCommandRunner,
+  directory: string,
+): Promise<RepositoryRejected | undefined> {
+  const values = await readScopedConfig(git, directory, {
+    keys: ["user.name", "user.email"],
+  }).catch(() => undefined);
+  if (values === undefined) return undefined;
+  const blank = [
+    ...(writtenValue(values, "--local", "user.name") === "" ? ["name"] : []),
+    ...(writtenValue(values, "--local", "user.email") === "" ? ["email"] : []),
+  ];
+  return blank.length === 0
+    ? undefined
+    : repositoryRejected(
+        "IdentityBlank",
+        `This repository sets a blank ${blank.join(" and ")}.`,
+      );
 }
 
 function signingRejection(detail: string): RepositoryRejected | undefined {
