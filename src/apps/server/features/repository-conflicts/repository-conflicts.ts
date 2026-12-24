@@ -63,7 +63,11 @@ async function editConflict(git: GitCommandRunner, input: EditConflict) {
     );
   const target = await safeChangePath(input.worktreePath, input.path);
   await changeIo(() => writeFile(target, edited));
-  return readConflictDocument(git, input);
+  const start = input.line - 1;
+  return readConflictDocument(git, input, {
+    start,
+    end: start + input.text.split("\n").length - 2,
+  });
 }
 
 async function chooseWholeFile(

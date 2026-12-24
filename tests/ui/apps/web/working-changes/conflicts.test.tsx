@@ -351,6 +351,26 @@ describe("conflicts in the Changes tab", () => {
     ]);
   });
 
+  it("replaces the open merge once the file is resolved outside but too large to show", async () => {
+    const f = await fixture();
+    await expect
+      .element(page.getByRole("region", { name: "Working file" }))
+      .toBeVisible();
+
+    f.editOutside("app-2", { tooLarge: true });
+
+    await expect.element(page.getByText("Too large to show.")).toBeVisible();
+    await expect
+      .element(page.getByRole("region", { name: "Working file" }))
+      .not.toBeInTheDocument();
+    await page
+      .getByRole("button", { name: `Mark ${conflicted} resolved` })
+      .click();
+    expect(f.stages).toEqual([
+      expect.objectContaining({ path: conflicted, revision: "app-2" }),
+    ]);
+  });
+
   it("keeps a block resolution and its undo when whole-file replacement is cancelled", async () => {
     const f = await fixture();
     await page.getByRole("button", { name: "Accept incoming change" }).click();

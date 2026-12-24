@@ -175,6 +175,39 @@ describe("repository conflicts", () => {
     });
   });
 
+  it("shows only the edited lines of a large file once its last conflict is resolved", async () => {
+    const f = await fixture();
+    const filler = "unchanged line\n".repeat(80_000);
+    const path = "two.txt";
+    await writeFile(
+      join(f.directory, path),
+      `${filler}<<<<<<< ours\nours\n=======\ntheirs\n>>>>>>> theirs\nend\n`,
+    );
+    const { file } = await f.document(path);
+
+    const edited = await f.service.edit({
+      ...f.scope,
+      path,
+      revision: file.revision,
+      line: 80_001,
+      count: 5,
+      text: "theirs\n",
+    });
+
+    expect(edited.file.openRegions).toBe(0);
+    expect(edited.excerpts).toEqual([
+      {
+        line: 79_998,
+        text: `${"unchanged line\n".repeat(3)}theirs\nend\n`,
+      },
+    ]);
+    await expect(f.document(path)).rejects.toMatchObject({
+      reason: "TooLarge",
+      detail:
+        "This file is too large to show here. Check it in your editor, then mark it resolved.",
+    });
+  });
+
   it("replaces lines of the working file without staging it and rejects a stale revision", async () => {
     const f = await fixture();
     const loaded = await f.document("two.txt");

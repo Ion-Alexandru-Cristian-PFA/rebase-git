@@ -231,13 +231,18 @@ export function useConflicts(
     onResolved: showNext,
   });
   const documentOnlyWhole = wholeFileOnly(document.error);
+  const outdated =
+    documentOnlyWhole &&
+    !list.isFetching &&
+    rows.find(({ path }) => path === selected)?.file?.revision !==
+      document.data?.file.revision;
   return {
     ...actions,
     progress,
     showNext,
     rows,
     sides: list.data?.sides,
-    document: document.data,
+    document: outdated ? undefined : document.data,
     wholeFileOnly: documentOnlyWhole,
     documentProblem:
       document.error === null ||
