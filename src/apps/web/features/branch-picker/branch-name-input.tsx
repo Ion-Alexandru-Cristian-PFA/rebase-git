@@ -4,6 +4,7 @@ import {
   type BranchChoice,
   BranchChoiceLabel,
   branchOptionClass,
+  refMatcher,
   shownBranches,
 } from "#web/features/branch-picker/branch-choices.tsx";
 
@@ -24,10 +25,8 @@ export function BranchNameInput({
   const [open, setOpen] = useState(true);
   const [typed, setTyped] = useState(false);
   const [highlighted, setHighlighted] = useState(-1);
-  const needle = typed ? value.trim().toLowerCase() : "";
-  const matches = choices.filter((choice) =>
-    choice.id.toLowerCase().includes(needle),
-  );
+  const matching = refMatcher(typed ? value : "");
+  const matches = choices.filter(({ id }) => matching(id));
   const shown = open ? matches.slice(0, shownBranches) : [];
   const optionId = (index: number) => `${id}-${index}`;
   const pick = (choice: BranchChoice) => {

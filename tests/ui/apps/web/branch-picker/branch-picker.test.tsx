@@ -33,10 +33,17 @@ import { createEnvironmentQueryClient } from "#web/platform/query/environment-qu
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 describe("branch picker", () => {
-  it("creates a branch from the typed name and checks it out", async () => {
+  it("creates a branch from the typed name only after a second Enter and checks it out", async () => {
     const f = await fixture();
 
     await f.search.fill("fix login page");
+    const create = page.getByRole("option", {
+      name: "Create fix-login-page from main",
+    });
+    await expect.element(create).toHaveAttribute("aria-selected", "false");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(create).toHaveAttribute("aria-selected", "true");
+    expect(f.created).not.toHaveBeenCalled();
     await userEvent.keyboard("{Enter}");
 
     await expect
@@ -168,7 +175,7 @@ describe("branch picker", () => {
 
     await f.search.fill("hotfix");
     await expect
-      .element(page.getByRole("option", { name: "Create hotfix" }))
+      .element(page.getByRole("option", { name: "Create hotfix from main" }))
       .toBeDisabled();
     await userEvent.keyboard("{Enter}");
     await f.search.fill("feature");
