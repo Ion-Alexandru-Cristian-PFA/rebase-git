@@ -105,7 +105,11 @@ export function ConflictFileSection({
                     size="icon-xs"
                     aria-label={`Mark ${path} resolved`}
                     tabIndex={tabIndex}
-                    disabled={disabled || file === undefined}
+                    disabled={
+                      disabled ||
+                      file === undefined ||
+                      conflicts.progress.draft(path) !== undefined
+                    }
                     onClick={() => void conflicts.resolve(path, false)}
                   >
                     <IconArrowDown />

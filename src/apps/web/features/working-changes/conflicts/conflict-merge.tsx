@@ -1,10 +1,3 @@
-import {
-  type MergeConflictRegion,
-  type MergeConflictResolution,
-  File as ResolvedFile,
-  UnresolvedFile,
-} from "@pierre/diffs";
-import { useWorkerPool } from "@pierre/diffs/react";
 import { IconArrowDown, IconArrowUp } from "@tabler/icons-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -12,7 +5,6 @@ import {
   type KeyboardEvent,
   useCallback,
   useEffect,
-  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -25,19 +17,16 @@ import type {
 import { Button } from "#web/components/ui/button.tsx";
 import { Confirmation } from "#web/components/ui/confirmation.tsx";
 import {
-  diffSurfaceCSS,
-  diffThemes,
-} from "#web/features/file-diff/diff-content.tsx";
-import { useTheme } from "#web/features/theme/theme.ts";
+  ExcerptBlocks,
+  ExcerptEditor,
+} from "#web/features/working-changes/conflicts/conflict-excerpt.tsx";
+import { useConflictBlocks } from "#web/features/working-changes/conflicts/use-conflict-blocks.ts";
 import {
-  resolutionEdit,
+  type TextEdit,
   useConflictEdits,
 } from "#web/features/working-changes/conflicts/use-conflict-edits.ts";
-import {
-  type ConflictEdit,
-  type MergeProgress,
-  useConflictActions,
-} from "#web/features/working-changes/conflicts/use-conflicts.ts";
+import { useConflictActions } from "#web/features/working-changes/conflicts/use-conflicts.ts";
+import type { MergeProgress } from "#web/features/working-changes/conflicts/use-merge-progress.ts";
 import { WholeFileMenu } from "#web/features/working-changes/conflicts/whole-file-menu.tsx";
 import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
 import { focusWasLost } from "#web/lib/focus.ts";
@@ -47,8 +36,6 @@ const diffsStyle = {
   "--diffs-font-size": "var(--text-meta)",
   "--diffs-line-height": "20px",
 } as CSSProperties;
-
-const blockLead = 48;
 
 export function ConflictMerge({
   conflicts,
@@ -90,7 +77,14 @@ export function ConflictMerge({
     estimateSize: (index) => excerptHeight(document.excerpts[index]),
     overscan: 2,
   });
-  const disabled = !writable || actions.busy || edits.running;
+  const blocks = useConflictBlocks(document.excerpts, pane, rows);
+  const draft = conflicts.progress.draft(input.path);
+  const editing =
+    draft === undefined
+      ? undefined
+      : nearestExcerpt(document.excerpts, draft.original, draft.line);
+  const locked = !writable || actions.busy || edits.running;
+  const disabled = locked || draft !== undefined;
   const undoable = stepsAt(progress, revision);
   const undo = async () => {
     const previous = undoable.at(-1);
@@ -101,28 +95,33 @@ export function ConflictMerge({
         undoable.slice(0, -1),
       );
   };
-  const resolveBlock = (
-    from: string,
-    edit: ConflictEdit,
-    reverse: ConflictEdit,
-  ) => {
-    if (!writable || actions.busy) return null;
+  const change = async (from: string, { edit, undo }: TextEdit) => {
+    if (!writable || actions.busy) return false;
     actions.cancel();
-    return edits.apply(from, edit)?.then((applied) => {
-      if (applied === undefined) setFailures((count) => count + 1);
-      else
-        conflicts.progress.record(input.path, applied, (past) => [
-          ...stepsAt(past, from),
-          reverse,
-        ]);
-    });
+    const applied = await edits.apply(from, edit);
+    if (applied === null) return false;
+    if (applied === undefined) {
+      setFailures((count) => count + 1);
+      return false;
+    }
+    conflicts.progress.record(input.path, applied, (past) => [
+      ...stepsAt(past, from),
+      undo,
+    ]);
+    blocks.keepInView();
+    return true;
+  };
+  const closeEditor = () => conflicts.progress.setDraft(input.path, undefined);
+  const save = async (edited: TextEdit | null) => {
+    if (edited === null || (await change(revision, edited))) closeEditor();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.target instanceof HTMLTextAreaElement) return;
     const key = keyAction(event);
     if (key === null) return;
     event.preventDefault();
     if (key === "undo") void undo();
-    else jumpToBlock(pane.current, key);
+    else blocks.move(key, true);
   };
   useEffect(() => {
     const inMenu = window.document.activeElement?.closest('[role="menu"]');
@@ -145,16 +144,31 @@ export function ConflictMerge({
           size="icon-xs"
           aria-label="Previous conflict"
           aria-keyshortcuts="Alt+ArrowUp"
-          onClick={() => jumpToBlock(pane.current, -1)}
+          disabled={blocks.count === 0}
+          onClick={() => blocks.move(-1)}
         >
           <IconArrowUp aria-hidden="true" className="size-3.5" />
         </Button>
+        {blocks.active === undefined ? null : (
+          <span
+            aria-atomic="true"
+            aria-live="polite"
+            className="text-meta whitespace-nowrap tabular-nums"
+          >
+            <span className="sr-only">Conflict </span>
+            {blocks.active.position + 1} of {blocks.count}
+            <span className="sr-only">
+              {`, line ${blocks.active.line.toLocaleString()}`}
+            </span>
+          </span>
+        )}
         <Button
           variant="ghost"
           size="icon-xs"
           aria-label="Next conflict"
           aria-keyshortcuts="Alt+ArrowDown"
-          onClick={() => jumpToBlock(pane.current, 1)}
+          disabled={blocks.count === 0}
+          onClick={() => blocks.move(1)}
         >
           <IconArrowDown aria-hidden="true" className="size-3.5" />
         </Button>
@@ -200,6 +214,18 @@ export function ConflictMerge({
         className="min-h-0 flex-1 overflow-auto"
         style={diffsStyle}
       >
+        {draft !== undefined && editing === undefined ? (
+          <ExcerptEditor
+            draft={draft}
+            excerpt={undefined}
+            disabled={locked}
+            onChange={(text) =>
+              conflicts.progress.setDraft(input.path, { ...draft, text })
+            }
+            onCancel={closeEditor}
+            onSave={save}
+          />
+        ) : null}
         <div className="relative" style={{ height: rows.getTotalSize() }}>
           {rows.getVirtualItems().map((item) => {
             const excerpt = document.excerpts[item.index];
@@ -212,14 +238,38 @@ export function ConflictMerge({
                 className="absolute inset-x-0 top-0"
                 style={{ transform: `translateY(${item.start}px)` }}
               >
-                <ExcerptBlocks
-                  id={excerptKey(item.index)}
-                  path={input.path}
-                  revision={revision}
-                  excerpt={excerpt}
-                  resolved={document.file.openRegions === 0}
-                  onResolve={resolveBlock}
-                />
+                {draft !== undefined && item.index === editing ? (
+                  <ExcerptEditor
+                    draft={draft}
+                    excerpt={excerpt}
+                    disabled={locked}
+                    onChange={(text) =>
+                      conflicts.progress.setDraft(input.path, {
+                        ...draft,
+                        text,
+                      })
+                    }
+                    onCancel={closeEditor}
+                    onSave={save}
+                  />
+                ) : (
+                  <ExcerptBlocks
+                    id={excerptKey(item.index)}
+                    path={input.path}
+                    excerpt={excerpt}
+                    resolved={document.file.openRegions === 0}
+                    blocks={blocks.within(item.index)}
+                    editable={!disabled}
+                    onEdit={() =>
+                      conflicts.progress.setDraft(input.path, {
+                        original: excerpt.text,
+                        line: excerpt.line,
+                        text: excerpt.text,
+                      })
+                    }
+                    onResolve={(edit) => void change(revision, edit)}
+                  />
+                )}
               </div>
             );
           })}
@@ -229,81 +279,22 @@ export function ConflictMerge({
   );
 }
 
-function ExcerptBlocks({
-  id,
-  path,
-  revision,
-  excerpt,
-  resolved,
-  onResolve,
-}: {
-  readonly id: string;
-  readonly path: string;
-  readonly revision: string;
-  readonly excerpt: ConflictExcerpt;
-  readonly resolved: boolean;
-  readonly onResolve: (
-    revision: string,
-    edit: ConflictEdit,
-    reverse: ConflictEdit,
-  ) => Promise<void> | null | undefined;
-}) {
-  const pool = useWorkerPool();
-  const theme = useTheme();
-  const container = useRef<HTMLDivElement>(null);
-  const act = useEffectEvent(
-    (conflict: MergeConflictRegion, resolution: MergeConflictResolution) => {
-      const { edit, undo } = resolutionEdit(excerpt, conflict, resolution);
-      void onResolve(revision, edit, undo);
-    },
-  );
-  const { text } = excerpt;
-
-  useEffect(() => {
-    const element = container.current;
-    if (element === null) return;
-    const options = {
-      theme: diffThemes,
-      themeType: theme,
-      unsafeCSS: diffSurfaceCSS,
-      overflow: "scroll",
-      disableFileHeader: true,
-      disableLineNumbers: true,
-    } as const;
-    const file = resolved
-      ? new ResolvedFile(options, pool)
-      : new UnresolvedFile(
-          {
-            ...options,
-            maxContextLines: Number.POSITIVE_INFINITY,
-            onMergeConflictAction: ({ resolution, conflict }) =>
-              act(conflict, resolution),
-          },
-          pool,
-        );
-    file.render({
-      file: {
-        name: path,
-        contents: text,
-        cacheKey: `${id}:${path}`,
-      },
-      containerWrapper: element,
-    });
-    return () => file.cleanUp();
-  }, [id, text, path, resolved, pool, theme]);
-
-  return (
-    <>
-      <p className="border-border border-b bg-muted/40 px-3 py-1 font-mono text-muted-foreground text-meta">
-        Line {excerpt.line.toLocaleString()}
-      </p>
-      <div ref={container} />
-    </>
-  );
-}
-
 function stepsAt(progress: MergeProgress | undefined, revision: string) {
   return progress?.revision === revision ? progress.steps : [];
+}
+
+function nearestExcerpt(
+  excerpts: readonly ConflictExcerpt[],
+  text: string,
+  line: number,
+) {
+  return excerpts
+    .flatMap((excerpt, index) =>
+      excerpt.text === text
+        ? [{ index, distance: Math.abs(excerpt.line - line) }]
+        : [],
+    )
+    .sort((left, right) => left.distance - right.distance)[0]?.index;
 }
 
 function excerptKeys(excerpts: readonly ConflictExcerpt[]) {
@@ -335,26 +326,6 @@ function textHash(text: string) {
 
 function excerptHeight(excerpt: ConflictExcerpt | undefined) {
   return 28 + 20 * (excerpt?.text.split("\n").length ?? 10);
-}
-
-function jumpToBlock(pane: HTMLElement | null, direction: 1 | -1) {
-  if (pane === null) return;
-  const blocks = [...pane.querySelectorAll("diffs-container")].flatMap(
-    (container) => [
-      ...(container.shadowRoot?.querySelectorAll(
-        '[data-merge-conflict="marker-start"]',
-      ) ?? []),
-    ],
-  );
-  const top = pane.getBoundingClientRect().top + blockLead;
-  const offsets = blocks.map(
-    (block) => block.getBoundingClientRect().top - top,
-  );
-  const offset =
-    direction === 1
-      ? offsets.find((candidate) => candidate > 1)
-      : offsets.findLast((candidate) => candidate < -1);
-  if (offset !== undefined) pane.scrollBy({ top: offset });
 }
 
 function keyAction(event: KeyboardEvent<HTMLElement>) {

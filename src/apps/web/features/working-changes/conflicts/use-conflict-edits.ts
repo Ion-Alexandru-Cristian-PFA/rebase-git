@@ -9,10 +9,8 @@ import {
   RepositoryConflictsApi,
 } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
-import {
-  type ConflictEdit,
-  conflictReason,
-} from "#web/features/working-changes/conflicts/use-conflicts.ts";
+import { conflictReason } from "#web/features/working-changes/conflicts/use-conflicts.ts";
+import type { ConflictEdit } from "#web/features/working-changes/conflicts/use-merge-progress.ts";
 import { answer, useCommand } from "#web/platform/query/use-command.ts";
 
 export function useConflictEdits(input: ConflictPath) {
@@ -53,18 +51,55 @@ export function useConflictEdits(input: ConflictPath) {
   };
 }
 
+export interface TextEdit {
+  readonly edit: ConflictEdit;
+  readonly undo: ConflictEdit;
+}
+
+export function handEdit(
+  { line, text: original }: ConflictExcerpt,
+  text: string,
+): TextEdit | null {
+  const before = lines(original);
+  const eol = before.some((entry) => entry.endsWith("\r\n")) ? "\r\n" : "\n";
+  const endsInFile = !original.endsWith("\n");
+  const after = lines(
+    endsInFile || text === "" || text.endsWith("\n") ? text : `${text}\n`,
+  ).map((entry) => entry.replace(/\r?\n$/, eol));
+  const same = (left: string | undefined, right: string | undefined) =>
+    left?.replace(/\r?\n$/, "\n") === right?.replace(/\r?\n$/, "\n");
+  const shorter = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < shorter && same(before[start], after[start])) start += 1;
+  let end = 0;
+  while (end < shorter - start && same(before.at(-1 - end), after.at(-1 - end)))
+    end += 1;
+  const removed = before.slice(start, before.length - end);
+  const added = after.slice(start, after.length - end);
+  if (removed.length === 0 && added.length === 0) return null;
+  const first = line + start;
+  return {
+    edit: { line: first, count: removed.length, text: added.join("") },
+    undo: { line: first, count: added.length, text: removed.join("") },
+  };
+}
+
+function lines(text: string) {
+  return text === "" ? [] : text.split(/(?<=\n)/);
+}
+
 export function resolutionEdit(
   excerpt: ConflictExcerpt,
   conflict: MergeConflictRegion,
   resolution: MergeConflictResolution,
-) {
-  const lines = excerpt.text.split(/(?<=\n)/);
-  const block = lines.slice(conflict.startLineIndex, conflict.endLineIndex + 1);
-  const current = lines.slice(
+): TextEdit {
+  const text = lines(excerpt.text);
+  const block = text.slice(conflict.startLineIndex, conflict.endLineIndex + 1);
+  const current = text.slice(
     conflict.startLineIndex + 1,
     conflict.baseMarkerLineIndex ?? conflict.separatorLineIndex,
   );
-  const incoming = lines.slice(
+  const incoming = text.slice(
     conflict.separatorLineIndex + 1,
     conflict.endLineIndex,
   );

@@ -7,7 +7,6 @@ import type {
   RepositoryChanges,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
-  type ConflictDocument,
   type ConflictFailure,
   type ConflictFile,
   type ConflictList,
@@ -19,6 +18,7 @@ import {
 } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { useOperation } from "#web/features/operation-recovery/use-operation.ts";
+import { useMergeProgress } from "#web/features/working-changes/conflicts/use-merge-progress.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import {
   describeFailure,
@@ -44,18 +44,6 @@ export interface ConflictRow {
 interface ConflictActionOptions {
   readonly revision: (path: string) => string | undefined;
   readonly onResolved: (path: string, list: ConflictList) => void;
-}
-
-export interface ConflictEdit {
-  readonly line: number;
-  readonly count: number;
-  readonly text: string;
-}
-
-export interface MergeProgress {
-  readonly total: number;
-  readonly revision: string;
-  readonly steps: readonly ConflictEdit[];
 }
 
 const noneResolved: ConflictList["resolved"] = [];
@@ -177,48 +165,6 @@ export function useConflictActions(
       return result._tag === "Ok";
     },
     cancel,
-  };
-}
-
-function useMergeProgress(
-  conflicted: readonly string[],
-  document: ConflictDocument | undefined,
-) {
-  const [files, setFiles] = useState<ReadonlyMap<string, MergeProgress>>(
-    new Map(),
-  );
-  const open = [...files].filter(([path]) => conflicted.includes(path));
-  if (open.length < files.size) setFiles(new Map(open));
-  const shown = document?.file;
-  const past = shown && files.get(shown.path);
-  if (
-    shown !== undefined &&
-    conflicted.includes(shown.path) &&
-    shown.openRegions > (past?.total ?? 0)
-  )
-    setFiles(
-      new Map(open).set(shown.path, {
-        revision: shown.revision,
-        steps: [],
-        ...past,
-        total: shown.openRegions,
-      }),
-    );
-  return {
-    of: (path: string) => files.get(path),
-    record: (
-      path: string,
-      revision: string,
-      steps: (past: MergeProgress | undefined) => readonly ConflictEdit[],
-    ) =>
-      setFiles((current) => {
-        const past = current.get(path);
-        return new Map(current).set(path, {
-          total: past?.total ?? 0,
-          revision,
-          steps: steps(past),
-        });
-      }),
   };
 }
 

@@ -144,14 +144,17 @@ async function fixture({
   const renameChoices: ChooseRename[] = [];
   const restores: RestoreConflict[] = [];
   const requests = fakeRequests(
-    respond(RepositoryConflictsApi.images, (): ConflictImages => ({
-      mime: "image/png",
-      sides: [
-        { side: "base", content: null },
-        { side: "current", content: pixel },
-        { side: "incoming", content: pixel },
-      ],
-    })),
+    respond(
+      RepositoryConflictsApi.images,
+      (): ConflictImages => ({
+        mime: "image/png",
+        sides: [
+          { side: "base", content: null },
+          { side: "current", content: pixel },
+          { side: "incoming", content: pixel },
+        ],
+      }),
+    ),
     respond(RepositoryConflictsApi.chooseRename, (command) => {
       renameChoices.push(command);
       for (const { from, current, incoming } of renames)

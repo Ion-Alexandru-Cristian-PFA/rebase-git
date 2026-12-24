@@ -135,6 +135,78 @@ it("jumps between conflict blocks across excerpts with the toolbar and the keybo
   await expect.poll(scrolled).toBeLessThan(eighth);
 });
 
+it("says which conflict is active, marks it and moves the keyboard to it", async () => {
+  const { file } = await fixture();
+  const position = (text: string) => page.getByText(text, { exact: true });
+  const active = () =>
+    [...file.element().querySelectorAll("diffs-container")].flatMap(
+      (container) => [
+        ...(container.shadowRoot?.querySelectorAll(
+          '[data-active-block][data-merge-conflict="current"], [data-active-block][data-merge-conflict="marker-start"]',
+        ) ?? []),
+      ],
+    ).length;
+  await expect.element(position("Conflict 1 of 12, line 2")).toBeVisible();
+
+  await page.getByRole("button", { name: "Next conflict" }).click();
+  await expect.element(position("Conflict 2 of 12, line 10")).toBeVisible();
+  await expect.element(page.getByText("12/12 open")).toBeVisible();
+  await expect.poll(active).toBeGreaterThan(0);
+
+  for (let block = 0; block < 9; block++)
+    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+
+  await expect.element(position("Conflict 11 of 12, line 82")).toBeVisible();
+  await expect
+    .poll(() => document.activeElement?.shadowRoot?.activeElement?.ariaLabel)
+    .toBe("Accept current change, line 82");
+});
+
+it("saves a conflict written by hand and undoes it", async () => {
+  const { edits, saved } = await fixture();
+  await page.getByRole("button", { name: "Edit from line 1" }).click();
+  const field = page.getByRole("textbox", { name: "Conflict text" });
+  await expect.element(field).toHaveFocus();
+  await expect
+    .element(page.getByRole("button", { name: "Mark resolved" }))
+    .toBeDisabled();
+  const mixed = content
+    .split("export function step6")[0]
+    ?.replace(
+      /<<<<<<< HEAD\n {2}return 0 \* 2;\n=======\n {2}return 0 \* 3;\n>>>>>>> topic\n/,
+      "  return 0 * 6;\n",
+    );
+
+  await field.fill(mixed ?? "");
+  await page.getByRole("button", { name: "Save" }).click();
+
+  await expect.element(page.getByText("11/12 open")).toBeVisible();
+  await expect.element(field).not.toBeInTheDocument();
+  expect(edits).toEqual([
+    expect.objectContaining({ line: 2, count: 5, text: "  return 0 * 6;\n" }),
+  ]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(saved).toBe(content);
+});
+
+it("keeps the typed text but doesn't save it over lines that changed outside the app", async () => {
+  const { edits, editOutside, saved } = await fixture();
+  await page.getByRole("button", { name: "Edit from line 1" }).click();
+  const field = page.getByRole("textbox", { name: "Conflict text" });
+  await field.fill("my own text\n");
+
+  editOutside(saved().replace("step0", "renamed"));
+
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("These lines changed. Copy your text, then cancel.");
+  await expect
+    .element(page.getByRole("button", { name: "Save" }))
+    .toBeDisabled();
+  await expect.element(field).toHaveValue("my own text\n");
+  expect(edits).toEqual([]);
+});
+
 it("undoes the last choice by writing the conflict block back", async () => {
   const { edits, file, saved } = await fixture();
   await expect.element(page.getByText("12/12 open")).toBeVisible();
@@ -283,7 +355,12 @@ it("mounts only the excerpts near the viewport while scrolling", async () => {
     <div className="dark text-foreground" style={{ width: 700, height: 420 }}>
       <ConflictMerge
         conflicts={{
-          progress: { of: () => undefined, record: () => {} },
+          progress: {
+            of: () => undefined,
+            draft: () => undefined,
+            setDraft: () => {},
+            record: () => {},
+          },
           showNext: () => {},
         }}
         input={input}
