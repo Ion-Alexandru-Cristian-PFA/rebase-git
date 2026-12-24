@@ -3,6 +3,7 @@ import {
   repositoryCommand,
   repositoryQuery,
 } from "#contracts/environment-connection/environment-route.contract.ts";
+import { RepositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import {
   ObjectId,
   RefName,
@@ -24,18 +25,16 @@ export const CreateRepositoryTag = z.object({
 });
 export type CreateRepositoryTag = z.infer<typeof CreateRepositoryTag>;
 
-export const DeleteRepositoryTag = z.object({
-  ...WorktreeScope.shape,
-  name: RefName,
-  local: z.object({ object: ObjectId }).optional(),
-  remote: z.object({ remote: RemoteName, object: ObjectId }).optional(),
-});
-export type DeleteRepositoryTag = z.infer<typeof DeleteRepositoryTag>;
+export const DeletedTag = z.object({ name: RefName, object: ObjectId });
+export type DeletedTag = z.infer<typeof DeletedTag>;
 
-export const RepositoryTagDeleted = z.object({
-  name: RefName,
+export const DeleteRepositoryTags = z.object({
+  ...WorktreeScope.shape,
+  tags: z.array(DeletedTag).min(1).max(1_000).readonly(),
+  local: z.boolean(),
+  remote: RemoteName.optional(),
 });
-export type RepositoryTagDeleted = z.infer<typeof RepositoryTagDeleted>;
+export type DeleteRepositoryTags = z.infer<typeof DeleteRepositoryTags>;
 
 export const ReadRepositoryTag = z.object({
   ...WorktreeScope.shape,
@@ -65,8 +64,20 @@ export const TagRejected = z.object({
     "Moved",
     "RemoteDiffers",
   ]),
+  name: RefName.exactOptional(),
 });
 export type TagRejected = z.infer<typeof TagRejected>;
+
+const TagDeletionFailure = z.discriminatedUnion("_tag", [
+  RefMissing,
+  TagRejected,
+]);
+
+export const RepositoryTagsDeleted = z.object({
+  deleted: z.array(RefName).max(1_000).readonly(),
+  failure: z.union([TagDeletionFailure, RepositoryRejected]).exactOptional(),
+});
+export type RepositoryTagsDeleted = z.infer<typeof RepositoryTagsDeleted>;
 
 export const RepositoryTagsApi = {
   create: repositoryCommand("repositories/tags/create", {
@@ -75,9 +86,9 @@ export const RepositoryTagsApi = {
     failure: TagRejected,
   }),
   delete: repositoryCommand("repositories/tags/delete", {
-    request: DeleteRepositoryTag,
-    success: RepositoryTagDeleted,
-    failure: z.discriminatedUnion("_tag", [RefMissing, TagRejected]),
+    request: DeleteRepositoryTags,
+    success: RepositoryTagsDeleted,
+    failure: TagDeletionFailure,
   }),
   annotation: repositoryQuery("repositories/tags/annotation", {
     request: ReadRepositoryTag,

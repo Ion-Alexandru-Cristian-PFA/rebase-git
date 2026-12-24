@@ -4,6 +4,7 @@ import {
   ObjectId,
   RefName,
   RemoteName,
+  RemoteUrl,
   WorktreeScope,
 } from "#contracts/git/git-values.contract.ts";
 
@@ -14,7 +15,7 @@ export const PushDestination = z.object({
 export type PushDestination = z.infer<typeof PushDestination>;
 
 export const PushMode = z.discriminatedUnion("_tag", [
-  z.object({ _tag: z.literal("FastForward") }),
+  z.object({ _tag: z.literal("FastForward"), sourceOid: ObjectId }),
   z.object({
     _tag: z.literal("ForceWithLease"),
     sourceOid: ObjectId,
@@ -89,6 +90,11 @@ export const RepositoryPushApi = {
   pushTags: repositoryCommand("repositories/push/tags", {
     request: PushTags,
     success: TagsPushed,
+    failure: PushRejected,
+  }),
+  addRemote: repositoryCommand("repositories/remotes/add", {
+    request: WorktreeScope.extend({ url: RemoteUrl }),
+    success: z.void(),
     failure: PushRejected,
   }),
 };

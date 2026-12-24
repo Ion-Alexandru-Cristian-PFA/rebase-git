@@ -1,39 +1,70 @@
-import { type ReactNode, useRef } from "react";
-import type { PanelImperativeHandle } from "react-resizable-panels";
+import { type ReactNode, useState } from "react";
+import { usePanelRef } from "react-resizable-panels";
+import { z } from "zod";
 import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
 } from "#web/components/ui/resizable.tsx";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
+import { rootFontSize } from "#web/lib/root-font-size.ts";
+import { useStoredStore } from "#web/platform/store/stored-store.ts";
 
-const projectSidebarSize = {
-  collapsed: "3rem",
-  default: "16rem",
-  max: "25rem",
-  min: "13rem",
-} as const;
+const sidebarWidth = { collapsed: 3, initial: 16, min: 13, max: 25 };
+
+const savedSidebar = z.object({
+  collapsed: z.boolean().optional(),
+  width: z.number().min(sidebarWidth.min).max(sidebarWidth.max),
+});
+
+function decodeSidebar(value: unknown): z.infer<typeof savedSidebar> {
+  const saved = savedSidebar.safeParse(value);
+  return saved.success ? saved.data : { width: sidebarWidth.initial };
+}
 
 export interface SidebarPanel {
+  readonly collapsed: boolean;
   readonly collapse: () => void;
   readonly expand: () => void;
 }
 
 export function ApplicationLayout({
   sidebar,
-  onSidebarCollapsedChange,
   repositorySettings,
   settings,
   children,
 }: {
   readonly sidebar: (panel: SidebarPanel) => ReactNode;
-  readonly onSidebarCollapsedChange: (collapsed: boolean) => void;
   readonly repositorySettings: ReactNode;
   readonly settings: ReactNode;
   readonly children: ReactNode;
 }) {
-  const { ref: sidebarRef, panel } = useSidebarPanel(onSidebarCollapsedChange);
   const newUi = useNewUi();
+  const saved = useStoredStore("rebase:projects-sidebar:v1", decodeSidebar);
+  const { collapsed: startsCollapsed = newUi, width } = saved.getSnapshot();
+  const [collapsed, setCollapsed] = useState(startsCollapsed);
+  const sidebarRef = usePanelRef();
+  const panel: SidebarPanel = {
+    collapsed,
+    collapse: () => {
+      sidebarRef.current?.collapse();
+      saved.set({ ...saved.getSnapshot(), collapsed: true });
+    },
+    expand: () => {
+      sidebarRef.current?.resize(`${saved.getSnapshot().width}rem`);
+      saved.set({ ...saved.getSnapshot(), collapsed: false });
+    },
+  };
+  const saveDraggedSidebar = () => {
+    const dragged = sidebarRef.current;
+    if (dragged === null) return;
+    const width = dragged.getSize().inPixels / rootFontSize();
+    saved.set(
+      dragged.isCollapsed()
+        ? { ...saved.getSnapshot(), collapsed: true }
+        : decodeSidebar({ collapsed: false, width }),
+    );
+  };
   const settingsOpen = settings !== undefined;
   const repositorySettingsOpen = repositorySettings !== undefined;
   return (
@@ -46,24 +77,21 @@ export function ApplicationLayout({
           <ResizablePanelGroup
             className="h-full min-h-0"
             key={newUi ? "new" : "current"}
+            onLayoutChanged={(_, { isUserInteraction }) => {
+              if (isUserInteraction) saveDraggedSidebar();
+            }}
             orientation="horizontal"
           >
             <ResizablePanel
-              collapsedSize={projectSidebarSize.collapsed}
+              collapsedSize={`${sidebarWidth.collapsed}rem`}
               collapsible
-              defaultSize={
-                newUi
-                  ? projectSidebarSize.collapsed
-                  : projectSidebarSize.default
-              }
+              defaultSize={`${startsCollapsed ? sidebarWidth.collapsed : width}rem`}
               groupResizeBehavior="preserve-pixel-size"
               id="projects"
-              maxSize={projectSidebarSize.max}
-              minSize={projectSidebarSize.min}
+              maxSize={`${sidebarWidth.max}rem`}
+              minSize={`${sidebarWidth.min}rem`}
               onResize={() =>
-                onSidebarCollapsedChange(
-                  sidebarRef.current?.isCollapsed() ?? false,
-                )
+                setCollapsed(sidebarRef.current?.isCollapsed() ?? false)
               }
               panelRef={sidebarRef}
             >
@@ -89,19 +117,4 @@ export function ApplicationLayout({
       </section>
     </div>
   );
-}
-
-function useSidebarPanel(onCollapsedChange: (collapsed: boolean) => void) {
-  const ref = useRef<PanelImperativeHandle>(null);
-  const panel: SidebarPanel = {
-    collapse: () => {
-      ref.current?.collapse();
-      onCollapsedChange(true);
-    },
-    expand: () => {
-      ref.current?.expand();
-      onCollapsedChange(false);
-    },
-  };
-  return { ref, panel };
 }

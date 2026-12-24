@@ -93,7 +93,7 @@ export class HistoryReplica {
     return {
       revision: this.revision,
       status,
-      synchronization: this.synchronization,
+      synchronization: this.paused ? "paused" : this.synchronization,
       commitCount,
       refTargets: this.refTargets,
       ...(this.failure === undefined ? {} : { failure: this.failure }),
@@ -236,6 +236,21 @@ export class HistoryReplica {
   }
 
   async clear() {
+    await this.discard();
+    this.changed();
+  }
+
+  async rebuild() {
+    try {
+      await this.discard();
+    } finally {
+      this.paused = false;
+    }
+    this.loading = this.load();
+    await this.loading;
+  }
+
+  private async discard() {
     const paused = this.paused;
     this.paused = true;
     await this.stop();
@@ -250,17 +265,6 @@ export class HistoryReplica {
     }
     this.reset();
     this.record = undefined;
-    this.changed();
-  }
-
-  async rebuild() {
-    try {
-      await this.clear();
-    } finally {
-      this.paused = false;
-    }
-    this.loading = this.load();
-    await this.loading;
   }
 
   private async load() {

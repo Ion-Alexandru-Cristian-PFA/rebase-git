@@ -14,7 +14,9 @@ import type {
   LocalEnvironmentSession,
   LocalEnvironmentSessionState,
 } from "#web/app/environment/local-environment-session.ts";
+import { AddressBar } from "#web/app/shell/address.tsx";
 import { ApplicationLayout } from "#web/app/shell/application-layout.tsx";
+import { ClosableScreen } from "#web/app/shell/closable-screen.tsx";
 import { environmentSessionPresentation } from "#web/app/shell/environment-session-presentation.ts";
 import { RepositorySelectionProvider } from "#web/app/shell/repository-selection-provider.tsx";
 import {
@@ -32,10 +34,7 @@ import {
   useErrorToast,
 } from "#web/features/notifications/notifications.tsx";
 import { OpenProjectScreen } from "#web/features/open-project/open-project-screen.tsx";
-import {
-  type OpenRepository,
-  ProjectsSidebar,
-} from "#web/features/project-navigation/projects-sidebar.tsx";
+import { ProjectsSidebar } from "#web/features/project-navigation/projects-sidebar.tsx";
 import {
   catalogWith,
   useCatalogRepository,
@@ -50,6 +49,7 @@ import {
   EnvironmentProvider,
   useEnvironment,
 } from "#web/platform/query/environment-context.tsx";
+import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 import { useCommand } from "#web/platform/query/use-command.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
 
@@ -58,6 +58,10 @@ const SettingsPanel = lazy(() =>
     default: module.SettingsPanel,
   })),
 );
+
+interface OpenedRepository {
+  readonly id: string;
+}
 
 interface ApplicationShellProps {
   readonly desktopUpdates: DesktopUpdates | undefined;
@@ -109,11 +113,14 @@ function Shell({
 }: ApplicationShellProps & {
   readonly initialRepositoryPath: string | undefined;
 }): JSX.Element {
-  const { navigation, navigate } = useNavigation();
+  const { navigation, navigate, closeRepository } = useNavigation();
   const { openRepository, showRepository } = useRepositoryOpening(navigate);
   const repositorySettingsId = useCatalogRepository(
     navigation.repositorySettingsId,
   )?.id;
+  const selectedRepository = useCatalogRepository(
+    navigation.selectedRepositoryId,
+  );
   const showRepositorySettings = (repositoryId: string | undefined) =>
     navigate({ type: "show-repository-settings", repositoryId });
   const openGitSettings = (repositoryId?: string) =>
@@ -135,7 +142,10 @@ function Shell({
       }
       openGitSettings={openGitSettings}
       openRepository={openNotifiedRepository}
-      repositories={navigation.openRepositories}
+      repositories={navigation.openRepositories.map(({ id, label }) => ({
+        id,
+        name: label,
+      }))}
     >
       <InitialRepository path={initialRepositoryPath} show={showRepository} />
       <RepositorySelectionProvider navigation={navigation} navigate={navigate}>
@@ -146,25 +156,31 @@ function Shell({
             repositorySettingsId === undefined
           }
         >
+          <AddressBar navigation={navigation} navigate={navigate} />
           <ApplicationLayout
-            onSidebarCollapsedChange={(collapsed) =>
-              navigate({ type: "collapse-sidebar", collapsed })
-            }
             sidebar={(panel) => (
-              <ProjectsSidebar
-                closeRepository={({ id }) =>
-                  navigate({ type: "close-repository", repositoryId: id })
-                }
-                collapse={panel.collapse}
-                expand={panel.expand}
-                navigation={navigation}
-                openProject={() => navigate({ type: "show-open-project" })}
-                openSettings={() =>
-                  navigate({ type: "show-settings", section: "general" })
-                }
-                openRepositorySettings={({ id }) => showRepositorySettings(id)}
-                selectRepository={openRepository}
-              />
+              <RepositoryScopeProvider scope={undefined}>
+                <ProjectsSidebar
+                  {...panel}
+                  closeRepository={({ id }) => closeRepository(id)}
+                  moveRepository={({ id }, target) =>
+                    navigate({
+                      type: "move-repository",
+                      repositoryId: id,
+                      targetId: target.id,
+                    })
+                  }
+                  navigation={{ ...navigation, repositorySettingsId }}
+                  openProject={() => navigate({ type: "show-open-project" })}
+                  openSettings={() =>
+                    navigate({ type: "show-settings", section: "general" })
+                  }
+                  openRepositorySettings={({ id }) =>
+                    showRepositorySettings(id)
+                  }
+                  selectRepository={openRepository}
+                />
+              </RepositoryScopeProvider>
             )}
             repositorySettings={
               repositorySettingsId === undefined ? undefined : (
@@ -176,12 +192,7 @@ function Shell({
                       ? undefined
                       : (path) => repositoryFilesystem.revealRepository(path)
                   }
-                  onRemoved={() =>
-                    navigate({
-                      type: "close-repository",
-                      repositoryId: repositorySettingsId,
-                    })
-                  }
+                  onRemoved={() => closeRepository(repositorySettingsId)}
                 />
               )
             }
@@ -192,30 +203,47 @@ function Shell({
                     navigate({ type: "show-settings", section: undefined })
                   }
                 >
-                  <SettingsPanel
-                    closeSettings={() =>
-                      navigate({ type: "show-settings", section: undefined })
-                    }
-                    section={navigation.settingsSection}
-                    selectSection={(section) =>
-                      navigate({ type: "show-settings", section })
-                    }
-                    desktopUpdates={desktopUpdates}
-                    productVersion={productVersion}
-                  />
+                  {(close) => (
+                    <SettingsPanel
+                      closeSettings={close}
+                      section={navigation.settingsSection ?? "general"}
+                      selectSection={(section) =>
+                        navigate({ type: "show-settings", section })
+                      }
+                      desktopUpdates={desktopUpdates}
+                      productVersion={productVersion}
+                    />
+                  )}
                 </SettingsScreen>
               )
             }
           >
             {navigation.workspaceView === "open-project" ? (
-              <OpenProjectScreen
+              <ClosableScreen
+                close={
+                  selectedRepository === undefined
+                    ? undefined
+                    : () => showRepository(selectedRepository)
+                }
                 key={navigation.openProjectRequest}
-                onOpenRepository={openRepository}
-                onRepositoryRemembered={showRepository}
-                onOpenSettings={showRepositorySettings}
-              />
+              >
+                {() => (
+                  <OpenProjectScreen
+                    onOpenRepository={openRepository}
+                    onRepositoryRemembered={showRepository}
+                    onOpenSettings={showRepositorySettings}
+                  />
+                )}
+              </ClosableScreen>
             ) : (
-              <RepositoryWorkspace />
+              <RepositoryWorkspace
+                onRemoved={closeRepository}
+                repositoryName={
+                  navigation.openRepositories.find(
+                    ({ id }) => id === navigation.selectedRepositoryId,
+                  )?.label ?? "Repository"
+                }
+              />
             )}
           </ApplicationLayout>
         </PanelSessions>
@@ -229,7 +257,7 @@ function InitialRepository({
   show,
 }: {
   readonly path: string | undefined;
-  readonly show: (repository: OpenRepository) => void;
+  readonly show: (repository: OpenedRepository) => void;
 }) {
   const toast = useErrorToast();
   const opened = useRef(false);
@@ -260,10 +288,10 @@ function useRepositoryOpening(navigate: Navigate) {
     rereads: false,
   });
   const available = status.availability === "available";
-  const showRepository = (repository: OpenRepository) =>
+  const showRepository = (repository: OpenedRepository) =>
     navigate({ type: "open-repository", repository });
   const openRepository = (
-    repository: OpenRepository,
+    repository: OpenedRepository,
     worktreePath?: string,
   ) => {
     if (worktreePath !== undefined)

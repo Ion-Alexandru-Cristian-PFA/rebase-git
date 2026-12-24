@@ -1,5 +1,7 @@
+import { rename } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
+import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import {
   FetchPruneApi,
   RepositoryPullApi,
@@ -34,7 +36,7 @@ describe("repository fetch with real Git", () => {
     expect(recovered).not.toHaveProperty("failure");
   });
 
-  it("fetches the remote a branch tracks when the current branch tracks another", async () => {
+  it("fetches the remote a branch tracks, or the one asked for, when the current branch tracks another", async () => {
     const f = await fixture();
     const upstream = join(f.root, "upstream.git");
     await cloneRepository(f.remote, upstream, "--bare");
@@ -51,6 +53,11 @@ describe("repository fetch with real Git", () => {
     expect(await git(f.local, "rev-parse", "upstream/main")).toBe(
       await git(upstream, "rev-parse", "main"),
     );
+
+    await git(upstream, "branch", "asked", "main");
+    await f.fetch("main", "upstream");
+
+    await git(f.local, "rev-parse", "refs/remotes/upstream/asked");
   });
 
   it("keeps deleted remote branches when the repository turns pruning off", async () => {
@@ -77,6 +84,19 @@ describe("repository fetch with real Git", () => {
     await f.fetch();
 
     await git(f.local, "rev-parse", "refs/remotes/origin/temporary");
+  });
+
+  it("fetches in the folder a moved repository was located in", async () => {
+    const f = await fixture();
+    await f.fetch();
+    const moved = join(f.root, "moved");
+    await rename(f.local, moved);
+    await git(f.remote, "branch", "arrived", "main");
+
+    await f.locate(moved);
+    await f.fetch();
+
+    await git(moved, "rev-parse", "refs/remotes/origin/arrived");
   });
 
   it("persists the interval in the repository config", async () => {
@@ -115,7 +135,14 @@ async function fixture() {
     root,
     remote,
     local,
-    fetch: (branch = "main") => routes.fetch({ repositoryId, branch }),
+    fetch: (branch = "main", remote?: string) =>
+      routes.fetch({ repositoryId, branch, remote }),
+    locate: async (path: string) =>
+      environment.routes(RepositoryCatalogApi).locate({
+        repositoryId,
+        path,
+        knownCommits: [await git(path, "rev-parse", "main")],
+      }),
     status: () => routes.fetchStatus({ repositoryId }),
     savePrune: (value: boolean | null) =>
       environment.routes(FetchPruneApi).saveRepository({ repositoryId, value }),

@@ -4,9 +4,10 @@ import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspect
 import type { RepositoryHead } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { Confirmation } from "#web/components/ui/confirmation.tsx";
-import { Input } from "#web/components/ui/input.tsx";
+import { MessageFields } from "#web/features/rebase/message-fields.tsx";
 import { PlanList } from "#web/features/rebase/plan-list.tsx";
 import {
+  unpushedCount,
   useChangedFileCount,
   useRebaseStart,
 } from "#web/features/rebase/rebase-actions.ts";
@@ -30,6 +31,11 @@ import {
   setAction,
 } from "#web/features/rebase/rebase-plan.ts";
 import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
+import {
+  isShortcut,
+  ShortcutKeys,
+  shortcutAria,
+} from "#web/features/shortcuts/shortcuts.tsx";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import type { RepositoryScope } from "#web/platform/query/repository-scope.tsx";
@@ -65,9 +71,16 @@ export function PlanEditor({
   useEffect(() => {
     if (target.draft) return;
     let live = true;
-    void loadPlan(history, head.commit, target).then((result) => {
-      if (live) setInitial(result);
-    });
+    void loadPlan(history, head.commit, target)
+      .catch(
+        (): LoadedPlan => ({
+          _tag: "Unavailable",
+          text: "The commits couldn't be read. Close this and try again.",
+        }),
+      )
+      .then((result) => {
+        if (live) setInitial(result);
+      });
     return () => {
       live = false;
     };
@@ -127,7 +140,7 @@ export function PlanEditor({
       discarding
     )
       return;
-    const result = await command.run(head.commit, {
+    const result = await command.run(head, {
       onto: { ref: target.from ? null : target.ref, commit: loaded.onto },
       stash: (changed ?? 0) > 0,
       plan: planSteps(rows, messages.values),
@@ -141,7 +154,6 @@ export function PlanEditor({
         {loaded._tag === "Loading" ? "Loading commits…" : loaded.text}
       </p>
     );
-  const [messageSubject = "", ...messageBody] = (message ?? "").split("\n");
   return (
     <section
       ref={root}
@@ -149,7 +161,8 @@ export function PlanEditor({
       tabIndex={-1}
       className="flex min-h-0 flex-1 flex-col outline-none"
       onKeyDown={(event) => {
-        if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        if (event.nativeEvent.isComposing) return;
+        if (isShortcut("submit", event)) {
           event.preventDefault();
           void start();
         } else if (
@@ -201,31 +214,11 @@ export function PlanEditor({
           aria-label="Message"
           className="flex shrink-0 flex-col gap-2 border-border border-t p-3"
         >
-          <Input
+          <MessageFields
             ref={subject}
-            aria-label="Message subject"
-            value={messageSubject}
+            message={message}
             readOnly={readOnly}
-            disabled={message === undefined}
-            maxLength={2000}
-            onChange={(event) =>
-              editMessage([event.target.value, ...messageBody].join("\n"))
-            }
-          />
-          <textarea
-            aria-label="Message body"
-            className="h-24 w-full resize-none rounded-control border border-input bg-field p-2 text-control text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-            value={messageBody.join("\n").replace(/^\n/, "")}
-            readOnly={readOnly}
-            disabled={message === undefined}
-            maxLength={28000}
-            onChange={(event) =>
-              editMessage(
-                event.target.value
-                  ? `${messageSubject}\n\n${event.target.value}`
-                  : messageSubject,
-              )
-            }
+            onChange={editMessage}
           />
         </section>
       )}
@@ -247,6 +240,11 @@ export function PlanEditor({
               {problem.text}
             </p>
           )}
+          {rows.length > unpushedCount(refs, head.branch) ? (
+            <p className="basis-full text-meta text-muted-foreground">
+              Includes pushed commits, so you may need to force-push afterwards.
+            </p>
+          ) : null}
           <span
             role="status"
             className="min-w-0 flex-1 truncate text-meta text-muted-foreground"
@@ -268,11 +266,13 @@ export function PlanEditor({
             </Button>
           )}
           <Button
+            aria-keyshortcuts={shortcutAria("submit")}
             size="xs"
             disabled={status !== undefined || problem !== undefined}
             onClick={() => void start()}
           >
             Start rebase
+            <ShortcutKeys name="submit" />
           </Button>
         </footer>
       )}

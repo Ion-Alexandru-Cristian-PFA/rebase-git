@@ -1,9 +1,12 @@
+import { parsePatchFiles } from "@pierre/diffs";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  fileHunks,
   hunkLines,
   hunkRange,
   selectedDiffLines,
-} from "#web/features/working-changes/components/change-diff-viewer.tsx";
+  stepLineSelection,
+} from "#web/features/working-changes/components/diff-lines.ts";
 
 describe("diff selection coordinates", () => {
   const diff = {
@@ -104,6 +107,28 @@ describe("diff selection coordinates", () => {
       endSide: "additions",
     });
     expect(hunkLines(hunk)).toEqual(["-2", "+2", "+6", "+7"]);
+  });
+  it("steps between changed lines, extends over context and stops at the ends", () => {
+    const step = (
+      from: Parameters<typeof stepLineSelection>[1],
+      by: 1 | -1,
+      extend = false,
+    ) => stepLineSelection(diff.hunks, from, by, extend);
+    const first = step(null, 1);
+    expect(first?.lines).toEqual(["-6"]);
+    expect(step(first?.range ?? null, 1)?.lines).toEqual(["+6"]);
+    expect(step(first?.range ?? null, 1, true)?.lines).toEqual(["-6", "+6"]);
+    expect(step(first?.range ?? null, -1)).toBeNull();
+    expect(step(null, -1)?.lines).toEqual(["+6"]);
+  });
+  it("numbers the hunks of a partial diff by their lines in the file", () => {
+    const [metadata] = parsePatchFiles(
+      "--- a/file\n+++ b/file\n@@ -8,3 +9,3 @@\n h\n-i\n+I\n j\n",
+    ).flatMap(({ files }) => files);
+    expect(metadata && fileHunks(metadata).flatMap(hunkLines)).toEqual([
+      "-9",
+      "+10",
+    ]);
   });
   it("selects the changed lines between two deletion-only ends of a hunk", () => {
     const hunk = {

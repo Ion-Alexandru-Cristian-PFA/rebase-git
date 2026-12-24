@@ -43,4 +43,23 @@ describe("graph ref visibility", () => {
       "older-worktree",
     ]);
   });
+  it("labels a detached HEAD first and shows the current branch before the others", () => {
+    const { rows } = appendCommitLanes(
+      createCommitLaneCheckpoint(),
+      [{ oid: "tip", parents: [] }],
+      new Map([["tip", { color: 0, remote: true }]]),
+    );
+    const refs = ["other", "topic"].map((name) => ({
+      name,
+      oid: "tip",
+      type: "branch" as const,
+    }));
+    const names = (branch: string | undefined) =>
+      graphRefLabels(refs, rows, refs.slice(0, 1), { branch, commit: "tip" })
+        .get("tip")
+        ?.map((ref) => ref.name);
+
+    expect(names(undefined)).toEqual(["HEAD", "other"]);
+    expect(names("topic")).toEqual(["topic", "other"]);
+  });
 });

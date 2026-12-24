@@ -47,6 +47,7 @@ export function inspectedOid({ activeOid, hiddenOid }: CommitGraphSelection) {
 export interface SelectedCommits {
   readonly count: number;
   readonly oids: readonly string[] | undefined;
+  readonly rows?: { readonly start: number; readonly end: number };
   readonly has: (oid: string, index: number | undefined) => boolean;
 }
 
@@ -102,6 +103,7 @@ export function selectedCommits({
   return {
     count: span.last.index - span.first.index + 1,
     oids: undefined,
+    rows: { start: span.first.index, end: span.last.index + 1 },
     has: (_oid, index) =>
       index !== undefined &&
       index >= span.first.index &&
@@ -137,6 +139,29 @@ export async function selectAll(
           { oid: lastOid, index: total - 1 },
         ),
       };
+}
+
+export interface GraphOpening {
+  readonly key: string;
+  readonly selected: string | undefined;
+  readonly head: string | undefined;
+  readonly headKnown: boolean;
+  readonly loading: boolean;
+}
+
+export async function landingCommit(
+  history: RepositoryHistory | undefined,
+  scope: HistoryScopeQuery | undefined,
+  { selected, head }: GraphOpening,
+) {
+  const oids = [selected, head].filter((oid) => oid !== undefined);
+  if (history === undefined || scope === undefined || oids.length === 0)
+    return undefined;
+  const rows = await history.ask({ _tag: "Locate", scope, oids });
+  return oids.flatMap((oid, at) => {
+    const index = rows[at];
+    return index === undefined ? [] : [{ oid, index }];
+  })[0];
 }
 
 export async function reconcile(

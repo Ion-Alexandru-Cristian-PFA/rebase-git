@@ -2,6 +2,7 @@ import {
   type CreateRepositoryBranch,
   RepositoryBranchesApi,
   type RepositoryBranchesOperationFailure,
+  type SetBranchUpstream,
 } from "#contracts/repository-refs/repository-branches.contract.ts";
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryTagsApi } from "#contracts/repository-refs/repository-tags.contract.ts";
@@ -19,6 +20,7 @@ import {
 import { acquireBranchTracking } from "#server/features/repository-refs/git/branch-tracking.ts";
 import { branchWriteFailed } from "#server/features/repository-refs/git/branches/branch-failures.ts";
 import {
+  readBranchTarget,
   readLocalBranch,
   requireRemoteBranch,
   requireValidBranchName,
@@ -34,7 +36,7 @@ import { readRepositoryRefs } from "#server/features/repository-refs/git/read-re
 import { refCommand } from "#server/features/repository-refs/git/ref-git.ts";
 import {
   createTag,
-  deleteTag,
+  deleteTags,
   readTagAnnotation,
 } from "#server/features/repository-refs/git/repository-tags.ts";
 import type { RepositoryChangePublisher } from "#server/features/repository-refs/repository-change-publisher.ts";
@@ -95,6 +97,11 @@ export function acquireRepositoryRefsFeature(
         renameBranch(git, access, input),
       ),
       command(
+        branches.setUpstream,
+        withRemoteLock(branchPolicy, true),
+        (input, git) => setUpstream(git, access, input),
+      ),
+      command(
         branches.delete,
         (input) =>
           withRemoteLock(
@@ -113,7 +120,7 @@ export function acquireRepositoryRefsFeature(
       command(
         RepositoryTagsApi.delete,
         (input) => withRemoteLock(tagPolicy, input.remote !== undefined),
-        (input, git) => deleteTag(git, input),
+        (input, git) => deleteTags(git, input),
       ),
       query(RepositoryTagsApi.annotation, (input, git) =>
         readTagAnnotation(git, input),
@@ -158,6 +165,35 @@ async function createBranch(
     } catch (error) {
       throw isGitFailed(error) ? branchWriteFailed(error, name) : error;
     }
+  const worktrees = await access.worktrees(worktreePath);
+  return readLocalBranch(git, worktreePath, worktrees, name);
+}
+
+async function setUpstream(
+  git: GitCommandRunner,
+  access: RepositoryAccess,
+  { name, upstream, worktreePath }: SetBranchUpstream,
+) {
+  if ((await readBranchTarget(git, worktreePath, name)) === undefined)
+    throw {
+      _tag: "RefMissing",
+      name,
+    } satisfies RepositoryBranchesOperationFailure;
+  if (upstream !== null) await requireRemoteBranch(git, worktreePath, upstream);
+  try {
+    await runRepositoryGit(
+      git,
+      worktreePath,
+      upstream === null
+        ? ["branch", "--unset-upstream", name]
+        : setUpstreamArguments(name, upstream),
+      refCommand,
+    );
+  } catch (error) {
+    if (!isGitFailed(error)) throw error;
+    if (upstream !== null || !/no upstream information/i.test(error.detail))
+      throw branchWriteFailed(error, name);
+  }
   const worktrees = await access.worktrees(worktreePath);
   return readLocalBranch(git, worktreePath, worktrees, name);
 }

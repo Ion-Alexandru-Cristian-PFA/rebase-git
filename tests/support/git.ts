@@ -28,6 +28,14 @@ export async function git(path: string, ...arguments_: string[]) {
   return stdout.trim();
 }
 
+export async function expectedCheckout(path: string) {
+  const [expectedHead, branch] = await Promise.all([
+    git(path, "rev-parse", "HEAD"),
+    git(path, "branch", "--show-current"),
+  ]);
+  return { expectedHead, expectedBranch: branch || null };
+}
+
 export async function createRepository(
   path: string,
   {
@@ -144,13 +152,13 @@ export async function createCodeSearchRepository(parent = tmpdir()) {
         "refs/heads/main",
         "add other line",
         undefined,
-        files({ "src/search.ts": "const needle = 1;\nconst other = 2;\n" }),
+        files({ "src/search.ts": "const needle = 1;\nCONST other = 2;\n" }),
       ) +
       commit(
         "refs/heads/main",
         "change needle line",
         undefined,
-        files({ "src/search.ts": "const needle = 3;\nconst other = 2;\n" }),
+        files({ "src/search.ts": "const needle = 3;\nCONST other = 2;\n" }),
       ) +
       commit(
         "refs/heads/main",

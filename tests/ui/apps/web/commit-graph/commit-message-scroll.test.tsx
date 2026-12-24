@@ -38,9 +38,21 @@ describe("commit message scrolling", () => {
     const before = [graph, author, neighbor, text].map(
       (node) => node.getBoundingClientRect().left,
     );
-    message.element().focus();
-    await userEvent.keyboard("{End}");
-    await expect.poll(() => message.element().scrollLeft).toBeGreaterThan(0);
+    const grid = screen.getByRole("grid").element();
+    grid.focus();
+    await userEvent.keyboard("{Home}{Tab}");
+    expect(grid.contains(document.activeElement)).toBe(false);
+    grid.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(row).toHaveAttribute("aria-expanded", "true");
+    const last = row.getByRole("button", { name: "Copy last-ref" }).element();
+    const pressRight = async () => {
+      await userEvent.keyboard("{ArrowRight}");
+      return last.getBoundingClientRect().right;
+    };
+    await expect
+      .poll(pressRight)
+      .toBeLessThanOrEqual(message.element().getBoundingClientRect().right);
     expect(getComputedStyle(message.element()).scrollbarWidth).toBe("none");
     expect(
       [graph, author, neighbor].map(
@@ -54,10 +66,15 @@ describe("commit message scrolling", () => {
     row.getByRole("button", { name: "Copy last-ref" }).element().focus();
     await userEvent.keyboard("{Enter}");
     await expect.poll(() => copy).toHaveBeenCalledWith("last-ref");
-    message.element().focus();
-    expect(screen.getByRole("grid").element().scrollLeft).toBe(0);
-    await userEvent.keyboard("{Home}");
-    await expect.poll(() => message.element().scrollLeft).toBe(0);
+    grid.focus();
+    expect(grid.scrollLeft).toBe(0);
+    await expect
+      .poll(async () => {
+        await userEvent.keyboard("{ArrowLeft}");
+        return row.element().getAttribute("aria-expanded");
+      })
+      .toBe("false");
+    expect(message.element().scrollLeft).toBe(0);
     message.element().dispatchEvent(
       new WheelEvent("wheel", {
         deltaY: 120,

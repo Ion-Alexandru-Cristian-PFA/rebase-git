@@ -12,6 +12,7 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "#web/components/ui/resizable.tsx";
+import { useShortcut } from "#web/features/shortcuts/shortcuts.tsx";
 import {
   WorkspacePanelTabs,
   type WorkspacePanelTabsProps,
@@ -25,6 +26,7 @@ import {
   fitWorkspace,
   widthLimits,
 } from "#web/features/workspace-panel/workspace-panel-state.ts";
+import { rootFontSize } from "#web/lib/root-font-size.ts";
 
 function Group({ children }: { readonly children: ReactNode }) {
   const { dispatch, panelId, state, setLayout } = useWorkspacePanel();
@@ -122,10 +124,6 @@ function panelsWidth(group: HTMLElement) {
   return width;
 }
 
-function rootFontSize() {
-  return Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-}
-
 function Sidebar({ children }: { readonly children?: ReactNode }) {
   const { sidebar } = widthLimits;
   return (
@@ -156,8 +154,15 @@ function Controls({
 }) {
   const panel = useWorkspacePanel();
   const { open, expanded } = panel.state;
+  const toggle = useRef<HTMLButtonElement>(null);
+  useShortcut("changes", toggle, () =>
+    panel.dispatch({ type: "open", kind: "changes" }),
+  );
   return (
-    <div className="fixed top-0 right-0 z-30 flex h-12 items-center gap-0.5 pr-2">
+    <div
+      data-workspace-panel-controls
+      className="fixed top-0 right-0 z-30 flex h-12 items-center gap-0.5 pr-2"
+    >
       {open && !panel.single ? (
         <Button
           size="icon-sm"
@@ -177,6 +182,7 @@ function Controls({
       ) : null}
       {children}
       <Button
+        ref={toggle}
         aria-label={
           open
             ? "Hide side panel"

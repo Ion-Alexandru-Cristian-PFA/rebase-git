@@ -178,6 +178,12 @@ describe("git ref parsing", () => {
         reason: "LocalChanges",
       });
     }
+    expect(
+      checkoutFailure(
+        rejectedByGit("error: you need to resolve your current index first"),
+        "main",
+      ),
+    ).toEqual({ _tag: "CheckoutRejected", reason: "Conflicts" });
   });
 });
 

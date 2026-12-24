@@ -23,6 +23,21 @@ describe("repository folder picker state", () => {
     expect(filterDirectoryEntries(entries, " ")).toBe(entries);
   });
 
+  it("lists a hidden folder only for a filter that starts with a dot", () => {
+    const hidden = {
+      kind: "Repository",
+      name: ".dotfiles",
+      path: "/.dotfiles",
+      type: "directory",
+    } satisfies EnvironmentDirectoryEntry;
+
+    expect(filterDirectoryEntries([hidden, ...entries], "")).toEqual(entries);
+    expect(filterDirectoryEntries([hidden, ...entries], "files")).toEqual([]);
+    expect(filterDirectoryEntries([hidden, ...entries], ".dot")).toEqual([
+      hidden,
+    ]);
+  });
+
   it("names a folder by its last path segment on any platform", () => {
     expect(folderName("/home/alex/code/rebase-git/")).toBe("rebase-git");
     expect(folderName("C:\\Users\\alex\\notes")).toBe("notes");

@@ -32,6 +32,7 @@ export interface PushUpstream {
 
 export interface PushTarget {
   readonly branch: string;
+  readonly tip: string | undefined;
   readonly remotes: readonly string[];
   readonly upstream?: PushUpstream;
 }
@@ -45,16 +46,18 @@ export function resolvePushTarget(
   if (remotes.length === 0) return undefined;
   const local = refs.branches.find((candidate) => candidate.name === branch);
   if (local === undefined && refs.truncated.branches) return undefined;
+  const tip = local?.target;
   const upstream = local?.upstream;
   const destination =
     upstream === undefined ? undefined : splitUpstream(upstream.name, remotes);
   if (upstream === undefined || destination === undefined)
-    return { branch, remotes };
+    return { branch, tip, remotes };
   const remoteOid = refs.remoteBranches.find(
     (candidate) => `${candidate.remote}/${candidate.name}` === upstream.name,
   )?.target;
   return {
     branch,
+    tip,
     remotes,
     upstream: {
       destination,
@@ -76,6 +79,25 @@ function pushDestination({
     upstream?.destination ??
     (remote === undefined ? undefined : { remote, branch })
   );
+}
+
+export function publishChoices(
+  target: PushTarget,
+): readonly [PushTarget, ...PushTarget[]] {
+  if (target.upstream !== undefined) return [target];
+  const main = pushDestination(target)?.remote;
+  const others = target.remotes.filter((remote) => remote !== main);
+  return [
+    { ...target, remotes: main === undefined ? [] : [main] },
+    ...others.map((remote) => ({ ...target, remotes: [remote] })),
+  ];
+}
+
+export function publishLabel(target: PushTarget) {
+  const destination = pushDestination(target);
+  return destination === undefined
+    ? `Publish ${target.branch}`
+    : `Publish to ${destinationName(destination)}`;
 }
 
 export function sameDestination(left: PushTarget, right: PushTarget) {
@@ -124,12 +146,12 @@ export function fastForwardRequest(
   target: PushTarget,
 ): PushRequest | undefined {
   const destination = pushDestination(target);
-  if (destination === undefined) return undefined;
+  if (destination === undefined || target.tip === undefined) return undefined;
   return {
     branch: target.branch,
     destination,
     setUpstream: target.upstream === undefined,
-    mode: { _tag: "FastForward" },
+    mode: { _tag: "FastForward", sourceOid: target.tip },
   };
 }
 
@@ -173,6 +195,12 @@ export function remoteMoved(
   );
 }
 
+export const remoteProblems = {
+  Authentication: "The remote rejected the credentials.",
+  Network: "Can't reach the remote.",
+  RemoteMissing: "The remote doesn't exist.",
+} as const;
+
 function describePushRejection(
   { reason, detail }: PushRejected,
   branch: string,
@@ -187,11 +215,9 @@ function describePushRejection(
     case "HookDeclined":
       return gitMessage(detail, "The remote rejected the push.");
     case "Authentication":
-      return "The remote rejected the credentials.";
     case "Network":
-      return "Can't reach the remote.";
     case "RemoteMissing":
-      return "The remote doesn't exist.";
+      return remoteProblems[reason];
     default:
       return gitMessage(detail);
   }

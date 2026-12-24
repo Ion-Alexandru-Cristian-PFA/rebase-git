@@ -105,3 +105,36 @@ it.each([
 
   expect(after.revision).not.toBe(before.revision);
 });
+
+const textFile = (text: string) => ({
+  content: Buffer.from(text),
+  bytes: text.length,
+  mode: "100644",
+  identity: text,
+});
+
+it("hides whitespace changes under a revision of its own", () => {
+  const before = textFile("if (a) {\n  b();\n}\nend\n");
+  const after = textFile("if (a) {\r\n\tb( );\r\n}\r\nEND\r\n");
+  const shown = buildChangeDiff("a.ts", "base", before, after);
+  const hidden = buildChangeDiff("a.ts", "base", before, after, {
+    patch: shown.patch,
+    ignoreWhitespace: true,
+  });
+
+  expect(hidden.patch.match(/^[+-](?![+-]).*$/gm)).toEqual(["-end", "+END"]);
+  expect(hidden.revision).not.toBe(shown.revision);
+  expect(hidden.lineEndings).toEqual({ before: "LF", after: "CRLF" });
+});
+
+it("says that a diff too long to send can still be shown", () => {
+  const before = textFile("a\n".repeat(300_000));
+  const after = textFile("b\n".repeat(300_000));
+  const patch = "-a\n+b\n".repeat(300_000);
+  const tooLong = buildChangeDiff("a.ts", "base", before, after, { patch });
+
+  expect(tooLong).toMatchObject({ kind: "large", showable: true, patch: "" });
+  expect(
+    buildChangeDiff("a.ts", "base", before, after, { patch, whole: true }),
+  ).toMatchObject({ kind: "text", patch });
+});

@@ -14,9 +14,25 @@ export const CommandProgressUpdate = z.object({
 });
 export type CommandProgressUpdate = z.infer<typeof CommandProgressUpdate>;
 
+const maximumLineLength = 500;
+
+export const CommandOutputLine = z.object({
+  line: z.string().max(maximumLineLength),
+});
+
+export const CommandReport = z.union([
+  CommandProgressUpdate,
+  CommandOutputLine,
+]);
+export type CommandReport = z.infer<typeof CommandReport>;
+
+export function commandOutputLine(line: string) {
+  return { line: line.slice(0, maximumLineLength) };
+}
+
 export const CommandProgressApi = {
   watch: streamRoute("WatchCommandProgress", {
     request: WatchCommandProgress,
-    success: CommandProgressUpdate,
+    success: CommandReport,
   }),
 };

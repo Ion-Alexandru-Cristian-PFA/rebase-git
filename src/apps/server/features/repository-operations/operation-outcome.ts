@@ -45,8 +45,55 @@ export async function readCommit(
   ).trim();
 }
 
+export type CommitParents = readonly [
+  commit: string,
+  ...parents: readonly string[],
+];
+
+export async function readParents(
+  git: GitCommandRunner,
+  directory: string,
+  commits: readonly string[],
+): Promise<readonly CommitParents[]> {
+  if (commits.length === 0) return [];
+  let output: string;
+  try {
+    output = await runRepositoryGit(
+      git,
+      directory,
+      ["rev-list", "--no-walk=unsorted", "--parents", "--stdin"],
+      { input: commitLines(commits) },
+    );
+  } catch (error) {
+    if (!isGitFailed(error)) throw error;
+    throw operationError(
+      "Incompatible",
+      "A selected commit is not in this repository.",
+    );
+  }
+  return output
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => {
+      const [commit = "", ...parents] = line.split(" ");
+      return [commit, ...parents];
+    });
+}
+
 export function isGitLocked(detail: string) {
   return /\.lock['\s:]|another git process/i.test(detail);
+}
+
+export function autostashConflict(exit: GitExit | undefined) {
+  const text =
+    exit === undefined
+      ? ""
+      : exit._tag === "Success"
+        ? `${exit.output.stderr}${exit.output.stdout}`
+        : exit.failure.detail;
+  return /resulted in conflicts|safe in the stash/.test(text)
+    ? text
+    : undefined;
 }
 
 export function requireGitSuccess(output: GitCommandOutput) {
@@ -88,7 +135,7 @@ export async function runChange(
   git: GitCommandRunner,
   command: Pick<
     GitCommand,
-    "arguments" | "directory" | "globalArguments" | "input"
+    "arguments" | "directory" | "environment" | "globalArguments" | "input"
   >,
 ): Promise<GitExit> {
   try {
@@ -203,6 +250,10 @@ export async function readIndexTree(git: GitCommandRunner, directory: string) {
       exitCodes: [0, 128],
     })
   ).trim();
+}
+
+export function commitLines(commits: readonly string[]) {
+  return `${commits.join("\n")}\n`;
 }
 
 export function operationError(

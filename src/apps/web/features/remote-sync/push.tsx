@@ -12,6 +12,7 @@ import {
   useActiveHead,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
+import { PublishMenu } from "#web/features/remote-sync/publish-menu.tsx";
 import {
   describeProgress,
   describePushed,
@@ -22,6 +23,8 @@ import {
   forcePushReview,
   type PushRequest,
   type PushTarget,
+  publishChoices,
+  publishLabel,
   pushFailureMessages,
   remoteMoved,
 } from "#web/features/remote-sync/push-target.ts";
@@ -34,7 +37,10 @@ import {
   describeFailure,
   rejection,
 } from "#web/platform/query/request-failure.ts";
-import { useCommand } from "#web/platform/query/use-command.ts";
+import {
+  type CommandFailure,
+  useCommand,
+} from "#web/platform/query/use-command.ts";
 
 export type Push = ReturnType<typeof usePush>;
 
@@ -120,8 +126,17 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
     request: PushRequest,
     reviewed: boolean,
     pushed = refs,
+    committed?: string,
   ) => {
     if (!command.canRun || running) return;
+    statusToast.close("commit");
+    const describe = (result: CommandFailure<typeof RepositoryPushApi.push>) =>
+      [
+        describeFailure(result, pushFailureMessages(request.branch)),
+        ...(committed === undefined
+          ? []
+          : [`Commit ${committed.slice(0, 8)} is saved on ${request.branch}.`]),
+      ].join("\n\n");
     largeFiles.current = false;
     title.current = null;
     if (reviewed) setPushing(true);
@@ -136,18 +151,19 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
         statusToast.success("push", describePushed(request));
       else if (result._tag === "Cancelled") void verify(request, pushed);
       else if (!request.setUpstream && remoteMoved(rejection(result))) {
-        pull.fetch(request.branch);
+        void pull.fetch(request.branch);
         errorToast.show(
           "push",
-          describeFailure(result, pushFailureMessages(request.branch)),
+          describe(result),
           {
             label: "Pull",
             run: () => void pull.pull(request.branch),
           },
           placeOf?.(request.branch),
         );
-      } else
+      } else if (committed === undefined)
         errorToast.failure("push", result, pushFailureMessages(request.branch));
+      else errorToast.show("push", describe(result));
       if (!reviewed) return;
       setPushing(false);
       setReview(null);
@@ -166,9 +182,9 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
     review,
     reviewTrigger,
     requestForcePush,
-    push: (target: PushTarget, pushed?: RepositoryRefs) => {
+    push: (target: PushTarget, pushed?: RepositoryRefs, committed?: string) => {
       const request = fastForwardRequest(target);
-      if (request !== undefined) pushBranch(request, false, pushed);
+      if (request !== undefined) pushBranch(request, false, pushed, committed);
     },
     confirm: () => {
       if (review !== null) pushBranch(forcePushRequest(review), true);
@@ -185,7 +201,7 @@ function canPush(push: Push, target: PushTarget, operationBusy: boolean) {
   const upstream = target.upstream;
   const tracked = upstream !== undefined && !upstream.gone;
   const busy = !push.canRun || operationBusy || push.running;
-  return !busy && (!tracked || upstream.ahead > 0);
+  return !busy && target.tip !== undefined && (!tracked || upstream.ahead > 0);
 }
 
 export function PushButton({
@@ -201,15 +217,33 @@ export function PushButton({
 }) {
   const upstream = target.upstream;
   const outgoing = upstream === undefined || upstream.gone ? 0 : upstream.ahead;
+  const choices = publishChoices(target);
+  const button = {
+    className,
+    disabled: !canPush(push, target, operationBusy),
+    focusableWhenDisabled: true,
+    children: <IconArrowUp aria-hidden="true" className="size-3.5" />,
+  };
+  if (choices.length > 1)
+    return (
+      <PublishMenu
+        choices={choices}
+        onPublish={(chosen) => push.push(chosen)}
+        trigger={
+          <ToolbarButton
+            {...button}
+            aria-label={push.running ? "Pushing" : `Publish ${target.branch}`}
+          />
+        }
+      />
+    );
   return (
     <ToolbarButton
+      {...button}
       aria-label={push.running ? "Pushing" : pushLabel(target)}
-      className={className}
-      disabled={!canPush(push, target, operationBusy)}
-      focusableWhenDisabled
       onClick={() => push.push(target)}
     >
-      <IconArrowUp aria-hidden="true" className="size-3.5" />
+      {button.children}
       {push.running || outgoing === 0 ? null : (
         <span className="text-success tabular-nums">{outgoing}</span>
       )}
@@ -217,8 +251,9 @@ export function PushButton({
   );
 }
 
-function pushLabel({ branch, upstream }: PushTarget) {
-  if (upstream === undefined || upstream.gone) return `Push ${branch}`;
+function pushLabel(target: PushTarget) {
+  const { branch, upstream } = target;
+  if (upstream === undefined || upstream.gone) return publishLabel(target);
   const name = destinationName(upstream.destination);
   if (upstream.ahead === 0) return `Push ${branch} to ${name}`;
   return `Push ${upstream.ahead} commits to ${name}`;

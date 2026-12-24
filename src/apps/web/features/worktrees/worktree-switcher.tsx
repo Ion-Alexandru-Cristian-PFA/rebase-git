@@ -7,8 +7,7 @@ import {
 } from "#web/components/ui/popover.tsx";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
-import type { StartPoint } from "#web/features/refs/ref-kinds.ts";
-import { isUnborn } from "#web/features/refs/repository-refs.ts";
+import { headStartPoint } from "#web/features/refs/repository-refs.ts";
 import {
   type WorktreeDraft,
   worktreeDrafts,
@@ -17,7 +16,6 @@ import { WorktreeForm } from "#web/features/worktrees/worktree-form.tsx";
 import { WorktreeList } from "#web/features/worktrees/worktree-list.tsx";
 import {
   useWorktrees,
-  type WorktreeRow,
   type Worktrees,
 } from "#web/features/worktrees/worktrees.ts";
 import { useRefocus } from "#web/lib/focus.ts";
@@ -89,7 +87,7 @@ export function WorktreeSwitcher() {
             <WorktreeForm
               worktrees={worktrees}
               draft={draft}
-              fallback={activeStart(active)}
+              fallback={headStartPoint(active.worktree.head)}
               onCancel={() => setDraft(undefined)}
               onDone={close}
             />
@@ -134,16 +132,6 @@ function RemoveConfirmation({
       )}
     </ConfirmNotice>
   );
-}
-
-function activeStart(row: WorktreeRow): StartPoint | undefined {
-  const { head } = row.worktree;
-  if (isUnborn(head.commit)) return undefined;
-  return {
-    label: head.branch ?? head.commit.slice(0, 7),
-    name: "",
-    oid: head.commit,
-  };
 }
 
 function insideMenu(event: Event | undefined) {

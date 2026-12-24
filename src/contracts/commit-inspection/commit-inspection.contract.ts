@@ -11,6 +11,7 @@ import {
 import {
   ChangedLines,
   ChangesFailure,
+  DiscardedChanges,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
 
@@ -29,6 +30,7 @@ export const InspectCommitDiff = z.object({
   path: RepositoryPath,
   previousPath: RepositoryPath.optional(),
   whole: z.boolean().optional(),
+  ignoreWhitespace: z.boolean().optional(),
 });
 export type InspectCommitDiff = z.infer<typeof InspectCommitDiff>;
 const CommitIdentity = z.object({
@@ -44,6 +46,8 @@ export const CommitFile = z.object({
   lfs: z.boolean(),
 });
 export type CommitFile = z.infer<typeof CommitFile>;
+const CommitMention = z.object({ text: z.string(), oid: ObjectId });
+export type CommitMention = z.infer<typeof CommitMention>;
 export const CommitInspection = z.object({
   oid: ObjectId,
   message: z.string(),
@@ -51,6 +55,7 @@ export const CommitInspection = z.object({
   committer: CommitIdentity,
   parents: z.array(ObjectId).readonly(),
   parentOid: ObjectId.nullable(),
+  mentions: z.array(CommitMention).readonly(),
   files: z.array(CommitFile).readonly(),
   truncated: z.boolean(),
 });
@@ -72,6 +77,7 @@ export const PreviewRestore = z.object({
   source: RestoreSource,
   path: RepositoryPath,
   whole: z.boolean().optional(),
+  ignoreWhitespace: z.boolean().optional(),
 });
 export type PreviewRestore = z.infer<typeof PreviewRestore>;
 export const RestoreFiles = z.object({
@@ -111,7 +117,7 @@ export const CommitInspectionApi = {
   }),
   restore: repositoryCommand("repositories/commits/restore", {
     request: RestoreFiles,
-    success: z.void(),
+    success: DiscardedChanges.nullable(),
     failure: z.discriminatedUnion("_tag", [ChangesFailure, RestoreOverwrites]),
   }),
 };

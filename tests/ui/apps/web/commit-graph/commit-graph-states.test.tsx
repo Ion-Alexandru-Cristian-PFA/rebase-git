@@ -204,11 +204,16 @@ describe("commit graph states", () => {
     expect(remove).toHaveBeenCalledWith(selection);
     const grid = screen.getByRole("grid");
     await expect.element(grid).toHaveFocus();
-    const resetButton = screen.getByRole("button", { name: "Reset filters" });
+    const resetButton = screen.getByRole("button", {
+      name: "Reset",
+      exact: true,
+    });
     (resetButton.element() as HTMLButtonElement).focus();
     await userEvent.keyboard("{Enter}");
     expect(reset).toHaveBeenCalledOnce();
     await expect.element(grid).toHaveFocus();
+    await screen.getByRole("button", { name: "Show all branches" }).click();
+    expect(remove).toHaveBeenLastCalledWith({ _tag: "AllBranches" });
   });
 
   it("offers no removal for a filter that would come straight back", async () => {
@@ -258,11 +263,11 @@ describe("commit graph states", () => {
       </div>,
     );
     const strip = screen.getByRole("group", { name: "Custom history scope" });
-    const filters = strip.getByRole("region", { name: "Filters" });
+    const filters = strip.getByRole("region", { name: "Shown in history" });
     const last = strip
       .getByRole("button", { name: "Copy feature/branch-39", exact: true })
       .element();
-    const reset = screen.getByRole("button", { name: "Reset filters" });
+    const reset = screen.getByRole("button", { name: "Reset", exact: true });
     await expect.element(reset).toBeVisible();
 
     expect(strip.element().getBoundingClientRect().height).toBeLessThanOrEqual(
@@ -280,7 +285,7 @@ describe("commit graph states", () => {
     expect(reset.element().getBoundingClientRect().left).toBeGreaterThanOrEqual(
       filters.element().getBoundingClientRect().right,
     );
-    await strip.getByRole("button", { name: "Scroll filters left" }).click();
+    await strip.getByRole("button", { name: "Scroll left" }).click();
     await expect
       .poll(() => last.getBoundingClientRect().left)
       .toBeGreaterThan(filters.element().getBoundingClientRect().right);
@@ -362,6 +367,22 @@ describe("commit graph states", () => {
     await expect
       .element(screen.getByRole("status", { name: "Empty commit history" }))
       .toHaveTextContent("No cached commits in this history scope.");
+  });
+
+  it("offers to rebuild a cleared cache instead of calling the history empty", async () => {
+    const reader = historyReader({ commits: [], status: "empty" });
+    await renderGraph(reader);
+    await act(() => reader.publish({ synchronization: "paused" }));
+
+    await expect
+      .element(page.getByText("History sync is paused."))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("status", { name: "Empty commit history" }))
+      .not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Rebuild cache" }).click();
+
+    expect(reader.asked).toContainEqual({ _tag: "Storage", action: "rebuild" });
   });
 
   it("shows an unborn repository", async () => {

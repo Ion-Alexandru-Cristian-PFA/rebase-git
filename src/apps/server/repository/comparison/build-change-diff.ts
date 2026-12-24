@@ -1,7 +1,10 @@
 import { isUtf8 } from "node:buffer";
 import { createTwoFilesPatch } from "diff";
 import { isObjectId } from "#contracts/git/git-values.contract.ts";
-import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
+import type {
+  ChangeDiff,
+  LineEndings,
+} from "#contracts/repository-comparison/repository-comparison.contract.ts";
 import { fingerprint } from "#server/repository/comparison/fingerprint.ts";
 import {
   diffByteLimit,
@@ -15,6 +18,7 @@ export interface ChangeDiffSource {
   readonly previousPath?: string;
   readonly patch?: string | undefined;
   readonly whole?: boolean | undefined;
+  readonly ignoreWhitespace?: boolean | undefined;
 }
 
 export function buildChangeDiff(
@@ -22,7 +26,12 @@ export function buildChangeDiff(
   base: string,
   before: RepositoryFileContent,
   after: RepositoryFileContent,
-  { previousPath = path, patch, whole = false }: ChangeDiffSource = {},
+  {
+    previousPath = path,
+    patch,
+    whole = false,
+    ignoreWhitespace = false,
+  }: ChangeDiffSource = {},
 ): ChangeDiff {
   const mime = imageMime(path);
   const largeFile = before.largeFile ?? after.largeFile;
@@ -46,8 +55,8 @@ export function buildChangeDiff(
   const newText = kind === "text" ? text(after) : "";
   const textPatch =
     kind === "text"
-      ? ((largeFile === undefined ? patch : undefined) ??
-        boundedPatch(previousPath, path, oldText, newText))
+      ? ((largeFile === undefined && !ignoreWhitespace ? patch : undefined) ??
+        boundedPatch(previousPath, path, oldText, newText, ignoreWhitespace))
       : "";
   const partial =
     kind === "text" &&
@@ -67,6 +76,7 @@ export function buildChangeDiff(
       after.largeFile ?? "",
       revisionContent(before),
       revisionContent(after),
+      ...(ignoreWhitespace ? ["whitespace ignored"] : []),
     ),
     beforeBytes: before.bytes,
     afterBytes: after.bytes,
@@ -87,6 +97,8 @@ export function buildChangeDiff(
             ? newText
             : null,
     patch: textPatch ?? "",
+    ...changedMode(before.mode, after.mode),
+    ...(kind === "text" ? changedLineEndings(oldText, newText) : {}),
     ...(kind === "missing"
       ? {
           largeFileCommits: [before, after].flatMap((side) =>
@@ -104,6 +116,7 @@ export function buildChangeDiff(
       before: null,
       after: null,
       patch: "",
+      ...(textPatch === undefined ? {} : { showable: true as const }),
     };
   return diff;
 }
@@ -124,22 +137,58 @@ function payloadBytes(diff: ChangeDiff) {
   );
 }
 
+export function isFileMode(mode: string) {
+  return mode.startsWith("100");
+}
+
+function changedMode(before: string, after: string): Pick<ChangeDiff, "mode"> {
+  return before !== after && isFileMode(before) && isFileMode(after)
+    ? { mode: { before: before.slice(3), after: after.slice(3) } }
+    : {};
+}
+
+function changedLineEndings(
+  oldText: string,
+  newText: string,
+): Pick<ChangeDiff, "lineEndings"> {
+  const before = lineEndings(oldText);
+  const after = lineEndings(newText);
+  return before === undefined || after === undefined || before === after
+    ? {}
+    : { lineEndings: { before, after } };
+}
+
+function lineEndings(content: string): LineEndings | undefined {
+  const crlf = content.includes("\r\n");
+  const lf = /(^|[^\r])\n/.test(content);
+  return crlf ? (lf ? "mixed" : "CRLF") : lf ? "LF" : undefined;
+}
+
 function boundedPatch(
   previousPath: string,
   path: string,
   oldText: string,
   newText: string,
+  ignoreWhitespace: boolean,
 ) {
   return createTwoFilesPatch(previousPath, path, oldText, newText, "", "", {
     context: 3,
     timeout: patchTimeoutMilliseconds,
+    ...(ignoreWhitespace ? { comparator: equalWithoutWhitespace } : {}),
   });
+}
+
+function equalWithoutWhitespace(left: string, right: string) {
+  return (
+    left === right || left.replace(/\s+/g, "") === right.replace(/\s+/g, "")
+  );
 }
 
 export function binary(content: Buffer | null) {
   return content !== null && (content.includes(0) || !isUtf8(content));
 }
-function imageMime(path: string) {
+
+export function imageMime(path: string) {
   const extension = path.split(".").at(-1)?.toLowerCase();
   const types: Record<string, string> = {
     png: "image/png",

@@ -1,5 +1,12 @@
 import { useRef } from "react";
-import { FileListToolbar } from "#web/features/file-diff/file-list-toolbar.tsx";
+import {
+  clearFilterOnEscape,
+  FileListToolbar,
+} from "#web/features/file-diff/file-list-toolbar.tsx";
+import {
+  shortcutAria,
+  shortcutLabel,
+} from "#web/features/shortcuts/shortcuts.tsx";
 import {
   ChangeFileSection,
   type ChangeFileSectionView,
@@ -8,6 +15,7 @@ import {
   ConflictFileSection,
   type ConflictFileSectionView,
 } from "#web/features/working-changes/conflicts/conflict-file-section.tsx";
+import { ResolvedFileSection } from "#web/features/working-changes/conflicts/resolved-file-section.tsx";
 import { useCheckedFiles } from "#web/features/working-changes/hooks/use-change-row-selection.ts";
 import type {
   ChangeAction,
@@ -17,8 +25,6 @@ import type {
 type FileTreeView = ChangeFileSectionView &
   ConflictFileSectionView &
   Pick<WorkingChangesView, "choosePreferences" | "discardNotice">;
-
-const undoKeys = navigator.platform.startsWith("Mac") ? "⌘Z" : "Ctrl+Z";
 
 export function ChangeFileTree({
   view,
@@ -41,6 +47,7 @@ export function ChangeFileTree({
       className="flex h-full min-h-0 flex-col bg-sidebar"
       aria-label="Changed files"
       ref={list}
+      onKeyDown={clearFilterOnEscape(filter, onFilter)}
     >
       <FileListToolbar
         filter={filter}
@@ -70,6 +77,11 @@ export function ChangeFileTree({
           />
         </div>
         <div className="flex max-h-[55%] min-h-0 shrink-0 flex-col">
+          <ResolvedFileSection
+            view={view}
+            filter={filter}
+            writable={writable}
+          />
           <ChangeFileSection
             view={view}
             section="staged"
@@ -102,11 +114,11 @@ export function DiscardUndo({
           ,{" "}
           <button
             type="button"
-            aria-keyshortcuts="Control+Z Meta+Z"
+            aria-keyshortcuts={shortcutAria("undo")}
             className="rounded-control font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
             onClick={notice.undo}
           >
-            {undoKeys} to undo
+            {shortcutLabel("undo")} to undo
           </button>
         </>
       ) : (

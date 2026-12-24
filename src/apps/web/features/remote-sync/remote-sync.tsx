@@ -18,6 +18,7 @@ import {
   useOffersThatStillApply,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
+import { AddRemote } from "#web/features/remote-sync/add-remote.tsx";
 import {
   type Push,
   PushButton,
@@ -37,6 +38,7 @@ import {
   useBranchPlace,
   usePull,
 } from "#web/features/remote-sync/use-pull.ts";
+import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 
 export function RemoteSync({
   children,
@@ -85,12 +87,19 @@ function SyncActions({
     recoveryBusy,
     diverged,
     ready,
+    needsRemote,
     pullBranch,
   } = useBranchSync(pull, push);
   const upstream = pushTarget?.upstream;
   return (
     <>
-      {pushTarget && upstream && diverged ? (
+      {needsRemote ? (
+        <AddRemote
+          trigger={
+            <ToolbarButton className="border-border px-2 [&_svg]:size-3.5" />
+          }
+        />
+      ) : pushTarget && upstream && diverged ? (
         <DivergedMenu
           ref={push.reviewTrigger}
           upstream={upstream}
@@ -204,10 +213,11 @@ function FetchStatus({
   readonly fetching: boolean;
   readonly failed: boolean;
 }) {
+  const { status } = useEnvironment().status;
   if (fetching || (connected && !failed)) return null;
   return (
     <span className="text-meta text-destructive" role="status">
-      {connected ? "Fetch failed" : "You're offline"}
+      {connected ? "Fetch failed" : status}
     </span>
   );
 }

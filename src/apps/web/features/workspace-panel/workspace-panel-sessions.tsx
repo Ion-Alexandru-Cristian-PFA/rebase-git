@@ -4,15 +4,17 @@ export type {
 } from "#web/features/workspace-panel/workspace-panel-session.ts";
 
 import {
-  createContext,
   type ReactNode,
-  Suspense,
   useContext,
   useEffect,
   useLayoutEffect,
   useState,
 } from "react";
-import { PanelFeatureContext } from "#web/features/workspace-panel/api.ts";
+import {
+  PanelFeatureContext,
+  SessionsContext,
+} from "#web/features/workspace-panel/api.ts";
+import { LazyPanel } from "#web/features/workspace-panel/components/lazy-panel.tsx";
 import { RetainedPanelView } from "#web/features/workspace-panel/components/retained-panel-view.tsx";
 import {
   createSessionCollection,
@@ -20,7 +22,6 @@ import {
 } from "#web/features/workspace-panel/panel-view-sessions.ts";
 import {
   type WorkspacePanelKind,
-  type WorkspacePanelOpenAction,
   workspacePanelDefinitions,
 } from "#web/features/workspace-panel/workspace-panel-definitions.ts";
 import type {
@@ -34,11 +35,11 @@ import type {
 } from "#web/features/workspace-panel/workspace-panel-session.ts";
 import { tabKind } from "#web/features/workspace-panel/workspace-panel-state.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
+import { createStore } from "#web/platform/store/store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
 
-const SessionsContext = createContext<
-  ReturnType<typeof createSessionCollection> | undefined
->(undefined);
+const noSessions = createStore<readonly PanelSession[]>([]);
+const noPanel = createStore(undefined);
 
 export function WorkspacePanelSessions({
   children,
@@ -168,30 +169,33 @@ function useProjectEnvironment(
 function PanelContent({ kind }: { readonly kind: WorkspacePanelKind }) {
   const Content = workspacePanelDefinitions[kind].Content;
   return (
-    <Suspense fallback={null}>
+    <LazyPanel>
       <Content />
-    </Suspense>
+    </LazyPanel>
   );
 }
 
-export function useOpenWorktreePanel(repository: {
-  readonly id: string;
-  readonly logicalRepositoryId?: string;
-}) {
+export type WorktreePanel = NonNullable<ReturnType<typeof useWorktreePanel>>;
+
+export function useWorktreePanel(
+  scope: Omit<WorkspacePanelScope, "environmentId"> | undefined,
+) {
   const { environmentId } = useEnvironment();
   const collection = useContext(SessionsContext);
-  return (worktreePath: string, action: WorkspacePanelOpenAction) => {
-    if (!collection || !environmentId) return;
-    collection.open(
-      {
-        environmentId,
-        repositoryId: repository.id,
-        logicalRepositoryId: repository.logicalRepositoryId ?? repository.id,
-        worktreePath,
-      },
-      action,
-    );
-  };
+  const sessions = useStore(collection ?? noSessions);
+  const store = sessions.find(
+    ({
+      scope: { repositoryId, logicalRepositoryId, worktreePath, ...session },
+    }) =>
+      session.environmentId === environmentId &&
+      repositoryId === scope?.repositoryId &&
+      logicalRepositoryId === scope.logicalRepositoryId &&
+      worktreePath === scope.worktreePath,
+  )?.store;
+  const state = useStore(store ?? noPanel);
+  return store === undefined || state === undefined
+    ? undefined
+    : { state, dispatch: store.dispatch };
 }
 
 export function usePanelSession(scope: WorkspacePanelScope) {

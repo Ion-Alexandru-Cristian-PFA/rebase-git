@@ -1,21 +1,32 @@
 import { type Query, type QueryClient, skipToken } from "@tanstack/react-query";
 import { useRef } from "react";
 import {
+  type BranchUpstream,
   type KeptCheckoutStash,
+  type RepositoryCheckedOut,
   type RepositoryRefs,
   RepositoryRefsApi,
   type RepositoryRefTarget,
+  type RevisionTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
+import { refIntents } from "#web/features/refs/ref-intents.ts";
+import type { StartPoint } from "#web/features/refs/ref-kinds.ts";
+import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
+import { useShowPanel } from "#web/features/workspace-panel/api.ts";
 import {
   isRouteQuery,
+  type QueryFailure,
   useEnvironmentQuery,
 } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
-import { describeFailure } from "#web/platform/query/request-failure.ts";
+import {
+  describeFailure,
+  rejection,
+} from "#web/platform/query/request-failure.ts";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
 export interface RepositoryRefsRead {
@@ -23,28 +34,37 @@ export interface RepositoryRefsRead {
   readonly restored: boolean;
   readonly loading: boolean;
   readonly error: string | null;
+  readonly folderMissing: boolean | undefined;
   readonly retry: () => void;
   readonly read: () => Promise<RepositoryRefs | undefined>;
 }
 
 export type RepositoryRefActivation =
   | { readonly _tag: "AlreadyCurrent" }
-  | { readonly _tag: "Checkout"; readonly target: RepositoryRefTarget }
+  | { readonly _tag: "Checkout"; readonly target: RevisionTarget }
   | { readonly _tag: "SwitchWorktree"; readonly worktreePath: string };
 
 export interface RefActivation {
-  readonly select: (target: RepositoryRefTarget) => void;
-  readonly offline: (target: RepositoryRefTarget) => boolean;
-  readonly checkingOut: RepositoryRefTarget | undefined;
+  readonly select: (target: RevisionTarget) => void;
+  readonly offline: (target: RevisionTarget) => boolean;
+  readonly checkingOut: RevisionTarget | undefined;
 }
 
 export function useRepositoryRefs(
   repositoryId: string | undefined,
+  {
+    refetchOnWindowFocus = false,
+  }: { readonly refetchOnWindowFocus?: false | "always" } = {},
 ): RepositoryRefsRead {
   const query = useEnvironmentQuery(
     RepositoryRefsApi.read,
     repositoryId === undefined ? skipToken : { repositoryId },
-    { changes: "refs", persist: "snapshot", gcTime: Number.POSITIVE_INFINITY },
+    {
+      changes: "refs",
+      persist: "snapshot",
+      gcTime: Number.POSITIVE_INFINITY,
+      ...(refetchOnWindowFocus && { refetchOnWindowFocus }),
+    },
   );
   const { refetch } = query;
   const retry = () => void refetch();
@@ -54,12 +74,25 @@ export function useRepositoryRefs(
     loading:
       query.data === undefined && !query.isError && repositoryId !== undefined,
     error: query.isError ? describeFailure(query.error) : null,
+    folderMissing: query.isError
+      ? isFolderMissing(query.error)
+      : query.isSuccess
+        ? false
+        : undefined,
     retry,
     read: async () => {
       const { data, isSuccess } = await refetch();
       return isSuccess ? data : undefined;
     },
   };
+}
+
+function isFolderMissing(failure: QueryFailure<typeof RepositoryRefsApi.read>) {
+  const rejected = rejection(failure);
+  return (
+    rejected?._tag === "RepositoryRejected" &&
+    rejected.reason === "FolderMissing"
+  );
 }
 
 export function useScopedRepositoryRefs() {
@@ -134,14 +167,48 @@ export function useRefActivation({
     },
   });
   const errorToast = useErrorToast();
+  const openChanges = useOpenChanges();
+  const showPanel = useShowPanel();
+  const reviewKept = ({ oid, outcome }: KeptCheckoutStash) =>
+    outcome === "Backup"
+      ? undefined
+      : outcome === "Conflicts"
+        ? openChanges()
+        : {
+            label: "Show stash",
+            onlyHere: true,
+            run: () =>
+              showPanel({
+                type: "open",
+                kind: "stash",
+                input: { _tag: "Stash", oid },
+              }),
+          };
   const { run } = checkout;
   const checkingOutIn = useRef<string>(undefined);
-  const offline = (target: RepositoryRefTarget) =>
+  const offerBranch = ({
+    commits,
+    oid,
+  }: NonNullable<RepositoryCheckedOut["left"]>) =>
+    statusToast.warning(
+      "createBranch",
+      commits === 1
+        ? "You left 1 commit on no branch"
+        : `You left ${commits.toLocaleString()} commits on no branch`,
+      `The last one is ${oid.slice(0, 8)}.`,
+      {
+        label: "Create branch",
+        run: () =>
+          void refIntents.emit({ _tag: "DraftRef", kind: "branch", oid }),
+        onlyHere: true,
+      },
+    );
+  const offline = (target: RevisionTarget) =>
     !checkout.canRun &&
     scope !== undefined &&
     refs !== undefined &&
     resolveRefActivation(refs, scope.worktreePath, target)._tag === "Checkout";
-  const select = (target: RepositoryRefTarget) => {
+  const select = (target: RevisionTarget) => {
     if (
       scope === undefined ||
       refs === undefined ||
@@ -155,27 +222,49 @@ export function useRefActivation({
       scope.switchWorktree(activation.worktreePath);
     else if (activation._tag === "Checkout" && !restored) {
       const { worktreePath } = scope;
+      const name = revisionName(target);
       checkingOutIn.current = worktreePath;
       void run({ target: activation.target })
         .then((result) => {
           if (result._tag === "Ok") {
-            if (typeof result.value.stash === "object")
+            const { head, left, stash } = result.value;
+            const detached = head.branch === undefined;
+            if (typeof stash === "object")
               statusToast.warning(
                 "checkout",
-                `Checked out ${target.name}`,
-                checkoutStashMessage(result.value.stash, target.name),
+                detached ? `HEAD detached at ${name}` : `Checked out ${name}`,
+                checkoutStashMessage(stash, name),
+                reviewKept(stash),
               );
+            else if (detached)
+              statusToast.success("checkout", `HEAD detached at ${name}`);
             else statusToast.close("checkout");
+            if (left !== undefined) offerBranch(left);
             return;
           }
-          errorToast.failure("checkout", result, {
-            CheckoutStashKept: ({ stash }) =>
-              checkoutStashMessage(stash, target.name),
-            CheckoutRejected: ({ reason }) =>
-              reason === "StashFailed"
-                ? "Local changes could not be stashed."
-                : "Local changes would be overwritten.",
-          });
+          const failure = rejection(result);
+          if (failure?._tag === "CheckoutStashKept")
+            errorToast.show(
+              "checkout",
+              checkoutStashMessage(failure.stash, name),
+              reviewKept(failure.stash),
+            );
+          else if (
+            failure?._tag === "CheckoutRejected" &&
+            failure.reason === "Conflicts"
+          )
+            errorToast.show(
+              "checkout",
+              "Resolve the conflicts first.",
+              openChanges(),
+            );
+          else
+            errorToast.failure("checkout", result, {
+              CheckoutRejected: ({ reason }) =>
+                reason === "StashFailed"
+                  ? "Local changes could not be stashed."
+                  : "Local changes would be overwritten.",
+            });
         })
         .finally(() => {
           if (checkingOutIn.current === worktreePath)
@@ -190,11 +279,25 @@ export function useRefActivation({
   };
 }
 
+export function revisionName(target: RevisionTarget) {
+  return target._tag === "Commit" ? target.oid.slice(0, 8) : target.name;
+}
+
+export function refTargetName(target: RepositoryRefTarget) {
+  return target._tag === "RemoteBranch"
+    ? `${target.remote}/${target.name}`
+    : target.name;
+}
+
 export function resolveRefActivation(
   refs: RepositoryRefs,
   activeWorktreePath: string,
-  target: RepositoryRefTarget,
+  target: RevisionTarget,
 ): RepositoryRefActivation {
+  if (target._tag === "Commit")
+    return activeHead(refs, activeWorktreePath)?.commit === target.oid
+      ? { _tag: "AlreadyCurrent" }
+      : { _tag: "Checkout", target };
   if (target._tag === "RemoteBranch") {
     return refs.branches.some(
       (branch) =>
@@ -227,6 +330,29 @@ export function resolveRefActivation(
 export function activeHead(refs: RepositoryRefs, activeWorktreePath: string) {
   return refs.worktrees.find((worktree) => worktree.path === activeWorktreePath)
     ?.head;
+}
+
+export function headLabel({
+  branch,
+  commit,
+}: RepositoryRefs["worktrees"][number]["head"]) {
+  return branch ?? `Detached at ${commit.slice(0, 7)}`;
+}
+
+export function upstreamLabel(upstream: BranchUpstream | undefined) {
+  return upstream?.name.replace(/^refs\/heads\//, "") ?? "";
+}
+
+export function headStartPoint(
+  head: RepositoryRefs["worktrees"][number]["head"] | undefined,
+): StartPoint | undefined {
+  return head === undefined || isUnborn(head.commit)
+    ? undefined
+    : {
+        label: head.branch ?? head.commit.slice(0, 7),
+        name: "",
+        oid: head.commit,
+      };
 }
 
 export function isUnborn(commit: string | undefined) {

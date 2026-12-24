@@ -9,6 +9,7 @@ import {
   type RepositoryScope,
   useWorktreeState,
 } from "#web/platform/query/repository-scope.tsx";
+import { rejection } from "#web/platform/query/request-failure.ts";
 import { useCommand } from "#web/platform/query/use-command.ts";
 import { useStoredStore } from "#web/platform/store/stored-store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
@@ -27,6 +28,11 @@ const initialState: TerminalPanelState = {
   active: null,
 };
 const storagePrefix = "rebase:terminal-panel:v1:";
+
+interface BusyTerminal {
+  readonly id: string;
+  readonly command: string;
+}
 
 export type Terminals = ReturnType<typeof useTerminals>;
 
@@ -48,6 +54,7 @@ export function useTerminals(environmentId: string, scope: RepositoryScope) {
   const closing = useCommand(TerminalsApi.close, { changes: "Terminals" });
   const errorToast = useErrorToast();
   const [opening, setOpening] = useWorktreeState<boolean>();
+  const [busy, setBusy] = useWorktreeState<BusyTerminal>();
   const [focusing, setFocusing] = useState<string>();
   const terminals = list.data?.terminals ?? [];
   const active = activeTerminal(terminals, state.active);
@@ -102,8 +109,22 @@ export function useTerminals(environmentId: string, scope: RepositoryScope) {
     },
     hide: () => update({ open: false }),
     select: show,
-    close: async (id: string) =>
-      errorToast.failure("closeTerminal", await closing.run({ id })),
+    close: async (id: string, stop?: string) => {
+      const result = await closing.run({
+        id,
+        ...(stop === undefined ? {} : { stop }),
+      });
+      const failure = result._tag === "Ok" ? undefined : rejection(result);
+      setBusy(
+        failure?._tag === "TerminalBusy"
+          ? { id, command: failure.command }
+          : undefined,
+      );
+      if (failure?._tag !== "TerminalBusy")
+        errorToast.failure("closeTerminal", result);
+    },
+    busy: terminals.some(({ id }) => id === busy?.id) ? busy : undefined,
+    keep: () => setBusy(undefined),
     collapse: (collapsed: boolean) => update({ collapsed }),
     resize: (size: number) => update({ size }),
   };

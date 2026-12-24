@@ -1,8 +1,10 @@
 import { writeFile } from "node:fs/promises";
 import {
   type ChooseConflict,
+  type ChooseRename,
   type EditConflict,
   RepositoryConflictsApi,
+  type RestoreConflict,
   type StageConflict,
   type WholeFileChoice,
 } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
@@ -10,6 +12,7 @@ import {
   type EnvironmentFeature,
   type RepositoryDependencies,
   repositoryRoutes,
+  uninterruptible,
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   type GitCommandRunner,
@@ -21,18 +24,29 @@ import {
   type ConflictSnapshot,
   conflictFailed,
   gitlink,
+  readConflictImages,
+  readUnmergedEntries,
   requireConflict,
-  symlink,
+  specialModes,
 } from "#server/features/repository-conflicts/git/conflict-files.ts";
+import {
+  chooseRename,
+  findRenames,
+} from "#server/features/repository-conflicts/git/conflict-renames.ts";
 import { replaceLines } from "#server/features/repository-conflicts/git/conflict-text.ts";
 import { readConflictDocument } from "#server/features/repository-conflicts/git/read-conflict-document.ts";
-import { readConflictList } from "#server/features/repository-conflicts/git/read-conflict-list.ts";
+import {
+  readConflictList,
+  readConflictOrigin,
+} from "#server/features/repository-conflicts/git/read-conflict-list.ts";
+import {
+  readResolvedConflicts,
+  restoreConflict,
+} from "#server/features/repository-conflicts/git/restore-conflict.ts";
 import type {
   RepositoryCoordination,
   RepositoryWritePolicy,
 } from "#server/repository/repository-coordination.ts";
-
-const specialModes = new Set([symlink, gitlink]);
 
 async function editConflict(git: GitCommandRunner, input: EditConflict) {
   const snapshot = await requireConflict(
@@ -112,6 +126,42 @@ async function stageConflict(
   return readConflictList(git, coordination, input.worktreePath);
 }
 
+async function chooseRenamedPath(
+  git: GitCommandRunner,
+  coordination: RepositoryCoordination,
+  input: ChooseRename,
+) {
+  const directory = input.worktreePath;
+  const { trees } = await readConflictOrigin(git, coordination, directory);
+  const unmerged = await readUnmergedEntries(git, directory);
+  const rename = (await findRenames(git, directory, unmerged, trees)).find(
+    ({ from }) => from === input.path,
+  );
+  if (rename === undefined || trees.incoming === null)
+    throw conflictFailed("Missing", "This file is no longer in conflict.");
+  await chooseRename(git, input, rename, trees.incoming);
+  return readConflictList(git, coordination, directory);
+}
+
+async function restoreResolved(
+  git: GitCommandRunner,
+  coordination: RepositoryCoordination,
+  input: RestoreConflict,
+) {
+  const directory = input.worktreePath;
+  const { operation, trees } = await readConflictOrigin(
+    git,
+    coordination,
+    directory,
+  );
+  await restoreConflict(
+    git,
+    input,
+    await readResolvedConflicts(git, directory, operation, trees),
+  );
+  return readConflictList(git, coordination, directory);
+}
+
 function choiceCommands(
   choice: WholeFileChoice,
   path: string,
@@ -139,6 +189,15 @@ const resolve: RepositoryWritePolicy = {
   duringAmend: "proceed",
 };
 
+const restore: RepositoryWritePolicy = {
+  ...resolve,
+  name: "restore",
+  duringOperation: {
+    allowWhen: ({ phase }) =>
+      phase === "conflicts" || phase === "ready" || phase === "empty",
+  },
+};
+
 export function repositoryConflictsFeature(
   dependencies: RepositoryDependencies,
 ): EnvironmentFeature {
@@ -151,9 +210,18 @@ export function repositoryConflictsFeature(
         readConflictList(git, coordination, input.worktreePath),
       ),
       query(api.document, (input, git) => readConflictDocument(git, input)),
+      query(api.images, (input, git) =>
+        readConflictImages(git, input.worktreePath, input.path),
+      ),
       command(api.edit, resolve, (input, git) => editConflict(git, input)),
       command(api.choose, resolve, (input, git) =>
         chooseWholeFile(git, coordination, input),
+      ),
+      command(api.chooseRename, resolve, (input, git) =>
+        uninterruptible(() => chooseRenamedPath(git, coordination, input)),
+      ),
+      command(api.restore, restore, (input, git) =>
+        uninterruptible(() => restoreResolved(git, coordination, input)),
       ),
       command(api.stage, resolve, (input, git) =>
         stageConflict(git, coordination, input),

@@ -90,7 +90,8 @@ import {
   sourceControlFeature,
 } from "#server/features/source-control/source-control.ts";
 import { terminalFeature } from "#server/features/terminal/terminal.ts";
-import { acquireTerminalSessions } from "#server/features/terminal/terminal-sessions.ts";
+import { shellSpawner } from "#server/features/terminal/terminal-process.ts";
+import { createTerminalSessions } from "#server/features/terminal/terminal-sessions.ts";
 import { worktreeFilesFeature } from "#server/features/worktree-files/worktree-files.ts";
 import {
   acquireEnvironmentContext,
@@ -251,7 +252,7 @@ export function acquireEnvironment(
       ),
     );
     const terminals = scope.use(
-      await acquireTerminalSessions((repositoryId) =>
+      createTerminalSessions(shellSpawner(monitor), (repositoryId) =>
         events.publishChanged([repositoryId], "Terminals"),
       ),
     );
@@ -309,6 +310,7 @@ export function environmentFeatures(
     repositoryCatalogFeature(
       dependencies.catalog,
       createRepositoryCreation(dependencies),
+      dependencies.events,
     ),
     commitInspectionFeature(dependencies),
     fileHistoryFeature(dependencies),

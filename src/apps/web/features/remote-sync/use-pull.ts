@@ -19,22 +19,31 @@ import {
   useActiveHead,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
-import { remoteMoved } from "#web/features/remote-sync/push-target.ts";
+import {
+  remoteMoved,
+  remoteProblems,
+} from "#web/features/remote-sync/push-target.ts";
 import { useStashCommands } from "#web/features/stashes/stashes.ts";
+import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import {
+  describeFailure,
   type FailureMessages,
+  gitMessage,
   rejection,
 } from "#web/platform/query/request-failure.ts";
 import { answer, useCommand } from "#web/platform/query/use-command.ts";
 
-const fetchProblems: Record<FetchFailed["reason"], string> = {
+const fetchProblems: Record<
+  Exclude<FetchFailed["reason"], "Failed">,
+  string
+> = {
+  ...remoteProblems,
   GitUnavailable: "Git could not start on the server.",
   Timeout: "The remote took too long to answer.",
   OutputTooLarge: "Git returned more output than Rebase can read.",
-  Failed: "Git could not fetch from the remote.",
 };
 
 function useFetch() {
@@ -51,15 +60,35 @@ function useFetch() {
     progress: ({ percent }) => statusToast.advance("pull", percent),
   });
   const { run } = command;
-  const execute = (branch: string) =>
-    repositoryId === undefined
-      ? Promise.resolve(false)
-      : run({ repositoryId, branch }).then((result) => {
-          errorToast.failure("fetch", result, {
-            FetchFailed: ({ reason }) => fetchProblems[reason],
-          });
-          return result._tag === "Ok";
-        });
+  const execute = async (
+    branch: string,
+    {
+      remote,
+      retry = () => void execute(branch, { remote }),
+    }: {
+      readonly remote?: string | undefined;
+      readonly retry?: () => void;
+    } = {},
+  ): Promise<boolean> => {
+    if (repositoryId === undefined) return false;
+    const result = await run({
+      repositoryId,
+      branch,
+      ...(remote === undefined ? {} : { remote }),
+    });
+    if (result._tag === "Ok" || result._tag === "Cancelled")
+      statusToast.close("fetch");
+    else
+      errorToast.show(
+        "fetch",
+        describeFailure(result, {
+          FetchFailed: ({ reason, detail }) =>
+            reason === "Failed" ? gitMessage(detail) : fetchProblems[reason],
+        }),
+        { label: "Retry", run: retry },
+      );
+    return result._tag === "Ok";
+  };
   return {
     status: status.data,
     ready: status.data !== undefined && scope?.connected === true,
@@ -92,9 +121,12 @@ export function usePull() {
   const stashes = useStashCommands();
   const push = useCommand(RepositoryPushApi.push).latest;
   const title = useRef("Pulling");
+  const retry = useRef(() => {});
   const command = useCommand(RepositoryPullApi.pull, {
     before: async ({ branch, strategy }) => {
-      const fetched = await fetch.execute(branch);
+      const fetched = await fetch.execute(branch, {
+        retry: retry.current,
+      });
       title.current =
         strategy === undefined ? "Pulling" : integrationSteps[strategy.kind];
       if (fetched) statusToast.progress("pull", title.current, { percent: 0 });
@@ -126,6 +158,8 @@ export function usePull() {
   const worktreePath = scope?.worktreePath;
   const head = useActiveHead();
   const placeOf = useBranchPlace();
+  const { refs } = useScopedRepositoryRefs();
+  const openChanges = useOpenChanges();
 
   const applyStash = ({ oid, worktreePath }: PullStash) => ({
     label: "Apply",
@@ -143,6 +177,7 @@ export function usePull() {
     askedBefore = false,
   ): Promise<void> => {
     if (!canRun || pulling) return;
+    retry.current = () => void pull(branch, strategy);
     statusToast.progress("pull", "Fetching", { percent: 0 });
     const result = await run({
       branch,
@@ -195,6 +230,10 @@ export function usePull() {
         "pull",
         "Pulled, but your changes conflict",
         "A copy is saved in Stashes.",
+        openChanges(
+          refs?.worktrees.find((worktree) => worktree.head.branch === branch)
+            ?.path,
+        ),
       );
     else
       statusToast.success(
@@ -212,7 +251,9 @@ export function usePull() {
     pull,
     pulling,
     ready: fetch.ready,
-    fetch: (branch = "HEAD") => void fetch.execute(branch),
+    fetch: (branch = "HEAD", remote?: string) =>
+      fetch.execute(branch, { remote }),
+    fetchedAt: fetch.status?.fetchedAt,
     fetching: fetch.fetching,
     fetchRunning: fetch.running,
     fetchFailed: fetch.failed,

@@ -2,12 +2,14 @@ import { useState } from "react";
 import { RepositoryBranchesApi } from "#contracts/repository-refs/repository-branches.contract.ts";
 import type {
   LocalBranch,
+  RemoteBranch,
   RepositoryRefs,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryTagsApi } from "#contracts/repository-refs/repository-tags.contract.ts";
 import {
   type ErrorAction,
   useErrorToast,
+  useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
 import { useRefDeletion } from "#web/features/refs/ref-deletion.ts";
 import {
@@ -17,6 +19,7 @@ import {
   refFailureMessages,
   type StartPoint,
 } from "#web/features/refs/ref-kinds.ts";
+import { upstreamLabel } from "#web/features/refs/repository-refs.ts";
 import {
   type CommandFailure,
   useCommand,
@@ -29,7 +32,7 @@ type RefEdit =
       readonly startPoint: StartPoint;
     }
   | {
-      readonly kind: "rename";
+      readonly kind: "rename" | "upstream";
       readonly branch: LocalBranch;
       readonly rowId: string;
     };
@@ -57,7 +60,9 @@ export function useRefEditing({
     tag: useCommand(RepositoryTagsApi.create),
   };
   const renameBranch = useCommand(RepositoryBranchesApi.rename);
+  const changeUpstream = useCommand(RepositoryBranchesApi.setUpstream);
   const errorToast = useErrorToast();
+  const statusToast = useStatusToast();
   const [edit, setEdit] = useState<RefEdit>();
 
   const cancel = () => {
@@ -127,8 +132,45 @@ export function useRefEditing({
       if (renamed._tag !== "Ok")
         return refused("renameBranch", newName, renamed);
       onRenamed({ name, newName });
+      const { upstream } = renamed.value.branch;
+      if (upstream?.gone === false && upstream.name.endsWith(`/${name}`))
+        statusToast.success(
+          "renameBranch",
+          `${newName} still follows ${upstream.name}`,
+          () => void setUpstream(newName, undefined),
+          "Remove upstream",
+        );
     }
     finish("branch", newName, settled !== undefined);
+    return undefined;
+  };
+
+  const setUpstream = async (
+    branch: string,
+    remoteBranch: RemoteBranch | undefined,
+  ) => {
+    const changed = await changeUpstream.run({
+      name: branch,
+      upstream:
+        remoteBranch === undefined
+          ? null
+          : { name: remoteBranch.name, remote: remoteBranch.remote },
+    });
+    errorToast.failure("setUpstream", changed, refFailureMessages(branch));
+    return changed._tag === "Ok";
+  };
+
+  const chooseUpstream = async (chosen: string) => {
+    if (edit?.kind !== "upstream") return undefined;
+    const { name, upstream } = edit.branch;
+    const remoteBranch = refs?.remoteBranches.find(
+      (branch) => `${branch.remote}/${branch.name}` === chosen,
+    );
+    if (
+      chosen === upstreamLabel(upstream) ||
+      (changeUpstream.canRun && (await setUpstream(name, remoteBranch)))
+    )
+      cancel();
     return undefined;
   };
 
@@ -138,10 +180,13 @@ export function useRefEditing({
     cancel,
     create,
     rename,
+    chooseUpstream,
     draft: (kind: RefKind, startPoint: StartPoint) =>
       begin({ kind: "create", ref: kind, startPoint }),
     startRename: (branch: LocalBranch, rowId: string) =>
       begin({ kind: "rename", branch, rowId }),
+    startUpstream: (branch: LocalBranch, rowId: string) =>
+      begin({ kind: "upstream", branch, rowId }),
     deletion: useRefDeletion({ refs, focusTree, reveal }),
   };
 }

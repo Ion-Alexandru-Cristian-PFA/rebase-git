@@ -38,6 +38,13 @@ export const RenameRepositoryBranch = z.object({
 });
 export type RenameRepositoryBranch = z.infer<typeof RenameRepositoryBranch>;
 
+export const SetBranchUpstream = z.object({
+  ...WorktreeScope.shape,
+  name: RefName,
+  upstream: BranchUpstreamTarget.nullable(),
+});
+export type SetBranchUpstream = z.infer<typeof SetBranchUpstream>;
+
 const DeletedLocalBranch = z.object({ name: RefName, target: ObjectId });
 const DeletedRemoteBranch = z.object({
   name: RefName,
@@ -135,6 +142,11 @@ export const RepositoryBranchesApi = {
   rename: repositoryCommand("repositories/branches/rename", {
     request: RenameRepositoryBranch,
     success: RepositoryBranchRenamed,
+    failure: RepositoryBranchesOperationFailure,
+  }),
+  setUpstream: repositoryCommand("repositories/branches/set-upstream", {
+    request: SetBranchUpstream,
+    success: LocalBranch,
     failure: RepositoryBranchesOperationFailure,
   }),
 };

@@ -3,7 +3,7 @@ import { writeClipboardText } from "#web/features/clipboard/write-clipboard-text
 import type { ErrorToast } from "#web/features/notifications/notifications.tsx";
 
 export function copyCommitMenu(
-  commit: { readonly oid: string; readonly subject: string },
+  commit: { readonly oid: string; readonly subject?: string },
   errorToast: ErrorToast,
 ): Action {
   const copy = (
@@ -18,6 +18,8 @@ export function copyCommitMenu(
   });
   return submenu({ id: "copy", label: "Copy", group: "edit" }, [
     copy("copySha", "SHA", commit.oid),
-    copy("copySubject", "Subject", commit.subject),
+    ...(commit.subject === undefined
+      ? []
+      : [copy("copySubject", "Subject", commit.subject)]),
   ]);
 }

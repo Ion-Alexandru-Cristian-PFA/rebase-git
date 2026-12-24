@@ -6,6 +6,7 @@ import type { RepositoryCommit } from "#contracts/repository-history/repository-
 export function HistorySearchResults({
   commits,
   files,
+  id,
   selected,
   busy,
   onNavigate,
@@ -13,6 +14,7 @@ export function HistorySearchResults({
 }: {
   readonly commits: readonly RepositoryCommit[];
   readonly files: ReadonlyMap<string, readonly string[]>;
+  readonly id: string;
   readonly selected: number;
   readonly busy: boolean;
   readonly onNavigate: (index: number) => void;
@@ -62,6 +64,7 @@ export function HistorySearchResults({
             >
               <button
                 type="button"
+                id={searchResultId(id, commit.oid)}
                 aria-current={selected === row.index ? "true" : undefined}
                 className="flex w-full flex-col gap-1 rounded-control px-2 py-2 text-left text-body leading-5 outline-none hover:bg-accent focus-visible:bg-accent disabled:opacity-40 aria-current:bg-accent"
                 disabled={busy}
@@ -95,6 +98,10 @@ export function HistorySearchResults({
       </div>
     </section>
   );
+}
+
+export function searchResultId(results: string, oid: string) {
+  return `${results}-${oid}`;
 }
 
 function fileName(path: string) {

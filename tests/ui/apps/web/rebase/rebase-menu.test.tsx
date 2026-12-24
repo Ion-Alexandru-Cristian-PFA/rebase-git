@@ -46,8 +46,8 @@ describe("rebase from the graph menu", () => {
     const f = await fixture();
     await f.openMenu("Main one");
     await openRebase();
-    const item = page.getByRole("menuitem", { name: "Onto here", exact: true });
-    await expect.element(item).not.toHaveAttribute("aria-disabled", "true");
+    const item = page.getByRole("menuitem", { name: /^Onto here/ });
+    await expect.element(item).toMatchTextContent("Needs a force push");
     await item.click();
     await expect
       .poll(() => f.started)
@@ -103,7 +103,7 @@ describe("rebase from the graph menu", () => {
     });
     await f.openMenu("Main one");
     await openRebase();
-    const item = page.getByRole("menuitem", { name: "Onto here", exact: true });
+    const item = page.getByRole("menuitem", { name: /^Onto here/ });
     await expect.element(item).not.toHaveAttribute("aria-disabled", "true");
     await item.click();
     await expect

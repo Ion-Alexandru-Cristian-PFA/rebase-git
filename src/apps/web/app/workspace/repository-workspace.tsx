@@ -1,5 +1,8 @@
-import { type JSX, Suspense } from "react";
-import { ScreensLayout } from "#web/app/workspace/screens-layout.tsx";
+import type { JSX } from "react";
+import {
+  ScreensLayout,
+  useBranchesPanel,
+} from "#web/app/workspace/screens-layout.tsx";
 import { TopBar } from "#web/app/workspace/top-bar.tsx";
 import { useCommitInspection } from "#web/app/workspace/use-commit-inspection.ts";
 import { useScreens } from "#web/app/workspace/use-screens.ts";
@@ -20,15 +23,18 @@ import {
   CurrentPullRequest,
   usePullRequests,
 } from "#web/features/pull-requests/pull-requests.tsx";
-import { useRebaseActions } from "#web/features/rebase/rebase-actions.ts";
-import type { RebasePlanTarget } from "#web/features/rebase/rebase-plan.ts";
 import {
-  DropConfirmation,
+  ReplacePlanConfirmation,
+  useOpenPlan,
+} from "#web/features/rebase/open-plan.tsx";
+import { useRebaseActions } from "#web/features/rebase/rebase-actions.ts";
+import {
+  RewriteConfirmation,
   useRewriteCommits,
 } from "#web/features/rebase/rewrite-commits.tsx";
 import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
 import { RemoteSync } from "#web/features/remote-sync/remote-sync.tsx";
-import { useCatalogRepository } from "#web/features/repository-catalog/use-repository-catalog.ts";
+import { RepositoryFolder } from "#web/features/repository-catalog/repository-folder.tsx";
 import { useRepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import {
   ResetConfirmation,
@@ -40,9 +46,11 @@ import {
 } from "#web/features/terminal/terminal-panel.tsx";
 import { useTerminals } from "#web/features/terminal/use-terminals.ts";
 import { useUncommittedChanges } from "#web/features/working-changes/hooks/use-working-changes.ts";
+import { LazyPanel } from "#web/features/workspace-panel/components/lazy-panel.tsx";
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import {
   blamePanel,
+  commitInspectionPanel,
   comparePanel,
   fileHistoryPanel,
   rebasePanel,
@@ -58,28 +66,42 @@ import {
 
 const noRefKeys: ReadonlySet<string> = new Set();
 
-export function RepositoryWorkspace(): JSX.Element | null {
+export function RepositoryWorkspace({
+  onRemoved,
+  repositoryName,
+}: {
+  readonly onRemoved: (repositoryId: string) => void;
+  readonly repositoryName: string;
+}): JSX.Element | null {
   const scope = useRepositoryScope();
   const { environmentId } = useEnvironment();
   if (scope === undefined || environmentId === undefined) return null;
   return (
-    <RepositoryPanel
+    <RepositoryFolder
       key={JSON.stringify([
         environmentId,
         scope.repositoryId,
         scope.logicalRepositoryId,
       ])}
-      environmentId={environmentId}
-      scope={scope}
-    />
+      onRemoved={() => onRemoved(scope.repositoryId)}
+      repositoryId={scope.repositoryId}
+    >
+      <RepositoryPanel
+        environmentId={environmentId}
+        repositoryName={repositoryName}
+        scope={scope}
+      />
+    </RepositoryFolder>
   );
 }
 
 function RepositoryPanel({
   environmentId,
+  repositoryName,
   scope,
 }: {
   readonly environmentId: string;
+  readonly repositoryName: string;
   readonly scope: RepositoryScope;
 }) {
   const { repositoryId, logicalRepositoryId, worktreePath } = scope;
@@ -87,16 +109,22 @@ function RepositoryPanel({
     <WorkspacePanel.Provider
       scope={{ environmentId, repositoryId, logicalRepositoryId, worktreePath }}
     >
-      <Workspace environmentId={environmentId} scope={scope} />
+      <Workspace
+        environmentId={environmentId}
+        repositoryName={repositoryName}
+        scope={scope}
+      />
     </WorkspacePanel.Provider>
   );
 }
 
 function Workspace({
   environmentId,
+  repositoryName,
   scope,
 }: {
   readonly environmentId: string;
+  readonly repositoryName: string;
   readonly scope: RepositoryScope;
 }) {
   const { worktreePath } = scope;
@@ -109,14 +137,12 @@ function Workspace({
   const merge = useMergeActions(history);
   const { dispatch, state: panelState } = useWorkspacePanel();
   const terminals = useTerminals(environmentId, scope);
-  const openRebasePlan = (input: RebasePlanTarget) =>
-    dispatch({ type: "open", kind: "rebase", input });
-  const rebase = useRebaseActions(history, openRebasePlan);
+  const rebasePlan = useOpenPlan();
+  const rebase = useRebaseActions(history, rebasePlan.open);
   const cherryPick = useCherryPick(history);
   const rewrite = useRewriteCommits(history);
   const reset = useResetActions();
   const pullRequests = usePullRequests();
-  const name = useCatalogRepository(scope.repositoryId)?.name ?? "Repository";
   const repositoryRefs = useScopedRepositoryRefs();
   const { refs } = repositoryRefs;
   const historyScope = useHistoryScope(environmentId, scope, repositoryRefs);
@@ -141,11 +167,13 @@ function Workspace({
   const {
     graphRef,
     open: openDetails,
+    openInGraph: openCommit,
     openMatch: openCodeMatch,
     select: selectCommit,
   } = useCommitInspection(scope.connected);
   const newUi = useNewUi();
-  const screens = useScreens();
+  const screens = useScreens(history);
+  const sidebar = useBranchesPanel();
   const followCommit = (oid: string) => {
     if (newUi) screens.keepTab(oid);
     graphRef.current?.followOid(oid);
@@ -165,6 +193,7 @@ function Workspace({
       compare={compare}
       onBranchRenamed={historyScope.renameBranch}
       onShowReflog={showReflog}
+      onOpenCommit={openDetails}
       onOpenStash={openStash}
       onToggleHistoryRef={toggleHistoryRef}
       removableHistoryRefKeys={resolved?.removableRefKeys ?? noRefKeys}
@@ -172,43 +201,49 @@ function Workspace({
     />
   );
   const contents = {
+    commit: (
+      <LazyPanel>
+        <commitInspectionPanel.Content onOpenCommit={openCommit} />
+      </LazyPanel>
+    ),
     history: (
-      <Suspense fallback={null}>
+      <LazyPanel>
         <fileHistoryPanel.Content
           onOpenDetails={openDetails}
           onSelectCommit={followCommit}
         />
-      </Suspense>
+      </LazyPanel>
     ),
     blame: (
-      <Suspense fallback={null}>
+      <LazyPanel>
         <blamePanel.Content
           onOpenDetails={openDetails}
           onSelectCommit={followCommit}
         />
-      </Suspense>
+      </LazyPanel>
     ),
     reflog: (
-      <Suspense fallback={null}>
+      <LazyPanel>
         <reflogPanel.Content
           reset={reset}
           onOpenDetails={openDetails}
           onShowInGraph={async (oid) => {
             if (newUi) screens.keepTab(oid);
+            dispatch({ type: "expand", expanded: false });
             await graphRef.current?.navigateToOid(oid);
           }}
         />
-      </Suspense>
+      </LazyPanel>
     ),
     compare: (
-      <Suspense fallback={null}>
+      <LazyPanel>
         <comparePanel.Content history={history} />
-      </Suspense>
+      </LazyPanel>
     ),
     rebase: (
-      <Suspense fallback={null}>
+      <LazyPanel>
         <rebasePanel.Content history={history} onClose={closeRebasePlan} />
-      </Suspense>
+      </LazyPanel>
     ),
   };
   const graphProps = {
@@ -237,28 +272,30 @@ function Workspace({
       reset: historyScope.reset,
     },
     history,
-    repositoryName: name,
+    repositoryName,
   };
   const layout = newUi ? (
     <RemoteSync>
       {(sync) => (
         <ScreensLayout
           screens={screens}
+          sidebar={sidebar}
           topBar={
             <TopBar
               graphRef={graphRef}
               history={history}
               onOpenCodeMatch={openCodeMatch}
               pullRequests={pullRequests}
-              repositoryName={name}
-              roots={resolved?.roots}
+              repositoryName={repositoryName}
               scope={scope}
               screens={screens}
+              sidebar={sidebar}
               sync={sync}
               terminals={terminals}
             />
           }
           branches={branches}
+          focusGraph={() => graphRef.current?.focusSelection()}
           graph={
             <CommitGraph
               {...graphProps}
@@ -317,9 +354,13 @@ function Workspace({
   );
   return (
     <>
-      <OperationRecoveryNotice key={worktreePath} repositoryName={name} />
+      <OperationRecoveryNotice
+        key={worktreePath}
+        repositoryName={repositoryName}
+      />
       <ResetConfirmation reset={reset} />
-      <DropConfirmation drop={rewrite} />
+      <ReplacePlanConfirmation plan={rebasePlan} />
+      <RewriteConfirmation rewrite={rewrite} />
       {layout}
     </>
   );

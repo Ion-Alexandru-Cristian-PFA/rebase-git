@@ -1,7 +1,7 @@
 import { IconFolder, IconSearch } from "@tabler/icons-react";
 import type { JSX, KeyboardEvent, RefObject } from "react";
 import { Button } from "#web/components/ui/button.tsx";
-import { Input } from "#web/components/ui/input.tsx";
+import { FilterInput } from "#web/components/ui/input.tsx";
 
 export function OpenProjectToolbar({
   activeDescendant,
@@ -10,6 +10,7 @@ export function OpenProjectToolbar({
   onBrowse,
   onChange,
   onKeyDown,
+  placeholder,
   query,
 }: {
   readonly activeDescendant: string | undefined;
@@ -18,11 +19,12 @@ export function OpenProjectToolbar({
   readonly onBrowse: () => void;
   readonly onChange: (query: string) => void;
   readonly onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
+  readonly placeholder: string;
   readonly query: string;
 }): JSX.Element {
   return (
     <>
-      <div className="mb-6 flex items-center justify-between gap-3">
+      <div className="mb-6 flex items-center gap-4">
         <h1 className="text-title leading-tight font-semibold tracking-[-.018em]">
           Open project
         </h1>
@@ -43,7 +45,7 @@ export function OpenProjectToolbar({
             aria-hidden="true"
             className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
           />
-          <Input
+          <FilterInput
             aria-activedescendant={activeDescendant}
             aria-controls="open-project-results"
             aria-label="Search repositories"
@@ -51,8 +53,9 @@ export function OpenProjectToolbar({
             autoFocus
             className="h-8 pl-9 sm:h-8"
             onChange={(event) => onChange(event.target.value)}
+            onClear={() => onChange("")}
             onKeyDown={onKeyDown}
-            placeholder="Search, or paste a Git URL"
+            placeholder={placeholder}
             ref={inputRef}
             type="search"
             value={query}

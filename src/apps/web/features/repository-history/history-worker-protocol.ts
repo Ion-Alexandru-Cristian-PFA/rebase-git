@@ -29,7 +29,12 @@ export type HistoryFailure =
 export interface HistorySnapshot {
   readonly revision: number;
   readonly status: "loading" | "ready" | "empty" | "error";
-  readonly synchronization: "idle" | "syncing" | "complete" | "stale";
+  readonly synchronization:
+    | "idle"
+    | "syncing"
+    | "complete"
+    | "stale"
+    | "paused";
   readonly commitCount: number;
   readonly refTargets: readonly RepositoryHistoryRefTarget[];
   readonly failure?: HistoryFailure;

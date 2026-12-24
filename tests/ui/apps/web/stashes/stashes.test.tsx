@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import {
   changesFailed,
@@ -32,7 +33,9 @@ import {
   worktree,
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
+import { StashPanel } from "#web/features/stashes/stash-panel.tsx";
 import { WorkingChanges } from "#web/features/working-changes/working-changes.tsx";
+import { PanelFeatureContext } from "#web/features/workspace-panel/api.ts";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 const limits = repositoryStash({
@@ -46,7 +49,58 @@ const reflog = repositoryStash({
   branch: "topic",
 });
 
+const savedOid = "3".repeat(40);
+
 describe("stashes", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("restores or drops the open stash from its tab and closes the tab once it is gone", async () => {
+    const dispatch = vi.fn();
+    const { screen, applied } = await renderStashes(
+      <PanelFeatureContext
+        value={{
+          scope: {
+            environmentId: "local",
+            repositoryId,
+            logicalRepositoryId: repositoryId,
+            worktreePath: mainPath,
+          },
+          environment: {
+            environmentId: "local",
+            connected: true,
+            writable: true,
+          },
+          active: true,
+          input: { _tag: "Stash", oid: limits.oid },
+          expanded: false,
+          expand: () => undefined,
+          dispatch,
+        }}
+      >
+        <StashPanel />
+      </PanelFeatureContext>,
+    );
+    const stash = screen.getByRole("region", { name: "Stash" });
+    await stash.getByRole("button", { name: "Apply" }).click();
+    await screen.getByRole("menuitem", { name: "Unstage everything" }).click();
+    await expect
+      .poll(() => applied)
+      .toEqual([expect.objectContaining({ restoreIndex: false, drop: false })]);
+    expect(dispatch).not.toHaveBeenCalled();
+
+    await stash.getByRole("button", { name: "Drop…" }).click();
+    await screen
+      .getByRole("alertdialog", { name: "Drop Try larger limits?" })
+      .getByRole("button", { name: "Drop" })
+      .click();
+    await expect
+      .poll(() => dispatch)
+      .toHaveBeenCalledWith({ type: "close", tab: "stash" });
+    await expect
+      .element(screen.getByText("Dropped Try larger limits"))
+      .toBeVisible();
+  });
+
   it("applies with the staged state and drops after confirming from the sidebar", async () => {
     const { screen, applied, dropped, opened } = await renderStashes();
     await screen.getByRole("treeitem", { name: /^Stashes/ }).click();
@@ -160,6 +214,11 @@ describe("stashes", () => {
         name: "Split reads",
       }),
     );
+    const stashed = screen.getByRole("treeitem", { name: /Split reads/ });
+    await expect.element(stashed).toHaveAttribute("aria-selected", "true");
+    await expect
+      .element(screen.getByRole("tree", { name: "Branches" }))
+      .not.toHaveFocus();
   });
 
   it.each([
@@ -208,7 +267,7 @@ describe("stashes", () => {
   });
 });
 
-async function renderStashes() {
+async function renderStashes(panel?: ReactNode) {
   const applied: ApplyStash[] = [];
   const dropped: StashTarget[] = [];
   const saved: SaveStash[] = [];
@@ -227,9 +286,15 @@ async function renderStashes() {
       }),
     ),
     respond(RepositoryStashesApi.list, async () => ({
-      stashes: [limits, reflog].filter(
-        (stash) => !dropped.some(({ oid }) => oid === stash.oid),
-      ),
+      stashes: [
+        ...saved.flatMap(({ into, name }) =>
+          into === null
+            ? [repositoryStash({ oid: savedOid, name: name ?? "WIP" })]
+            : [],
+        ),
+        limits,
+        reflog,
+      ].filter((stash) => !dropped.some(({ oid }) => oid === stash.oid)),
       truncated: false,
     })),
     respond(RepositoryStashesApi.apply, async (command) => {
@@ -241,12 +306,18 @@ async function renderStashes() {
       dropped.push(command);
       return {};
     }),
+    respond(RepositoryStashesApi.contents, async () => ({
+      base: "4".repeat(40),
+      files: [],
+      truncated: false,
+      untracked: null,
+    })),
     respond(RepositoryStashesApi.save, async (command) => {
       if (command.revision !== revision)
         throw rejected(changesFailed("Stale", "The repository changed."));
       if (saveRejection !== undefined) throw rejected(saveRejection);
       saved.push(command);
-      return { oid: "3".repeat(40) };
+      return { oid: savedOid };
     }),
     respond(RepositoryChangesApi.read, async () =>
       repositoryChanges({
@@ -268,15 +339,17 @@ async function renderStashes() {
           <BranchesSidebarFixture onOpenStash={opened} />
         </div>
         <div style={{ width: 960 }}>
-          <WorkingChanges
-            target={{
-              repositoryId,
-              worktreePath: mainPath,
-              draftKey: "stashes",
-              active: true,
-            }}
-            writable
-          />
+          {panel ?? (
+            <WorkingChanges
+              target={{
+                repositoryId,
+                worktreePath: mainPath,
+                draftKey: "stashes",
+                active: true,
+              }}
+              writable
+            />
+          )}
         </div>
       </div>
     </RepositoryScopeProvider>,

@@ -7,20 +7,27 @@ import {
   vi,
 } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import type {
   RouteFailure,
   RouteInput,
 } from "#contracts/environment-connection/environment-route.contract.ts";
 import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import {
+  type GitIdentity,
+  GitIdentityApi,
+} from "#contracts/git-identity/git-identity.contract.ts";
+import {
   changesFailed,
   type MutateChanges,
+  type ReadChangeDiff,
   RepositoryChangesApi,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
 import {
   type OperationStarted,
   RepositoryOperationsApi,
+  type UndoMove,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
 import {
   type PullBranch,
@@ -39,11 +46,13 @@ import {
   fakeRequests,
   rejected,
   respond,
+  unanswered,
 } from "#tests-support/fake-requests.ts";
 import {
   branchUpToDate,
   changeDiff,
   changedFile,
+  commitId,
   discardedChanges,
   fetchStatus,
   mainPath,
@@ -123,29 +132,34 @@ describe("changes screen", () => {
       );
   });
 
-  it("offers whole-file buttons when the diff is only a part of the file", async () => {
+  it("stages a hunk by its real lines when the diff is only a part of the file", async () => {
     const f = await fixture({
-      diff: { kind: "partial", before: null, after: null, patch: firstHunk },
+      diff: { kind: "partial", before: null, after: null },
     });
-
-    await page.getByRole("button", { name: "Stage file" }).click();
+    await page.getByRole("button", { name: "Stage hunk 2" }).click();
 
     await expect
       .poll(() => f.mutated)
       .toHaveBeenCalledWith(
         expect.objectContaining({
           action: "stage",
-          selection: { _tag: "Files", paths: [path] },
+          selection: expect.objectContaining({
+            _tag: "Lines",
+            lines: ["-11", "+11"],
+          }),
         }),
       );
   });
 
-  it("offers no whole-file buttons while the diff shown is out of date", async () => {
-    const f = await fixture({
-      diff: { kind: "partial", before: null, after: null, patch: firstHunk },
+  it("offers a file's buttons in a folder diff only while the diff shown is current", async () => {
+    const inFolder = "src/other.ts";
+    const f = await fixture({ otherPaths: [inFolder] });
+    await page.getByRole("button", { name: "Folder src/" }).click();
+    const article = page.getByRole("article", { name: inFolder });
+    const discard = article.getByRole("button", {
+      name: `Discard ${inFolder}`,
     });
-    const discard = page.getByRole("button", { name: "Discard file" });
-    const stage = page.getByRole("button", { name: "Stage file" });
+    const stage = article.getByRole("button", { name: `Stage ${inFolder}` });
     await expect.element(discard).toBeEnabled();
 
     const showDiff = f.editOutside();
@@ -154,7 +168,97 @@ describe("changes screen", () => {
     await expect.element(stage).toBeDisabled();
     showDiff();
     await expect.element(discard).toBeEnabled();
-    await expect.element(stage).toBeEnabled();
+    await stage.click();
+    await expect
+      .poll(() => f.mutated)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "stage",
+          selection: { _tag: "Files", paths: [inFolder] },
+        }),
+      );
+  });
+
+  it("selects changed lines and steps hunks with the keyboard", async () => {
+    const f = await fixture();
+    const lines = page.getByRole("listbox", { name: "Changed lines" });
+    await expect.element(lines).toBeVisible();
+    lines.element().focus();
+
+    await userEvent.keyboard("{ArrowDown}{Shift>}{ArrowDown}{/Shift}");
+    await expect.element(page.getByText("2 lines selected")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect
+      .element(page.getByText("2 lines selected"))
+      .not.toBeInTheDocument();
+    await userEvent.keyboard("{Alt>}{ArrowDown}{ArrowDown}{/Alt}");
+    await expect.element(page.getByText("Hunk 2 of 2")).toBeInTheDocument();
+    await userEvent.keyboard("{ArrowDown} ");
+
+    await expect
+      .poll(() => f.mutated)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "stage",
+          selection: expect.objectContaining({ lines: ["-11"] }),
+        }),
+      );
+  });
+
+  it("discards the hunk it stepped to and not the focused file", async () => {
+    const f = await fixture();
+    await expect
+      .element(page.getByRole("listbox", { name: "Changed lines" }))
+      .toBeVisible();
+    await page
+      .getByRole("button", { name: `Unstaged ${path}`, exact: true })
+      .click();
+
+    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}{Delete}");
+
+    await expect
+      .poll(() => f.mutated)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: "discard",
+          selection: expect.objectContaining({ _tag: "Lines" }),
+        }),
+      );
+  });
+
+  it("stages no hunks while whitespace is hidden", async () => {
+    await fixture();
+    const stage = page.getByRole("button", { name: "Stage hunk 1" });
+    await expect.element(stage).toBeVisible();
+
+    await page.getByRole("button", { name: "Hide whitespace" }).click();
+    await expect.element(stage).not.toBeInTheDocument();
+    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await expect
+      .element(page.getByRole("region", { name: "File diff" }))
+      .toHaveFocus();
+    await page.getByRole("button", { name: "Show whitespace" }).click();
+
+    await expect.element(stage).toBeVisible();
+  });
+
+  it("shows a long file on request and a mode change by itself", async () => {
+    const f = await fixture({
+      diff: {
+        kind: "large",
+        before: null,
+        after: null,
+        showable: true,
+        mode: { before: "100644", after: "100755" },
+      },
+    });
+    await expect.element(page.getByText(/^Mode changed/)).toBeVisible();
+
+    await page.getByRole("button", { name: "Show anyway" }).click();
+
+    await expect
+      .poll(() => f.read)
+      .toHaveBeenCalledWith(expect.objectContaining({ path, whole: true }));
   });
 
   it("offers to stage, but not to discard or stash, during a merge", async () => {
@@ -174,7 +278,7 @@ describe("changes screen", () => {
     for (const name of [
       `Discard unstaged ${path}`,
       "Discard hunk 1",
-      "Stash unstaged files",
+      "Stash all",
     ])
       await expect.element(button(name)).toBeDisabled();
     for (const name of [`Stage ${path}`, "Stage hunk 1", "Stage all"])
@@ -195,7 +299,7 @@ describe("changes screen", () => {
     await fixture();
     const amend = page.getByRole("checkbox", { name: "Amend" });
     const name = page.getByRole("textbox", { name: "Stash name" });
-    await page.getByRole("button", { name: "Stash unstaged files" }).click();
+    await page.getByRole("button", { name: "Stash all" }).click();
     await expect.element(name).toBeVisible();
 
     await amend.click();
@@ -257,6 +361,20 @@ describe("changes screen", () => {
       .toHaveBeenCalledWith(expect.objectContaining({ paths: [path] }));
   });
 
+  it("stashes staged and unstaged files together from the header", async () => {
+    const f = await fixture({ stagedPaths: [path, "ready.ts"] });
+    await page.getByRole("button", { name: "Stash all" }).click();
+    await expect
+      .element(page.getByText("2 files", { exact: true }))
+      .toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .poll(() => f.stashed)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({ section: "all", paths: [path, "ready.ts"] }),
+      );
+  });
+
   it("keeps the whole file count readable beside the header buttons", async () => {
     await fixture({
       otherPaths: Array.from({ length: 900 }, (_, i) => `file-${i}.txt`),
@@ -276,9 +394,7 @@ describe("changes screen", () => {
       .element(page.getByRole("menuitem", { name: "Discard 1 file" }))
       .toBeVisible();
     expect(page.getByRole("menuitem", { name: "Stash" }).query()).toBeNull();
-    expect(
-      page.getByRole("button", { name: "Stash unstaged files" }).query(),
-    ).toBeNull();
+    expect(page.getByRole("button", { name: "Stash all" }).query()).toBeNull();
   });
 
   it("goes from the subject to the description, which closes when left empty or committed", async () => {
@@ -332,9 +448,27 @@ describe("changes screen", () => {
         branch: "topic",
         destination: { remote: "origin", branch: "main" },
         setUpstream: false,
-        mode: { _tag: "FastForward" },
+        mode: { _tag: "FastForward", sourceOid: committedOid },
       });
     expect(f.committed).toHaveBeenCalledWith("note\n\nWhy it changed");
+  });
+
+  it("commits and then publishes the branch to the chosen remote", async () => {
+    const f = await fixture({ published: false });
+
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
+    await page.getByRole("button", { name: "Commit and push" }).click();
+    await page.getByRole("menuitem", { name: "Publish to fork/topic" }).click();
+
+    await expect
+      .poll(() => f.pushed)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          destination: { remote: "fork", branch: "topic" },
+          setUpstream: true,
+        }),
+      );
+    expect(f.committed).toHaveBeenCalledWith("note");
   });
 
   it.each([
@@ -413,7 +547,7 @@ describe("changes screen", () => {
 
   it("drops the failure of a commit once it succeeds", async () => {
     await fixture({
-      commitFailures: [repositoryRejected("IdentityMissing", "")],
+      commitFailures: [repositoryRejected("SigningUnavailable", "")],
       otherPaths: ["src/other.ts"],
     });
     const failure = page.getByRole("dialog", { name: "Couldn't commit" });
@@ -427,6 +561,177 @@ describe("changes screen", () => {
     await commit.click();
 
     await expect.element(failure).not.toBeInTheDocument();
+  });
+
+  it("keeps a hook's output until it is dismissed or the next commit starts", async () => {
+    const output = "✖ lint-staged\n\n  src/a.ts:3  error  Unexpected any";
+    await fixture({
+      commitFailures: [
+        repositoryRejected("GitFailed", output),
+        repositoryRejected("GitFailed", output),
+      ],
+    });
+    const problem = page.getByRole("region", { name: "Commit output" });
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    const commit = page.getByRole("button", { name: "Commit 1 file" });
+
+    await subject.fill("note");
+    await commit.click();
+    await expect.element(problem).toMatchTextContent("Unexpected any");
+    await problem
+      .getByRole("button", { name: "Dismiss commit output" })
+      .click();
+    await expect.element(problem).not.toBeInTheDocument();
+    await expect.element(subject).toHaveFocus();
+
+    await commit.click();
+    await expect.element(problem).toBeVisible();
+    await commit.click();
+    await expect.element(problem).not.toBeInTheDocument();
+    await expect.element(subject).toHaveValue("");
+  });
+
+  it.each([
+    { name: "keeps the message of", landsWhenCancelled: false, left: "note" },
+    { name: "reports", landsWhenCancelled: true, left: "" },
+    {
+      name: "reports on a detached HEAD",
+      landsWhenCancelled: true,
+      left: "",
+      checkout: "a".repeat(40),
+    },
+  ])(
+    "$name a cancelled commit when it landed is $landsWhenCancelled, and pushes nothing",
+    async ({ landsWhenCancelled, left, checkout }) => {
+      const f = await fixture({
+        landsWhenCancelled,
+        ...(checkout && { checkout }),
+        commitGate: new Promise(() => {}),
+      });
+      const subject = page.getByRole("textbox", { name: "Commit subject" });
+      await subject.fill("note");
+      await page.getByRole("button", { name: "Commit and push" }).click();
+      await expect.element(page.getByText("Running 214 tests")).toBeVisible();
+
+      await page.getByRole("button", { name: "Cancel" }).click();
+
+      await expect.element(subject).not.toHaveAttribute("readonly");
+      await expect.element(subject).toHaveValue(left);
+      await expect
+        .poll(() => page.getByText(/^Committed/).elements().length)
+        .toBe(landsWhenCancelled ? 1 : 0);
+      expect(f.pushed).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps what is typed while a cancelled commit is checked", async () => {
+    const check = Promise.withResolvers<void>();
+    await fixture({
+      landsWhenCancelled: true,
+      commitGate: new Promise(() => {}),
+      messageGate: check.promise,
+    });
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    await subject.fill("note");
+    await page.getByRole("button", { name: "Commit and push" }).click();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(subject).not.toHaveAttribute("readonly");
+
+    await subject.fill("next");
+    check.resolve();
+
+    await expect.element(page.getByText(/^Committed/)).toBeVisible();
+    await expect.element(subject).toHaveValue("next");
+  });
+
+  it.each([
+    { on: "a branch", checkout: "refs/heads/main", branch: "main" },
+    { on: "a detached HEAD", checkout: "a".repeat(40), branch: null },
+  ])(
+    "undoes the commit it confirms on $on and gives the message back",
+    async ({ checkout, branch }) => {
+      const f = await fixture({ checkout });
+      const subject = page.getByRole("textbox", { name: "Commit subject" });
+      await subject.fill("note");
+      await page.getByRole("button", { name: "Commit 1 file" }).click();
+      await expect.element(page.getByText("Committed dddddddd")).toBeVisible();
+      await expect.element(subject).toHaveValue("");
+
+      await page.getByRole("button", { name: "Undo" }).click();
+
+      await expect.element(subject).toHaveValue("note");
+      expect(f.commitUndone).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mode: "soft",
+          branch,
+          from: "a".repeat(40),
+          to: committedOid,
+        }),
+      );
+    },
+  );
+
+  it("asks for a missing identity, then commits and pushes", async () => {
+    const f = await fixture({
+      commitFailures: [repositoryRejected("IdentityMissing", "")],
+    });
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
+    await page.getByRole("button", { name: "Commit and push" }).click();
+    const name = page.getByRole("textbox", { name: "Name", exact: true });
+    const save = page.getByRole("button", { name: "Save and commit" });
+    await expect.element(name).toHaveFocus();
+    await expect.element(save).toBeDisabled();
+
+    await name.fill("Robin Vale");
+    await save.click();
+
+    await expect.poll(() => f.pushed).toHaveBeenCalled();
+    expect(f.identitySaved).toHaveBeenCalledWith({
+      name: "Robin Vale",
+      email: "robin@example.test",
+    });
+    expect(f.committed).toHaveBeenCalledTimes(2);
+  });
+
+  it("splits a pasted message into subject and description", async () => {
+    await fixture();
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    const clipboard = new DataTransfer();
+    clipboard.setData(
+      "text/plain",
+      "Fix the rounding\r\n\r\nTotals were off.\r\nSecond line\r\n",
+    );
+    await subject.click();
+    subject.element().dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: clipboard,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await expect.element(subject).toHaveValue("Fix the rounding");
+    await expect
+      .element(page.getByRole("textbox", { name: "Commit description" }))
+      .toHaveValue("Totals were off.\nSecond line");
+  });
+
+  it("says that amending changes a pushed commit", async () => {
+    await fixture({ head: commitId });
+    const amend = page.getByRole("checkbox", { name: "Amend" });
+    const note = page.getByText("Already pushed, needs a force push");
+    await expect.element(amend).toBeEnabled();
+    await expect.element(note).not.toBeInTheDocument();
+    await amend.click();
+    await expect.element(note).toBeVisible();
+  });
+
+  it("says that the commit is saved when its push fails", async () => {
+    await fixture({ remoteMoved: true });
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
+    await page.getByRole("button", { name: "Commit and push" }).click();
+    await expect
+      .element(page.getByText(/Commit dddddddd is saved on topic\./))
+      .toBeVisible();
   });
 
   it("does not push when the commit fails", async () => {
@@ -450,7 +755,12 @@ function StartRevert() {
       onClick={() =>
         run({
           expectedHead: committedOid,
-          operation: { _tag: "Revert", commits: [committedOid], commit: false },
+          operation: {
+            _tag: "Revert",
+            commits: [committedOid],
+            mainline: null,
+            commit: false,
+          },
         })
       }
     >
@@ -464,17 +774,23 @@ async function fixture({
   behind = 0,
   branchAfterCommit = "topic",
   upstreamAfterCommit = "origin/main",
+  published = true,
   commitGate = Promise.resolve(),
+  messageGate = Promise.resolve(),
   writeGate = Promise.resolve(),
   remoteMoved = false,
   opened = true,
   otherPaths = [] as readonly string[],
+  stagedPaths = [] as readonly string[],
+  landsWhenCancelled = false,
   head = "a".repeat(40) as string | null,
+  checkout = "refs/heads/main",
   diff = {} as Partial<ChangeDiff>,
   height = 700,
   outcome = undefined as OperationStarted["outcome"] | undefined,
 } = {}) {
   const mutated = vi.fn<(command: MutateChanges) => void>();
+  const read = vi.fn<(command: ReadChangeDiff) => void>();
   const stashed = vi.fn<(command: SaveStash) => void>();
   const committed = vi.fn<(message: string) => void>();
   const pushed = vi.fn<(command: PushBranch) => void>();
@@ -482,15 +798,24 @@ async function fixture({
   const fetched =
     vi.fn<(command: RouteInput<typeof RepositoryPullApi.fetch>) => void>();
   const undone = vi.fn<() => void>();
+  const commitUndone = vi.fn<(command: UndoMove) => void>();
+  const identitySaved = vi.fn<(identity: GitIdentity) => void>();
   const { queryClient, publish } = testChanges();
   let operation = repositoryOperation();
   let diffGate = Promise.resolve();
   let changes = repositoryChanges({
     head,
+    checkout,
     unstaged: [path, ...otherPaths].map((path) => changedFile(path)),
-    staged: outcome === undefined ? [] : [changedFile("staged.txt")],
+    staged: [
+      ...stagedPaths,
+      ...(outcome === undefined ? [] : ["staged.txt"]),
+    ].map((path) => changedFile(path)),
   });
-  let refs = remoteSyncRefs("topic", { ahead: 0, behind });
+  let refs = remoteSyncRefs(
+    "topic",
+    published ? { ahead: 0, behind } : undefined,
+  );
   const requests = fakeRequests(
     respond(RepositoryOperationsApi.read, () => operation),
     respond(RepositoryRefsApi.read, async (query) =>
@@ -506,9 +831,10 @@ async function fixture({
       return branchUpToDate;
     }),
     respond(RepositoryChangesApi.read, () => changes),
-    respond(RepositoryChangesApi.diff, async () => {
+    respond(RepositoryChangesApi.diff, async (command) => {
+      read(command);
       await diffGate;
-      return changeDiff(path, {
+      return changeDiff(command.path, {
         kind: "text",
         before,
         after,
@@ -537,18 +863,51 @@ async function fixture({
       stashed(command);
       return { oid: committedOid };
     }),
-    respond(RepositoryChangesApi.commit, async (command) => {
+    respond(RepositoryOperationsApi.undo, (command) => {
+      commitUndone(command);
+      changes = { ...changes, head: command.from, message: "" };
+      return { onUpstream: 0 };
+    }),
+    respond(CommitInspectionApi.messages, async ({ oids }) => {
+      await messageGate;
+      return oids.map((oid) => ({
+        oid,
+        message: `${committed.mock.lastCall?.[0]}\n`,
+      }));
+    }),
+    respond(GitIdentityApi.read, () => ({ email: "robin@example.test" })),
+    respond(GitIdentityApi.save, ({ value }) => {
+      identitySaved(value);
+      return value;
+    }),
+    respond(RepositoryChangesApi.commit, async (command, options) => {
       committed(command.message);
-      await commitGate;
+      options.progress?.({ line: "Running 214 tests" });
+      const cancelled = new Promise<void>((resolve) =>
+        options.signal?.addEventListener("abort", () => resolve()),
+      );
+      await Promise.race([commitGate, cancelled]);
+      if (options.signal?.aborted) {
+        if (landsWhenCancelled)
+          changes = {
+            ...changes,
+            revision: "landed",
+            head: committedOid,
+            checkout: checkout === head ? committedOid : changes.checkout,
+          };
+        throw unanswered;
+      }
       const failure = commitFailures.shift();
       if (failure !== undefined) throw rejected(failure);
-      const next = remoteSyncRefs(branchAfterCommit, { ahead: 1 });
+      const next = remoteSyncRefs(branchAfterCommit);
       refs = {
         ...next,
         branches: next.branches.map((branch) => ({
           ...branch,
           target: committedOid,
-          upstream: upstream(upstreamAfterCommit, { ahead: 1 }),
+          ...(published && {
+            upstream: upstream(upstreamAfterCommit, { ahead: 1 }),
+          }),
         })),
         worktrees: [
           {
@@ -558,7 +917,8 @@ async function fixture({
           },
         ],
       };
-      return { changes: repositoryChanges({ head: committedOid }), diff: null };
+      changes = repositoryChanges({ head: committedOid });
+      return { changes, diff: null };
     }),
     respond(RepositoryPushApi.push, (command) => {
       pushed(command);
@@ -613,8 +973,11 @@ async function fixture({
       publish([repositoryId], "Index");
     },
     mutated,
+    read,
     stashed,
     committed,
+    commitUndone,
+    identitySaved,
     pushed,
     pulled,
     fetched,

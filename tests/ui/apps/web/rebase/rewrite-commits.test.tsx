@@ -3,9 +3,11 @@ import { userEvent } from "vite-plus/test/browser";
 import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
+  type MovedHead,
   type RepositoryOperation,
   RepositoryOperationsApi,
   type StartOperation,
+  type UndoMove,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
 import {
   type RepositoryHead,
@@ -34,7 +36,7 @@ import {
 } from "#tests-support/history.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import {
-  DropConfirmation,
+  RewriteConfirmation,
   useRewriteCommits,
 } from "#web/features/rebase/rewrite-commits.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
@@ -132,7 +134,9 @@ describe("drop and squash commits from the graph", () => {
     await expect
       .element(f.screen.getByRole("menuitem", { name: "Drop commit" }))
       .toBeVisible();
-    await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}");
+    await userEvent.keyboard(
+      "{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}",
+    );
     await expect
       .element(f.screen.getByRole("menuitem", { name: "Drop commit" }))
       .toHaveFocus();
@@ -148,8 +152,61 @@ describe("drop and squash commits from the graph", () => {
     expect(f.started).toEqual([]);
   });
 
-  it("squashes a commit into its parent without asking, keeping both messages", async () => {
+  it("asks before a squash that changes a pushed commit", async () => {
     const f = await renderDrop();
+    await f.row("Add retry").click({ button: "right" });
+    await f.screen
+      .getByRole("menuitem", { name: "Squash into parent" })
+      .click();
+
+    await expect
+      .element(
+        f.screen.getByRole("alertdialog", {
+          name: "Squash this commit into its parent?",
+        }),
+      )
+      .toMatchTextContent("force-push");
+    expect(f.started).toEqual([]);
+    await f.screen.getByRole("button", { name: "Squash commit" }).click();
+    await expect.poll(() => f.started).toHaveLength(1);
+  });
+
+  it("rewords a commit and undoes it", async () => {
+    const moved = { branch: "topic", from: typo, to: historyOid(9) };
+    const f = await renderDrop({ moved });
+    await f.row("Fix typo").click({ button: "right" });
+    await f.screen.getByRole("menuitem", { name: "Reword…" }).click();
+
+    const dialog = f.screen.getByRole("dialog", { name: "Reword commit" });
+    const reword = dialog.getByRole("button", { name: "Reword" });
+    const subject = dialog.getByRole("textbox").first();
+    await expect.element(subject).toHaveValue("Fix typo");
+    await expect.element(reword).toBeDisabled();
+    await expect.element(dialog).not.toHaveTextContent("force-push");
+    await subject.fill("Fix the typo");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(f.started).toEqual([
+      expect.objectContaining({
+        operation: expect.objectContaining({
+          onto: { ref: null, commit: retry },
+          plan: [{ commit: typo, action: "reword", message: "Fix the typo" }],
+        }),
+      }),
+    ]);
+    await expect
+      .element(f.screen.getByText("Reworded “Fix the typo” on topic"))
+      .toBeVisible();
+    await f.screen.getByRole("button", { name: "Undo" }).click();
+    await expect.element(f.screen.getByText("Restored topic")).toBeVisible();
+    expect(f.undone).toEqual([
+      expect.objectContaining({ ...moved, mode: "hard" }),
+    ]);
+  });
+
+  it("squashes a commit into its parent without asking, keeping both messages", async () => {
+    const f = await renderDrop({ unpushed: 3 });
     await f.row("Add retry").click({ button: "right" });
 
     await f.screen
@@ -185,11 +242,7 @@ describe("drop and squash commits from the graph", () => {
 
     await f.screen.getByRole("menuitem", { name: "Squash 2 commits" }).click();
     await expect
-      .element(
-        f.screen.getByText(
-          `Squashed commits into ${retry.slice(0, 8)} on topic`,
-        ),
-      )
+      .element(f.screen.getByText("Squashed into “Add retry” on topic"))
       .toBeVisible();
 
     await expect.poll(() => f.started).toHaveLength(1);
@@ -227,6 +280,8 @@ async function renderDrop({
   head: initialHead = { branch: "topic", commit: typo },
   operation = repositoryOperation(),
   readChanges = () => repositoryChanges(),
+  unpushed = 2,
+  moved,
 }: {
   readonly writable?: boolean;
   readonly head?: RepositoryHead;
@@ -234,8 +289,11 @@ async function renderDrop({
   readonly readChanges?: Parameters<
     typeof respond<typeof RepositoryChangesApi.read>
   >[1];
+  readonly unpushed?: number;
+  readonly moved?: MovedHead;
 } = {}) {
   const started: StartOperation[] = [];
+  const undone: UndoMove[] = [];
   const { queryClient, publish } = testChanges();
   let head = initialHead;
   const history = fakeRepositoryHistory({ commits });
@@ -259,7 +317,7 @@ async function renderDrop({
               {
                 name: "topic",
                 target: typo,
-                upstream: upstream("origin/topic", { ahead: 2 }),
+                upstream: upstream("origin/topic", { ahead: unpushed }),
                 worktreePath: mainPath,
               },
             ],
@@ -279,7 +337,11 @@ async function renderDrop({
         ),
         respond(RepositoryOperationsApi.start, async (input) => {
           started.push(input);
-          return operationStarted("Rebased");
+          return { ...operationStarted("Rebased"), ...(moved && { moved }) };
+        }),
+        respond(RepositoryOperationsApi.undo, async (input) => {
+          undone.push(input);
+          return { onUpstream: 0 };
         }),
       ),
     },
@@ -287,6 +349,7 @@ async function renderDrop({
   return {
     screen,
     started,
+    undone,
     checkOut: (branch: string) => {
       head = { branch, commit: typo };
       publish([repositoryId], "Refs");
@@ -311,7 +374,7 @@ function DropGraph({ history }: { readonly history: FakeRepositoryHistory }) {
         repositoryName="rebase-test"
         roots={[{ name: "topic", oid: typo, type: "branch" }]}
       />
-      <DropConfirmation drop={rewrite} />
+      <RewriteConfirmation rewrite={rewrite} />
     </>
   );
 }

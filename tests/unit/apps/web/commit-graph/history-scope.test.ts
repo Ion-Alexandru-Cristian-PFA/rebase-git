@@ -4,6 +4,7 @@ import type {
   RepositoryRefTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
+  allBranches,
   automaticHistoryScope,
   historyRefKey,
   resolveHistoryScope,
@@ -62,6 +63,34 @@ describe("history scope", () => {
     expect(toggleHistoryRef(custom, local("release"), refs(), "/repo")).toEqual(
       automaticHistoryScope,
     );
+  });
+
+  it("shows every branch in place of single ones and keeps commits and tags", () => {
+    const single = {
+      _tag: "Custom",
+      selections: [local("release"), tag("v1.0.0")],
+    } as const;
+    const all = toggleHistoryRef(single, allBranches, refs(), "/repo");
+    const resolved = resolveHistoryScope(all, refs(), "/repo");
+
+    expect(all).toEqual({
+      _tag: "Custom",
+      selections: [tag("v1.0.0"), allBranches],
+    });
+    expect(resolved.roots).toEqual([
+      root("tag", "v1.0.0", 8),
+      root("branch", "topic", 1),
+      root("remote-branch", "upstream/topic", 2),
+      root("branch", "main", 3),
+      root("remote-branch", "upstream/main", 4),
+      root("branch", "release", 5),
+    ]);
+    expect(resolved.selectedRefKeys).toContain(historyRefKey(local("release")));
+    expect(toggleHistoryRef(all, local("release"), refs(), "/repo")).toBe(all);
+    expect(toggleHistoryRef(all, allBranches, refs(), "/repo")).toEqual({
+      _tag: "Custom",
+      selections: [local("topic"), local("main"), tag("v1.0.0")],
+    });
   });
 
   it("preserves a remote default when its local branch has no target", () => {

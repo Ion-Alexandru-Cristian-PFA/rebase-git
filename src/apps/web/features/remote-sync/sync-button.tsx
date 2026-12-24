@@ -8,7 +8,6 @@ import {
   IconCloudUp,
   IconGitFork,
   IconRefresh,
-  type TablerIcon,
 } from "@tabler/icons-react";
 import { useLayoutEffect, useRef } from "react";
 import { Button } from "#web/components/ui/button.tsx";
@@ -19,20 +18,35 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "#web/components/ui/dropdown-menu.tsx";
+import { useBriefFeedback } from "#web/features/clipboard/copy-pill.tsx";
 import { useWorktreeOperation } from "#web/features/operation-recovery/use-operation.ts";
 import {
   isUnborn,
   useActiveHead,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
+import { AddRemote } from "#web/features/remote-sync/add-remote.tsx";
+import { PublishItems } from "#web/features/remote-sync/publish-menu.tsx";
 import type { Push } from "#web/features/remote-sync/push.tsx";
 import {
   destinationName,
-  type PushTarget,
+  publishChoices,
   resolvePushTarget,
 } from "#web/features/remote-sync/push-target.ts";
+import {
+  nextStep,
+  retryLabel,
+  staleLabel,
+} from "#web/features/remote-sync/sync-step.ts";
 import type { Pull } from "#web/features/remote-sync/use-pull.ts";
+import {
+  ShortcutKeys,
+  shortcutAria,
+  useShortcut,
+} from "#web/features/shortcuts/shortcuts.tsx";
+import { ageLabel, useNow } from "#web/lib/age-label.ts";
 import { focusWasLost } from "#web/lib/focus.ts";
+import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 export function useBranchSync(pull: Pull, push: Push) {
@@ -70,19 +84,9 @@ export function useBranchSync(pull: Pull, push: Push) {
       upstream.behind > 0,
     ready: pull.canRun && pull.ready && !recoveryBusy && !pull.pulling,
     hasRemotes: (refs?.remoteProviders?.length ?? 0) > 0,
+    needsRemote: refs?.remoteProviders?.length === 0,
     pullBranch,
   };
-}
-
-const fetchFailedLabel = "Fetch failed, try again";
-const staleLabel = ", last fetch failed";
-
-interface SyncStep {
-  readonly label: string;
-  readonly Icon: TablerIcon;
-  readonly count?: number;
-  readonly describe?: string;
-  readonly run?: (() => void) | undefined;
 }
 
 export function SyncButton({
@@ -93,27 +97,49 @@ export function SyncButton({
   readonly push: Push;
 }) {
   const sync = useBranchSync(pull, push);
+  const { status } = useEnvironment().status;
   const { activeBranch, pushTarget, ready } = sync;
   const upstream = pushTarget?.upstream;
   const tracked = upstream !== undefined && !upstream.gone;
   const running = pull.pulling || push.running || pull.fetchRunning;
-  const choosing = sync.diverged && !running;
-  const wasChoosing = useRef(choosing);
+  const publishes =
+    pushTarget === undefined || tracked ? [] : publishChoices(pushTarget);
+  const choosing = (sync.diverged || publishes.length > 1) && !running;
+  const [fetched, setFetched] = useBriefFeedback<true>();
+  const shape = choosing ? "choice" : sync.needsRemote ? "remote" : "step";
+  const lastShape = useRef(shape);
   useLayoutEffect(() => {
-    if (wasChoosing.current !== choosing && focusWasLost())
+    if (lastShape.current !== shape && focusWasLost())
       push.reviewTrigger.current?.focus();
-    wasChoosing.current = choosing;
-  }, [choosing, push.reviewTrigger]);
+    lastShape.current = shape;
+  }, [shape, push.reviewTrigger]);
+  const button = useRef<HTMLButtonElement>(null);
+  useShortcut("sync", button);
+  const keys = (
+    <ShortcutKeys
+      className="hidden @min-[64rem]/workspace:inline"
+      name="sync"
+    />
+  );
+  const main = { ref: button, "aria-keyshortcuts": shortcutAria("sync") };
   if (sync.scope?.connected === false)
     return (
       <Button disabled variant="outline" className="bg-transparent">
         <IconCloudOff aria-hidden="true" />
-        You're offline
+        {status}
       </Button>
+    );
+  if (sync.needsRemote)
+    return (
+      <AddRemote trigger={<Button {...main} variant="outline" />} keys={keys} />
     );
   if (!sync.hasRemotes) return null;
   const canPush =
-    push.canRun && !sync.recoveryBusy && !push.running && !pull.pulling;
+    pushTarget?.tip !== undefined &&
+    push.canRun &&
+    !sync.recoveryBusy &&
+    !push.running &&
+    !pull.pulling;
   const pullChanges =
     ready && !push.running && tracked ? sync.pullBranch : undefined;
   const pushChanges =
@@ -122,12 +148,16 @@ export function SyncButton({
       : undefined;
   const fetch =
     pull.ready && !pull.pulling && !pull.fetchRunning
-      ? () => pull.fetch(activeBranch)
+      ? () =>
+          void pull.fetch(activeBranch).then((done) => {
+            if (done) setFetched(true);
+          })
       : undefined;
   const step = nextStep({
     pull,
     push,
     target: pushTarget,
+    fetched: fetched === true,
     fetch,
     pullChanges,
     pushChanges,
@@ -137,11 +167,24 @@ export function SyncButton({
   const menu = (
     <DropdownMenuContent
       align="start"
-      className="w-fit min-w-52 max-w-[min(22rem,90vw)]"
+      className="max-h-(--available-height) w-fit min-w-52 max-w-[min(22rem,90vw)] overflow-y-auto"
     >
       <DropdownMenuItem disabled={fetch === undefined} onClick={fetch}>
         <IconRefresh aria-hidden="true" />
-        {pull.fetchFailed ? fetchFailedLabel : "Fetch"}
+        <span className="flex-1">
+          {pull.fetchFailed ? retryLabel : "Fetch"}
+        </span>
+        {pull.fetchedAt === undefined ? null : (
+          <LastFetch
+            at={pull.fetchedAt}
+            upToDate={
+              tracked &&
+              !pull.fetchFailed &&
+              upstream.ahead === 0 &&
+              upstream.behind === 0
+            }
+          />
+        )}
       </DropdownMenuItem>
       {tracked ? (
         <DropdownMenuItem
@@ -153,19 +196,22 @@ export function SyncButton({
           Pull from {destination}
         </DropdownMenuItem>
       ) : null}
-      {pushTarget === undefined ? null : (
+      {tracked ? (
         <DropdownMenuItem
           className="h-auto min-h-8 py-1 wrap-anywhere"
           disabled={
-            pushChanges === undefined ||
-            sync.diverged ||
-            (tracked && upstream.ahead === 0)
+            pushChanges === undefined || sync.diverged || upstream.ahead === 0
           }
           onClick={pushChanges}
         >
           <IconArrowUp aria-hidden="true" />
-          {tracked ? `Push to ${destination}` : publishLabel(pushTarget)}
+          Push to {destination}
         </DropdownMenuItem>
+      ) : (
+        <PublishItems
+          choices={publishes}
+          onPublish={canPush ? (target) => push.push(target) : undefined}
+        />
       )}
       {tracked && pushTarget !== undefined ? (
         <>
@@ -186,7 +232,27 @@ export function SyncButton({
       ) : null}
     </DropdownMenuContent>
   );
-  const stale = pull.fetchFailed && step.describe !== fetchFailedLabel;
+  const stale = pull.fetchFailed && step.label !== retryLabel;
+  if (choosing && !sync.diverged)
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          ref={push.reviewTrigger}
+          render={<Button {...main} variant="outline" />}
+          aria-label={`Publish ${activeBranch}${stale ? staleLabel : ""}`}
+        >
+          {stale ? (
+            <IconAlertTriangle aria-hidden="true" className="text-warning" />
+          ) : (
+            <IconCloudUp aria-hidden="true" />
+          )}
+          Publish
+          {keys}
+          <IconChevronDown aria-hidden="true" className="size-3.5" />
+        </DropdownMenuTrigger>
+        {menu}
+      </DropdownMenu>
+    );
   if (choosing && upstream !== undefined)
     return (
       <DropdownMenu>
@@ -194,6 +260,7 @@ export function SyncButton({
           ref={push.reviewTrigger}
           render={
             <Button
+              {...main}
               variant="outline"
               className="border-warning/30 bg-warning-surface text-warning tabular-nums hover:bg-warning-surface hover:text-warning aria-expanded:bg-warning-surface aria-expanded:text-warning dark:bg-warning-surface dark:hover:bg-warning-surface"
             />
@@ -214,6 +281,7 @@ export function SyncButton({
             <IconArrowUp aria-hidden="true" className="size-3.5" />
             {upstream.ahead}
           </span>
+          {keys}
           <IconChevronDown aria-hidden="true" className="size-3.5" />
         </DropdownMenuTrigger>
         {menu}
@@ -222,6 +290,7 @@ export function SyncButton({
   return (
     <div className="flex shrink-0">
       <Button
+        {...main}
         variant="outline"
         className="rounded-r-none border-r-0 px-3 data-disabled:pointer-events-none data-disabled:opacity-40"
         aria-label={
@@ -239,6 +308,7 @@ export function SyncButton({
         {stale ? (
           <IconAlertTriangle aria-hidden="true" className="text-warning" />
         ) : null}
+        {keys}
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger
@@ -260,64 +330,17 @@ export function SyncButton({
   );
 }
 
-function nextStep({
-  pull,
-  push,
-  target,
-  fetch,
-  pullChanges,
-  pushChanges,
+function LastFetch({
+  at,
+  upToDate,
 }: {
-  readonly pull: Pull;
-  readonly push: Push;
-  readonly target: PushTarget | undefined;
-  readonly fetch: (() => void) | undefined;
-  readonly pullChanges: (() => void) | undefined;
-  readonly pushChanges: (() => void) | undefined;
-}): SyncStep {
-  if (pull.pulling) return { label: "Pulling", Icon: IconArrowBarToDown };
-  if (push.running) return { label: "Pushing", Icon: IconArrowUp };
-  if (pull.fetchRunning) return { label: "Fetching", Icon: IconRefresh };
-  const upstream = target?.upstream;
-  if (target !== undefined && (upstream === undefined || upstream.gone))
-    return {
-      label: "Publish",
-      Icon: IconCloudUp,
-      describe: publishLabel(target),
-      run: pushChanges,
-    };
-  if (upstream !== undefined && upstream.behind > 0)
-    return {
-      label: "Pull",
-      Icon: IconArrowBarToDown,
-      count: upstream.behind,
-      describe: `Pull ${commits(upstream.behind)} from ${destinationName(upstream.destination)}`,
-      run: pullChanges,
-    };
-  if (upstream !== undefined && upstream.ahead > 0)
-    return {
-      label: "Push",
-      Icon: IconArrowUp,
-      count: upstream.ahead,
-      describe: `Push ${commits(upstream.ahead)} to ${destinationName(upstream.destination)}`,
-      run: pushChanges,
-    };
-  return pull.fetchFailed
-    ? {
-        label: "Fetch failed",
-        Icon: IconRefresh,
-        describe: fetchFailedLabel,
-        run: fetch,
-      }
-    : { label: "Fetch", Icon: IconRefresh, run: fetch };
-}
-
-function publishLabel({ branch, upstream }: PushTarget) {
-  return upstream === undefined
-    ? `Publish ${branch}`
-    : `Publish ${branch} to ${destinationName(upstream.destination)}`;
-}
-
-function commits(count: number) {
-  return `${count} ${count === 1 ? "commit" : "commits"}`;
+  readonly at: number;
+  readonly upToDate: boolean;
+}) {
+  const age = ageLabel(at / 1_000, useNow()).replace("now", "just now");
+  return (
+    <span className="shrink-0 text-meta text-muted-foreground">
+      {upToDate ? `Up to date · ${age}` : age}
+    </span>
+  );
 }

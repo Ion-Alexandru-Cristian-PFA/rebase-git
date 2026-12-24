@@ -2,6 +2,11 @@ import { useEffect, useEffectEvent } from "react";
 import { z } from "zod";
 import { DiscardedChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { fileName } from "#web/features/file-diff/file-row-name.tsx";
+import {
+  isInPopup,
+  isShortcut,
+  isTyping,
+} from "#web/features/shortcuts/shortcuts.tsx";
 import { createStore, type Store } from "#web/platform/store/store.ts";
 import { createStoredStore } from "#web/platform/store/stored-store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
@@ -10,11 +15,14 @@ const Discard = z.object({
   discarded: DiscardedChanges,
   paths: z.array(z.string()).readonly(),
   lines: z.boolean(),
+  at: z.number(),
 });
-export type Discard = z.infer<typeof Discard>;
+type Discard = z.infer<typeof Discard>;
 const Discards = z.array(Discard).readonly();
 
-export type RestoreOutcome = "Restored" | "Changed" | "Failed";
+const keptMilliseconds = 7 * 24 * 60 * 60 * 1_000;
+
+type RestoreOutcome = "Restored" | "Changed" | "Gone" | "Failed";
 
 export interface DiscardNotice {
   readonly title: string;
@@ -72,8 +80,10 @@ export function useDiscardUndo(
             undo,
             blocked,
           } satisfies DiscardNotice),
-    add: (discard: Discard) =>
-      discards.set([...discards.getSnapshot(), discard]),
+    add: (discard: Omit<Discard, "at">) =>
+      discards.set(
+        recent([...discards.getSnapshot(), { ...discard, at: Date.now() }]),
+      ),
   };
 }
 
@@ -84,7 +94,7 @@ function discardHistory(worktreeKey: string) {
     discards: createStoredStore(
       `rebase:discards:v1:${worktreeKey}`,
       decodeDiscards,
-      { session: true },
+      { followOtherWindows: true },
     ),
     restoring: createStore<readonly Discard[]>([]),
   };
@@ -96,12 +106,19 @@ function notRestoring(
   discards: readonly Discard[],
   restoring: readonly Discard[],
 ) {
-  return discards.filter((discard) => !restoring.includes(discard));
+  return discards.filter(
+    (discard) => !restoring.some(({ at }) => at === discard.at),
+  );
+}
+
+function recent(discards: readonly Discard[]) {
+  const oldest = Date.now() - keptMilliseconds;
+  return discards.filter(({ at }) => at > oldest);
 }
 
 function decodeDiscards(saved: unknown): readonly Discard[] {
   const discards = Discards.safeParse(saved);
-  return discards.success ? discards.data : [];
+  return discards.success ? recent(discards.data) : [];
 }
 
 function useUndoKey(enabled: boolean, undo: () => void) {
@@ -111,27 +128,18 @@ function useUndoKey(enabled: boolean, undo: () => void) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
-        !(event.ctrlKey || event.metaKey) ||
-        event.shiftKey ||
-        event.altKey ||
-        event.key.toLowerCase() !== "z" ||
-        editing(event.target)
+        event.isComposing ||
+        !isShortcut("undo", event) ||
+        isTyping(event.target) ||
+        isInPopup(event.target)
       )
         return;
       event.preventDefault();
-      onUndo();
+      if (!event.repeat) onUndo();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [enabled]);
-}
-
-function editing(target: EventTarget | null) {
-  return (
-    target instanceof HTMLElement &&
-    (target.isContentEditable ||
-      target.closest("input, textarea, select") !== null)
-  );
 }
 
 function discardTitle({ paths, lines }: Discard) {

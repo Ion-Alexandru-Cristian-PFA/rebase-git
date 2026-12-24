@@ -17,11 +17,13 @@ export const CommitGraphCommitCells = memo(
     labels,
     graph,
     order,
+    copied,
   }: {
     readonly labels: readonly RepositoryHistoryRefTarget[];
     readonly commit: RepositoryCommit;
     readonly graph?: ReactNode;
     readonly order: number;
+    readonly copied: boolean;
   }) {
     const date = new Date(commit.committer.timestampSeconds * 1_000);
     const formattedDate = dateFormatter.format(date);
@@ -62,7 +64,7 @@ export const CommitGraphCommitCells = memo(
           className={`${graphShaCellClassName} z-[4] flex h-full items-center bg-[var(--graph-row-background)] pr-3 font-sans text-body text-muted-foreground`}
           aria-label={`Commit SHA ${commit.oid}`}
         >
-          <span>{shortOid(commit.oid)}</span>
+          <span>{copied ? "✓ Copied" : shortOid(commit.oid)}</span>
         </td>
         <td
           role="gridcell"
@@ -70,7 +72,13 @@ export const CommitGraphCommitCells = memo(
           className="sticky right-0 z-[4] flex h-full min-w-0 items-center whitespace-nowrap bg-[var(--graph-row-background)] pr-3 text-body text-muted-foreground"
           aria-label={`Commit date ${formattedDate}`}
         >
-          <time className="truncate" dateTime={date.toISOString()}>
+          {copied ? (
+            <span className="hidden @max-[760px]/graph:inline">✓ Copied</span>
+          ) : null}
+          <time
+            className={`truncate ${copied ? "@max-[760px]/graph:hidden" : ""}`}
+            dateTime={date.toISOString()}
+          >
             {shownDate}
           </time>
         </td>
@@ -81,7 +89,8 @@ export const CommitGraphCommitCells = memo(
     previous.commit === next.commit &&
     previous.labels === next.labels &&
     previous.graph === next.graph &&
-    previous.order === next.order,
+    previous.order === next.order &&
+    previous.copied === next.copied,
 );
 
 const currentYear = new Date().getFullYear();

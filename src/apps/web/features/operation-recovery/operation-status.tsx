@@ -13,18 +13,26 @@ import { useCommand } from "#web/platform/query/use-command.ts";
 
 type Operation = StartOperation["operation"];
 
-function rewrite(plan: readonly PlanStep[]) {
+function rewrite(plan: readonly PlanStep[], subject: string | undefined) {
   const changes = plan.filter((step) => step.action !== "pick");
   const first = changes[0];
   if (first && changes.every((step) => step.action === "drop")) {
     const target =
       changes.length === 1
-        ? first.commit.slice(0, 8)
+        ? (subject ?? first.commit.slice(0, 8))
         : `${changes.length} commits`;
     return {
       verb: "Dropping",
       target,
       completed: (branch: string) => `Dropped ${target} from ${branch}`,
+    };
+  }
+  if (first?.action === "reword" && changes.length === 1) {
+    const target = subject ?? first.commit.slice(0, 8);
+    return {
+      verb: "Rewording",
+      target,
+      completed: (branch: string) => `Reworded ${target} on ${branch}`,
     };
   }
   const base = plan[0];
@@ -35,12 +43,11 @@ function rewrite(plan: readonly PlanStep[]) {
       (step, index) => step.action === "squash" && step === plan[index + 1],
     )
   ) {
-    const target = base.commit.slice(0, 8);
+    const target = subject ?? base.commit.slice(0, 8);
     return {
       verb: "Squashing into",
       target,
-      completed: (branch: string) =>
-        `Squashed commits into ${target} on ${branch}`,
+      completed: (branch: string) => `Squashed into ${target} on ${branch}`,
     };
   }
   return {
@@ -53,7 +60,10 @@ function rewrite(plan: readonly PlanStep[]) {
   };
 }
 
-function describe(operation: Operation): {
+function describe(
+  operation: Operation,
+  subject?: string,
+): {
   action: ErrorAction;
   verb: string;
   target: string;
@@ -64,11 +74,14 @@ function describe(operation: Operation): {
       return {
         action: "merge",
         verb: operation.mode === "squash" ? "Squashing" : "Merging",
-        target: operation.source.ref ?? operation.source.commit.slice(0, 8),
+        target:
+          operation.source.ref ??
+          subject ??
+          operation.source.commit.slice(0, 8),
       };
     case "Rebase":
       if (operation.plan && operation.onto.ref === null)
-        return { action: "rebase", ...rewrite(operation.plan) };
+        return { action: "rebase", ...rewrite(operation.plan, subject) };
       return {
         action: "rebase",
         verb: "Rebasing onto",
@@ -80,7 +93,7 @@ function describe(operation: Operation): {
       const count = operation.commits.length;
       const target =
         count === 1 && first
-          ? first
+          ? (subject ?? first)
           : `${count} commits starting with ${first}`;
       return operation._tag === "CherryPick"
         ? { action: "cherryPick", verb: "Cherry-picking", target }
@@ -110,13 +123,19 @@ export function reportCompletion(
   operation: Operation,
   branch: string,
   { outcome, stashKept }: OperationStarted,
+  subject?: string,
+  undo?: () => void,
 ) {
   if (outcome === "Stopped" || stashKept) return;
-  const { action, target, completed } = describe(operation);
+  const { action, target, completed } = describe(
+    operation,
+    subject === undefined ? undefined : quotedSubject(subject),
+  );
   if (completed)
     return toast.success(
       action,
       outcome === "UpToDate" ? `No changes to ${branch}` : completed(branch),
+      undo,
     );
   switch (outcome) {
     case "UpToDate":
@@ -125,7 +144,11 @@ export function reportCompletion(
         `${branch} is already up to date with ${target}`,
       );
     case "FastForwarded":
-      return toast.success(action, `Fast-forwarded ${branch} to ${target}`);
+      return toast.success(
+        action,
+        `Fast-forwarded ${branch} to ${target}`,
+        undo,
+      );
     case "Staged":
       return toast.success(
         action,
@@ -134,12 +157,25 @@ export function reportCompletion(
           : `Staged changes from ${target} on ${branch}`,
       );
     case "Rebased":
-      return toast.success(action, `Rebased ${branch} onto ${target}`);
+      return toast.success(action, `Rebased ${branch} onto ${target}`, undo);
     case "Committed":
       if (action === "cherryPick")
-        return toast.success(action, `Cherry-picked ${target} onto ${branch}`);
+        return toast.success(
+          action,
+          `Cherry-picked ${target} onto ${branch}`,
+          undo,
+        );
       if (action === "revert")
-        return toast.success(action, `Reverted ${target} on ${branch}`);
-      return toast.success(action, `Merged ${target} into ${branch}`);
+        return toast.success(action, `Reverted ${target} on ${branch}`, undo);
+      return toast.success(action, `Merged ${target} into ${branch}`, undo);
   }
+}
+
+const longestSubject = 72;
+
+function quotedSubject(subject: string) {
+  const letters = [...subject];
+  return letters.length > longestSubject
+    ? `“${letters.slice(0, longestSubject).join("").trimEnd()}…”`
+    : `“${subject}”`;
 }

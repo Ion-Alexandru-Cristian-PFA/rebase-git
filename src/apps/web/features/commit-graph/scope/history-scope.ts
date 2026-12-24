@@ -3,6 +3,7 @@ import type {
   LocalBranch,
   RepositoryRefs,
   RepositoryRefTarget,
+  RevisionTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   resolveAutomaticHistoryRoots,
@@ -11,9 +12,9 @@ import {
 
 export const automaticHistoryScope = { _tag: "Automatic" } as const;
 
-export type HistorySelection =
-  | RepositoryRefTarget
-  | { readonly _tag: "Commit"; readonly oid: string };
+export const allBranches = { _tag: "AllBranches" } as const;
+
+export type HistorySelection = RevisionTarget | typeof allBranches;
 
 export type HistoryScope =
   | typeof automaticHistoryScope
@@ -64,7 +65,9 @@ export function resolveHistoryScope(
   return resolved(
     reconciled,
     selections,
-    selections.flatMap((selection) => selectionRoots(selection, refs)),
+    selections.flatMap((selection) =>
+      selectionRoots(selection, refs, activeWorktreePath),
+    ),
     refs,
     resolveAutomaticHistorySelections(refs, activeWorktreePath),
   );
@@ -80,12 +83,15 @@ export function toggleHistoryRef(
   const targetKey = historyRefKey(target);
   const shown = current.selectedRefKeys.has(targetKey);
   if (shown && !current.removableRefKeys.has(targetKey)) return scope;
-  const next = shown
-    ? current.selections.filter(
-        (selection) => !selectionKeys(selection, refs).includes(targetKey),
-      )
-    : [...current.selections, target];
   const automatic = resolveAutomaticHistorySelections(refs, activeWorktreePath);
+  const kept = current.selections.filter((selection) =>
+    target._tag === "AllBranches"
+      ? selection._tag === "Commit" || selection._tag === "Tag"
+      : !shown || !selectionKeys(selection, refs).includes(targetKey),
+  );
+  const next = shown
+    ? [...(target._tag === "AllBranches" ? automatic : []), ...kept]
+    : [...kept, target];
   const keys = new Set(next.map(historyRefKey));
   return next.length === 0 ||
     (keys.size === automatic.length &&
@@ -112,6 +118,8 @@ export function renameHistoryBranch(
 
 export function historyRefKey(target: HistorySelection): string {
   switch (target._tag) {
+    case "AllBranches":
+      return "all-branches";
     case "Commit":
       return `commit\0${target.oid}`;
     case "LocalBranch":
@@ -152,6 +160,7 @@ function resolved(
 
 function selectionExists(selection: HistorySelection, refs: RepositoryRefs) {
   switch (selection._tag) {
+    case "AllBranches":
     case "Commit":
       return true;
     case "LocalBranch":
@@ -175,6 +184,17 @@ function selectionTargets(
   refs: RepositoryRefs,
 ): readonly HistorySelection[] {
   switch (selection._tag) {
+    case "AllBranches":
+      return [
+        selection,
+        ...refs.branches.map(
+          ({ name }) => ({ _tag: "LocalBranch", name }) as const,
+        ),
+        ...refs.remoteBranches.map(
+          ({ name, remote }) =>
+            ({ _tag: "RemoteBranch", name, remote }) as const,
+        ),
+      ];
     case "Commit":
       return [selection];
     case "LocalBranch": {
@@ -204,8 +224,15 @@ function selectionTargets(
 function selectionRoots(
   selection: HistorySelection,
   refs: RepositoryRefs,
+  activeWorktreePath: string,
 ): readonly RepositoryHistoryRefTarget[] {
   switch (selection._tag) {
+    case "AllBranches":
+      return [
+        ...resolveAutomaticHistoryRoots(refs, activeWorktreePath),
+        ...refs.branches.map(branchRoot),
+        ...refs.remoteBranches.map(remoteBranchRoot),
+      ].filter(isDefined);
     case "Commit":
       return [
         { name: selection.oid.slice(0, 7), oid: selection.oid, type: "commit" },
@@ -225,13 +252,7 @@ function selectionRoots(
           branch.remote === selection.remote && branch.name === selection.name,
       );
       return [
-        remoteBranch?.target === undefined
-          ? undefined
-          : {
-              name: `${remoteBranch.remote}/${remoteBranch.name}`,
-              oid: remoteBranch.target,
-              type: "remote-branch" as const,
-            },
+        remoteBranch === undefined ? undefined : remoteBranchRoot(remoteBranch),
         ...trackingBranches(selection, refs).map(branchRoot),
       ].filter(isDefined);
     }
@@ -286,6 +307,20 @@ function branchRoot(branch: LocalBranch) {
   return branch.target === undefined
     ? undefined
     : { name: branch.name, oid: branch.target, type: "branch" as const };
+}
+
+function remoteBranchRoot({
+  name,
+  remote,
+  target,
+}: RepositoryRefs["remoteBranches"][number]) {
+  return target === undefined
+    ? undefined
+    : {
+        name: `${remote}/${name}`,
+        oid: target,
+        type: "remote-branch" as const,
+      };
 }
 
 function uniqueSelections(selections: readonly HistorySelection[]) {

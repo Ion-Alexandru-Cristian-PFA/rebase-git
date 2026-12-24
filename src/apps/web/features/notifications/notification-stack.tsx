@@ -29,6 +29,7 @@ export type NoticeData = {
   readonly choices?: readonly [NoticeChoice, ...NoticeChoice[]];
   readonly inPlace?: boolean;
   readonly place?: BranchPlace;
+  readonly onlyHere?: boolean;
 };
 
 export type NotifiedRepository = {
@@ -90,7 +91,8 @@ export function NotificationStack({
                     : repository
                 }
                 offers={
-                  toast.data?.place === undefined ||
+                  (toast.data?.place === undefined &&
+                    toast.data?.onlyHere !== true) ||
                   toast.data.repositoryId === currentRepositoryId
                 }
                 openRepository={openRepository}

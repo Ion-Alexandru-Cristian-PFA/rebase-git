@@ -16,6 +16,7 @@ import {
 } from "#web/features/notifications/notifications.tsx";
 import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
+import { formatBytes } from "#web/lib/format-bytes.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import { useCommand } from "#web/platform/query/use-command.ts";
@@ -256,7 +257,7 @@ export function NotDownloaded({
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center text-muted-foreground">
       <IconCloudDownload aria-hidden="true" className="size-8" />
       <p className="text-body">Not downloaded</p>
-      <p className="text-meta">{bytes.toLocaleString()} bytes</p>
+      <p className="text-meta">{formatBytes(bytes)}</p>
       {read?.installed === true ? (
         <Button
           size="xs"

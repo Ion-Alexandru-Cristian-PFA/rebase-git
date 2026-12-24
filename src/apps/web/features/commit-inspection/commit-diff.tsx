@@ -7,6 +7,7 @@ import {
   contentUnchanged,
   createChangeDiffModel,
 } from "#web/features/file-diff/diff-model.ts";
+import { FileHeader } from "#web/features/file-diff/file-preview.tsx";
 import type { DiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
 import type { DiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
 
@@ -30,6 +31,7 @@ export default function CommitDiff({
   const region = useRef<HTMLElement>(null);
   const value = diff.value ?? null;
   const previousPath = preview ? null : (file?.previousPath ?? null);
+  const restored = preview && value !== null && contentUnchanged(value);
   const { metadata, hasHiddenContext } = createChangeDiffModel(
     value,
     previousPath,
@@ -55,11 +57,8 @@ export default function CommitDiff({
           Working tree after restore
         </p>
       ) : null}
-      {file && (!metadata || (value !== null && contentUnchanged(value))) ? (
-        <div className="shrink-0 break-all border-border border-b px-3 py-2 font-mono text-meta">
-          {previousPath ? `${previousPath} → ` : ""}
-          {file.path}
-        </div>
+      {file && (value === null || restored) ? (
+        <FileHeader path={file.path} previousPath={previousPath} />
       ) : null}
       {diff.error ? (
         <div role="alert" className="p-3 text-body">
@@ -69,21 +68,17 @@ export default function CommitDiff({
           </Button>
         </div>
       ) : value ? (
-        preview && contentUnchanged(value) ? (
+        restored ? (
           <p className="p-4 text-body text-muted-foreground">
             The working tree already has this version.
-          </p>
-        ) : file?.status === "R" && contentUnchanged(value) ? (
-          <p className="p-4 text-body text-muted-foreground">
-            Content unchanged.
           </p>
         ) : (
           <DiffContent
             diff={value}
+            read={diff}
+            previousPath={previousPath}
             metadata={metadata}
             preferences={preferences}
-            expandContext={diff.expanded}
-            loadWhole={diff.loadWhole}
             focus={focus}
           />
         )

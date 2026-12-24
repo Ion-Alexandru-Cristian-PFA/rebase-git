@@ -1,6 +1,8 @@
 import type { ReactNode, RefObject } from "react";
-import type { RepositoryHistoryRefTarget } from "#contracts/repository-history/repository-history.contract.ts";
-import { branchesWidth } from "#web/app/workspace/screens-layout.tsx";
+import {
+  type BranchesPanel,
+  BranchesToggle,
+} from "#web/app/workspace/screens-layout.tsx";
 import type { Screens } from "#web/app/workspace/use-screens.ts";
 import { BranchPicker } from "#web/features/branch-picker/branch-picker.tsx";
 import type { CommitGraphHandle } from "#web/features/commit-graph/commit-graph.tsx";
@@ -21,7 +23,6 @@ import { useStore } from "#web/platform/store/use-store.ts";
 
 interface HistorySearchProps {
   readonly graphRef: RefObject<CommitGraphHandle | null>;
-  readonly roots: readonly RepositoryHistoryRefTarget[] | undefined;
   readonly scope: RepositoryScope;
   readonly screens: Screens;
   readonly onOpenCodeMatch: (oid: string, match: CodeMatchTarget) => void;
@@ -31,6 +32,7 @@ export function TopBar({
   history,
   pullRequests,
   repositoryName,
+  sidebar,
   sync,
   terminals,
   ...search
@@ -38,18 +40,19 @@ export function TopBar({
   readonly history: RepositoryHistory | undefined;
   readonly pullRequests: PullRequests;
   readonly repositoryName: string;
+  readonly sidebar: BranchesPanel;
   readonly sync: ReactNode;
   readonly terminals: Terminals;
 }) {
-  const width = useStore(branchesWidth);
   const { scope, screens } = search;
   return (
     <header
       tabIndex={-1}
       className="flex min-h-12 shrink-0 items-center gap-2 border-border border-b bg-sidebar px-2 outline-none @max-[44rem]/workspace:flex-wrap @max-[44rem]/workspace:py-1"
     >
+      <BranchesToggle sidebar={sidebar} />
       <BranchPicker
-        minWidth={`${width - 1}rem`}
+        minWidth={`${sidebar.width - 3.25}rem`}
         repositoryName={repositoryName}
       />
       <WorktreeSwitcher />
@@ -77,7 +80,6 @@ export function TopBar({
 function HistorySearch({
   graphRef,
   history,
-  roots,
   scope,
   screens,
   onOpenCodeMatch,
@@ -92,11 +94,10 @@ function HistorySearch({
         await graphRef.current?.navigateToOid(oid, signal, options);
       }}
       code={{
-        roots: [...new Set((roots ?? []).map((root) => root.oid))],
         open: async (oid, match, signal) => {
           screens.showCommits();
           await graphRef.current?.navigateToOid(oid, signal, {
-            follow: true,
+            keepFocus: true,
           });
           onOpenCodeMatch(oid, match);
         },

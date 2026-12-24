@@ -3,7 +3,7 @@ import {
   type RepositoryRejected,
   repositoryRejected,
 } from "#contracts/git/git-failures.contract.ts";
-import type { OperationFailure } from "#contracts/repository-operations/repository-operations.contract.ts";
+import { OperationFailure } from "#contracts/repository-operations/repository-operations.contract.ts";
 import type {
   BranchPulled,
   DivergedPull,
@@ -35,6 +35,11 @@ import {
   mergeSource,
   rebaseOnto,
 } from "#server/features/repository-operations/start-operation.ts";
+import {
+  filesOfMerge,
+  requireAutostashKeepsFiles,
+  requireUntrackedFilesKept,
+} from "#server/features/repository-operations/untracked-files.ts";
 import { operationBranches } from "#server/features/repository-refs/git/branches/branch-git.ts";
 import { readWorktrees } from "#server/repository/repository-access.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
@@ -101,6 +106,13 @@ export async function pullBranch(
   );
   if (behind === 0) return { outcome: "UpToDate", stashKept: false };
   if (ahead === 0) {
+    if (checkedOut)
+      await requireFastForwardSafe(
+        git,
+        directory,
+        tracked.target,
+        upstreamTarget,
+      );
     return {
       outcome: "FastForwarded",
       ...(await uninterruptible(() =>
@@ -263,6 +275,26 @@ async function countDivergence(
   );
   const [ahead = 0, behind = 0] = output.trim().split(/\s+/).map(Number);
   return { ahead, behind };
+}
+
+async function requireFastForwardSafe(
+  git: GitCommandRunner,
+  directory: string,
+  head: string,
+  source: string,
+) {
+  const files = await filesOfMerge(git, directory, {
+    head,
+    base: head,
+    source,
+  });
+  try {
+    await requireUntrackedFilesKept(git, directory, files);
+    await requireAutostashKeepsFiles(git, directory);
+  } catch (error) {
+    const failure = OperationFailure.safeParse(error);
+    throw failure.success ? integrationFailure(failure.data) : error;
+  }
 }
 
 async function mergeFastForward(

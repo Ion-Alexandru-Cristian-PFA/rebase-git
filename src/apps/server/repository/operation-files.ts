@@ -26,6 +26,13 @@ export function stagesOnly(metadata: Metadata) {
   return noCommitOption.test(metadata["sequencer/opts"] ?? "");
 }
 
+export function stagedSequenceStep(metadata: Metadata) {
+  const [, next, commit] = stagesOnly(metadata)
+    ? (nextInSequence.exec(metadata["sequencer/todo"] ?? "") ?? [])
+    : [];
+  return { next, commit };
+}
+
 export function unstagedPaths({
   status,
   submodules,
@@ -129,9 +136,7 @@ async function operationSources(
     mainlineOption.exec(metadata["sequencer/opts"] ?? "")?.[1] ?? "1";
   const parentOf = (commit: string) =>
     revision("rev-parse", "--verify", "--quiet", `${commit}^${mainline}`);
-  const [, next, commit] = stagesOnly(metadata)
-    ? (nextInSequence.exec(metadata["sequencer/todo"] ?? "") ?? [])
-    : [];
+  const { next, commit } = stagedSequenceStep(metadata);
   const picked =
     (
       metadata.CHERRY_PICK_HEAD ??

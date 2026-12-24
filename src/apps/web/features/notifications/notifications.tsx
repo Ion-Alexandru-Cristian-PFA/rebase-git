@@ -34,6 +34,7 @@ const errorTitles = {
   createBranch: "Couldn't create the branch",
   createTag: "Couldn't create the tag",
   renameBranch: "Couldn't rename the branch",
+  setUpstream: "Couldn't change the upstream",
   deleteBranch: "Couldn't delete the branch",
   settleBranches: "Couldn't update the settled branches",
   linkPullRequest: "Couldn't link the pull request",
@@ -48,8 +49,10 @@ const errorTitles = {
   rebase: "Couldn't start the rebase",
   cherryPick: "Couldn't cherry-pick",
   reset: "Couldn't reset the branch",
+  undoMove: "Couldn't undo",
   revert: "Couldn't revert the commit",
   restore: "Couldn't restore the files",
+  undoRestore: "Couldn't undo the restore",
   copySha: "Couldn't copy the commit SHA",
   copySubject: "Couldn't copy the commit subject",
   copyPath: "Couldn't copy the path",
@@ -70,12 +73,15 @@ const errorTitles = {
   removeWorktree: "Couldn't remove the worktree",
   unlockWorktree: "Couldn't unlock the worktree",
   resolveConflict: "Couldn't resolve the conflict",
+  restoreConflict: "Couldn't restore the conflict",
   continue: "Couldn't continue the operation",
   skip: "Couldn't skip the commit",
   abort: "Couldn't abort the operation",
   openRepository: "Couldn't open the repository",
+  closeProject: "Couldn't close the project",
   clone: "Couldn't clone the repository",
   revealRepository: "Couldn't reveal the repository",
+  showInFolder: "Couldn't show the file in its folder",
   removeRepository: "Couldn't remove the repository",
   saveHistoryOrder: "Couldn't save the history order",
   saveFetchSettings: "Couldn't save automatic fetch",
@@ -114,7 +120,11 @@ type Notice = {
   readonly title: string;
   readonly description?: string | undefined;
   readonly percent?: number | undefined;
-  readonly action?: { readonly label: string; readonly run: () => void };
+  readonly action?: {
+    readonly label: string;
+    readonly run: () => void;
+    readonly onlyHere?: boolean;
+  };
   readonly choices?: NoticeData["choices"];
   readonly place?: BranchPlace | undefined;
 };
@@ -176,6 +186,7 @@ function useActionToasts() {
           ...(notice.choices === undefined ? {} : { choices: notice.choices }),
           ...(confirmsInPlace(outlet, id) ? { inPlace: true } : {}),
           ...(notice.place === undefined ? {} : { place: notice.place }),
+          ...(button?.onlyHere === true ? { onlyHere: true } : {}),
         },
       });
     },

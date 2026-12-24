@@ -3,6 +3,7 @@ import { open } from "node:fs/promises";
 import type {
   ConflictFailure,
   ConflictFile,
+  ConflictImages,
   ConflictKind,
   ConflictSide,
   WholeFileChoice,
@@ -22,7 +23,10 @@ import {
   conflictRegions,
   conflictText,
 } from "#server/features/repository-conflicts/git/conflict-text.ts";
-import { binary } from "#server/repository/comparison/build-change-diff.ts";
+import {
+  binary,
+  imageMime,
+} from "#server/repository/comparison/build-change-diff.ts";
 import { fingerprint } from "#server/repository/comparison/fingerprint.ts";
 import {
   type GitBlob,
@@ -31,7 +35,7 @@ import {
 } from "#server/repository/comparison/read-blobs.ts";
 import type { RepositoryFileContent } from "#server/repository/comparison/read-object-file.ts";
 
-interface StageEntry {
+export interface StageEntry {
   readonly side: ConflictSide;
   readonly mode: string;
   readonly oid: string;
@@ -66,9 +70,11 @@ const kinds: Record<string, ConflictKind> = {
 };
 
 const defaultMarkerSize = 7;
+const imageByteLimit = 2 * 1_048_576;
 const binarySniffBytes = 8000;
 export const gitlink = "160000";
 export const symlink = "120000";
+export const specialModes: ReadonlySet<string> = new Set([symlink, gitlink]);
 
 export function conflictFailed(
   reason: ConflictFailure["reason"],
@@ -144,7 +150,31 @@ export async function requireConflict(
   return snapshot;
 }
 
-function parseStageEntries(output: string) {
+export async function readConflictImages(
+  git: GitCommandRunner,
+  directory: string,
+  path: string,
+) {
+  const mime = imageMime(path);
+  if (mime === null) return null;
+  const { stages } = await requireConflict(git, directory, path);
+  const files = stages.filter(({ mode }) => !specialModes.has(mode));
+  const blobs = await readBlobs(
+    git,
+    directory,
+    files.map(({ oid }) => oid),
+    imageByteLimit,
+  );
+  return {
+    mime,
+    sides: files.map(({ side, oid }) => ({
+      side,
+      content: blobs.get(oid)?.content?.toString("base64") ?? null,
+    })),
+  } satisfies ConflictImages;
+}
+
+export function parseStageEntries(output: string) {
   const entries = new Map<string, StageEntry[]>();
   for (const record of output.split("\0").filter(Boolean)) {
     const tab = record.indexOf("\t");

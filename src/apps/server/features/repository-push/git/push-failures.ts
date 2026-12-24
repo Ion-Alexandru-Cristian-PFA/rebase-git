@@ -4,7 +4,10 @@ import type {
   PushRejectedReason,
 } from "#contracts/repository-push/repository-push.contract.ts";
 import type { GitCommandOutput } from "#server/adapters/local-git/git-commands.ts";
-import { rejectionFromGit } from "#server/repository/git-rejection.ts";
+import {
+  rejectionFromGit,
+  remoteProblem,
+} from "#server/repository/git-rejection.ts";
 
 export function pushError(
   reason: PushRejectedReason,
@@ -57,20 +60,8 @@ export function classifyPushFailure(
   const stderr = output.stderr.trim();
   const rejection = rejectionFromGit(stderr);
   if (rejection.reason !== "GitFailed") return rejection;
-  if (
-    /Authentication failed|could not read (Username|Password)|Permission denied|terminal prompts disabled|returned error: 40[13]/i.test(
-      stderr,
-    )
-  )
-    return pushError("Authentication", stderr);
-  if (/does not appear to be a git repository|No such remote/i.test(stderr))
-    return pushError("RemoteMissing", stderr);
-  if (
-    /Could not resolve host|Failed to connect|Connection (timed out|refused|reset)|unable to access|Network is unreachable|Could not read from remote repository/i.test(
-      stderr,
-    )
-  )
-    return pushError("Network", stderr);
+  const problem = remoteProblem(stderr);
+  if (problem !== undefined) return pushError(problem, stderr);
   if (status === undefined && /failed to push some refs/.test(stderr))
     return pushError(
       "HookDeclined",

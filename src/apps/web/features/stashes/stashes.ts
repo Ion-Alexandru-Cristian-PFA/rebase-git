@@ -1,11 +1,11 @@
 import { skipToken } from "@tanstack/react-query";
 import { useState } from "react";
 import type { RouteFailure } from "#contracts/environment-connection/environment-route.contract.ts";
-import type { ChangeSection } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   type RepositoryStash,
   RepositoryStashesApi,
   type StashRejected,
+  type StashSection,
 } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import { type Action, submenu } from "#web/components/ui/action-menu.tsx";
 import { fileName } from "#web/features/file-diff/file-row-name.tsx";
@@ -14,7 +14,10 @@ import {
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
+import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
+import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
+import { listenerBus } from "#web/lib/listener-bus.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import {
@@ -28,7 +31,7 @@ import {
 
 export interface StashSelection {
   readonly revision: string;
-  readonly section: ChangeSection;
+  readonly section: StashSection;
   readonly paths: readonly string[];
 }
 
@@ -57,7 +60,7 @@ export function isStashInput(input: unknown): input is StashInput {
   );
 }
 
-export function useStashes() {
+export function useStashList() {
   const scope = useRepositoryScope();
   const list = useEnvironmentQuery(
     RepositoryStashesApi.list,
@@ -66,8 +69,14 @@ export function useStashes() {
       : { repositoryId: scope.repositoryId, worktreePath: scope.worktreePath },
     { changes: "refs" },
   );
-  return list.data?.stashes ?? noStashes;
+  return list.data?.stashes;
 }
+
+export function useStashes() {
+  return useStashList() ?? noStashes;
+}
+
+export const savedStashes = listenerBus<string>();
 
 const noStashes: readonly RepositoryStash[] = [];
 
@@ -133,6 +142,7 @@ export function useStashCommands() {
   const save = useCommand(RepositoryStashesApi.save);
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
+  const openChanges = useOpenChanges();
   const [dropping, setDropping] = useState<RepositoryStash>();
   const writable = useRepositoryScope()?.writable ?? false;
 
@@ -170,6 +180,7 @@ export function useStashCommands() {
           ? "Applied with conflicts"
           : `Applied with conflicts in ${name}`,
         input.drop ? "The stash was kept." : undefined,
+        openChanges(worktreePath),
       );
   };
 
@@ -204,6 +215,7 @@ export function useStashCommands() {
       });
       return false;
     }
+    savedStashes.emit(result.value.oid);
     statusToast.success(
       "stash",
       into === undefined
@@ -253,7 +265,7 @@ export function useStashCommands() {
       {
         id: "drop",
         label: "Drop…",
-        keys: ["Delete"],
+        keys: shortcutKeys("delete"),
         enabled: writable,
         group: "delete",
         run: () => setDropping(stash),
@@ -295,7 +307,7 @@ function dependsOnStaged(paths: readonly string[]) {
     paths.length === 1 && only !== undefined
       ? `The unstaged edits in ${fileName(only)} change`
       : "Some unstaged edits change";
-  return `${subject} lines that are also staged. Unstage those first to stash both together. Nothing was stashed.`;
+  return `${subject} lines that are also staged. Use Stash all to take both. Nothing was stashed.`;
 }
 
 function files(count: number) {

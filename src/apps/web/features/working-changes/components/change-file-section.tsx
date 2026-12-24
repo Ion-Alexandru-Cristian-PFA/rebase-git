@@ -1,36 +1,34 @@
-import {
-  IconCircleCheck,
-  IconMinus,
-  IconPencil,
-  IconPlus,
-  IconTrash,
-} from "@tabler/icons-react";
-import { useMemo } from "react";
+import { IconCircleCheck, IconPencil } from "@tabler/icons-react";
+import { type KeyboardEvent, useMemo, useRef } from "react";
 import type {
   ChangeSection,
+  ChangeSelection,
   RepositoryChanges,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
-import type { Action } from "#web/components/ui/action-menu.tsx";
+import {
+  type Action,
+  keyAction,
+  runAction,
+} from "#web/components/ui/action-menu.tsx";
 import { Button } from "#web/components/ui/button.tsx";
 import { useBlameAction } from "#web/features/file-blame/file-blame.ts";
 import {
   FileListSection,
-  RowLead,
   type SectionLook,
 } from "#web/features/file-diff/file-list-section.tsx";
-import {
-  FileRowName,
-  LineCounts,
-} from "#web/features/file-diff/file-row-name.tsx";
 import { fileFilter } from "#web/features/file-diff/file-tree.ts";
 import { useFileHistoryAction } from "#web/features/file-history/file-history.ts";
+import { usePathActions } from "#web/features/file-paths/path-actions.ts";
 import {
-  LockMark,
   missingReason,
   UnlockConfirmation,
   useLargeFiles,
 } from "#web/features/large-files/large-files.tsx";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
+import {
+  isShortcut,
+  shortcutKeys,
+} from "#web/features/shortcuts/shortcuts.tsx";
 import { StashNameField } from "#web/features/stashes/stash-name-field.tsx";
 import {
   newStashAction,
@@ -39,6 +37,13 @@ import {
   useStashMenu,
 } from "#web/features/stashes/stashes.ts";
 import {
+  ChangeFileRow,
+  changeSectionLabels,
+  focusAfterFiles,
+  headerId,
+} from "#web/features/working-changes/components/change-file-row.tsx";
+import {
+  type ChangeRow,
   type CheckedFiles,
   useChangeRowSelection,
 } from "#web/features/working-changes/hooks/use-change-row-selection.ts";
@@ -71,11 +76,6 @@ export const changeSectionLooks: Record<ChangeSection, SectionLook> = {
     Icon: IconCircleCheck,
     className: "text-success",
   },
-};
-
-export const changeSectionLabels: Record<ChangeSection, string> = {
-  unstaged: "Unstaged",
-  staged: "Staged",
 };
 
 export function ChangeCount({
@@ -121,8 +121,10 @@ export function ChangeFileSection({
   const matches = fileFilter(filter);
   const shown = files.map((file) => file.path).filter(matches);
   const selected = shown.filter((path) => checked.has(path));
-  const targets = (row: { readonly paths: readonly string[] }) =>
-    row.paths.every((path) => checked.has(path)) ? selected : row.paths;
+  const rowPaths = (row: ChangeRow) => {
+    if (row.file === undefined) return row.paths.filter(matches);
+    return checked.has(row.key) ? selected : row.paths;
+  };
   const actOn = (
     chosen: typeof action | "discard",
     paths: readonly string[],
@@ -135,12 +137,24 @@ export function ChangeFileSection({
       { _tag: "Files", paths },
       focusAfterFiles(section, order, paths, from),
     );
+  const actOnRow = (
+    chosen: typeof action | "discard",
+    row: ChangeRow,
+    paths: readonly string[],
+    rows: readonly ChangeRow[],
+  ) =>
+    actOn(
+      chosen,
+      paths,
+      row.key,
+      rows.flatMap(({ key, file }) => (file || key === row.key ? [key] : [])),
+    );
+  const followFocus = useRef(false);
   const disabled = !writable || busy || loading;
   const discardDisabled = disabled || view.discardBlocked !== undefined;
   const label = changeSectionLabels[section];
   const action = section === "unstaged" ? "stage" : "unstage";
   const actionLabel = section === "unstaged" ? "Stage" : "Unstage";
-  const ActionIcon = section === "unstaged" ? IconPlus : IconMinus;
   const newUi = useNewUi();
   const stashBlocked =
     view.discardBlocked ?? (view.scope.amend ? "Amend is on" : undefined);
@@ -169,6 +183,7 @@ export function ChangeFileSection({
   };
   const stashMenu = useStashMenu(startStash);
   const stashCommands = useStashCommands();
+  const pathActions = usePathActions(view.scope.worktreePath);
   const fileHistory = useFileHistoryAction();
   const blame = useBlameAction();
   const statusOf = (path: string) => byPath.get(path)?.status;
@@ -183,6 +198,18 @@ export function ChangeFileSection({
     })
       ? undefined
       : { revision: changes.revision, section, paths };
+  const stashEverything = ({
+    revision,
+    unstaged,
+    staged,
+  }: RepositoryChanges) =>
+    disabled || stashBlocked !== undefined
+      ? undefined
+      : {
+          revision,
+          section: "all" as const,
+          paths: [...new Set([...unstaged, ...staged].map(({ path }) => path))],
+        };
   const committed = (paths: readonly string[]) =>
     paths.filter((path) => {
       const status = statusOf(path);
@@ -193,7 +220,8 @@ export function ChangeFileSection({
     largeFiles.blocked(paths) ? { reason: missingReason } : {};
   const rowActions = (
     paths: readonly string[],
-    ignored: readonly string[],
+    named: readonly string[],
+    run: (chosen: typeof action | "discard") => unknown,
   ): readonly Action[] => {
     const blocked = largeFiles.blocked(paths);
     const tracked = committed(paths);
@@ -203,7 +231,8 @@ export function ChangeFileSection({
         label: actionLabel,
         enabled: !disabled && (action === "unstage" || !blocked),
         ...(action === "stage" ? lfsReason(paths) : {}),
-        run: () => actOn(action, paths),
+        keys: shortcutKeys("stage"),
+        run: () => void run(action),
       },
       ...(changes?.head == null
         ? []
@@ -213,7 +242,11 @@ export function ChangeFileSection({
         tracked.filter((path) => statusOf(path) !== "D"),
         null,
       ),
-      view.ignore.actionFor(ignored, !disabled),
+      view.ignore.actionFor(named, !disabled),
+      ...pathActions(
+        named.map((path) => path.replace(/\/$/, "")),
+        paths.some((path) => statusOf(path) !== "D"),
+      ),
       ...largeFiles.actions(paths),
       {
         id: "discard",
@@ -227,9 +260,63 @@ export function ChangeFileSection({
           ? {}
           : { reason: view.discardBlocked }),
         group: "delete",
-        run: () => actOn("discard", paths),
+        keys: shortcutKeys("discard"),
+        run: () => void run("discard"),
       },
     ];
+  };
+  const menu = (row: ChangeRow) => {
+    const paths = rowPaths(row);
+    return rowActions(
+      paths,
+      row.file === undefined ? [row.key] : paths,
+      (chosen) => actOn(chosen, paths),
+    );
+  };
+  const handleRowKey = (
+    row: ChangeRow,
+    event: KeyboardEvent<HTMLElement>,
+    rows: readonly ChangeRow[],
+  ) => {
+    const modified = event.ctrlKey || event.metaKey;
+    if (isShortcut("selectAll", event)) {
+      event.preventDefault();
+      rowSelection.checkAll(shown);
+      return;
+    }
+    if (modified || event.shiftKey) return;
+    if (event.key === "Escape" && checked.size > 1) {
+      event.preventDefault();
+      event.stopPropagation();
+      rowSelection.open(row);
+      return;
+    }
+    const paths = rowPaths(row);
+    const chosen = keyAction(
+      rowActions(paths, [row.key], async (chosen) => {
+        followFocus.current = true;
+        const written = await actOnRow(chosen, row, paths, rows);
+        if (written === undefined) followFocus.current = false;
+      }),
+      event,
+    );
+    if (chosen === undefined) return;
+    event.preventDefault();
+    if (!event.repeat) runAction(chosen);
+  };
+  const everything: ChangeSelection = filter
+    ? { _tag: "Files", paths: shown }
+    : { _tag: "All" };
+  const discardAll: Action = {
+    id: "discard-all",
+    label: filter ? `Discard ${shown.length} shown` : "Discard all",
+    enabled: !discardDisabled && shown.length > 0 && !largeFiles.blocked(shown),
+    ...lfsReason(shown),
+    ...(view.discardBlocked === undefined
+      ? {}
+      : { reason: view.discardBlocked }),
+    group: "delete",
+    run: () => void act("discard", section, everything, [headerId(section)]),
   };
   const allAction: Action = {
     id: `${action}-all`,
@@ -240,20 +327,32 @@ export function ChangeFileSection({
       !disabled &&
       shown.length > 0 &&
       (action === "unstage" || !largeFiles.blocked(shown)),
-    run: () =>
-      act(
-        action,
-        section,
-        filter ? { _tag: "Files", paths: shown } : { _tag: "All" },
-        [headerId(section)],
-      ),
+    run: () => void act(action, section, everything, [headerId(section)]),
   };
-  const stashAll = newStashAction(
-    stashable(shown),
-    stashCommands,
-    startStash,
-    stashBlocked,
-  );
+  const stashAction = (
+    label: string,
+    selection: StashSelection | undefined,
+  ) => ({
+    ...newStashAction(selection, stashCommands, startStash, stashBlocked),
+    id: label,
+    label,
+  });
+  const bothSides =
+    changes !== undefined &&
+    changes.unstaged.length > 0 &&
+    changes.staged.length > 0;
+  const stashActions =
+    changes?.head == null
+      ? []
+      : filter
+        ? [stashAction(`Stash ${shown.length} shown`, stashable(shown))]
+        : bothSides
+          ? [
+              stashAction("Stash all", stashEverything(changes)),
+              stashAction(`Stash ${section}`, stashable(shown)),
+            ]
+          : [stashAction("Stash all", stashable(shown))];
+  const [stashAll] = stashActions;
   return (
     <FileListSection
       name={`${label} files`}
@@ -264,30 +363,25 @@ export function ChangeFileSection({
       files={files}
       tree={preferences.tree}
       filter={filter}
-      menu={(row) => {
-        if (row.file === undefined)
-          return rowActions(filter ? row.paths.filter(matches) : row.paths, [
-            row.key,
-          ]);
-        const paths = targets(row);
-        return rowActions(paths, paths);
-      }}
+      menu={menu}
+      onMove={rowSelection.move}
+      onRowKey={handleRowKey}
       chosen={rowSelection.pressed}
       current={rowSelection.current}
       folder={rowSelection.folder}
-      headerMenu={[allAction]}
+      headerMenu={[allAction, ...stashActions, discardAll]}
       headerActions={
         newUi && files.length > 0 ? (
           <div className="ml-auto flex shrink-0 gap-0.5">
-            {section === "unstaged" && changes?.head != null ? (
+            {stashAll !== undefined &&
+            (section === "unstaged" || !bothSides) ? (
               <Button
-                aria-label={filter ? undefined : "Stash unstaged files"}
                 size="xs"
                 variant="ghost"
                 disabled={!stashAll.enabled}
                 onClick={stashAll.run}
               >
-                {filter ? `Stash ${shown.length} shown` : "Stash"}
+                {stashAll.label}
               </Button>
             ) : null}
             <Button
@@ -352,129 +446,43 @@ export function ChangeFileSection({
         </>
       )}
     >
-      {(row, { rows, index, collapsed, toggle }) => {
-        const isFolder = row.file === undefined;
-        const previousPath = row.file?.previousPath ?? null;
-        const status = row.file?.status;
-        const held = row.file ? largeFiles.lockOf(row.key) : undefined;
-        const paths = targets(row);
-        const several = paths.length > 1;
-        const target = several ? `${paths.length} selected files` : row.key;
+      {(row, context) => {
+        const paths = rowPaths(row);
         const blocked = largeFiles.blocked(paths);
-        const actOnRow = (chosen: typeof action | "discard") =>
-          actOn(
-            chosen,
-            paths,
-            row.key,
-            rows.flatMap(({ file }) => (file ? [file.path] : [])),
-          );
         return (
-          <>
-            <button
-              type="button"
-              id={isFolder ? undefined : rowId(section, row.key)}
-              className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none"
-              aria-label={`${isFolder ? "Folder" : label} ${row.key}${previousPath ? ` renamed from ${previousPath}` : ""}`}
-              aria-expanded={isFolder ? !collapsed.has(row.key) : undefined}
-              aria-pressed={rowSelection.pressed(row)}
-              aria-current={rowSelection.current(row) ? "true" : undefined}
-              aria-describedby={
-                status !== undefined && status !== "U"
-                  ? statusId(section, row.key)
-                  : undefined
+          <ChangeFileRow
+            row={row}
+            section={section}
+            context={context}
+            tree={preferences.tree}
+            paths={paths}
+            lock={row.file ? largeFiles.lockOf(row.key) : undefined}
+            pressed={rowSelection.pressed(row)}
+            current={rowSelection.current(row)}
+            disabled={disabled || (action === "stage" && blocked)}
+            discardDisabled={discardDisabled || blocked}
+            onAct={(chosen) => actOnRow(chosen, row, paths, context.rows)}
+            onClick={(event) => {
+              if (
+                event.detail === 2 &&
+                row.file !== undefined &&
+                !(event.metaKey || event.ctrlKey || event.shiftKey)
+              ) {
+                if (!disabled && !(action === "stage" && blocked))
+                  void actOnRow(action, row, row.paths, context.rows);
+                return;
               }
-              onContextMenu={() => rowSelection.menuOpened(row)}
-              onKeyDown={(event) => {
-                if (!isFolder) return;
-                const closed = collapsed.has(row.key);
-                if (
-                  (event.key === "ArrowLeft" && !closed) ||
-                  (event.key === "ArrowRight" && closed)
-                ) {
-                  event.preventDefault();
-                  toggle(row.key);
-                }
-              }}
-              onClick={(event) => rowSelection.click(row, event, rows, index)}
-            >
-              <RowLead
-                row={row}
-                collapsed={collapsed}
-                onToggle={isFolder ? () => toggle(row.key) : undefined}
-              />
-              <FileRowName
-                row={row}
-                tree={preferences.tree}
-                statusId={statusId(section, row.key)}
-              />
-            </button>
-            {row.file ? (
-              <span className="relative flex shrink-0 items-center justify-end">
-                <span className="transition-opacity group-has-[:focus-visible]:opacity-0 group-hover:opacity-0">
-                  {held === undefined ? (
-                    <LineCounts lines={row.file.lines} />
-                  ) : (
-                    <LockMark lock={held} />
-                  )}
-                </span>
-                <span className="absolute right-0 flex items-center opacity-0 group-has-[:focus-visible]:opacity-100 group-hover:opacity-100">
-                  <Button
-                    variant="ghost"
-                    size={several ? "xs" : "icon-xs"}
-                    aria-label={`Discard ${several ? "" : `${label.toLowerCase()} `}${target}`}
-                    disabled={discardDisabled || blocked}
-                    onClick={() => actOnRow("discard")}
-                  >
-                    <IconTrash />
-                    {several ? paths.length : null}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size={several ? "xs" : "icon-xs"}
-                    aria-label={`${actionLabel} ${target}`}
-                    disabled={disabled || (action === "stage" && blocked)}
-                    onClick={() => actOnRow(action)}
-                  >
-                    <ActionIcon />
-                    {several ? paths.length : null}
-                  </Button>
-                </span>
-              </span>
-            ) : null}
-          </>
+              rowSelection.click(row, event, context.rows, context.index);
+            }}
+            onContextMenu={() => rowSelection.menuOpened(row)}
+            onFocus={() => {
+              if (!followFocus.current) return;
+              followFocus.current = false;
+              rowSelection.open(row);
+            }}
+          />
         );
       }}
     </FileListSection>
   );
-}
-
-function headerId(section: ChangeSection) {
-  return `change-section-${section}`;
-}
-
-function rowId(section: ChangeSection, path: string) {
-  return `change-row-${section}-${encodeURIComponent(path)}`;
-}
-
-export function focusAfterFiles(
-  section: ChangeSection,
-  order: readonly string[],
-  paths: readonly string[],
-  from: string,
-) {
-  const acted = new Set(paths);
-  const stays = (path: string) => !acted.has(path);
-  const index = Math.max(order.indexOf(from), 0);
-  const next = order.slice(index).find(stays);
-  const previous = order.slice(0, index).findLast(stays);
-  return [
-    rowId(section, from),
-    ...(next === undefined ? [] : [rowId(section, next)]),
-    ...(previous === undefined ? [] : [rowId(section, previous)]),
-    headerId(section),
-  ];
-}
-
-function statusId(section: ChangeSection, path: string) {
-  return `change-status-${section}-${encodeURIComponent(path)}`;
 }

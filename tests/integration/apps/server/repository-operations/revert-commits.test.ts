@@ -1,9 +1,15 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
+import {
+  type OperationAction,
+  RepositoryOperationsApi,
+} from "#contracts/repository-operations/repository-operations.contract.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
-import { createRevertRepository } from "#tests-support/git.ts";
+import {
+  createRevertRepository,
+  expectedCheckout,
+} from "#tests-support/git.ts";
 import { interruptGit, openTestEnvironment } from "#tests-support/server.ts";
 
 async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
@@ -20,17 +26,21 @@ async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
     oid: (revision: string) => output("rev-parse", revision),
     file: (path: string) =>
       readFile(join(directory, path), "utf8").catch(() => null),
-    revert: async (commits: readonly string[], commit = true) =>
+    revert: async (
+      commits: readonly string[],
+      commit = true,
+      mainline: number | null = null,
+    ) =>
       service.start({
         ...scope,
-        expectedHead: await output("rev-parse", "HEAD"),
-        operation: { _tag: "Revert", commits, commit },
+        ...(await expectedCheckout(directory)),
+        operation: { _tag: "Revert", commits, mainline, commit },
       }),
-    abort: async () =>
+    recover: async (action: OperationAction) =>
       service.execute({
         ...scope,
         revision: (await service.read(scope)).revision,
-        action: "abort",
+        action,
       }),
   };
 }
@@ -53,16 +63,22 @@ describe("revert commits", () => {
     expect(await f.file("b.txt")).toBeNull();
   });
 
-  it("reverts a merge against its first parent", async () => {
+  it("reverts a merge against the chosen parent and refuses to choose one itself", async () => {
     const f = await fixture();
+    const merge = await f.oid("HEAD~2");
 
-    await f.revert([await f.oid("HEAD~2")]);
-
-    expect(await f.output("log", "--format=%s", "-1")).toBe(
-      'Revert "Merge side"',
-    );
+    await expect(f.revert([merge])).rejects.toMatchObject({
+      reason: "Incompatible",
+      detail: "Choose a parent for the merge commit.",
+    });
+    await f.revert([merge], true, 1);
     expect(await f.file("c.txt")).toBeNull();
     expect(await f.file("a.txt")).toBe("a2\n");
+
+    await f.output("reset", "--hard", "HEAD~1");
+    await f.revert([merge], true, 2);
+    expect(await f.file("c.txt")).toBe("c\n");
+    expect(await f.file("a.txt")).toBe("a\n");
   });
 
   it("stages the undo as ordinary changes without leaving a revert open", async () => {
@@ -84,34 +100,47 @@ describe("revert commits", () => {
     );
   });
 
-  it("tells a stage-only revert that changes nothing apart from what was already staged", async () => {
+  it("refuses to stage a revert on top of staged changes that aborting it would reset", async () => {
     const f = await fixture();
-    const addB = await f.oid("HEAD~4");
-    await f.revert([addB]);
     await writeFile(join(f.directory, "staged.txt"), "staged\n");
     await f.output("add", "staged.txt");
 
-    await expect(f.revert([addB], false)).rejects.toMatchObject({
-      reason: "Empty",
-    });
-    await expect(
-      f.revert([await f.oid("HEAD~4")], false),
-    ).resolves.toMatchObject({ outcome: "Staged" });
-    expect(await f.output("diff", "--cached", "--name-only")).toBe(
-      "a.txt\nstaged.txt",
-    );
-  });
-
-  it("keeps a conflicting stage-only revert open for recovery", async () => {
-    const f = await fixture();
-
     await expect(
       f.revert([await f.oid("HEAD~1")], false),
-    ).resolves.toMatchObject({
-      outcome: "Stopped",
-      operation: { kind: "revert", phase: "conflicts" },
+    ).rejects.toMatchObject({
+      reason: "Incompatible",
+      detail: "Commit or unstage the staged changes first.",
     });
+    expect(await f.output("status", "--porcelain")).toBe("A  staged.txt");
   });
+
+  it.each([
+    { selection: "one commit", commits: ["HEAD~1"], staged: "file.txt" },
+    {
+      selection: "more commits after the conflict",
+      commits: ["HEAD~1", "HEAD~3"],
+      staged: "a.txt\nfile.txt",
+    },
+  ])(
+    "only stages a conflicting stage-only revert of $selection when it continues",
+    async ({ commits, staged }) => {
+      const f = await fixture();
+      const head = await f.oid("HEAD");
+
+      await expect(
+        f.revert(await Promise.all(commits.map(f.oid)), false),
+      ).resolves.toMatchObject({
+        outcome: "Stopped",
+        operation: { kind: "revert", phase: "conflicts", stagesOnly: true },
+      });
+      await writeFile(join(f.directory, "file.txt"), "resolved\n");
+      await f.output("add", "file.txt");
+
+      expect((await f.recover("continue")).kind).toBe("idle");
+      expect(await f.oid("HEAD")).toBe(head);
+      expect(await f.output("diff", "--cached", "--name-only")).toBe(staged);
+    },
+  );
 
   it("hands a conflict to the operation lifecycle and aborts back to the start", async () => {
     const f = await fixture();
@@ -127,7 +156,7 @@ describe("revert commits", () => {
         unresolvedPaths: ["file.txt"],
       },
     });
-    expect((await f.abort()).kind).toBe("idle");
+    expect((await f.recover("abort")).kind).toBe("idle");
     expect(await f.oid("HEAD")).toBe(head);
   });
 
@@ -143,7 +172,7 @@ describe("revert commits", () => {
       f.revert([await f.oid("HEAD~3"), await f.oid("HEAD~4")]),
     ).rejects.toMatchObject({ reason: "HookFailed" });
 
-    expect((await f.abort()).kind).toBe("idle");
+    expect((await f.recover("abort")).kind).toBe("idle");
   });
 
   it("reports a revert Git committed before it stopped as done and one it never ran as a Git failure", async () => {

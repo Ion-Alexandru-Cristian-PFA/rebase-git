@@ -3,6 +3,7 @@ import { userEvent } from "vite-plus/test/browser";
 import { commitInspection } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { CommitMetadata } from "#web/features/commit-inspection/commit-metadata.tsx";
+import { RepositoryFilesystem } from "#web/features/file-paths/path-actions.ts";
 
 const details = commitInspection({
   message: "Refresh history\n\nKeep the cache fresh.",
@@ -12,6 +13,7 @@ const details = commitInspection({
     date: "2026-09-15T11:00:00Z",
   },
 });
+const idle = { signature: undefined, onOpenCommit: () => {} };
 const body =
   "First paragraph.\n\nSecond paragraph with the reason for this change.\n\nFinal paragraph with implementation details.";
 
@@ -22,9 +24,7 @@ describe("commit metadata", () => {
     const write = vi
       .spyOn(navigator.clipboard, "writeText")
       .mockResolvedValue();
-    const screen = await render(
-      <CommitMetadata signature={undefined} details={details} />,
-    );
+    const screen = await render(<CommitMetadata {...idle} details={details} />);
     const copy = screen.getByRole("button", { name: `Copy ${details.oid}` });
     await expect.element(copy).toHaveTextContent(details.oid.slice(0, 8));
     (copy.element() as HTMLButtonElement).focus();
@@ -39,7 +39,7 @@ describe("commit metadata", () => {
     const info = { ...details, message: `Refresh history\n\n${body}` };
     const screen = await render(
       <div style={{ width: 400 }}>
-        <CommitMetadata signature={undefined} key={info.oid} details={info} />
+        <CommitMetadata {...idle} key={info.oid} details={info} />
       </div>,
     );
     const more = screen.getByRole("button", { name: "More", exact: true });
@@ -61,7 +61,7 @@ describe("commit metadata", () => {
     await screen.rerender(
       <div style={{ width: 400 }}>
         <CommitMetadata
-          signature={undefined}
+          {...idle}
           key="next"
           details={{ ...info, oid: "b".repeat(40) }}
         />
@@ -77,7 +77,7 @@ describe("commit metadata", () => {
     const screen = await render(
       <div className="flex flex-col" style={{ height: 300, width: 400 }}>
         <CommitMetadata
-          signature={undefined}
+          {...idle}
           details={{
             ...details,
             message: ["Refresh history", "", ...lines, "", "Fixes: #42"].join(
@@ -101,7 +101,7 @@ describe("commit metadata", () => {
   it("names the commit date when it differs from the author date", async () => {
     const screen = await render(
       <CommitMetadata
-        signature={undefined}
+        {...idle}
         details={{
           ...details,
           author: { ...details.author, date: "2026-01-05T12:00:00Z" },
@@ -115,55 +115,99 @@ describe("commit metadata", () => {
 
     await screen.rerender(
       <CommitMetadata
-        signature={undefined}
+        {...idle}
         details={{ ...details, committer: details.author }}
       />,
     );
     await expect.element(committed).not.toBeInTheDocument();
   });
 
-  it("offers expansion only when the title or message is clipped at the current width", async () => {
-    const info = {
-      ...details,
-      message:
-        "Refresh history\n\nKeep repository history fresh without changing the working tree or losing the current selection.",
-    };
+  it("shows the parents with the time, and the emails once expanded", async () => {
+    const onOpenCommit = vi.fn();
+    const base = "b".repeat(40);
+    const merged = "c".repeat(40);
     const screen = await render(
-      <div style={{ width: 800 }}>
-        <CommitMetadata signature={undefined} details={info} />
-      </div>,
+      <CommitMetadata
+        {...idle}
+        onOpenCommit={onOpenCommit}
+        details={{ ...details, parents: [base, merged] }}
+      />,
     );
     await expect
-      .element(
-        screen.getByText("Keep repository history fresh", { exact: false }),
-      )
+      .element(screen.getByText(/^Merged/))
+      .toHaveTextContent("Merged cccccccc into bbbbbbbb");
+    await expect
+      .element(screen.getByText(/2026/).first())
+      .toMatchTextContent(/\d:\d\d/);
+    await expect
+      .element(screen.getByText(/alex@example.test/))
+      .not.toBeInTheDocument();
+
+    await screen.getByRole("button", { name: "Open commit bbbbbbbb" }).click();
+    expect(onOpenCommit).toHaveBeenCalledExactlyOnceWith(base);
+    await screen.getByRole("button", { name: "More" }).click();
+
+    await expect
+      .element(screen.getByText("Alex <alex@example.test>", { exact: true }))
       .toBeVisible();
     await expect
-      .element(screen.getByRole("button", { name: "More", exact: true }))
-      .not.toBeInTheDocument();
-    await screen.rerender(
-      <div style={{ width: 210 }}>
-        <CommitMetadata signature={undefined} details={info} />
-      </div>,
-    );
-    await expect
-      .element(screen.getByRole("button", { name: "More", exact: true }))
+      .element(screen.getByText(/by Jamie <jamie@example.test>$/))
       .toBeVisible();
-    await screen.rerender(
-      <div style={{ width: 800 }}>
-        <CommitMetadata signature={undefined} details={info} />
-      </div>,
+  });
+
+  it("links web addresses and the commits it knows in the message", async () => {
+    const onOpenCommit = vi.fn();
+    const reverted = "d".repeat(40);
+    const screen = await render(
+      <CommitMetadata
+        {...idle}
+        onOpenCommit={onOpenCommit}
+        details={{
+          ...details,
+          message:
+            "Revert ddddddd\n\nSee (https://example.test/SHOP-130), https://example.test/a_(b). Not deadbeef or javascript:alert(1).",
+          mentions: [{ text: "ddddddd", oid: reverted }],
+        }}
+      />,
     );
+    const links = screen.getByRole("link").elements() as HTMLAnchorElement[];
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "https://example.test/SHOP-130",
+      "https://example.test/a_(b)",
+    ]);
     await expect
-      .element(screen.getByRole("button", { name: "More", exact: true }))
-      .not.toBeInTheDocument();
+      .element(screen.getByRole("button", { name: /^Open commit/ }))
+      .toHaveTextContent("ddddddd");
+
+    await screen.getByRole("button", { name: "Open commit ddddddd" }).click();
+
+    expect(onOpenCommit).toHaveBeenCalledExactlyOnceWith(reverted);
+  });
+
+  it("links only the addresses the desktop app opens", async () => {
+    const pullRequest = "https://github.com/octo/rebase/pull/7";
+    const screen = await render(
+      <RepositoryFilesystem value={{ revealRepository: async () => {} }}>
+        <CommitMetadata
+          {...idle}
+          details={{
+            ...details,
+            message: `Retry\n\nhttps://example.test/SHOP-130 ${pullRequest}`,
+          }}
+        />
+      </RepositoryFilesystem>,
+    );
+
+    await expect
+      .element(screen.getByRole("link"))
+      .toHaveAttribute("href", pullRequest);
   });
 
   it("joins hard-wrapped lines and keeps Markdown blocks on their own lines", async () => {
     const screen = await render(
       <div style={{ width: 400 }}>
         <CommitMetadata
-          signature={undefined}
+          {...idle}
           details={{
             ...details,
             message: [

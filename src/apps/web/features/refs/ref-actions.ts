@@ -2,7 +2,6 @@ import type { MergeMode } from "#contracts/repository-operations/repository-oper
 import type {
   BranchUpstream,
   LocalBranch,
-  RemoteBranch,
   RepositoryRefs,
   RepositoryRefTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
@@ -10,11 +9,14 @@ import { type Action, submenu } from "#web/components/ui/action-menu.tsx";
 import { settleDetail } from "#web/features/branch-settling/branch-settings.tsx";
 import type { RebaseActionId } from "#web/features/rebase/rebase-actions.ts";
 import {
-  type BranchTarget,
-  type RefDeletion,
-  upstreamBranches,
-} from "#web/features/refs/ref-deletion.ts";
+  action,
+  branchDeleteMenu,
+  remoteDeleteMenu,
+  tagDeleteMenu,
+  tagRemotes,
+} from "#web/features/refs/ref-delete-actions.ts";
 import type { RefEditing } from "#web/features/refs/ref-editing.ts";
+import { refIntents } from "#web/features/refs/ref-intents.ts";
 import {
   commitStartPoint,
   type RefKind,
@@ -22,24 +24,15 @@ import {
 } from "#web/features/refs/ref-kinds.ts";
 import {
   refSource,
+  refTargetName,
   resolveRefActivation,
 } from "#web/features/refs/repository-refs.ts";
 import type { ResetActionId } from "#web/features/reset/reset-actions.tsx";
+import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import {
   worktreeDrafts,
   worktreeName,
 } from "#web/features/worktrees/worktree-draft.ts";
-import { listenerBus } from "#web/lib/listener-bus.ts";
-
-export type RefIntent =
-  | { readonly _tag: "DraftRef"; readonly kind: RefKind; readonly oid: string }
-  | {
-      readonly _tag: "RunRefAction";
-      readonly target: RepositoryRefTarget;
-      readonly id: RefAction["id"];
-    };
-
-export const refIntents = listenerBus<RefIntent>();
 
 export interface RefActionRow {
   readonly id: string;
@@ -50,6 +43,7 @@ export interface RefActionRow {
 
 export type RefAction = Action<
   | "checkout"
+  | "toggleHistory"
   | "compare"
   | "merge"
   | `merge.${MergeMode}`
@@ -63,7 +57,9 @@ export type RefAction = Action<
   | "linkPullRequest"
   | "newBranch"
   | "newWorktree"
+  | "copyName"
   | "rename"
+  | "setUpstream"
   | "settle"
   | "delete"
   | "deleteLocal"
@@ -81,6 +77,9 @@ export interface RefActionAccess {
 
 export interface RefActionHandlers {
   readonly checkout: (target: RepositoryRefTarget) => void;
+  readonly toggleHistory: (
+    target: RepositoryRefTarget,
+  ) => RefAction | undefined;
   readonly compare: (target: RepositoryRefTarget) => RefAction | undefined;
   readonly merge: (target: RepositoryRefTarget) => RefAction | undefined;
   readonly rebase: (target: RepositoryRefTarget) => RefAction | undefined;
@@ -92,7 +91,11 @@ export interface RefActionHandlers {
     | undefined;
   readonly pushTags: TagPushHandler | undefined;
   readonly settle: (names: readonly string[], settled: boolean) => void;
-  readonly editing: Pick<RefEditing, "draft" | "startRename"> & {
+  readonly copyNames: (names: readonly string[]) => void;
+  readonly editing: Pick<
+    RefEditing,
+    "draft" | "startRename" | "startUpstream"
+  > & {
     readonly deletion: Pick<RefEditing["deletion"], "request">;
   };
 }
@@ -108,6 +111,7 @@ export function refActions(
   { activeWorktreePath, writable, checkoutBlocked }: RefActionAccess,
   {
     checkout,
+    toggleHistory,
     compare,
     merge,
     rebase,
@@ -116,6 +120,7 @@ export function refActions(
     pushTags,
     showReflog,
     pullRequests,
+    copyNames,
     settle,
     editing,
   }: RefActionHandlers,
@@ -126,12 +131,10 @@ export function refActions(
   const mergeAction = merge(target);
   const rebaseAction = rebase(target);
   const resetAction = reset(target);
+  const historyAction = toggleHistory(target);
   const compareAction = compare(target);
   const pullRequestActions = pullRequests(target);
-  const remove = (
-    fields: Omit<ActionFields, "group" | "run">,
-    deletion: RefDeletion | undefined,
-  ) => deleteAction(fields, deletion, editing);
+  const { request } = editing.deletion;
   const branch =
     target._tag === "LocalBranch"
       ? refs.branches.find(({ name }) => name === target.name)
@@ -152,9 +155,11 @@ export function refActions(
               activation._tag === "Checkout"
                 ? (readOnly ?? checkoutBlocked)
                 : undefined,
+            keys: shortcutKeys("checkout"),
             run: () => checkout(target),
           }),
         ]),
+    ...(historyAction === undefined ? [] : [historyAction]),
     ...(compareAction === undefined ? [] : [compareAction]),
     ...(pull === undefined ||
     target._tag !== "LocalBranch" ||
@@ -198,83 +203,17 @@ export function refActions(
               worktreeDrafts.emit({ name: target.name, start: startPoint }),
           }),
         ]),
+    copyNameAction([target], copyNames),
   ];
   if (target._tag === "Tag") {
-    const tag = refs.tags.find(({ name }) => name === target.name);
-    const object = tag?.object ?? tag?.target;
-    const remotes = tagRemotes(refs);
-    const only = remotes.length === 1 ? remotes[0] : undefined;
-    const deletion = (
-      local: boolean,
-      remote: string | undefined,
-    ): RefDeletion | undefined =>
-      object === undefined
-        ? undefined
-        : {
-            kind: "tag",
-            name: target.name,
-            ...(local ? { local: { object } } : {}),
-            ...(remote === undefined ? {} : { remote: { remote, object } }),
-          };
     return [
       ...common,
-      ...pushTagActions([target.name], remotes, readOnly, pushTags),
-      ...deleteMenu([
-        remove(
-          {
-            id: "deleteLocal",
-            label: "Local",
-            reason: readOnly,
-            keys: deleteKeys,
-          },
-          deletion(true, undefined),
-        ),
-        ...remotes.map((remote) =>
-          remove(
-            {
-              id: `deleteOn:${remote}`,
-              label: `On ${remote}…`,
-              reason: readOnly,
-            },
-            deletion(false, remote),
-          ),
-        ),
-        ...(only === undefined
-          ? []
-          : [
-              remove(
-                { id: "deleteBoth", label: "Both…", reason: readOnly },
-                deletion(true, only),
-              ),
-            ]),
-      ]),
+      ...pushTagActions([target.name], tagRemotes(refs), readOnly, pushTags),
+      ...tagDeleteMenu([target.name], refs, readOnly, request),
     ];
   }
   if (target._tag === "RemoteBranch") {
-    const remote = refs.remoteBranches.find(
-      ({ name, remote }) => remote === target.remote && name === target.name,
-    );
-    const deletion = targeted(remote);
-    return [
-      ...common,
-      ...deleteMenu(
-        remote === undefined
-          ? []
-          : [
-              remove(
-                {
-                  id: `deleteOn:${remote.remote}`,
-                  label: `On ${remote.remote}`,
-                  reason: readOnly,
-                },
-                deletion && {
-                  kind: "branch",
-                  branches: [{ remote: deletion }],
-                },
-              ),
-            ],
-      ),
-    ];
+    return [...common, ...remoteDeleteMenu([target], refs, readOnly, request)];
   }
   if (branch === undefined) return common;
   const elsewhere =
@@ -293,22 +232,63 @@ export function refActions(
       label: "Rename…",
       group: "edit",
       reason: readOnly ?? elsewhere,
-      keys: ["F2"],
+      keys: shortcutKeys("rename"),
       run: () => editing.startRename(branch, row.id),
     }),
+    ...(refs.remoteBranches.length === 0 && branch.upstream === undefined
+      ? []
+      : [
+          action({
+            id: "setUpstream",
+            label: "Set upstream…",
+            group: "edit",
+            reason: readOnly,
+            run: () => editing.startUpstream(branch, row.id),
+          }),
+        ]),
     ...settleActions([branch], readOnly, settle),
-    ...branchDeleteMenu([branch], refs, { checkedOut, readOnly }, editing),
+    ...branchDeleteMenu([branch], refs, { checkedOut, readOnly }, request),
   ];
 }
 
-export function selectedBranchActions(
-  names: readonly string[],
+export function selectedRefActions(
+  targets: readonly RepositoryRefTarget[],
   refs: RepositoryRefs,
   { writable }: Pick<RefActionAccess, "writable">,
-  { editing, settle }: Pick<RefActionHandlers, "editing" | "settle">,
+  {
+    copyNames,
+    editing,
+    pushTags,
+    settle,
+  }: Pick<RefActionHandlers, "copyNames" | "editing" | "pushTags" | "settle">,
 ): readonly RefAction[] {
-  const readOnly = writable ? undefined : "Read only";
-  const selected = new Set(names);
+  const readOnly = !writable
+    ? "Read only"
+    : targets.length > maxRefsPerCommand
+      ? `Over ${maxRefsPerCommand.toLocaleString()} selected`
+      : undefined;
+  const { request } = editing.deletion;
+  const copy = copyNameAction(targets, copyNames);
+  const [first] = targets;
+  if (first?._tag === "Tag") {
+    const names = targets.map(({ name }) => name);
+    return [
+      copy,
+      ...pushTagActions(names, tagRemotes(refs), readOnly, pushTags),
+      ...tagDeleteMenu(names, refs, readOnly, request),
+    ];
+  }
+  if (first?._tag === "RemoteBranch")
+    return [
+      copy,
+      ...remoteDeleteMenu(
+        targets.filter((target) => target._tag === "RemoteBranch"),
+        refs,
+        readOnly,
+        request,
+      ),
+    ];
+  const selected = new Set(targets.map(({ name }) => name));
   const branches = refs.branches.filter(({ name }) => selected.has(name));
   const checkedOut =
     readOnly ??
@@ -316,9 +296,26 @@ export function selectedBranchActions(
       ? "Checked out"
       : undefined);
   return [
+    copy,
     ...settleActions(branches, readOnly, settle),
-    ...branchDeleteMenu(branches, refs, { checkedOut, readOnly }, editing),
+    ...branchDeleteMenu(branches, refs, { checkedOut, readOnly }, request),
   ];
+}
+
+function copyNameAction(
+  targets: readonly RepositoryRefTarget[],
+  copyNames: RefActionHandlers["copyNames"],
+): RefAction {
+  return {
+    ...action({
+      id: "copyName",
+      label: targets.length === 1 ? "Copy name" : "Copy names",
+      keys: shortcutKeys("copyName"),
+      group: "edit",
+      run: () => copyNames(targets.map(refTargetName)),
+    }),
+    takesFocus: false,
+  };
 }
 
 function settleActions(
@@ -345,89 +342,6 @@ function settleActions(
   ];
 }
 
-function branchDeleteMenu(
-  branches: readonly LocalBranch[],
-  refs: RepositoryRefs,
-  {
-    checkedOut,
-    readOnly,
-  }: {
-    readonly checkedOut: string | undefined;
-    readonly readOnly: string | undefined;
-  },
-  editing: RefActionHandlers["editing"],
-): readonly RefAction[] {
-  const upstreamOf = upstreamBranches(refs);
-  const pairs = branches.map((branch) => {
-    const upstream = branch.upstream?.gone
-      ? undefined
-      : upstreamOf(branch.upstream?.name);
-    return {
-      branch,
-      counterpart: upstream?.name === branch.name ? upstream : undefined,
-    };
-  });
-  const remotes = [
-    ...new Set(pairs.flatMap(({ counterpart }) => counterpart?.remote ?? [])),
-  ];
-  const deletion = (
-    targets: readonly (BranchTarget | undefined)[],
-  ): RefDeletion | undefined =>
-    targets.length === 0 || targets.some((target) => target === undefined)
-      ? undefined
-      : { kind: "branch", branches: targets.filter(isDefined) };
-  const remove = (
-    fields: Omit<ActionFields, "group" | "run">,
-    chosen: RefDeletion | undefined,
-  ) => deleteAction(fields, chosen, editing);
-  const both = (branch: LocalBranch, counterpart: RemoteBranch | undefined) => {
-    const local = targeted(branch);
-    const remote = targeted(counterpart);
-    if (local === undefined || (counterpart !== undefined && !remote))
-      return undefined;
-    return remote === undefined ? { local } : { local, remote };
-  };
-  return deleteMenu([
-    remove(
-      {
-        id: "deleteLocal",
-        label: "Local",
-        reason: checkedOut,
-        keys: deleteKeys,
-      },
-      deletion(
-        pairs.map(({ branch }) => {
-          const local = targeted(branch);
-          return local && { local };
-        }),
-      ),
-    ),
-    ...remotes.map((remote) =>
-      remove(
-        { id: `deleteOn:${remote}`, label: `On ${remote}`, reason: readOnly },
-        deletion(
-          pairs
-            .filter(({ counterpart }) => counterpart?.remote === remote)
-            .map(({ counterpart }) => {
-              const target = targeted(counterpart);
-              return target && { remote: target };
-            }),
-        ),
-      ),
-    ),
-    ...(remotes.length === 1
-      ? [
-          remove(
-            { id: "deleteBoth", label: "Both", reason: checkedOut },
-            deletion(
-              pairs.map(({ branch, counterpart }) => both(branch, counterpart)),
-            ),
-          ),
-        ]
-      : []),
-  ]);
-}
-
 function pullAction(
   branch: string,
   checkedOut: boolean,
@@ -446,27 +360,6 @@ function pullAction(
     ...(reason === undefined ? {} : { reason }),
     run: () => pull.run(branch),
   };
-}
-
-function deleteMenu(choices: readonly RefAction[]): readonly RefAction[] {
-  const [first] = choices;
-  if (first === undefined) return [];
-  if (choices.length === 1) return [{ ...first, label: "Delete" }];
-  return [submenu({ id: "delete", label: "Delete", group: "delete" }, choices)];
-}
-
-export function selectedTagActions(
-  names: readonly string[],
-  refs: RepositoryRefs,
-  { writable }: Pick<RefActionAccess, "writable">,
-  pushTags: TagPushHandler | undefined,
-): readonly RefAction[] {
-  return pushTagActions(
-    names,
-    tagRemotes(refs),
-    writable ? undefined : "Read only",
-    pushTags,
-  );
 }
 
 function pushTagActions(
@@ -509,8 +402,19 @@ function pushTagActions(
   ];
 }
 
-function tagRemotes(refs: RepositoryRefs): readonly string[] {
-  return refs.remoteProviders?.map(({ remote }) => remote) ?? [];
+export function checkoutCommitAction(
+  oid: string,
+  connected: boolean,
+  blocked: string | undefined,
+): Action {
+  return {
+    id: "checkout",
+    label: "Checkout commit",
+    enabled: connected && blocked === undefined,
+    ...(blocked === undefined ? {} : { reason: blocked }),
+    run: () =>
+      refIntents.emit({ _tag: "Checkout", target: { _tag: "Commit", oid } }),
+  };
 }
 
 export function createRefActions(
@@ -542,7 +446,7 @@ export function createRefActions(
   ];
 }
 
-const deleteKeys = ["Delete", "Backspace"];
+const maxRefsPerCommand = 1_000;
 
 const createHere: readonly {
   readonly kind: RefKind;
@@ -551,46 +455,6 @@ const createHere: readonly {
   { kind: "branch", label: "Create branch here…" },
   { kind: "tag", label: "Create tag here…" },
 ];
-
-interface ActionFields {
-  readonly id: RefAction["id"];
-  readonly label: string;
-  readonly detail?: Action["detail"];
-  readonly group?: Action["group"];
-  readonly reason?: string | undefined;
-  readonly keys?: readonly string[];
-  readonly run: () => void;
-}
-
-function action({ reason, group, keys, ...fields }: ActionFields): RefAction {
-  return {
-    ...fields,
-    enabled: reason === undefined,
-    ...(reason === undefined ? {} : { reason }),
-    ...(group === undefined ? {} : { group }),
-    ...(keys === undefined ? {} : { keys }),
-  };
-}
-
-function deleteAction(
-  fields: Omit<ActionFields, "group" | "run">,
-  deletion: RefDeletion | undefined,
-  editing: RefActionHandlers["editing"],
-) {
-  return action({
-    ...fields,
-    group: "delete",
-    run: () => {
-      if (deletion !== undefined) editing.deletion.request(deletion);
-    },
-  });
-}
-
-function targeted<Ref extends { readonly target?: string | undefined }>(
-  ref: Ref | undefined,
-): (Ref & { readonly target: string }) | undefined {
-  return ref?.target === undefined ? undefined : { ...ref, target: ref.target };
-}
 
 function refStartPoint(
   target: RepositoryRefTarget,
@@ -606,8 +470,4 @@ function refStartPoint(
     oid: source.commit,
     track: { name: target.name, remote: target.remote },
   };
-}
-
-function isDefined<Value>(value: Value | undefined): value is Value {
-  return value !== undefined;
 }

@@ -93,6 +93,15 @@ export function testEnvironment(
   };
 }
 
+export const reconnecting = {
+  connected: false,
+  status: {
+    availability: "connecting",
+    connectionState: "Reconnecting",
+    status: "Reconnecting",
+  },
+} satisfies Partial<Environment>;
+
 export function pairingSession(
   failure?: EnvironmentAuthorizationFailure["_tag"],
 ): LocalEnvironmentSession {

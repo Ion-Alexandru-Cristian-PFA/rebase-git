@@ -114,6 +114,40 @@ describe("repository reflog", () => {
     });
   });
 
+  it.each([
+    { shown: "that are nowhere else", hidden: false },
+    { shown: "whose later edits Git hides", hidden: true },
+  ])(
+    "asks before a mixed reset drops staged edits $shown",
+    async ({ hidden }) => {
+      const path = await temporaryRepository();
+      const head = await commitFile(path, "one\n");
+      await writeFile(join(path, "file.txt"), "staged\n");
+      await git(path, "add", "file.txt");
+      if (hidden)
+        await git(path, "update-index", "--assume-unchanged", "file.txt");
+      await writeFile(join(path, "file.txt"), "newer\n");
+      const reflog = await reflogClient(path);
+      const reset = (discard?: string) =>
+        reflog.reset({
+          target: head,
+          mode: "mixed",
+          expectedHead: head,
+          ...(discard && { discard }),
+        });
+
+      const warning = await discardWarning(reset());
+
+      expect(warning).toMatchObject({ paths: ["file.txt"], count: 1 });
+      expect(await git(path, "show", ":file.txt")).toBe("staged");
+      await reset(warning.fingerprint);
+      expect(await state(path)).toMatchObject({
+        staged: "",
+        content: "newer\n",
+      });
+    },
+  );
+
   it("requires fresh confirmation for ignored files and untracked paths blocking a hard reset", async () => {
     const path = await temporaryRepository();
     await fastImport(
@@ -157,6 +191,31 @@ describe("repository reflog", () => {
     expect(await readFile(join(path, "cache/other"), "utf8")).toBe("keep");
   });
 
+  it("asks before a reset takes commits off the branch that are only there or already pushed", async () => {
+    const path = await temporaryRepository();
+    const base = await commitFile(path, "base\n");
+    const pushed = await commitFile(path, "pushed\n");
+    await git(path, "remote", "add", "origin", path);
+    await git(path, "update-ref", "refs/remotes/origin/main", pushed);
+    await git(path, "branch", "--set-upstream-to=origin/main");
+    const head = await commitFile(path, "local\n");
+    const reflog = await reflogClient(path);
+    const reset = (mode: ResetToCommit["mode"], discard?: string) =>
+      reflog.reset({ target: base, mode, expectedHead: head, discard });
+
+    const hard = await discardWarning(reset("hard"));
+    expect(hard).toMatchObject({ count: 0, onlyHere: 1, onUpstream: 1 });
+    const soft = await discardWarning(reset("soft"));
+    expect(soft).toMatchObject({ count: 0, onlyHere: 0, onUpstream: 1 });
+    await expect(reset("hard", soft.fingerprint)).rejects.toMatchObject({
+      _tag: "ResetDiscardsChanges",
+    });
+    expect(await git(path, "rev-parse", "HEAD")).toBe(head);
+
+    await reset("hard", hard.fingerprint);
+    expect(await git(path, "rev-parse", "HEAD")).toBe(base);
+  });
+
   it("refuses a stale head and a reset during a rebase", async () => {
     const path = await temporaryRepository();
     const first = await commitFile(path, "one\n");
@@ -165,6 +224,10 @@ describe("repository reflog", () => {
 
     await expect(
       reflog.reset({ target: first, mode: "soft", expectedHead: first }),
+    ).rejects.toEqual({ _tag: "HeadMoved", head: second });
+    await git(path, "switch", "-c", "other");
+    await expect(
+      reflog.reset({ target: first, mode: "soft", expectedHead: second }),
     ).rejects.toEqual({ _tag: "HeadMoved", head: second });
 
     const rebasing = await createConflictedRebase(await temporaryDirectory());
@@ -192,8 +255,10 @@ async function reflogClient(path: string) {
   const scope = { repositoryId, worktreePath: path };
   return {
     read: (ref: ReflogRef) => routes.read({ ...scope, ref }),
-    reset: (command: Omit<ResetToCommit, "repositoryId" | "worktreePath">) =>
-      routes.reset({ ...scope, ...command }),
+    reset: (
+      command: Omit<ResetToCommit, "repositoryId" | "worktreePath" | "branch"> &
+        Partial<Pick<ResetToCommit, "branch">>,
+    ) => routes.reset({ ...scope, branch: "main", ...command }),
   };
 }
 

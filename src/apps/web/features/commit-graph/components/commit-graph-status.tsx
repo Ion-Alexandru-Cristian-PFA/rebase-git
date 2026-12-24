@@ -1,4 +1,7 @@
+import { useState } from "react";
 import { Button } from "#web/components/ui/button.tsx";
+import { useErrorToast } from "#web/features/notifications/notifications.tsx";
+import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 
 const loadingRowIds = Array.from(
   { length: 12 },
@@ -47,6 +50,40 @@ export function CommitGraphFailure({
         variant="outline"
       >
         Retry
+      </Button>
+    </div>
+  );
+}
+
+export function CommitGraphPaused({
+  history,
+}: {
+  readonly history: RepositoryHistory;
+}) {
+  const errorToast = useErrorToast();
+  const [rebuilding, setRebuilding] = useState(false);
+  const rebuild = async () => {
+    setRebuilding(true);
+    try {
+      await history.ask({ _tag: "Storage", action: "rebuild" });
+    } catch {
+      errorToast.show("rebuildCache");
+    }
+    setRebuilding(false);
+  };
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+      <p className="m-0 text-body text-muted-foreground" role="status">
+        History sync is paused.
+      </p>
+      <Button
+        className="text-control"
+        disabled={rebuilding}
+        onClick={() => void rebuild()}
+        size="sm"
+        variant="outline"
+      >
+        Rebuild cache
       </Button>
     </div>
   );

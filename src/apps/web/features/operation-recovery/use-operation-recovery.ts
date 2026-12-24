@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
 import type {
+  MovedHead,
   OperationAction,
   RepositoryOperation,
   RepositoryOperationsApi,
@@ -13,6 +14,7 @@ import {
   useOperationAction,
   useWorktreeOperation,
 } from "#web/features/operation-recovery/use-operation.ts";
+import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import type {
   Command,
@@ -31,6 +33,7 @@ export interface OperationRecoveryState {
 interface CompletedOperation {
   readonly operation: RepositoryOperation;
   readonly action: OperationAction;
+  readonly moved: MovedHead | undefined;
 }
 
 type ExecuteRoute = typeof RepositoryOperationsApi.execute;
@@ -68,6 +71,7 @@ export function useOperationRecovery(
   const action = useOperationAction(matched);
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
+  const openChanges = useOpenChanges();
   const finished = lastExecution(action, matched);
   const [retrying, setRetrying] = useState(false);
   const [observed, setObserved] = useState<RepositoryOperation | null>(null);
@@ -91,6 +95,13 @@ export function useOperationRecovery(
     statusToast.close("continue");
     statusToast.close("skip");
     statusToast.close("abort");
+    if (result.value.stashKept)
+      statusToast.warning(
+        choice,
+        "Your uncommitted edits conflict",
+        "A copy is saved in Stashes.",
+        openChanges(),
+      );
   };
   const execute = (choice: OperationAction, revision: string) => {
     if (
@@ -132,7 +143,11 @@ export function useOperationRecovery(
       observed !== null &&
       finished !== null &&
       finished.submittedAt > forgotten
-        ? { operation: observed, action: finished.action }
+        ? {
+            operation: observed,
+            action: finished.action,
+            moved: finished.moved,
+          }
         : null,
   };
   return {
@@ -152,7 +167,11 @@ function lastExecution(
 ) {
   const last = action.lastOk;
   return scope !== undefined && last?.value.kind === "idle"
-    ? { submittedAt: last.submittedAt, action: last.input.action }
+    ? {
+        submittedAt: last.submittedAt,
+        action: last.input.action,
+        moved: last.value.moved,
+      }
     : null;
 }
 

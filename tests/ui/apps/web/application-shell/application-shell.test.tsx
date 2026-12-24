@@ -37,7 +37,10 @@ vi.mock("#web/features/settings/settings-panel.tsx", () => ({
 }));
 
 describe("application shell", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    window.history.replaceState(null, "", window.location.pathname);
+  });
 
   it("opens repository settings from the list without opening its graph", async () => {
     const connected = await connectedSession();
@@ -115,6 +118,63 @@ describe("application shell", () => {
     await expect
       .element(page.getByRole("combobox", { name: "History ordering" }))
       .toHaveTextContent("Chronological");
+  });
+
+  it("closes each screen to the button that opened it", async () => {
+    const connected = await connectedSession();
+    await renderShell(connected.session);
+    const launcher = page.getByRole("main", { name: "Open project" });
+    await launcher.getByRole("option").first().click();
+    const graph = page.getByRole("grid", { name: "Commit history" });
+    await expect.element(graph).toBeVisible();
+
+    const openProject = page.getByRole("button", {
+      name: "Open project",
+      exact: true,
+    });
+    await openProject.click();
+    await page
+      .getByRole("searchbox", { name: "Search repositories" })
+      .fill("payments");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(launcher).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(graph).toBeVisible();
+    await expect.element(openProject).toHaveFocus();
+
+    const settings = page.getByRole("button", {
+      name: "Settings",
+      exact: true,
+    });
+    await settings.click();
+    await expect
+      .element(page.getByRole("button", { name: "Reload" }))
+      .toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(settings).toHaveFocus();
+
+    const projectSettings = page.getByRole("button", {
+      name: "Repository settings for rebase-test",
+    });
+    await projectSettings.click();
+    await expect
+      .element(
+        page.getByRole("button", { name: "Open rebase-test", exact: true }),
+      )
+      .toHaveAttribute("aria-current", "page");
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect.element(projectSettings).toHaveFocus();
+    await expect.element(graph).toBeVisible();
+
+    await projectSettings.click();
+    await expect.element(graph).not.toBeInTheDocument();
+    await expect
+      .poll(() => projectSettings.element() === document.activeElement)
+      .toBe(false);
+    (document.activeElement as HTMLElement).blur();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(projectSettings).toHaveFocus();
+    await expect.element(graph).toBeVisible();
   });
 
   it("opens the repository chosen in the folder picker", async () => {
@@ -341,7 +401,7 @@ describe("application shell", () => {
     });
     await settings.click();
     await expect
-      .element(page.getByRole("heading", { name: "Repository settings" }))
+      .element(page.getByRole("heading", { name: "rebase-test settings" }))
       .toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await expect.element(settings).toHaveFocus();
@@ -381,6 +441,52 @@ describe("application shell", () => {
       .toHaveFocus();
   });
 
+  it("goes back to the project from settings and from Open project", async () => {
+    const connected = await connectedSession();
+    await renderShell(connected.session);
+    const projects = page.getByRole("navigation", { name: "Projects" });
+    const graph = page.getByRole("grid", { name: "Commit history" });
+    await page
+      .getByRole("main", { name: "Open project" })
+      .getByRole("option")
+      .first()
+      .click();
+    await expect.poll(() => document.title).toBe("rebase-test, main");
+    await expect
+      .poll(() => new URL(window.location.href).searchParams.has("project"))
+      .toBe(true);
+
+    await projects
+      .getByRole("button", { name: "Open project", exact: true })
+      .click();
+    await expect.poll(() => document.title).toBe("Rebase");
+    window.history.back();
+    await expect.element(graph).toBeVisible();
+
+    await projects
+      .getByRole("button", { name: "Repository settings for rebase-test" })
+      .click();
+    const settings = page.getByRole("main", { name: "Repository settings" });
+    await expect.element(settings).toBeVisible();
+    window.history.back();
+    await expect.element(settings).not.toBeInTheDocument();
+    await expect.element(graph).toBeVisible();
+  });
+
+  it("remembers that the projects sidebar was collapsed", async () => {
+    const first = await renderShell();
+    await page
+      .getByRole("button", { name: "Collapse Projects sidebar" })
+      .click();
+    await first.unmount();
+
+    await renderShell();
+
+    await expect
+      .element(page.getByRole("button", { name: "Expand Projects sidebar" }))
+      .toBeVisible();
+  });
+
   it("filters open projects by name only while the sidebar is expanded", async () => {
     const connected = await connectedSession();
     await render(
@@ -418,6 +524,11 @@ describe("application shell", () => {
 
     await filter.fill(" REBASE ");
     await expect.element(sidebarProject).toBeVisible();
+
+    await filter.fill("payments");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(filter).toHaveValue("");
+    await expect.element(sidebarProject).toBeVisible();
   });
 });
 
@@ -449,7 +560,10 @@ async function renderRepositoryWorkspace() {
     <div style={{ height: 720, width: 1280 }}>
       <RepositoryScopeProvider scope={repositoryScope()}>
         <WorkspacePanel.Sessions>
-          <RepositoryWorkspace />
+          <RepositoryWorkspace
+            onRemoved={() => {}}
+            repositoryName="rebase-test"
+          />
         </WorkspacePanel.Sessions>
       </RepositoryScopeProvider>
     </div>,

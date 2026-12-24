@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useContext } from "react";
-import type { CommandProgressUpdate } from "#contracts/command-progress/command-progress.contract.ts";
+import type { CommandReport } from "#contracts/command-progress/command-progress.contract.ts";
 import type {
   EnvironmentRoute,
   EnvironmentStreamRoute,
@@ -44,7 +44,7 @@ export type EnvironmentSubscriptions = <Route extends EnvironmentStreamRoute>(
 
 export interface RequestOptions {
   readonly signal?: AbortSignal;
-  readonly progress?: (update: CommandProgressUpdate) => void;
+  readonly progress?: (update: CommandReport) => void;
 }
 
 export interface Environment {

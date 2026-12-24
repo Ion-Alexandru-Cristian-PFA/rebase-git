@@ -7,8 +7,16 @@ import {
   type RestoreOverwrites,
   type RestoreSource,
 } from "#contracts/commit-inspection/commit-inspection.contract.ts";
+import {
+  type DiscardedChanges,
+  RepositoryChangesApi,
+} from "#contracts/repository-changes/repository-changes.contract.ts";
 import { type Action, submenu } from "#web/components/ui/action-menu.tsx";
-import { useErrorToast } from "#web/features/notifications/notifications.tsx";
+import { fileName } from "#web/features/file-diff/file-row-name.tsx";
+import {
+  useErrorToast,
+  useStatusToast,
+} from "#web/features/notifications/notifications.tsx";
 import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
 import {
   type CommandTarget,
@@ -27,6 +35,7 @@ type RestoreRequest = Pick<
 
 interface PendingRestore {
   readonly request: RestoreRequest;
+  readonly restored: string;
   readonly failure: RestoreOverwrites;
 }
 
@@ -61,23 +70,45 @@ export function useRestoreFiles(
   writable: boolean,
 ): RestoreActions {
   const command = useCommand(CommitInspectionApi.restore, { target });
+  const undoRestore = useCommand(RepositoryChangesApi.undoDiscard, { target });
   const errorToast = useErrorToast();
+  const statusToast = useStatusToast();
   const [preview, setPreview] = useState<RestorePreview>();
   const [pending, setPending] = useState<PendingRestore>();
   if (pending !== undefined && pending.request.oid !== details?.oid)
     setPending(undefined);
 
-  const run = async (request: RestoreRequest, overwrite?: string) => {
+  const undo = async (discarded: DiscardedChanges) =>
+    errorToast.failure(
+      "undoRestore",
+      await undoRestore.run({ amend: false, discarded }),
+    );
+  const run = async (
+    request: RestoreRequest,
+    restored: string,
+    overwrite?: string,
+  ) => {
     const result = await command.run({
       ...request,
       ...(overwrite === undefined ? {} : { overwrite }),
     });
     const failure = result._tag === "Rejected" ? result.failure : undefined;
     setPending(
-      failure?._tag === "RestoreOverwrites" ? { request, failure } : undefined,
+      failure?._tag === "RestoreOverwrites"
+        ? { request, restored, failure }
+        : undefined,
     );
-    if (failure?._tag !== "RestoreOverwrites")
-      errorToast.failure("restore", result);
+    if (failure?._tag === "RestoreOverwrites") return;
+    if (result._tag !== "Ok") return errorToast.failure("restore", result);
+    const discarded = result.value;
+    if (discarded === null)
+      statusToast.success("restore", `${restored} already had this version`);
+    else
+      statusToast.success(
+        "restore",
+        `Restored ${restored}`,
+        () => void undo(discarded),
+      );
   };
 
   const actionsFor = (paths: readonly string[], anchor: string) => {
@@ -91,6 +122,11 @@ export function useRestoreFiles(
           : [file.path, file.previousPath],
       );
     if (files.length === 0) return [];
+    const [first = anchor, ...others] = paths;
+    const restored =
+      others.length === 0
+        ? fileName(first)
+        : `${paths.length.toLocaleString()} files`;
     const reason =
       files.length > maximumRestorePaths
         ? `Over ${maximumRestorePaths.toLocaleString()} files`
@@ -115,14 +151,17 @@ export function useRestoreFiles(
           ...(reason === undefined ? {} : { reason }),
           onHighlight: highlight(source),
           run: () =>
-            void run({
-              oid: details.oid,
-              ...(details.parentOid === null
-                ? {}
-                : { parentOid: details.parentOid }),
-              source,
-              paths: files,
-            }),
+            void run(
+              {
+                oid: details.oid,
+                ...(details.parentOid === null
+                  ? {}
+                  : { parentOid: details.parentOid }),
+                source,
+                paths: files,
+              },
+              restored,
+            ),
         }),
       );
     const [only] = choices;
@@ -139,7 +178,11 @@ export function useRestoreFiles(
     running: command.running,
     confirm: () => {
       if (pending !== undefined)
-        void run(pending.request, pending.failure.fingerprint);
+        void run(
+          pending.request,
+          pending.restored,
+          pending.failure.fingerprint,
+        );
     },
     cancel: () => setPending(undefined),
   };

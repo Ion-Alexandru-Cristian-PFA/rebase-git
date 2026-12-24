@@ -25,11 +25,10 @@ export function ConflictFileSection({
   readonly filter: string;
   readonly writable: boolean;
 }) {
-  const { conflicts, selection } = view;
+  const { conflicts } = view;
   if (conflicts.rows.length === 0) return null;
   const disabled = !writable || view.busy || view.loading;
-  const chosen = (path: string) =>
-    selection?.section === "conflicts" && selection.path === path;
+  const chosen = (path: string) => conflicts.selected?.path === path;
   return (
     <FileListSection
       name="Conflicted files"
@@ -44,13 +43,19 @@ export function ConflictFileSection({
       filter={filter}
       chosen={(row) => chosen(row.key)}
       current={(row) => chosen(row.key)}
+      onMove={(row) => {
+        if (row.file !== undefined)
+          view.select({ section: "conflicts", path: row.key });
+      }}
     >
-      {(row, { collapsed, toggle }) => {
+      {(row, { collapsed, toggle, tabIndex }) => {
         const conflict = row.file;
         if (conflict === undefined)
           return (
             <button
               type="button"
+              data-file-row={row.key}
+              tabIndex={tabIndex}
               className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none"
               aria-label={`Folder ${row.key}`}
               aria-expanded={!collapsed.has(row.key)}
@@ -60,11 +65,13 @@ export function ConflictFileSection({
               <span className="truncate text-body">{row.name}/</span>
             </button>
           );
-        const { path, file } = conflict;
+        const { path, file, rename } = conflict;
         return (
           <>
             <button
               type="button"
+              data-file-row={row.key}
+              tabIndex={tabIndex}
               className="flex h-full min-w-20 flex-1 items-center gap-2 text-left outline-none"
               aria-label={`Conflict ${path}`}
               aria-pressed={chosen(path)}
@@ -87,18 +94,27 @@ export function ConflictFileSection({
               <>
                 {file ? (
                   <span className="min-w-0 max-w-[45%] truncate text-badge text-muted-foreground">
-                    {conflictLabel(file, conflicts.sides)}
+                    {rename === undefined
+                      ? conflictLabel(file, conflicts.sides)
+                      : "both renamed"}
                   </span>
                 ) : null}
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`Mark ${path} resolved`}
-                  disabled={disabled || file === undefined}
-                  onClick={() => void conflicts.resolve(path, false)}
-                >
-                  <IconArrowDown />
-                </Button>
+                {rename === undefined ? (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`Mark ${path} resolved`}
+                    tabIndex={tabIndex}
+                    disabled={
+                      disabled ||
+                      file === undefined ||
+                      conflicts.progress.draft(path) !== undefined
+                    }
+                    onClick={() => void conflicts.resolve(path, false)}
+                  >
+                    <IconArrowDown />
+                  </Button>
+                ) : null}
                 <span className="size-7 shrink-0 sm:size-6" />
               </>
             )}

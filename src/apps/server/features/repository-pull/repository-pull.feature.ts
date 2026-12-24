@@ -51,7 +51,7 @@ export function acquireRepositoryPullFeature(
         fetch.status(input.repositoryId),
       ),
       route(RepositoryPullApi.fetch, (input) =>
-        fetch.fetch(input.repositoryId, input.branch),
+        fetch.fetch(input.repositoryId, input.branch, input.remote),
       ),
       route(RepositoryPullApi.configureFetch, (input) =>
         fetch.configure(input.repositoryId, input.setting),

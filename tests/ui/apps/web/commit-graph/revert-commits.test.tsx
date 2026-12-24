@@ -94,6 +94,7 @@ describe("revert commits from the graph", () => {
     expect(started[0]?.operation).toEqual({
       _tag: "Revert",
       commits: [commits[1]?.oid, commits[3]?.oid],
+      mainline: 1,
       commit: true,
     });
     await expect.element(row(1)).not.toHaveTextContent("1Commit 1");

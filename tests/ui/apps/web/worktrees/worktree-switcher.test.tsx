@@ -136,7 +136,7 @@ describe("worktree switcher", () => {
     await screen.getByRole("option", { name: "New worktree…" }).click();
     await userEvent.keyboard("topic");
     await expect.element(screen.getByText("Open in topic")).toBeInTheDocument();
-    await userEvent.clear(screen.getByRole("textbox", { name: "Branch" }));
+    await userEvent.clear(screen.getByRole("combobox", { name: "Branch" }));
     await userEvent.keyboard("feature/x");
     await expect
       .element(screen.getByRole("textbox", { name: "Folder" }))
@@ -166,7 +166,7 @@ describe("worktree switcher", () => {
     await screen.getByRole("option", { name: "New worktree…" }).click();
     await userEvent.keyboard("topic");
     await expect.element(screen.getByText("Open in topic")).toBeInTheDocument();
-    await userEvent.clear(screen.getByRole("textbox", { name: "Branch" }));
+    await userEvent.clear(screen.getByRole("combobox", { name: "Branch" }));
     await userEvent.keyboard("team/beta");
     await expect
       .element(screen.getByText("Checks out origin/team/beta"))
@@ -180,6 +180,41 @@ describe("worktree switcher", () => {
           name: "team/beta",
           startPoint: remoteCommitId,
           track: { name: "team/beta", remote: "origin" },
+        },
+      ]),
+    );
+  });
+
+  it("suggests existing branches and takes a remote branch by its full name", async () => {
+    const { screen, created } = await renderSwitcher();
+
+    await screen.getByRole("button", { name: "Worktree repo" }).click();
+    await screen.getByRole("option", { name: "New worktree…" }).click();
+    await userEvent.keyboard("beta");
+    await expect
+      .poll(() =>
+        screen
+          .getByRole("option")
+          .elements()
+          .map((option) => option.textContent),
+      )
+      .toEqual(["fork/team/beta", "origin/team/beta"]);
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await expect
+      .element(screen.getByRole("combobox", { name: "Branch" }))
+      .toHaveValue("fork/team/beta");
+    await expect
+      .element(screen.getByRole("textbox", { name: "Folder" }))
+      .toHaveValue("/trees/team-beta");
+    await userEvent.keyboard("{Enter}");
+
+    await vi.waitFor(() =>
+      expect(created.map(({ start }) => start)).toEqual([
+        {
+          _tag: "NewBranch",
+          name: "team/beta",
+          startPoint: commitId,
+          track: { name: "team/beta", remote: "fork" },
         },
       ]),
     );

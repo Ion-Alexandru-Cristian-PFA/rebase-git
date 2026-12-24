@@ -25,7 +25,7 @@ export function terminalFeature({
         return terminals.open(input);
       }),
       route(TerminalsApi.close, async (input) => {
-        terminals.closeTerminal(input);
+        await terminals.closeTerminal(input);
         return {};
       }),
       route(TerminalsApi.write, async ({ id, data }) => {

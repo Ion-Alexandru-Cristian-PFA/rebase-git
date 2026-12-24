@@ -31,6 +31,26 @@ export function rejectionFromGit(detail: string): RepositoryRejected {
   return signingRejection(detail) ?? repositoryRejected("GitFailed", detail);
 }
 
+export function remoteProblem(stderr: string) {
+  if (
+    /Authentication failed|could not read (Username|Password)|Permission denied|terminal prompts disabled|returned error: 40[13]/i.test(
+      stderr,
+    )
+  )
+    return "Authentication";
+  if (
+    /does not appear to be a git repository|No such remote|repository (\S+ )?not found/i.test(
+      stderr,
+    )
+  )
+    return "RemoteMissing";
+  return /Could not resolve host|Failed to connect|Connection (timed out|refused|reset)|unable to access|Network is unreachable|Could not read from remote repository/i.test(
+    stderr,
+  )
+    ? "Network"
+    : undefined;
+}
+
 export async function blankIdentityRejection(
   git: GitCommandRunner,
   directory: string,

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { RepositoryBranchesApi } from "#contracts/repository-refs/repository-branches.contract.ts";
+import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
 import {
   cloneRepository,
   createRepository,
@@ -94,6 +95,36 @@ describe("repository branches", () => {
     await expect(
       git(fixture.repositoryPath, "symbolic-ref", "--short", "HEAD"),
     ).resolves.toBe("trunk");
+  });
+
+  it("changes the remote branch a branch follows, removes it, and refuses one that is gone", async () => {
+    const fixture = await createFixture();
+    const [followed, unfollowed, again, missing] = await withBranches(
+      fixture,
+      async ({ branches, repositoryId }) => {
+        const follow = (remoteBranch: string | null) =>
+          branches.setUpstream({
+            name: "topic",
+            upstream:
+              remoteBranch === null
+                ? null
+                : { name: remoteBranch, remote: "origin" },
+            repositoryId,
+            worktreePath: fixture.repositoryPath,
+          });
+        return [
+          await follow("main"),
+          await follow(null),
+          await follow(null),
+          await follow("missing").catch((failure: unknown) => failure),
+        ];
+      },
+    );
+
+    expect(followed).toMatchObject({ upstream: { name: "origin/main" } });
+    expect(unfollowed).not.toHaveProperty("upstream");
+    expect(again).toEqual(unfollowed);
+    expect(missing).toEqual({ _tag: "RefMissing", name: "origin/missing" });
   });
 
   it("renames the unborn branch of an empty repository", async () => {
@@ -404,6 +435,45 @@ describe("repository branches", () => {
     ).rejects.toThrow();
   });
 
+  it("keeps a branch that was checked out while its remote copy was being deleted", async () => {
+    const fixture = await createFixture();
+    const { repositoryPath, worktreePath } = fixture;
+    await git(repositoryPath, "push", "-u", "origin", "merged");
+    const target = await git(repositoryPath, "rev-parse", "merged");
+
+    await expect(
+      withBranches(
+        fixture,
+        ({ branches, repositoryId }) =>
+          branches.delete({
+            branches: [
+              {
+                local: { name: "merged", target },
+                remote: { name: "merged", remote: "origin", target },
+              },
+            ],
+            force: false,
+            repositoryId,
+            worktreePath: repositoryPath,
+          }),
+        (runner) => ({
+          ...runner,
+          run: async (command) => {
+            if (command.arguments[0] === "push")
+              await git(worktreePath, "switch", "merged");
+            return runner.run(command);
+          },
+        }),
+      ),
+    ).rejects.toMatchObject({
+      _tag: "BranchCheckedOutElsewhere",
+      name: "merged",
+      worktreePath,
+    });
+
+    expect(await git(worktreePath, "rev-parse", "merged")).toBe(target);
+  });
+
   it("refuses to delete a remote branch that someone else moved", async () => {
     const fixture = await createFixture();
     await git(fixture.repositoryPath, "push", "origin", "main:shared");
@@ -591,8 +661,9 @@ async function withBranches<Value>(
     readonly branches: RoutesClient<typeof RepositoryBranchesApi>;
     readonly repositoryId: string;
   }) => Promise<Value>,
+  git?: (runner: GitCommandRunner) => GitCommandRunner,
 ) {
-  const environment = await openTestEnvironment();
+  const environment = await openTestEnvironment({ git });
   const repository = await environment.remember(fixture.repositoryPath);
   return use({
     branches: environment.routes(RepositoryBranchesApi),

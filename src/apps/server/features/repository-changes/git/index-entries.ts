@@ -20,6 +20,8 @@ import {
 
 export type MergedEntry = IndexEntry | "conflict";
 
+type Overlap = "conflict" | "ours" | "theirs";
+
 interface ChangedEntry {
   readonly path: string;
   readonly from: IndexEntry;
@@ -126,7 +128,7 @@ export async function mergeEntries(
   base: MergedEntry,
   ours: MergedEntry,
   theirs: MergedEntry,
-  overlap: "conflict" | "ours" = "conflict",
+  overlap: Overlap = "conflict",
 ): Promise<MergedEntry> {
   if (base === "conflict" || ours === "conflict" || theirs === "conflict")
     return "conflict";
@@ -154,14 +156,11 @@ async function mergeBlobs(
   git: GitCommandRunner,
   directory: string,
   oids: readonly string[],
-  overlap: "conflict" | "ours",
+  overlap: Overlap,
 ) {
   const blobs = await readBlobs(git, directory, oids, blobBytesLimit);
   const contents = oids.map((oid) => blobs.get(oid)?.content ?? null);
-  const scratch = await changeIo(() =>
-    mkdtemp(join(tmpdir(), "rebase-merge-")),
-  );
-  try {
+  return withScratch(async (scratch) => {
     const files = oids.map((_, index) => join(scratch, String(index)));
     for (const [index, content] of contents.entries()) {
       if (content === null) return null;
@@ -175,24 +174,106 @@ async function mergeBlobs(
       [
         "merge-file",
         "--quiet",
-        ...(overlap === "ours" ? ["--ours"] : []),
+        ...(overlap === "conflict" ? [] : [`--${overlap}`]),
         ...files,
       ],
       {
         globalArguments: ["-c", "merge.conflictStyle=merge"],
       },
     );
-    const oid = await runRepositoryGit(git, directory, [
-      "hash-object",
-      "-w",
-      "--no-filters",
-      "--",
-      join(scratch, "0"),
-    ]);
-    return oid.trim();
-  } catch (error) {
+    return writeBlob(git, directory, join(scratch, "0"));
+  }).catch((error: unknown) => {
     if (isGitFailed(error) && isGitRejection(error)) return null;
     throw error;
+  });
+}
+
+export async function applySharedEdits(
+  git: GitCommandRunner,
+  directory: string,
+  base: IndexEntry,
+  left: IndexEntry,
+  right: IndexEntry,
+): Promise<IndexEntry> {
+  if (!isFile(base) || !isFile(left) || !isFile(right)) return base;
+  const mode = left.mode === right.mode ? left.mode : base.mode;
+  const [blobs, inLeft, inRight] = await Promise.all([
+    readBlobs(git, directory, [base.oid], blobBytesLimit),
+    readHunks(git, directory, base.oid, left.oid),
+    readHunks(git, directory, base.oid, right.oid),
+  ]);
+  const content = blobs.get(base.oid)?.content;
+  const known = new Set(inLeft);
+  const shared = inRight.filter((hunk) => known.has(hunk));
+  if (content == null || shared.length === 0) return { mode, oid: base.oid };
+  const lines = content.toString("latin1").split(/(?<=\n)/);
+  for (const hunk of shared.reverse()) {
+    const [, start = "", count = "1"] =
+      /^@@ -(\d+)(?:,(\d+))?/.exec(hunk) ?? [];
+    const added = [...hunk.matchAll(/^\+([^\n]*\n)(\\)?/gm)].map(
+      ([, line = "", unended]) =>
+        unended === undefined ? line : line.slice(0, -1),
+    );
+    const removed = Number(count);
+    lines.splice(Number(start) - (removed === 0 ? 0 : 1), removed, ...added);
+  }
+  return withScratch(async (scratch) => {
+    const file = join(scratch, "0");
+    await changeIo(() =>
+      writeFile(file, lines.join(""), { encoding: "latin1", mode: 0o600 }),
+    );
+    return { mode, oid: await writeBlob(git, directory, file) };
+  });
+}
+
+async function readHunks(
+  git: GitCommandRunner,
+  directory: string,
+  from: string,
+  to: string,
+) {
+  const output = await runRepositoryGit(
+    git,
+    directory,
+    [
+      "diff",
+      "--unified=0",
+      "--inter-hunk-context=0",
+      "--no-color",
+      "--no-ext-diff",
+      "--no-textconv",
+      from,
+      to,
+    ],
+    { ...fullListing, outputEncoding: "latin1" },
+  );
+  return output
+    .split(/^(?=@@ )/m)
+    .slice(1)
+    .map((hunk) => hunk.replace(/^(@@ -\S+).*/, "$1"));
+}
+
+async function writeBlob(
+  git: GitCommandRunner,
+  directory: string,
+  file: string,
+) {
+  const oid = await runRepositoryGit(git, directory, [
+    "hash-object",
+    "-w",
+    "--no-filters",
+    "--",
+    file,
+  ]);
+  return oid.trim();
+}
+
+async function withScratch<Value>(use: (scratch: string) => Promise<Value>) {
+  const scratch = await changeIo(() =>
+    mkdtemp(join(tmpdir(), "rebase-merge-")),
+  );
+  try {
+    return await use(scratch);
   } finally {
     await rm(scratch, { recursive: true, force: true }).catch(() => undefined);
   }

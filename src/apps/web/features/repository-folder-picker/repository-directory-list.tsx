@@ -5,9 +5,12 @@ import {
   IconFolderOpen,
   IconFolderPlus,
 } from "@tabler/icons-react";
-import { type JSX, type ReactNode, useEffect, useId, useRef } from "react";
+import { type JSX, type ReactNode, useId } from "react";
 import type { EnvironmentDirectoryEntry } from "#contracts/environment-filesystem/environment-filesystem.contract.ts";
-import { modifiedDateLabel } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
+import {
+  isRepository,
+  modifiedDateLabel,
+} from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 import { useNow } from "#web/lib/age-label.ts";
 import { cn } from "#web/lib/utils.ts";
 
@@ -53,11 +56,6 @@ export function RepositoryDirectoryList({
     ...directories.filter((entry) => !isRepository(entry)),
     ...entries.filter((entry) => entry.type === "file"),
   ];
-  const newFolderRef = useRef<HTMLInputElement>(null);
-  const naming = newFolder !== undefined;
-  useEffect(() => {
-    if (naming) newFolderRef.current?.focus();
-  }, [naming]);
 
   const row = (entry: EnvironmentDirectoryEntry) => {
     const date = (
@@ -143,10 +141,11 @@ export function RepositoryDirectoryList({
               />
               <input
                 aria-label="New folder name"
-                ref={newFolderRef}
+                ref={focusOnMount}
                 className="h-7 w-64 min-w-0 rounded-control border border-ring bg-transparent px-2 text-control text-foreground outline-none"
                 onChange={(event) => onNameNewFolder(event.target.value)}
                 onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return;
                   if (event.key === "Enter") {
                     event.preventDefault();
                     onSubmitNewFolder();
@@ -186,8 +185,8 @@ export function listedDirectories(
   ];
 }
 
-export function isRepository(entry: EnvironmentDirectoryEntry) {
-  return entry.type === "directory" && entry.kind === "Repository";
+function focusOnMount(element: HTMLElement | null) {
+  element?.focus();
 }
 
 export function directoryOptionId(index: number) {

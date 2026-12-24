@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { EnvironmentFilesystemApi } from "#contracts/environment-filesystem/environment-filesystem.contract.ts";
+import {
+  EnvironmentFilesystemApi,
+  type ListEnvironmentDirectory,
+} from "#contracts/environment-filesystem/environment-filesystem.contract.ts";
 import {
   RepositoryCatalogApi,
   type RepositoryCatalogEntry,
@@ -12,7 +15,9 @@ import {
   directoryListingError,
   filterDirectoryEntries,
   isBareRepository,
+  isRepository,
   repositorySelectionError,
+  searchesHidden,
 } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useCommand } from "#web/platform/query/use-command.ts";
@@ -27,25 +32,44 @@ export type FolderPickerPurpose =
       readonly onChosen: (path: string) => void;
     };
 
+export interface FolderStart {
+  readonly folder?: string | undefined;
+  readonly entered?: string;
+  readonly naming?: boolean;
+}
+
 export type FolderAction = "Open" | "Initialize" | "Choose";
 
 type FolderSelection =
-  | { readonly _tag: "None" }
   | { readonly _tag: "Current" }
   | { readonly _tag: "Folder"; readonly path: string }
   | { readonly _tag: "NewFolder"; readonly name: string };
 
-const nothingSelected: FolderSelection = { _tag: "None" };
+const currentFolder: FolderSelection = { _tag: "Current" };
 
 export function useFolderBrowser(
   environment: { readonly available: boolean; readonly status: string },
   purpose: FolderPickerPurpose,
+  start: FolderStart,
 ) {
-  const [location, setLocation] = useState<string>();
+  const [entered, setEntered] = useState(start.entered);
+  const [startFolder] = useState(start.folder);
   const [query, setQuery] = useState("");
-  const [selection, setSelection] = useState<FolderSelection>(nothingSelected);
+  const [selection, setSelection] = useState<FolderSelection>(
+    start.naming ? { _tag: "NewFolder", name: "" } : currentFolder,
+  );
   const [branch, setBranch] = useState<string>();
+  const location: ListEnvironmentDirectory =
+    entered !== undefined
+      ? { path: entered }
+      : startFolder === undefined
+        ? {}
+        : { path: startFolder, nearest: true };
   const listing = useDirectoryListing(location, environment.available);
+  const hidden = useDirectoryListing(
+    { ...location, includeHidden: true },
+    environment.available && searchesHidden(query),
+  );
   const defaults = useEnvironmentQuery(
     RepositoryCatalogApi.defaults,
     undefined,
@@ -61,7 +85,16 @@ export function useFolderBrowser(
     answers: catalogWith,
   });
   const errorToast = useErrorToast();
-  const directory = listing.isError ? undefined : listing.data;
+  const directory = listing.isError
+    ? undefined
+    : searchesHidden(query)
+      ? (hidden.data ?? listing.data)
+      : listing.data;
+  const initializable =
+    entered !== undefined &&
+    directory !== undefined &&
+    directory.repositoryPath === undefined &&
+    !directory.entries.some(isRepository);
   const selectedPath =
     directory === undefined
       ? undefined
@@ -69,7 +102,8 @@ export function useFolderBrowser(
         ? selection.path
         : selection._tag === "Current" &&
             (purpose._tag === "Choose" ||
-              directory.repositoryPath !== undefined)
+              directory.repositoryPath !== undefined ||
+              initializable)
           ? directory.path
           : selection._tag === "NewFolder" && selection.name.trim() !== ""
             ? childPath(directory.path, selection.name.trim())
@@ -82,6 +116,7 @@ export function useFolderBrowser(
     purpose._tag === "Choose"
       ? "Choose"
       : selection._tag === "NewFolder" ||
+          (selection._tag === "Current" && initializable) ||
           (selectedEntry !== undefined &&
             selectedEntry.kind === "Folder" &&
             directory?.repositoryPath === undefined)
@@ -103,8 +138,8 @@ export function useFolderBrowser(
   const navigate = (path: string) => {
     reset();
     setQuery("");
-    setLocation(path);
-    setSelection({ _tag: "Current" });
+    setEntered(path);
+    setSelection(currentFolder);
   };
 
   const select = (path: string) => {
@@ -172,7 +207,7 @@ export function useFolderBrowser(
         filterDirectoryEntries([selectedEntry], value).length === 0
       ) {
         reset();
-        setSelection(nothingSelected);
+        setSelection(currentFolder);
       }
     },
     select,
@@ -186,7 +221,7 @@ export function useFolderBrowser(
     },
     cancelNewFolder: () => {
       reset();
-      setSelection({ _tag: "Current" });
+      setSelection(currentFolder);
     },
     setBranch: (name: string) => {
       reset();
@@ -196,10 +231,14 @@ export function useFolderBrowser(
   };
 }
 
-function useDirectoryListing(path: string | undefined, enabled: boolean) {
-  return useEnvironmentQuery(
-    EnvironmentFilesystemApi.listDirectory,
-    path === undefined ? {} : { path },
-    { enabled, changes: "none", staleTime: 0, refetchOnWindowFocus: false },
-  );
+function useDirectoryListing(
+  location: ListEnvironmentDirectory,
+  enabled: boolean,
+) {
+  return useEnvironmentQuery(EnvironmentFilesystemApi.listDirectory, location, {
+    enabled,
+    changes: "none",
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  });
 }

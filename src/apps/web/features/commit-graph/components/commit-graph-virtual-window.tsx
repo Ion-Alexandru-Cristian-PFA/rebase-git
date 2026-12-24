@@ -23,6 +23,7 @@ export interface GraphVirtualRow {
 
 export interface CommitGraphViewportHandle {
   readonly scrollToIndex: (index: number) => void;
+  readonly revealIndex: (index: number) => void;
 }
 
 export function CommitGraphVirtualWindow({
@@ -114,6 +115,14 @@ export function CommitGraphVirtualWindow({
   useImperativeHandle(ref, () => ({
     scrollToIndex: (index) =>
       virtualizer.scrollToIndex(index, { align: "auto" }),
+    revealIndex: (index) => {
+      const element = scrollRef.current;
+      if (element === null) return;
+      const top = index * rowHeight;
+      const room = element.clientHeight - headerHeight - rowHeight;
+      if (top < element.scrollTop || top > element.scrollTop + room)
+        element.scrollTop = top - Math.floor(room / 2 / rowHeight) * rowHeight;
+    },
   }));
   return children({
     viewport,

@@ -66,7 +66,7 @@ export async function snapshotChanges(
     const staged = await tree();
     const worktree = await readWorktree(git, directory, paths);
     await update(
-      ["--index-info"],
+      ["--replace", "--index-info"],
       paths.flatMap((path) => {
         const entry = worktree.get(path);
         if (entry === "other" || entry === undefined) return [];
@@ -93,8 +93,9 @@ export async function restoreDiscarded(
   if ((await readCheckout(git, directory)) !== checkout)
     throw changesFailed(
       "Stale",
-      `These changes were discarded on ${checkout.replace("refs/heads/", "")}. Switch back to it to undo.`,
+      `These changes were made on ${checkout.replace("refs/heads/", "")}. Switch back to it to undo.`,
     );
+  await requireKept(git, directory, [before, after]);
   const restore = await planRestore(
     git,
     directory,
@@ -164,6 +165,25 @@ export async function restoreDiscarded(
   return saveTaken(indexFile, head, taken);
 }
 
+async function requireKept(
+  git: GitCommandRunner,
+  directory: string,
+  snapshots: readonly DiscardedChanges["before"][],
+) {
+  const trees = snapshots.flatMap(({ index, worktree }) => [index, worktree]);
+  const types = await runRepositoryGit(
+    git,
+    directory,
+    ["cat-file", "--batch-check=%(objecttype)"],
+    { input: `${trees.join("\n")}\n` },
+  );
+  if (types.includes(" missing"))
+    throw changesFailed(
+      "Gone",
+      "Git has cleaned up these changes, so they can't be restored.",
+    );
+}
+
 export async function putBack(
   git: GitCommandRunner,
   directory: string,
@@ -182,7 +202,7 @@ export async function putBack(
   } catch {
     throw changesFailed(
       "Conflict",
-      `The discard stopped halfway and Git could not put your edits back. They are saved in the Git tree ${before.worktree}.`,
+      `This stopped halfway and Git could not put your edits back. They are saved in the Git tree ${before.worktree}.`,
     );
   }
 }

@@ -1,6 +1,7 @@
 import type {
   CommitFile,
   CommitInspection,
+  CommitMention,
   CommitMessage,
   InspectCommit,
   InspectCommitDiff,
@@ -50,6 +51,7 @@ import {
 const originalObjects = { globalArguments: ["--no-replace-objects"] };
 const missingMode = "000000";
 const submoduleMode = "160000";
+const maximumMentions = 100;
 
 async function inspectCommit(
   git: GitCommandRunner,
@@ -60,10 +62,40 @@ async function inspectCommit(
     command,
     (parentOid) => readCommitFiles(git, command, parentOid),
   );
-  return {
+  const described = {
     ...metadata,
-    ...fitFiles(files, Buffer.byteLength(JSON.stringify(metadata))),
+    mentions: await readMentions(git, command.worktreePath, metadata.message),
   };
+  return {
+    ...described,
+    ...fitFiles(files, Buffer.byteLength(JSON.stringify(described))),
+  };
+}
+
+async function readMentions(
+  git: GitCommandRunner,
+  directory: string,
+  message: string,
+): Promise<readonly CommitMention[]> {
+  const mentioned = [
+    ...new Set(message.match(/\b[0-9a-f]{7,64}\b/g) ?? []),
+  ].slice(0, maximumMentions);
+  if (mentioned.length === 0) return [];
+  const output = await runRepositoryGit(
+    git,
+    directory,
+    ["cat-file", "--batch-check=%(objectname)"],
+    {
+      ...originalObjects,
+      environment: { GIT_NO_LAZY_FETCH: "1" },
+      input: mentioned.map((text) => `${text}^{commit}\n`).join(""),
+    },
+  );
+  const found = output.split("\n");
+  return mentioned.flatMap((text, index) => {
+    const oid = found[index];
+    return isObjectId(oid) ? [{ text, oid }] : [];
+  });
 }
 
 async function readCommitMessages(
@@ -166,6 +198,7 @@ export async function readChangeDiff(
       previousPath: change.previousPath,
       patch: change.patch,
       whole: command.whole,
+      ignoreWhitespace: command.ignoreWhitespace,
     },
   );
 }

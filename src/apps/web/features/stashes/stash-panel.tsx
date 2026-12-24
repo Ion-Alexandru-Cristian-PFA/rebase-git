@@ -1,16 +1,37 @@
+import { IconChevronDown } from "@tabler/icons-react";
 import { skipToken } from "@tanstack/react-query";
-import { lazy, Suspense, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import {
   RepositoryStashesApi,
   type StashContents,
 } from "#contracts/repository-stashes/repository-stashes.contract.ts";
+import type { Action } from "#web/components/ui/action-menu.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "#web/components/ui/dropdown-menu.tsx";
+import { ToolbarButton } from "#web/components/ui/toolbar-button.tsx";
 import { CommitFiles } from "#web/features/commit-inspection/commit-files.tsx";
 import { DiffWorkerPool } from "#web/features/file-diff/diff-worker-pool.tsx";
 import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
 import { useDiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
 import { useFileHistoryAction } from "#web/features/file-history/file-history.ts";
-import { isStashInput, useStashes } from "#web/features/stashes/stashes.ts";
+import { StashDropConfirmation } from "#web/features/stashes/stash-sidebar.tsx";
+import {
+  isStashInput,
+  useStashCommands,
+  useStashList,
+} from "#web/features/stashes/stashes.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 import { ageLabel, useNow } from "#web/lib/age-label.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
@@ -25,7 +46,18 @@ export function StashPanel() {
   const feature = usePanelFeature();
   const scope = feature?.scope;
   const oid = isStashInput(feature?.input) ? feature.input.oid : undefined;
-  const stash = useStashes().find((candidate) => candidate.oid === oid);
+  const stashes = useStashList();
+  const stash = stashes?.find((candidate) => candidate.oid === oid);
+  const commands = useStashCommands();
+  const shown = useRef<string>(undefined);
+  const closeTab = useEffectEvent(() =>
+    feature?.dispatch({ type: "close", tab: "stash" }),
+  );
+  const gone = stashes !== undefined && stash === undefined;
+  useEffect(() => {
+    if (!gone) shown.current = oid;
+    else if (shown.current === oid && oid !== undefined) closeTab();
+  }, [gone, oid]);
   const enabled =
     feature?.active !== false && feature?.environment?.connected === true;
   const contents = useEnvironmentQuery(
@@ -44,7 +76,9 @@ export function StashPanel() {
       <p role="status" className="p-4 text-body text-muted-foreground">
         {oid === undefined
           ? "Select a stash in the sidebar."
-          : "This stash no longer exists."}
+          : gone
+            ? "This stash no longer exists."
+            : "Loading stash…"}
       </p>
     );
   return (
@@ -57,7 +91,13 @@ export function StashPanel() {
           )}
           <span>{ageLabel(stash.recordedAt, now)}</span>
         </p>
+        <div className="mt-2 -ml-2 flex flex-wrap gap-1">
+          {commands.actionsFor(stash).map((action) => (
+            <StashButton action={action} key={action.id} />
+          ))}
+        </div>
       </header>
+      <StashDropConfirmation commands={commands} />
       {contents.isError ? (
         <p role="alert" className="p-3 text-body">
           {describeFailure(contents.error)}
@@ -77,6 +117,41 @@ export function StashPanel() {
         </DiffWorkerPool>
       )}
     </section>
+  );
+}
+
+function StashButton({ action }: { readonly action: Action }) {
+  if (action.submenu === undefined)
+    return (
+      <ToolbarButton
+        disabled={!action.enabled}
+        focusableWhenDisabled
+        onClick={action.run}
+      >
+        {action.label}
+      </ToolbarButton>
+    );
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        disabled={!action.enabled}
+        render={<ToolbarButton focusableWhenDisabled />}
+      >
+        {action.label}
+        <IconChevronDown aria-hidden="true" className="size-3.5" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-max">
+        {action.submenu.actions.map((choice) => (
+          <DropdownMenuItem
+            disabled={!choice.enabled}
+            key={choice.id}
+            onClick={choice.run}
+          >
+            {choice.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

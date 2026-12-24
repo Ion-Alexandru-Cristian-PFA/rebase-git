@@ -1,4 +1,5 @@
-import { useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
+import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import type {
   ChangeSection,
   ChangeSelection,
@@ -6,13 +7,17 @@ import type {
   ChangesWritten,
   MutateChanges,
   RepositoryChanges,
+  RepositoryChangesApi,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
 import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
-import { useOperationInProgress } from "#web/features/operation-recovery/use-operation.ts";
+import {
+  useOperationInProgress,
+  useUndoMove,
+} from "#web/features/operation-recovery/use-operation.ts";
 import {
   splitConflicts,
   useConflicts,
@@ -30,16 +35,19 @@ import {
   useAmendHead,
   useChangeActions,
   useChangeDiff,
+  useEditStop,
   useStagedOperation,
   useWorkingChanges,
 } from "#web/features/working-changes/hooks/use-working-changes.ts";
 import { useIgnorePaths } from "#web/features/working-changes/ignore-paths.tsx";
 import type { ShowChangeInput } from "#web/features/working-changes/show-change.ts";
 import { useLostFocus } from "#web/lib/focus.ts";
+import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import {
   describeFailure,
   rejection,
 } from "#web/platform/query/request-failure.ts";
+import type { CommandResult } from "#web/platform/query/use-command.ts";
 
 export const commitSubjectId = "commit-subject";
 
@@ -68,8 +76,11 @@ export function useWorkingChangesView({
   requested,
 }: WorkingChangesTarget) {
   const [amend, setAmend] = useState<Amend>(amendOff);
+  const startAmend = useCallback(() => setAmend({ on: true }), []);
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
+  const { requests } = useEnvironment();
+  const undoMove = useUndoMove();
   const scope: ChangesScope = { repositoryId, worktreePath, amend: amend.on };
   const read = useWorkingChanges(scope, active);
   const shown = useMemo(() => splitConflicts(read.data), [read.data]);
@@ -84,16 +95,21 @@ export function useWorkingChangesView({
     { repositoryId, worktreePath },
     shown.conflicted,
     selection?.section === "conflicts" ? selection.path : null,
-    (from, to) =>
+    (path, from) =>
       select((current) =>
-        current !== null && "path" in current && current.path === from
-          ? { section: "conflicts", path: to }
+        from === undefined ||
+        (current !== null && "path" in current && current.path === from)
+          ? { section: "conflicts", path }
           : current,
       ),
     active,
   );
   const [preferences, choosePreferences] = useDiffPreferences();
-  const actions = useChangeActions({ repositoryId, worktreePath });
+  const [output, setOutput] = useState("");
+  const actions = useChangeActions({ repositoryId, worktreePath }, setOutput);
+  const [identityAsked, setIdentityAsked] =
+    useState<(saved: boolean) => void>();
+  const [dismissedAt, setDismissedAt] = useState<number>();
   const settled = active && !read.isFetching && !read.isError && !actions.busy;
   const draft = useCommitDraft(
     draftKey,
@@ -118,12 +134,19 @@ export function useWorkingChangesView({
     }
     endAmend();
   };
+  useStagedOperation({ repositoryId, worktreePath }, endAmend);
+  const editStop = useEditStop(
+    active ? { repositoryId, worktreePath } : undefined,
+    draftKey,
+    settled && !amend.on ? changes : undefined,
+    startAmend,
+  );
   useAmendHead(amend, setAmend, settled ? changes : undefined, (sameCommit) => {
-    if (sameCommit || !draft.edited())
+    const offered = amend.on && amend.at?.head === editStop.offered;
+    if (!offered && (sameCommit || !draft.edited()))
       statusToast.warning("commit", headMovedMessage);
     setAmend(amendOff);
   });
-  useStagedOperation({ repositoryId, worktreePath }, endAmend);
   const loading = changes === undefined || (amend.on && amend.at === undefined);
   const busy = actions.busy || conflicts.busy;
   const rootId = useId();
@@ -147,9 +170,9 @@ export function useWorkingChangesView({
       errorToast.failure("undoDiscard", result);
       if (result._tag === "Ok") return "Restored";
       const failure = rejection(result);
-      return failure?._tag === "ChangesFailed" && failure.reason !== "Stale"
-        ? "Changed"
-        : "Failed";
+      if (failure?._tag !== "ChangesFailed" || failure.reason === "Stale")
+        return "Failed";
+      return failure.reason === "Gone" ? "Gone" : "Changed";
     },
     active,
     discardBlocked,
@@ -186,26 +209,99 @@ export function useWorkingChangesView({
     return result.value;
   };
 
-  const commit = async () => {
+  const undoCommit = (
+    { head, checkout }: Pick<RepositoryChanges, "head" | "checkout">,
+    to: string,
+    restoreDraft: (() => void) | undefined,
+  ) => {
+    if (head === null) return;
+    undoMove(
+      { branch: checkedOutBranch(checkout), from: head, to },
+      "soft",
+      () => {
+        restoreDraft?.();
+        if (amend.on) setAmend({ on: true });
+        document.getElementById(commitSubjectId)?.focus();
+      },
+    );
+  };
+
+  const committed = (
+    from: RepositoryChanges,
+    head: string,
+    message: string,
+  ) => {
+    const restoreDraft =
+      draft.message() === message ? draft.clear() : undefined;
+    setAmend(amendOff);
+    statusToast.success(
+      "commit",
+      `${amend.on ? "Amended" : "Committed"} ${head.slice(0, 8)}`,
+      from.head === null
+        ? undefined
+        : () => undoCommit(from, head, restoreDraft),
+    );
+  };
+
+  const committedMessage = (oid: string) =>
+    requests(CommitInspectionApi.messages, {
+      repositoryId,
+      worktreePath,
+      oids: [oid],
+    }).then(
+      ([landed]) => landed?.message.trim(),
+      () => undefined,
+    );
+
+  const commit = async (): Promise<string | undefined> => {
     const current = begin();
     if (current === undefined || (amend.on && amend.at?.head !== current.head))
       return undefined;
+    setOutput("");
+    const message = draft.message();
     const result = await actions.commit.run({
       amend: scope.amend,
       ...viewing(selection),
       revision: current.revision,
-      message: draft.message(),
+      message,
     });
     moveLostFocus([commitSubjectId]);
-    if (result._tag !== "Ok") {
-      errorToast.failure("commit", result);
+    if (result._tag === "Cancelled") {
+      const { data: now } = await read.refetch();
+      if (
+        now?.head &&
+        now.head !== current.head &&
+        checkedOutBranch(now.checkout) === checkedOutBranch(current.checkout) &&
+        (await committedMessage(now.head)) === message.trim()
+      )
+        committed(current, now.head, message);
       return undefined;
     }
-    statusToast.close("commit");
-    draft.clear();
-    setAmend(amendOff);
+    const rejected = rejectedBecause(result);
+    if (rejected === "IdentityMissing") {
+      const { promise, resolve } = Promise.withResolvers<boolean>();
+      setIdentityAsked(() => resolve);
+      const saved = await promise;
+      setIdentityAsked(undefined);
+      return saved ? commit() : undefined;
+    }
+    if (rejected === "GitFailed") statusToast.close("commit");
+    else errorToast.failure("commit", result);
+    if (result._tag !== "Ok" || result.value.changes.head === null)
+      return undefined;
+    committed(current, result.value.changes.head, message);
     return result.value.changes.head;
   };
+  const latestCommit = actions.commit.latest;
+  const failedCommit =
+    latestCommit?.result !== undefined &&
+    latestCommit.submittedAt !== dismissedAt &&
+    rejectedBecause(latestCommit.result) === "GitFailed"
+      ? {
+          output: describeOutput(latestCommit.result),
+          dismiss: () => setDismissedAt(latestCommit.submittedAt),
+        }
+      : undefined;
 
   return {
     rootId,
@@ -219,12 +315,18 @@ export function useWorkingChangesView({
     amend: amend.on,
     toggleAmend: (on: boolean) => {
       if (!on) {
-        if (!busy) void leaveAmend();
-      } else if (begin() !== undefined) setAmend({ on: true });
+        if (busy) return;
+        editStop.decline();
+        void leaveAmend();
+      } else if (begin() !== undefined) startAmend();
     },
     draft: draft.text,
     busy,
-    committing: actions.commit.running,
+    committing: actions.commit.running
+      ? { output, cancel: actions.commit.cancel }
+      : undefined,
+    failedCommit,
+    identityAsked,
     loading,
     discardBlocked,
     discardNotice: discardUndo.notice,
@@ -251,6 +353,17 @@ export function useWorkingChangesView({
 
 export type WorkingChangesView = ReturnType<typeof useWorkingChangesView>;
 
+type CommitResult = CommandResult<typeof RepositoryChangesApi.commit>;
+
+function rejectedBecause(result: CommitResult) {
+  const failure = result._tag === "Ok" ? undefined : rejection(result);
+  return failure?._tag === "RepositoryRejected" ? failure.reason : undefined;
+}
+
+function describeOutput(result: CommitResult) {
+  return result._tag === "Rejected" ? result.failure.detail : "";
+}
+
 function viewing(selection: SelectedChange | null) {
   const viewed = viewedChange(selection);
   return viewed === null ? {} : { viewed };
@@ -264,4 +377,9 @@ function selectedPaths(
   if (selection._tag === "All")
     return changes[section].map((file) => file.path);
   return selection._tag === "Files" ? selection.paths : [selection.path];
+}
+
+function checkedOutBranch(checkout: string) {
+  const prefix = "refs/heads/";
+  return checkout.startsWith(prefix) ? checkout.slice(prefix.length) : null;
 }

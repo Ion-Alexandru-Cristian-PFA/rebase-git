@@ -35,6 +35,7 @@ export const RepositoryChanges = z.object({
   head: z.string().nullable(),
   checkout: Checkout,
   message: z.string(),
+  prepared: z.string().nullable(),
   unstaged: z.array(ChangedFile).readonly(),
   staged: z.array(ChangedFile).readonly(),
   renamesLimited: z.boolean(),
@@ -51,6 +52,7 @@ export const ReadChangeDiff = z.object({
   ...ViewedChange.shape,
   previousPath: RepositoryPath.nullable(),
   whole: z.boolean().optional(),
+  ignoreWhitespace: z.boolean().optional(),
 });
 export type ReadChangeDiff = z.infer<typeof ReadChangeDiff>;
 export const ChangesWritten = z.object({
@@ -133,6 +135,10 @@ export const IgnorePaths = z.object({
   ...ChangesScope.shape,
   target: IgnoreTarget.nullable(),
   paths: z.array(RepositoryPath).min(1).readonly(),
+  extension: z
+    .string()
+    .regex(/^\.[^./\r\n]+$/)
+    .optional(),
   untrack: z.boolean(),
   viewed: ViewedChange.exactOptional(),
 });
@@ -162,7 +168,7 @@ export const IgnoreRule = z.object({
 export type IgnoreRule = z.infer<typeof IgnoreRule>;
 export const ChangesFailure = z.object({
   _tag: z.literal("ChangesFailed"),
-  reason: z.enum(["Stale", "Conflict", "Unsupported"]),
+  reason: z.enum(["Stale", "Conflict", "Unsupported", "Gone"]),
   detail: z.string().max(2048),
 });
 export type ChangesFailure = z.infer<typeof ChangesFailure>;

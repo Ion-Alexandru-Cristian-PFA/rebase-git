@@ -120,17 +120,7 @@ describe("workspace panel", () => {
       active: "rebase",
       open: true,
       inputs: {
-        rebase: {
-          ref: "main",
-          commit,
-          from: false,
-          draft: {
-            head: { branch: "topic", commit },
-            onto: commit,
-            rows: [{ commit, action: "drop", subject: "Edited", merge: false }],
-            edits: {},
-          },
-        },
+        rebase: editedPlan(commit),
       },
     });
     await render(
@@ -157,6 +147,50 @@ describe("workspace panel", () => {
     await question.getByRole("button", { name: "Discard" }).click();
 
     await expect.element(tab).not.toBeInTheDocument();
+  });
+
+  it("closes a tab on middle click and the others from its menu, keeping unsaved edits", async () => {
+    const scope = workspacePanelScope();
+    const commit = "a".repeat(40);
+    saveWorkspacePanel(scope, {
+      tabs: ["rebase", "files", "reflog", "changes"],
+      active: "rebase",
+      open: true,
+      inputs: { rebase: editedPlan(commit) },
+    });
+    await render(
+      <div className="dark" style={{ width: 1200, height: 600 }}>
+        <TestWorkspacePanel scope={scope}>
+          <WorkspacePanel.Group>
+            <WorkspacePanel.Sidebar />
+            <WorkspacePanel.Main>{() => null}</WorkspacePanel.Main>
+            <WorkspacePanel.Pane
+              contents={{
+                rebase: null,
+                files: <p>Files</p>,
+                reflog: <p>Reflog</p>,
+                changes: <p>Changes</p>,
+              }}
+            />
+          </WorkspacePanel.Group>
+        </TestWorkspacePanel>
+      </div>,
+    );
+    const names = () =>
+      page
+        .getByRole("tab")
+        .elements()
+        .map((tab) => tab.getAttribute("aria-label"));
+    await page.getByRole("tab", { name: "Reflog" }).click({ button: "middle" });
+    await expect.poll(names).toEqual(["Rebase", "Files", "Changes"]);
+
+    await page.getByRole("tab", { name: "Files" }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Close others" }).click();
+
+    await expect.poll(names).toEqual(["Rebase", "Files"]);
+    await expect
+      .element(page.getByRole("tab", { name: "Files" }))
+      .toHaveAttribute("aria-selected", "true");
   });
 
   it("uses one toggle without remounting the graph", async () => {
@@ -319,5 +353,19 @@ async function renderPanel(scope = workspacePanelScope(), width = 1600) {
     switchScope: (next: WorkspacePanelScope) =>
       show({ ...current, scope: next }),
     resize: (next: number) => show({ ...current, width: next }),
+  };
+}
+
+function editedPlan(commit: string) {
+  return {
+    ref: "main",
+    commit,
+    from: false,
+    draft: {
+      head: { branch: "topic", commit },
+      onto: commit,
+      rows: [{ commit, action: "drop", subject: "Edited", merge: false }],
+      edits: {},
+    },
   };
 }

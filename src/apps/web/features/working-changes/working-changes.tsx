@@ -9,6 +9,7 @@ import {
 } from "#web/components/ui/resizable.tsx";
 import { CopyPill } from "#web/features/clipboard/copy-pill.tsx";
 import { DiffWorkerPool } from "#web/features/file-diff/diff-worker-pool.tsx";
+import { IdentityDialog } from "#web/features/git-identity/git-identity.tsx";
 import {
   LargeFilesNotice,
   useLargeFiles,
@@ -23,10 +24,12 @@ import {
   DiscardUndo,
 } from "#web/features/working-changes/components/change-file-tree.tsx";
 import { CommitEditor } from "#web/features/working-changes/components/commit-editor.tsx";
+import { CommitFailure } from "#web/features/working-changes/components/commit-output.tsx";
 import { CommitRow } from "#web/features/working-changes/components/commit-row.tsx";
 import { ConflictViewer } from "#web/features/working-changes/conflicts/conflict-viewer.tsx";
 import { viewedChange } from "#web/features/working-changes/hooks/use-change-selection.ts";
 import {
+  commitSubjectId,
   useWorkingChangesView,
   type WorkingChangesTarget,
   type WorkingChangesView,
@@ -39,6 +42,7 @@ import { isShowChangeInput } from "#web/features/working-changes/show-change.ts"
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 import { focusWasLost } from "#web/lib/focus.ts";
 import { cn } from "#web/lib/utils.ts";
+import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 
 const ChangeDiffViewer = lazy(
   () =>
@@ -100,6 +104,9 @@ export function WorkingChanges({
             view={view}
             folder={selection}
             filter={filter}
+            writable={writable}
+            blocked={largeFiles.blocked}
+            act={view.act}
           />
         ) : (
           <ChangeDiffViewer
@@ -132,6 +139,10 @@ export function WorkingChanges({
       act={view.act}
     />
   );
+  const failure =
+    view.failedCommit === undefined ? null : (
+      <CommitFailure {...view.failedCommit} />
+    );
   return (
     <section
       ref={root}
@@ -162,6 +173,13 @@ export function WorkingChanges({
           </Button>
         </div>
       ) : null}
+      {view.identityAsked === undefined ? null : (
+        <IdentityDialog
+          action="Save and commit"
+          onDone={view.identityAsked}
+          returnFocusTo={commitSubjectId}
+        />
+      )}
       <IgnoreConfirmation ignore={view.ignore} busy={view.busy} />
       <div className="flex shrink-0 border-border border-b px-2 py-1 @min-[35rem]/changes:hidden">
         <IconSwitch
@@ -174,6 +192,7 @@ export function WorkingChanges({
           onChange={setArea}
         />
       </div>
+      {newUi ? null : failure}
       {newUi ? (
         <ResizablePanelGroup
           orientation="horizontal"
@@ -199,7 +218,8 @@ export function WorkingChanges({
           />
           <ResizablePanel id="change-diff" minSize="16rem">
             <div className="flex h-full min-h-0 flex-col">
-              <div className="min-h-0 flex-1">{diff}</div>
+              <div className="min-h-0 flex-1 overflow-hidden">{diff}</div>
+              {failure}
               <CommitRow view={view} writable={writable} />
             </div>
           </ResizablePanel>
@@ -317,39 +337,45 @@ function AmendNotice({
 export function WorkingChangesPanel() {
   const feature = usePanelFeature();
   if (feature?.scope === undefined || feature.environment === undefined)
-    return <Disconnected />;
+    return null;
   const { active, environment, scope } = feature;
   const { connected, writable } = environment;
   const { environmentId, repositoryId, worktreePath } = scope;
   return (
     <DiffWorkerPool>
-      {connected ? null : <Disconnected />}
-      <div className="h-full min-h-0" hidden={!connected}>
-        <WorkingChanges
-          target={{
-            repositoryId,
-            worktreePath,
-            draftKey: JSON.stringify([
-              environmentId,
+      <div className="flex h-full min-h-0 flex-col">
+        {connected ? null : <ConnectionStatus />}
+        <div className="min-h-0 flex-1">
+          <WorkingChanges
+            target={{
               repositoryId,
               worktreePath,
-            ]),
-            active: connected && active,
-            requested: isShowChangeInput(feature.input)
-              ? feature.input
-              : undefined,
-          }}
-          writable={connected && writable}
-        />
+              draftKey: JSON.stringify([
+                environmentId,
+                repositoryId,
+                worktreePath,
+              ]),
+              active: connected && active,
+              requested: isShowChangeInput(feature.input)
+                ? feature.input
+                : undefined,
+            }}
+            writable={connected && writable}
+          />
+        </div>
       </div>
     </DiffWorkerPool>
   );
 }
 
-function Disconnected() {
+function ConnectionStatus() {
+  const { status, detail } = useEnvironment().status;
   return (
-    <div className="flex h-full items-center justify-center p-6 text-body text-muted-foreground">
-      Connect to the repository to review changes.
-    </div>
+    <p
+      role="status"
+      className="shrink-0 border-border border-b px-3 py-2 text-body text-muted-foreground"
+    >
+      {detail ?? status}
+    </p>
   );
 }

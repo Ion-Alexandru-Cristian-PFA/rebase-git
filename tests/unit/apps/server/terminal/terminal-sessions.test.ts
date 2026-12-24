@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { TerminalOutput } from "#contracts/terminal/terminal.contract.ts";
 import {
   createTerminalSessions,
@@ -46,7 +46,7 @@ describe("terminal sessions", () => {
     const first = await open(main);
     await open(main);
     await open(topic);
-    terminals.closeTerminal({ ...main, id: first.id });
+    await terminals.closeTerminal({ ...main, id: first.id });
     const reopened = await open(main);
 
     expect(terminals.list(main).terminals.map(({ number }) => number)).toEqual([
@@ -63,10 +63,43 @@ describe("terminal sessions", () => {
     const { terminals, open, processes } = sessions();
     const terminal = await open(main);
 
-    terminals.closeTerminal({ ...topic, id: terminal.id });
+    await terminals.closeTerminal({ ...topic, id: terminal.id });
 
     expect(terminals.list(main).terminals).toEqual([terminal]);
     expect(processes[0]?.killed).toBe(false);
+  });
+
+  it("keeps a terminal that runs a command until the close names that command", async () => {
+    const { terminals, open, processes } = sessions();
+    const { id } = await open(main);
+    processes[0]?.runs("vim");
+
+    await expect(terminals.closeTerminal({ ...main, id })).rejects.toEqual({
+      _tag: "TerminalBusy",
+      command: "vim",
+    });
+    await expect(
+      terminals.closeTerminal({ ...main, id, stop: "sleep" }),
+    ).rejects.toMatchObject({ command: "vim" });
+    expect(processes[0]?.killed).toBe(false);
+
+    await terminals.closeTerminal({ ...main, id, stop: "vim" });
+    expect(processes[0]?.killed).toBe(true);
+  });
+
+  it("lists the folder a terminal has moved to", async () => {
+    const { terminals, open, processes } = sessions();
+    const { id } = await open(main);
+
+    processes[0]?.moves("/repo/src");
+    terminals.write(id, "cd src\r");
+    processes[0]?.emit("src $ ");
+
+    await vi.waitFor(() =>
+      expect(terminals.list(main).terminals).toMatchObject([
+        { folder: "/repo/src" },
+      ]),
+    );
   });
 
   it("resumes output from the last offset the client rendered", async () => {
@@ -146,7 +179,7 @@ describe("terminal sessions", () => {
 
     terminals.write(id, "ls\r");
     terminals.resize(id, 120, 40);
-    terminals.closeTerminal({ ...main, id });
+    await terminals.closeTerminal({ ...main, id });
     terminals.write(id, "ignored");
 
     expect(processes[0]).toMatchObject({

@@ -59,11 +59,35 @@ export const ConflictFile = z.object({
 });
 export type ConflictFile = z.infer<typeof ConflictFile>;
 
+export const ConflictRename = z.object({
+  from: RepositoryPath,
+  current: RepositoryPath,
+  incoming: RepositoryPath,
+  revision: Revision,
+});
+export type ConflictRename = z.infer<typeof ConflictRename>;
+
+export const ResolvedConflict = z.object({
+  path: RepositoryPath,
+  revision: Revision,
+});
+export type ResolvedConflict = z.infer<typeof ResolvedConflict>;
+
 export const ConflictList = z.object({
   sides: ConflictSides,
   files: z.array(ConflictFile).readonly(),
+  renames: z.array(ConflictRename).readonly(),
+  resolved: z.array(ResolvedConflict).readonly(),
 });
 export type ConflictList = z.infer<typeof ConflictList>;
+
+export const ConflictImages = z.object({
+  mime: z.string(),
+  sides: z
+    .array(z.object({ side: ConflictSide, content: z.string().nullable() }))
+    .readonly(),
+});
+export type ConflictImages = z.infer<typeof ConflictImages>;
 
 const LineNumber = z.int().gt(0);
 
@@ -108,6 +132,22 @@ export const StageConflict = z.object({
 });
 export type StageConflict = z.infer<typeof StageConflict>;
 
+export const RenameChoice = z.enum(["current", "incoming", "both"]);
+export type RenameChoice = z.infer<typeof RenameChoice>;
+
+export const ChooseRename = z.object({
+  ...ConflictPath.shape,
+  revision: Revision,
+  choice: RenameChoice,
+});
+export type ChooseRename = z.infer<typeof ChooseRename>;
+
+export const RestoreConflict = z.object({
+  ...ConflictPath.shape,
+  revision: Revision,
+});
+export type RestoreConflict = z.infer<typeof RestoreConflict>;
+
 export const ConflictFailure = z.object({
   _tag: z.literal("ConflictFailed"),
   reason: z.enum(["Missing", "Stale", "Unsupported", "Markers", "TooLarge"]),
@@ -126,6 +166,11 @@ export const RepositoryConflictsApi = {
     success: ConflictDocument,
     failure: ConflictFailure,
   }),
+  images: repositoryQuery("repositories/conflicts/images", {
+    request: ConflictPath,
+    success: ConflictImages.nullable(),
+    failure: ConflictFailure,
+  }),
   edit: repositoryCommand("repositories/conflicts/edit", {
     request: EditConflict,
     success: ConflictDocument,
@@ -133,6 +178,16 @@ export const RepositoryConflictsApi = {
   }),
   choose: repositoryCommand("repositories/conflicts/choose", {
     request: ChooseConflict,
+    success: ConflictList,
+    failure: ConflictFailure,
+  }),
+  chooseRename: repositoryCommand("repositories/conflicts/choose-rename", {
+    request: ChooseRename,
+    success: ConflictList,
+    failure: ConflictFailure,
+  }),
+  restore: repositoryCommand("repositories/conflicts/restore", {
+    request: RestoreConflict,
     success: ConflictList,
     failure: ConflictFailure,
   }),

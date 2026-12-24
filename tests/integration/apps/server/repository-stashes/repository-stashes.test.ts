@@ -9,7 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import type { ChangeSection } from "#contracts/repository-changes/repository-changes.contract.ts";
+import type { StashSection } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import {
   createLocalGitCommandRunner,
   type GitCommandRunner,
@@ -303,6 +303,73 @@ describe("repository stashes", () => {
     );
   });
 
+  it("stashes staged and unstaged changes together and brings both back as they were", async () => {
+    const worktreePath = await fixture();
+    await edit(worktreePath, "gone.txt", "gone\n");
+    await edit(worktreePath, "loose.txt", "loose\n");
+    await git(worktreePath, "add", ".");
+    await git(worktreePath, "commit", "-qm", "more files");
+    await edit(worktreePath, "a.txt", lines("one", "two staged", "three"));
+    await git(worktreePath, "add", "a.txt");
+    await edit(worktreePath, "a.txt", lines("one", "two edited", "three"));
+    await git(worktreePath, "mv", "b.txt", "moved.txt");
+    await git(worktreePath, "rm", "--quiet", "gone.txt");
+    await git(worktreePath, "rm", "--quiet", "--cached", "loose.txt");
+    await edit(worktreePath, "notes.md", "notes\n");
+    await createRepository(join(worktreePath, "nested"), {
+      commits: ["nested"],
+    });
+    const status = () => git(worktreePath, "status", "--porcelain");
+    const before = await status();
+
+    await save(worktreePath, "all", [
+      "a.txt",
+      "moved.txt",
+      "gone.txt",
+      "loose.txt",
+      "notes.md",
+      "nested/",
+    ]);
+
+    expect(await status()).toBe("?? nested/");
+    expect(await readFile(join(worktreePath, "loose.txt"), "utf8")).toBe(
+      "loose\n",
+    );
+    await git(worktreePath, "stash", "pop", "--index", "--quiet");
+    expect(await status()).toBe(before);
+    expect(await git(worktreePath, "show", ":a.txt")).toBe(
+      lines("one", "two staged", "three").trim(),
+    );
+    expect(await readFile(join(worktreePath, "a.txt"), "utf8")).toBe(
+      lines("one", "two edited", "three"),
+    );
+  });
+
+  it("leaves staged files alone when they change while everything is stashed", async () => {
+    const worktreePath = await fixture();
+    await edit(worktreePath, "b.txt", "b staged\n");
+    await git(worktreePath, "add", "b.txt");
+    await edit(worktreePath, "a.txt", "a edited\n");
+
+    await expect(
+      save(worktreePath, "all", ["a.txt", "b.txt"], {
+        git: {
+          ...runner,
+          run: async (command) => {
+            if (command.arguments.join(" ").startsWith("diff --cached --quiet"))
+              await stageElsewhere(worktreePath);
+            return runner.run(command);
+          },
+        },
+      }),
+    ).rejects.toMatchObject({ reason: "Stale" });
+
+    expect(await git(worktreePath, "status", "--porcelain")).toBe(
+      "M  b.txt\nA  later.txt",
+    );
+    expect(await names(worktreePath)).toEqual(["WIP on main"]);
+  });
+
   it.each(["staged", "unstaged"] as const)(
     "brings back %s text in another encoding byte for byte",
     async (section) => {
@@ -511,7 +578,7 @@ function edit(worktreePath: string, path: string, content: string) {
 
 async function save(
   worktreePath: string,
-  section: ChangeSection,
+  section: StashSection,
   paths: readonly string[],
   {
     into = null,
@@ -536,6 +603,11 @@ async function save(
     paths,
     ...(name === undefined ? {} : { name }),
   });
+}
+
+async function stageElsewhere(worktreePath: string) {
+  await edit(worktreePath, "later.txt", "later\n");
+  await git(worktreePath, "add", "later.txt");
 }
 
 async function names(worktreePath: string) {

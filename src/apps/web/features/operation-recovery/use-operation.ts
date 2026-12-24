@@ -1,15 +1,26 @@
 import { skipToken } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
-import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
-import { useStatusToast } from "#web/features/notifications/notifications.tsx";
+import {
+  type MovedHead,
+  RepositoryOperationsApi,
+} from "#contracts/repository-operations/repository-operations.contract.ts";
+import type { ResetMode } from "#contracts/repository-reflog/repository-reflog.contract.ts";
+import { fileName } from "#web/features/file-diff/file-row-name.tsx";
+import {
+  useErrorToast,
+  useStatusToast,
+} from "#web/features/notifications/notifications.tsx";
 import { operationKindLabel } from "#web/features/operation-recovery/operation-messages.ts";
 import { reportCompletion } from "#web/features/operation-recovery/operation-status.tsx";
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
-import { describeFailure } from "#web/platform/query/request-failure.ts";
+import {
+  describeFailure,
+  gitMessage,
+} from "#web/platform/query/request-failure.ts";
 import {
   answer,
   type CommandInput,
@@ -59,10 +70,52 @@ export function useOperationInProgress() {
     : `${operationKindLabel(operation.kind)} in progress`;
 }
 
+export function useCurrentBranch() {
+  const head = useActiveHead();
+  const operation = useOperation(useRepositoryScope()).data;
+  const rebasing =
+    head !== undefined &&
+    head.branch === undefined &&
+    operation?.kind === "rebase"
+      ? (operation.branch ?? undefined)
+      : undefined;
+  return { name: head?.branch ?? rebasing, rebasing: rebasing !== undefined };
+}
+
+export function useUndoMove() {
+  const command = useCommand(RepositoryOperationsApi.undo);
+  const errorToast = useErrorToast();
+  const statusToast = useStatusToast();
+  return (moved: MovedHead, mode: ResetMode, restored?: () => void) =>
+    void command.run({ ...moved, mode }).then((result) => {
+      if (result._tag !== "Ok") {
+        errorToast.failure("undoMove", result, {
+          OperationFailed: ({ reason, detail, paths = [] }) =>
+            reason !== "WouldOverwrite"
+              ? gitMessage(detail)
+              : paths.length === 1
+                ? `Your changes to ${fileName(paths[0] ?? "")} are in the way.`
+                : "Your changes are in the way.",
+        });
+        return;
+      }
+      restored?.();
+      const branch = moved.branch ?? "HEAD";
+      const { onUpstream } = result.value;
+      statusToast.success(
+        "undoMove",
+        onUpstream === 0
+          ? `Restored ${branch}`
+          : `Restored ${branch}. ${onUpstream} undone ${onUpstream === 1 ? "commit is" : "commits are"} still on the remote branch.`,
+      );
+    });
+}
+
 export function useOperationStart(busy: string) {
   const head = useActiveHead();
   const toast = useStatusToast();
   const inProgress = useOperationInProgress();
+  const undoMove = useUndoMove();
   const command = useCommand(RepositoryOperationsApi.start, {
     answers: (value, input) => [
       answer(
@@ -74,15 +127,30 @@ export function useOperationStart(busy: string) {
   });
   return {
     head,
-    run: async (input: CommandInput<typeof RepositoryOperationsApi.start>) => {
-      const result = await command.run(input);
-      if (result._tag === "Ok")
+    run: async (
+      input: Omit<
+        CommandInput<typeof RepositoryOperationsApi.start>,
+        "expectedBranch"
+      > & {
+        readonly expectedBranch?: string | null;
+      },
+      subject?: string,
+    ) => {
+      const result = await command.run({
+        expectedBranch: head?.branch ?? null,
+        ...input,
+      });
+      if (result._tag === "Ok") {
+        const { moved } = result.value;
         reportCompletion(
           toast,
           input.operation,
           head?.branch ?? "HEAD",
           result.value,
+          subject,
+          moved && (() => undoMove(moved, "hard")),
         );
+      }
       return result;
     },
     canRun: command.canRun,

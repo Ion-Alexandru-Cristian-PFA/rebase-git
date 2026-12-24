@@ -5,6 +5,7 @@ import {
   topicPath,
 } from "#tests-support/fixtures.ts";
 import {
+  activeHead,
   resolveActiveWorktreePath,
   resolveRefActivation,
 } from "#web/features/refs/repository-refs.ts";
@@ -55,6 +56,12 @@ describe("repository ref activation", () => {
     expect(
       resolveRefActivation(current, topicPath, { _tag: "Tag", name: "v1.0.0" }),
     ).toEqual({ _tag: "Checkout", target: { _tag: "Tag", name: "v1.0.0" } });
+    expect(
+      resolveRefActivation(current, mainPath, {
+        _tag: "Commit",
+        oid: activeHead(current, mainPath)?.commit ?? "",
+      }),
+    ).toEqual({ _tag: "AlreadyCurrent" });
   });
 
   it("falls back to the main worktree when the preferred path disappeared", () => {

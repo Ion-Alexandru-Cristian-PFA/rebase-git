@@ -1,5 +1,6 @@
 import { chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
@@ -34,7 +35,7 @@ async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
   const service = environment.routes(RepositoryPushApi);
   const changes = environment.routes(RepositoryChangesApi);
   const scope = { repositoryId, worktreePath: local };
-  const push = (
+  const push = async (
     branch: string,
     destination: PushDestination = { remote: "origin", branch },
     options: Partial<Pick<PushBranch, "setUpstream" | "mode">> = {},
@@ -44,7 +45,10 @@ async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
       branch,
       destination,
       setUpstream: false,
-      mode: { _tag: "FastForward" },
+      mode: {
+        _tag: "FastForward",
+        sourceOid: await tip(local, `refs/heads/${branch}`),
+      },
       ...options,
     });
   const failure = (pushed: Promise<unknown>) =>
@@ -85,6 +89,28 @@ describe("pushing branches", () => {
     expect(
       await git(f.local, "rev-parse", "--abbrev-ref", "topic@{upstream}"),
     ).toBe("origin/topic");
+  });
+
+  it("publishes only the commit that was shown and refuses one the branch dropped", async () => {
+    const f = await fixture();
+    await git(f.local, "switch", "-c", "topic");
+    const sourceOid = await commit(f.local, "shown");
+    const publish = () =>
+      f.push("topic", undefined, {
+        setUpstream: true,
+        mode: { _tag: "FastForward", sourceOid },
+      });
+    const later = await commit(f.local, "made later");
+    await git(f.local, "update-ref", `refs/heads/${sourceOid}`, later);
+
+    await publish();
+
+    expect(await f.tip(f.remote, "refs/heads/topic")).toBe(sourceOid);
+    expect(
+      await git(f.local, "rev-parse", "--abbrev-ref", "topic@{upstream}"),
+    ).toBe("origin/topic");
+    await git(f.local, "reset", "--hard", "main");
+    expect(await f.failure(publish())).toMatchObject({ reason: "SourceMoved" });
   });
 
   it("pushes to an explicit branch without changing the upstream", async () => {
@@ -347,7 +373,7 @@ describe("pushing branches", () => {
         branch: "main",
         destination: { remote: "origin", branch: "main" },
         setUpstream: false,
-        mode: { _tag: "FastForward" },
+        mode: { _tag: "FastForward", sourceOid: pushed },
       },
       { signal: cancel.signal },
     );
@@ -358,6 +384,25 @@ describe("pushing branches", () => {
     await expect
       .poll(() => git(local, "rev-parse", "refs/remotes/origin/main"))
       .toBe(pushed);
+  });
+});
+
+describe("adding a remote", () => {
+  it("adds origin only when the remote answers", async () => {
+    const f = await fixture();
+    await git(f.local, "remote", "remove", "origin");
+    const remote = pathToFileURL(f.remote).href;
+    const add = (url: string) => f.service.addRemote({ ...f.scope, url });
+
+    expect(await f.failure(add(`${remote}-missing`))).toMatchObject({
+      _tag: "PushRejected",
+      reason: "RemoteMissing",
+    });
+    expect(await git(f.local, "remote")).toBe("");
+
+    await add(remote);
+
+    expect(await git(f.local, "remote", "get-url", "origin")).toBe(remote);
   });
 });
 

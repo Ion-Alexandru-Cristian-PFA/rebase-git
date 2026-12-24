@@ -16,6 +16,7 @@ import {
 import type { CommandProgress } from "#server/features/command-progress/command-progress.ts";
 import { defaultPruneArguments } from "#server/features/repository-pull/fetch-prune.ts";
 import { parseForEachRef } from "#server/features/repository-refs/git/parse-for-each-ref.ts";
+import { remoteProblem } from "#server/repository/git-rejection.ts";
 import type { RepositoryAccess } from "#server/repository/repository-access.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
 
@@ -29,12 +30,14 @@ const settingKey = "rebase.autoFetchIntervalSeconds";
 interface FetchedRepository {
   readonly path: string;
   readonly repositoryIds: Set<string>;
+  readonly paths: Map<string, string>;
   readonly stopped: AbortController;
   setting: RepositoryFetchSetting;
   readonly failures: Map<string, FetchFailed>;
   readonly waiting: Set<string>;
   readonly fetching: Map<string, Promise<FetchFailed | undefined>>;
   settles?: boolean;
+  fetchedAt?: number;
   skippedWorktrees?: readonly string[];
   timer?: NodeJS.Timeout | undefined;
 }
@@ -75,6 +78,9 @@ export function acquireRepositoryFetch({
         ? {}
         : { skippedWorktrees: repository.skippedWorktrees }),
       ...(failure === undefined ? {} : { failure }),
+      ...(repository.fetchedAt === undefined
+        ? {}
+        : { fetchedAt: repository.fetchedAt }),
     };
   };
   const publish = (repository: FetchedRepository) =>
@@ -165,6 +171,7 @@ export function acquireRepositoryFetch({
             if (failure === undefined) {
               repository.failures.delete(remote);
               repository.settles = true;
+              repository.fetchedAt = Date.now();
             } else repository.failures.set(remote, failure);
             publish(repository);
             schedule(repository);
@@ -187,8 +194,13 @@ export function acquireRepositoryFetch({
       const entry = await access.repository(repositoryId);
       const key = entry.logicalRepositoryId ?? entry.id;
       const known = repositories.get(key);
-      if (known !== undefined) {
+      const moved =
+        known?.paths.has(repositoryId) === true &&
+        known.paths.get(repositoryId) !== entry.path;
+      if (known !== undefined && moved) stop(known);
+      if (known !== undefined && !moved) {
         known.repositoryIds.add(repositoryId);
+        known.paths.set(repositoryId, entry.path);
         repositories.delete(key);
         repositories.set(key, known);
         return known;
@@ -198,10 +210,12 @@ export function acquireRepositoryFetch({
         failures: new Map(),
         waiting: new Set(),
         fetching: new Map(),
-        repositoryIds: new Set([repositoryId]),
+        repositoryIds: new Set([...(known?.repositoryIds ?? []), repositoryId]),
+        paths: new Map([[repositoryId, entry.path]]),
         stopped: new AbortController(),
         setting: await readFetchSetting(git, entry.path),
       };
+      repositories.delete(key);
       repositories.set(key, repository);
       evictOldest();
       if (repository.setting._tag !== "Disabled") fetchCheckedOut(repository);
@@ -225,14 +239,14 @@ export function acquireRepositoryFetch({
   return {
     status: async (repositoryId: string) =>
       status(await register(repositoryId)),
-    fetch: async (repositoryId: string, branch: string) => {
+    fetch: async (repositoryId: string, branch: string, chosen?: string) => {
       const repository = await register(repositoryId);
       const { remoteOf } = await readTrackedRemotes(git, repository.path).catch(
         (error: unknown) => {
           throw isGitFailed(error) ? fetchFailed(error) : error;
         },
       );
-      const remote = remoteOf(branch);
+      const remote = chosen ?? remoteOf(branch);
       if (remote === localRemote) return status(repository);
       const { fetching } = await withLock(async () => ({
         fetching: begin(repository, remote),
@@ -341,7 +355,7 @@ async function runFetch(
           [
             "fetch",
             "--progress",
-            ...(remote === unknownRemote ? [] : [remote]),
+            ...(remote === unknownRemote ? [] : ["--", remote]),
           ],
           {
             globalArguments: await defaultPruneArguments(git, path),
@@ -360,9 +374,13 @@ async function runFetch(
 }
 
 function fetchFailed(error: unknown): FetchFailed {
+  if (!isGitFailed(error))
+    return { _tag: "FetchFailed", reason: "Failed", detail: "" };
+  const { reason, detail } = error;
   return {
     _tag: "FetchFailed",
-    reason: isGitFailed(error) ? error.reason : "Failed",
+    reason: reason === "Failed" ? (remoteProblem(detail) ?? reason) : reason,
+    detail: detail.slice(0, 2_048),
   };
 }
 

@@ -8,6 +8,7 @@ export const RepositoryRejected = z.object({
   _tag: z.literal("RepositoryRejected"),
   reason: z.enum([
     "Missing",
+    "FolderMissing",
     "Busy",
     "Incompatible",
     "GitFailed",

@@ -110,22 +110,32 @@ describe("fast-forward pull", () => {
     });
   });
 
-  it("refuses an untracked file that the update would overwrite", async () => {
-    const f = await fixture();
-    await f.publish("main", "other.txt", "remote\n");
-    await git(f.repositoryPath, "fetch");
-    const local = await git(f.repositoryPath, "rev-parse", "HEAD");
-    await writeFile(join(f.repositoryPath, "other.txt"), "untracked\n");
+  it.each([
+    { kind: "untracked", excluded: "" },
+    { kind: "ignored", excluded: "other.txt\n" },
+  ])(
+    "refuses an $kind file that the update would overwrite",
+    async ({ excluded }) => {
+      const f = await fixture();
+      await writeFile(
+        join(f.repositoryPath, ".git", "info", "exclude"),
+        excluded,
+      );
+      await f.publish("main", "other.txt", "remote\n");
+      await git(f.repositoryPath, "fetch");
+      const local = await git(f.repositoryPath, "rev-parse", "HEAD");
+      await writeFile(join(f.repositoryPath, "other.txt"), "untracked\n");
 
-    await expect(f.pull("main")).rejects.toMatchObject({
-      _tag: "PullWouldOverwrite",
-      paths: ["other.txt"],
-    });
-    expect(await git(f.repositoryPath, "rev-parse", "HEAD")).toBe(local);
-    expect(await readFile(join(f.repositoryPath, "other.txt"), "utf8")).toBe(
-      "untracked\n",
-    );
-  });
+      await expect(f.pull("main")).rejects.toMatchObject({
+        _tag: "PullWouldOverwrite",
+        paths: ["other.txt"],
+      });
+      expect(await git(f.repositoryPath, "rev-parse", "HEAD")).toBe(local);
+      expect(await readFile(join(f.repositoryPath, "other.txt"), "utf8")).toBe(
+        "untracked\n",
+      );
+    },
+  );
 
   it("reports a fast-forward Git applied before it stopped as pulled and one it never ran as a Git failure", async () => {
     const applied = await fixture(interruptGit("merge --ff-only", true));

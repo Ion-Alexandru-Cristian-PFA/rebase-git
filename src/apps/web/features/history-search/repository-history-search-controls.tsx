@@ -16,7 +16,10 @@ import {
   DropdownMenuTrigger,
 } from "#web/components/ui/dropdown-menu.tsx";
 import { Input } from "#web/components/ui/input.tsx";
-import { HistorySearchResults } from "#web/features/history-search/history-search-results.tsx";
+import {
+  HistorySearchResults,
+  searchResultId,
+} from "#web/features/history-search/history-search-results.tsx";
 import {
   type CodeSearchScope,
   type OpenCommitResult,
@@ -25,6 +28,11 @@ import {
 } from "#web/features/history-search/use-history-search.ts";
 import type { HistorySnapshot } from "#web/features/repository-history/history-worker-protocol.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
+import {
+  ShortcutKeys,
+  shortcutAria,
+  useShortcut,
+} from "#web/features/shortcuts/shortcuts.tsx";
 
 const modes = [
   { value: "Commits", label: "Commits", Icon: IconSearch },
@@ -48,6 +56,12 @@ export function RepositoryHistorySearchControls({
   const resultsId = useId();
   const [opened, setOpened] = useState(false);
   const search = useHistorySearch(history, snapshot, opened, onNavigate, code);
+  const query = `${search.mode}\0${search.text}\0${search.path}`;
+  const [highlight, setHighlight] = useState<{ query: string; oid: string }>();
+  const highlighted =
+    highlight?.query === query
+      ? search.commits.findIndex(({ oid }) => oid === highlight.oid)
+      : -1;
   const codeMode = search.mode === "Code";
   const running = codeMode && search.loading;
   const open = () => {
@@ -58,12 +72,36 @@ export function RepositoryHistorySearchControls({
     setOpened(false);
     input.current?.focus();
   };
+  useShortcut("search", input, () => {
+    input.current?.select();
+    open();
+  });
+  const moveHighlight = (step: 1 | -1) => {
+    const from = highlighted < 0 ? search.selected : highlighted;
+    const index = Math.min(
+      Math.max(from < 0 && step < 0 ? 0 : from + step, 0),
+      search.commits.length - 1,
+    );
+    const oid = search.commits[index]?.oid;
+    if (oid !== undefined) setHighlight({ query, oid });
+    if (index >= search.commits.length - 3) search.loadMore();
+  };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
+      if (!opened) search.clear();
       close();
+    }
+    if (
+      (event.key === "ArrowDown" || event.key === "ArrowUp") &&
+      event.target instanceof HTMLInputElement &&
+      search.commits.length > 0
+    ) {
+      event.preventDefault();
+      setOpened(true);
+      moveHighlight(event.key === "ArrowDown" ? 1 : -1);
     }
     if (
       event.key === "Enter" &&
@@ -74,6 +112,14 @@ export function RepositoryHistorySearchControls({
     ) {
       event.preventDefault();
       event.stopPropagation();
+      if (showPopup && highlighted >= 0 && !event.shiftKey) {
+        if (busy) return;
+        search.navigate(highlighted);
+        setHighlight(undefined);
+        setOpened(false);
+        return;
+      }
+      setHighlight(undefined);
       if (event.shiftKey) search.previous();
       else search.next();
       if (codeMode) setOpened(false);
@@ -91,7 +137,7 @@ export function RepositoryHistorySearchControls({
 
   return (
     <>
-      <div className="relative min-w-32 max-w-64 flex-1">
+      <div className="@container/search relative min-w-32 max-w-64 flex-1">
         <DropdownMenu
           onOpenChangeComplete={(menuOpen) => {
             if (!menuOpen) input.current?.focus();
@@ -127,10 +173,16 @@ export function RepositoryHistorySearchControls({
           </DropdownMenuContent>
         </DropdownMenu>
         <Input
+          aria-activedescendant={
+            showPopup && highlight !== undefined && highlighted >= 0
+              ? searchResultId(resultsId, highlight.oid)
+              : undefined
+          }
           aria-controls={showPopup ? resultsId : undefined}
           aria-expanded={showPopup}
           aria-busy={busy || running}
           aria-haspopup="dialog"
+          aria-keyshortcuts={shortcutAria("search")}
           aria-label={placeholder}
           className={`h-7 pl-11 text-control ${codeMode && search.selected >= 0 ? "pr-16" : "pr-7"}`}
           maxLength={256}
@@ -150,9 +202,15 @@ export function RepositoryHistorySearchControls({
           {codeMode && search.selected >= 0 ? (
             <span className="text-meta text-muted-foreground">
               {search.selected + 1}/{search.commits.length}
+              {search.limited ? "+" : ""}
             </span>
           ) : null}
-          {search.text === "" && (!codeMode || search.path === "") ? null : (
+          {search.text === "" && (!codeMode || search.path === "") ? (
+            <ShortcutKeys
+              className="pointer-events-none hidden pr-2.5 text-muted-foreground @min-[13rem]/search:inline"
+              name="search"
+            />
+          ) : (
             <button
               type="button"
               aria-label="Clear history search"
@@ -209,10 +267,11 @@ export function RepositoryHistorySearchControls({
                   </div>
                 ) : null}
                 <HistorySearchResults
-                  key={`${search.mode}\0${search.text}\0${search.path}`}
+                  key={query}
                   commits={search.commits}
                   files={search.files}
-                  selected={search.selected}
+                  id={resultsId}
+                  selected={highlighted < 0 ? search.selected : highlighted}
                   busy={busy}
                   onNavigate={search.navigate}
                   onLoadMore={search.loadMore}
@@ -227,12 +286,14 @@ export function RepositoryHistorySearchControls({
                   search.cursor === undefined &&
                   search.commits.length === 0 ? (
                     <p className="px-2 py-3 text-body text-muted-foreground">
-                      {codeMode || search.complete
-                        ? "No matches."
-                        : snapshot.synchronization === "syncing" ||
-                            snapshot.synchronization === "complete"
-                          ? "No matches yet. Still loading history…"
-                          : "No matches in the history loaded so far."}
+                      {codeMode && /\p{Lu}/u.test(search.text)
+                        ? "No matches. Capitals must match exactly."
+                        : codeMode || search.complete
+                          ? "No matches."
+                          : snapshot.synchronization === "syncing" ||
+                              snapshot.synchronization === "complete"
+                            ? "No matches yet. Still loading history…"
+                            : "No matches in the history loaded so far."}
                     </p>
                   ) : null}
                   {search.error === undefined ? null : (
@@ -273,14 +334,16 @@ export function RepositoryHistorySearchControls({
                     </Button>
                   </div>
                 )}
-                {!codeMode && (offline || partial) ? (
+                {search.limited || (!codeMode && (offline || partial)) ? (
                   <div className="border-border border-t px-3 py-2 text-body text-muted-foreground">
-                    {[
-                      offline ? "Offline" : undefined,
-                      partial ? "Partial results" : undefined,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    {search.limited
+                      ? `First ${search.commits.length.toLocaleString()} matches`
+                      : [
+                          offline ? "Offline" : undefined,
+                          partial ? "Partial results" : undefined,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                   </div>
                 ) : null}
               </Popover.Popup>

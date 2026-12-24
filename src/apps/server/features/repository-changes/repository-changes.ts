@@ -16,10 +16,10 @@ import {
   type ViewedChange,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
+  currentRequest,
   type EnvironmentFeature,
   type RepositoryDependencies,
   repositoryRoutes,
-  uninterruptible,
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   type GitCommandRunner,
@@ -53,6 +53,7 @@ import {
 } from "#server/features/repository-changes/git/taken-from-commit.ts";
 import type { GitLfs } from "#server/features/repository-lfs/git-lfs.ts";
 import { dropAmendRecord } from "#server/repository/amend-record.ts";
+import { readHead } from "#server/repository/read-head.ts";
 import { atRebaseEditStop } from "#server/repository/repository-coordination.ts";
 
 export async function readRepositoryChanges(
@@ -208,6 +209,7 @@ export async function commitRepositoryChanges(
   git: GitCommandRunner,
   lfs: GitLfs,
 ) {
+  const signal = currentRequest()?.signal;
   const forget = await withChangeIndex(
     git,
     command.worktreePath,
@@ -222,8 +224,8 @@ export async function commitRepositoryChanges(
           current,
           await lfs.installed(),
         );
-      await uninterruptible(() =>
-        runRepositoryGit(
+      try {
+        await runRepositoryGit(
           git,
           command.worktreePath,
           [
@@ -236,9 +238,13 @@ export async function commitRepositoryChanges(
             indexFile,
             input: command.message,
             timeoutMilliseconds: worktreeTimeoutMilliseconds,
+            ...(signal === undefined ? {} : { signal }),
           },
-        ),
-      );
+        );
+      } catch (error) {
+        const head = await readHead(git, command.worktreePath);
+        if (!signal?.aborted || head === current.snapshot.head) throw error;
+      }
       return () => dropAmendRecord(dirname(indexFile));
     },
   );

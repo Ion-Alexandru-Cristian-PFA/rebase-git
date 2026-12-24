@@ -3,6 +3,7 @@ import {
   IconDatabase,
   IconFlask,
   IconGitBranch,
+  IconKeyboard,
   IconLicense,
   IconSettings,
   type TablerIcon,
@@ -15,11 +16,13 @@ import { GeneralSettings } from "#web/features/settings/general-settings.tsx";
 import { HistoryStorageSettings } from "#web/features/settings/history-storage-settings.tsx";
 import { LicensesSettings } from "#web/features/settings/licenses-settings.tsx";
 import { SourceControlSettings } from "#web/features/settings/source-control-settings.tsx";
+import { ShortcutSettings } from "#web/features/shortcuts/shortcuts.tsx";
 
 export type SettingsSectionId =
   | "general"
   | "source-control"
   | "history-storage"
+  | "shortcuts"
   | "experimental"
   | "licenses"
   | "diagnostics";
@@ -56,6 +59,12 @@ export const settingsSections: readonly SettingsSectionDefinition[] = [
     label: "History storage",
     icon: IconDatabase,
     Content: HistoryStorageSettings,
+  },
+  {
+    id: "shortcuts",
+    label: "Shortcuts",
+    icon: IconKeyboard,
+    Content: ShortcutSettings,
   },
   {
     id: "experimental",

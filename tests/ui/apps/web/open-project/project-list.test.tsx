@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+import { EnvironmentFilesystemApi } from "#contracts/environment-filesystem/environment-filesystem.contract.ts";
 import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { SourceControlApi } from "#contracts/source-control/source-control.contract.ts";
 import { fakeRequests, respond } from "#tests-support/fake-requests.ts";
@@ -51,5 +52,88 @@ describe("projects on the open project screen", () => {
     expect(
       page.getByRole("button", { name: /^Show all/ }).elements(),
     ).toHaveLength(0);
+  });
+
+  it("opens the repository that holds a pasted path", async () => {
+    const remembered = vi.fn();
+    await render(
+      <OpenProjectScreen
+        onOpenRepository={() => {}}
+        onOpenSettings={() => {}}
+        onRepositoryRemembered={remembered}
+      />,
+      {
+        environment: {
+          requests: fakeRequests(
+            respond(RepositoryCatalogApi.list, () => ({ repositories: [] })),
+            respond(SourceControlApi.cloneable, () => []),
+            respond(EnvironmentFilesystemApi.listDirectory, () => ({
+              path: "/home/alex/code/storefront/src",
+              breadcrumbs: [],
+              entries: [],
+              repositoryPath: "/home/alex/code/storefront",
+              truncated: false,
+            })),
+            respond(RepositoryCatalogApi.remember, ({ path }) =>
+              catalogEntry({ name: "storefront", path }),
+            ),
+          ),
+        },
+      },
+    );
+
+    await page
+      .getByRole("searchbox", { name: "Search repositories" })
+      .fill("~/code/storefront/src");
+    await expect
+      .element(page.getByRole("option", { name: /^Open storefront/ }))
+      .toBeVisible();
+    await userEvent.keyboard("{Enter}");
+
+    await expect
+      .poll(() => remembered.mock.calls[0]?.[0])
+      .toMatchObject({ path: "/home/alex/code/storefront" });
+  });
+
+  it("offers a folder, a clone and a new repository on first run", async () => {
+    await render(
+      <OpenProjectScreen
+        onOpenRepository={() => {}}
+        onOpenSettings={() => {}}
+        onRepositoryRemembered={() => {}}
+      />,
+      {
+        environment: {
+          requests: fakeRequests(
+            respond(RepositoryCatalogApi.list, () => ({ repositories: [] })),
+            respond(RepositoryCatalogApi.defaults, () => ({
+              cloneFolder: "/home/alex/code",
+              initialBranch: "main",
+            })),
+            respond(SourceControlApi.cloneable, () => []),
+            respond(EnvironmentFilesystemApi.listDirectory, () => ({
+              path: "/home/alex",
+              breadcrumbs: [],
+              entries: [],
+              truncated: false,
+            })),
+          ),
+        },
+      },
+    );
+    const search = page.getByRole("searchbox", { name: "Search repositories" });
+
+    await page.getByRole("button", { name: "Clone from a URL" }).click();
+    await expect.element(search).toHaveFocus();
+    await expect
+      .element(search)
+      .toHaveAttribute("placeholder", "Paste a Git URL");
+    await expect
+      .element(page.getByRole("button", { name: "Open a folder" }))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Create a repository" }).click();
+    await expect
+      .element(page.getByRole("textbox", { name: "New folder name" }))
+      .toHaveFocus();
   });
 });

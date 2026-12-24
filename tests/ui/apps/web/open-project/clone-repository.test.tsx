@@ -157,6 +157,42 @@ describe("cloning from the open project screen", () => {
     expect(opened.mock.calls[0]?.[0]).toMatchObject({ name: "one" });
   });
 
+  it("keeps two clones apart and cancels one from its reopened line", async () => {
+    const cancelled: string[] = [];
+    await renderScreen(
+      respond(
+        RepositoryCatalogApi.clone,
+        ({ url }, { signal }) =>
+          new Promise((_, reject) =>
+            signal?.addEventListener("abort", () => {
+              cancelled.push(url);
+              reject(signal.reason);
+            }),
+          ),
+      ),
+    );
+    const row = (name: RegExp) => page.getByRole("option", { name });
+    const progress = page.getByRole("progressbar", {
+      name: "Cloning checkout-service",
+    });
+
+    await row(/checkout-service/).click();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(progress).toBeInTheDocument();
+    await row(/dotfiles/).click();
+    await expect
+      .element(page.getByRole("button", { name: "Clone", exact: true }))
+      .toBeEnabled();
+
+    await row(/checkout-service/).click();
+    await expect.element(progress).toBeInTheDocument();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect
+      .poll(() => cancelled)
+      .toEqual(["git@github.com:acme/checkout-service.git"]);
+    await expect.element(progress).not.toBeInTheDocument();
+  });
+
   it("moves the caret inside a pasted URL with the arrow keys", async () => {
     await renderScreen(
       respond(RepositoryCatalogApi.clone, () => {

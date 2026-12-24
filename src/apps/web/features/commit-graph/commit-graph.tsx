@@ -18,12 +18,15 @@ import {
   isContextMenuKey,
   openContextMenuAt,
 } from "#web/components/ui/context-menu.tsx";
+import { scrollSideways } from "#web/components/ui/horizontal-scroll.tsx";
 import { ScrollTopButton } from "#web/components/ui/scroll-top-button.tsx";
 import type { CherryPick } from "#web/features/cherry-pick/cherry-pick-menu.tsx";
 import {
   CommitActionMenu,
+  onlyCommit,
   useCommitActions,
 } from "#web/features/commit-graph/commit-actions.tsx";
+import type { SelectedCommits } from "#web/features/commit-graph/commit-graph-selection.ts";
 import { CommitGraphCanvas } from "#web/features/commit-graph/components/commit-graph-canvas.tsx";
 import {
   CommitGraphRow,
@@ -33,6 +36,7 @@ import {
   CommitGraphFailure,
   CommitGraphLoading,
   CommitGraphPageRetry,
+  CommitGraphPaused,
 } from "#web/features/commit-graph/components/commit-graph-status.tsx";
 import {
   type CommitGraphViewportHandle,
@@ -76,11 +80,13 @@ import type { MergeActions } from "#web/features/merge/merge-actions.ts";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import type { RebaseActions } from "#web/features/rebase/rebase-actions.ts";
 import type { RewriteCommits } from "#web/features/rebase/rewrite-commits.tsx";
+import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import {
   describeHistoryFailure,
   type RepositoryHistory,
 } from "#web/features/repository-history/repository-history.ts";
 import type { ResetActions } from "#web/features/reset/reset-actions.tsx";
+import { isShortcut } from "#web/features/shortcuts/shortcuts.tsx";
 import { useUncommittedChanges } from "#web/features/working-changes/hooks/use-working-changes.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
@@ -133,7 +139,7 @@ export function CommitGraph({
   readonly rebase: RebaseActions;
   readonly reset: Pick<ResetActions, "actionFor">;
   readonly compare: CompareActions;
-  readonly cherryPick: Pick<CherryPick, "action" | "open">;
+  readonly cherryPick: CherryPick;
   readonly rewrite: Pick<RewriteCommits, "actions" | "open">;
   readonly onOpenDetails: (oid: string) => void;
   readonly onOpenCodeMatch: (oid: string, match: CodeMatchTarget) => void;
@@ -184,10 +190,12 @@ export function CommitGraph({
     onActiveCommitChange,
   });
   const colors = useGraphColors(history, laneRows, snapshot.refTargets);
+  const checkedOut = useActiveHead();
   const labelsByOid = graphRefLabels(
     snapshot.refTargets,
     laneRows,
     roots ?? [],
+    checkedOut,
   );
   const gutterWidth = commitGraphGutterWidth(laneRows);
   useImperativeHandle(ref, () => ({
@@ -221,7 +229,10 @@ export function CommitGraph({
     compare,
     onOpenDetails,
     onOpenChanges,
-    refNames: (oid) => (labelsByOid.get(oid) ?? []).map(refLabelName),
+    refNames: (oid) =>
+      (labelsByOid.get(oid) ?? [])
+        .filter(({ type }) => type !== "head")
+        .map(refLabelName),
   });
   const openDetails = (oid: string) =>
     runAction(commands.actionsFor(oid).find(({ id }) => id === "openDetails"));
@@ -245,11 +256,44 @@ export function CommitGraph({
       return;
     const { activeOid } = navigation.selection;
     if (
+      isShortcut("copySha", event) &&
+      document.getSelection()?.isCollapsed !== false
+    ) {
+      const commits = navigation.isSelectingAll()
+        ? everyCommit(total)
+        : navigation.selected.count > 0
+          ? navigation.selected
+          : activeOid === undefined
+            ? undefined
+            : onlyCommit(activeOid);
+      if (commits === undefined) return;
+      event.preventDefault();
+      void commands.copyShas(commits);
+      return;
+    }
+    if (
       event.key === "Enter" &&
       !event.nativeEvent.isComposing &&
       activeOid !== undefined
     )
       openDetails(activeOid);
+    if (
+      activeOid !== undefined &&
+      !event.altKey &&
+      (event.key === "ArrowLeft" ||
+        (event.key === "ArrowRight" && merges.get(activeOid) !== "collapsed"))
+    ) {
+      const message = document
+        .getElementById(commitRowId(activeOid))
+        ?.querySelector("[data-commit-message]");
+      if (
+        message != null &&
+        scrollSideways(message, event.key === "ArrowLeft" ? -1 : 1)
+      ) {
+        event.preventDefault();
+        return;
+      }
+    }
     navigation.onKeyDown(event);
   };
   const handleRowClick = (event: MouseEvent<HTMLElement>) => {
@@ -298,6 +342,7 @@ export function CommitGraph({
   const failure =
     rows.failure ??
     (snapshot.status === "error" ? snapshot.failure : undefined);
+  const paused = snapshot.synchronization === "paused";
   const loading =
     history === undefined ||
     scopeQuery === undefined ||
@@ -323,9 +368,8 @@ export function CommitGraph({
               snapshot={snapshot}
               onNavigate={navigateToOid}
               code={{
-                roots: [...new Set((roots ?? []).map((root) => root.oid))],
                 open: async (oid, match, signal) => {
-                  await navigateToOid(oid, signal, { follow: true });
+                  await navigateToOid(oid, signal, { keepFocus: true });
                   onOpenCodeMatch(oid, match);
                 },
               }}
@@ -337,10 +381,12 @@ export function CommitGraph({
       )}
       <GraphRefAppearance
         colors={colors.refs}
+        currentBranch={checkedOut?.branch}
+        operations={{ compare, merge, rebase, reset }}
         remoteProviders={remoteProviders}
       >
         <HistoryScopeStrip
-          onRemove={(target) => {
+          onToggle={(target) => {
             historyScope.toggleRef(target);
             scrollRef.current?.focus();
           }}
@@ -508,6 +554,13 @@ export function CommitGraph({
                           )}
                           order={commands.preview.indexOf(commit.oid) + 1}
                           active={navigation.selection.activeOid === commit.oid}
+                          current={commit.oid === checkedOut?.commit}
+                          copied={
+                            commands.copied?.has(
+                              commit.oid,
+                              start + virtualRow.index,
+                            ) === true
+                          }
                           merge={merge}
                           busy={
                             merge !== undefined &&
@@ -546,7 +599,10 @@ export function CommitGraph({
                   retry={retry}
                 />
               ) : null}
-              {!loading && failure === undefined && total === 0 ? (
+              {paused && history !== undefined ? (
+                <CommitGraphPaused history={history} />
+              ) : null}
+              {!loading && !paused && failure === undefined && total === 0 ? (
                 <div
                   aria-label="Empty commit history"
                   className="pointer-events-none absolute inset-0 grid place-items-center text-body text-muted-foreground"
@@ -561,6 +617,11 @@ export function CommitGraph({
           )}
         </CommitGraphVirtualWindow>
       </GraphRefAppearance>
+      <span className="sr-only" role="status">
+        {commands.copied === undefined
+          ? ""
+          : `Copied ${commands.copied.count === 1 ? "SHA" : `${commands.copied.count.toLocaleString()} SHAs`}`}
+      </span>
       {failure !== undefined && windowRows.length > 0 ? (
         <CommitGraphPageRetry
           error={describeHistoryFailure(failure)}
@@ -579,6 +640,15 @@ export function CommitGraph({
       ) : null}
     </section>
   );
+}
+
+function everyCommit(total: number): SelectedCommits {
+  return {
+    count: total,
+    oids: undefined,
+    rows: { start: 0, end: total },
+    has: () => true,
+  };
 }
 
 function eventCommitOid(event: SyntheticEvent) {

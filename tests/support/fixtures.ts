@@ -142,6 +142,7 @@ export function remoteSyncRefs(
     readonly behind?: number;
     readonly gone?: boolean;
   },
+  remotes: readonly string[] = ["fork", "origin"],
 ): RepositoryRefs {
   return repositoryRefs({
     branches: [
@@ -152,10 +153,7 @@ export function remoteSyncRefs(
         ...(tracking && { upstream: upstream("origin/main", tracking) }),
       },
     ],
-    remoteProviders: [
-      { remote: "fork", provider: "git" },
-      { remote: "origin", provider: "git" },
-    ],
+    remoteProviders: remotes.map((remote) => ({ remote, provider: "git" })),
     remoteBranches: [
       { remote: "origin", name: "main", target: remoteCommitId },
     ],
@@ -242,6 +240,7 @@ export function commitInspection(
     committer: identity,
     parents: [],
     parentOid: null,
+    mentions: [],
     files: [],
     truncated: false,
     ...inspection,
@@ -305,6 +304,7 @@ export function repositoryChanges(
     head: commitId,
     checkout: "refs/heads/main",
     message: "",
+    prepared: null,
     unstaged: [],
     staged: [],
     renamesLimited: false,
@@ -328,6 +328,8 @@ export function resetDiscards(...paths: string[]): ResetDiscardsChanges {
     _tag: "ResetDiscardsChanges",
     paths,
     count: paths.length,
+    onlyHere: 0,
+    onUpstream: 0,
     fingerprint: "f".repeat(64),
   };
 }
@@ -341,6 +343,9 @@ export function repositoryOperation(
     revision: "idle",
     staged: "staged",
     stagesOnly: false,
+    autostash: false,
+    origin: null,
+    editing: null,
     branch: null,
     commit: null,
     mergedBranch: null,

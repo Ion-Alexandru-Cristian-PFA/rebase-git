@@ -10,6 +10,7 @@ import {
   RepositoryPath,
   WorktreeScope,
 } from "#contracts/git/git-values.contract.ts";
+import { ResetMode } from "#contracts/repository-reflog/repository-reflog.contract.ts";
 
 export const OperationAction = z.enum(["continue", "skip", "abort"]);
 export type OperationAction = z.infer<typeof OperationAction>;
@@ -52,6 +53,9 @@ export const RepositoryOperation = z.object({
   revision: z.string(),
   staged: z.string(),
   stagesOnly: z.boolean(),
+  autostash: z.boolean(),
+  origin: ObjectId.nullable(),
+  editing: z.string().nullable(),
   branch: z.string().nullable(),
   commit: z.string().nullable(),
   mergedBranch: z.string().nullable(),
@@ -72,6 +76,23 @@ export const RepositoryOperation = z.object({
   steps: z.array(RebaseStep).readonly().nullable(),
 });
 export type RepositoryOperation = z.infer<typeof RepositoryOperation>;
+export const MovedHead = z.object({
+  branch: RefName.nullable(),
+  from: ObjectId,
+  to: ObjectId,
+});
+export type MovedHead = z.infer<typeof MovedHead>;
+export const UndoMove = z.object({
+  ...WorktreeScope.shape,
+  ...MovedHead.shape,
+  mode: ResetMode,
+});
+export type UndoMove = z.infer<typeof UndoMove>;
+export const OperationExecuted = RepositoryOperation.extend({
+  stashKept: z.literal(true).exactOptional(),
+  moved: MovedHead.exactOptional(),
+});
+export type OperationExecuted = z.infer<typeof OperationExecuted>;
 export const ExecuteOperation = z.object({
   ...WorktreeScope.shape,
   revision: z.string().regex(/^[a-f0-9]{64}$/),
@@ -96,6 +117,7 @@ export type StartRebase = z.infer<typeof StartRebase>;
 export const StartRevert = z.object({
   _tag: z.literal("Revert"),
   commits: z.array(ObjectId).min(1).max(256).readonly(),
+  mainline: z.int().min(1).max(64).nullable(),
   commit: z.boolean(),
 });
 export type StartRevert = z.infer<typeof StartRevert>;
@@ -112,6 +134,7 @@ export type StartCherryPick = z.infer<typeof StartCherryPick>;
 export const StartOperation = z.object({
   ...WorktreeScope.shape,
   expectedHead: ObjectId,
+  expectedBranch: RefName.nullable(),
   operation: z.discriminatedUnion("_tag", [
     StartMerge,
     StartRebase,
@@ -131,6 +154,7 @@ export const OperationStarted = z.object({
   ]),
   operation: RepositoryOperation,
   stashKept: z.literal(true).exactOptional(),
+  moved: MovedHead.exactOptional(),
 });
 export type OperationStarted = z.infer<typeof OperationStarted>;
 export const OperationFailure = z.object({
@@ -168,12 +192,17 @@ export const RepositoryOperationsApi = {
   }),
   execute: repositoryCommand("repositories/operations/execute", {
     request: ExecuteOperation,
-    success: RepositoryOperation,
+    success: OperationExecuted,
     failure: OperationFailure,
   }),
   start: repositoryCommand("repositories/operations/start", {
     request: StartOperation,
     success: OperationStarted,
+    failure: OperationFailure,
+  }),
+  undo: repositoryCommand("repositories/operations/undo", {
+    request: UndoMove,
+    success: z.object({ onUpstream: z.int().nonnegative() }),
     failure: OperationFailure,
   }),
 };

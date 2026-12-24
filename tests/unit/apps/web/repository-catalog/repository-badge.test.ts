@@ -5,4 +5,8 @@ describe("repository badge", () => {
   it("shows the first letters of the first two name parts", () => {
     expect(repositoryInitials("rebase-git")).toBe("RG");
   });
+
+  it("shows the parent folder of a project whose name is taken twice", () => {
+    expect(repositoryInitials("rebase-git (Work)")).toBe("RW");
+  });
 });

@@ -1,5 +1,5 @@
 import { skipToken } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   type ChangesScope,
   type ChangesWritten,
@@ -10,6 +10,7 @@ import {
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
 import { useDiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
+import { useOperation } from "#web/features/operation-recovery/use-operation.ts";
 import { splitConflicts } from "#web/features/working-changes/conflicts/use-conflicts.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
@@ -18,6 +19,7 @@ import {
   type CommandTarget,
   useCommand,
 } from "#web/platform/query/use-command.ts";
+import { useStoredStore } from "#web/platform/store/stored-store.ts";
 
 function changesScope({
   repositoryId,
@@ -86,6 +88,33 @@ export function useAmendHead(
   }, [amend, settled, setAmend, headMoved]);
 }
 
+export function useEditStop(
+  target: CommandTarget | undefined,
+  key: string,
+  settled: RepositoryChanges | undefined,
+  startAmend: () => void,
+) {
+  const editing = useOperation(target).data?.editing ?? null;
+  const [offered, setOffered] = useState<string | null>(null);
+  const declined = useStoredStore(`rebase:edit-stop:v1:${key}`, decodeHead);
+  const at = settled?.head === editing ? editing : null;
+  useEffect(() => {
+    if (at === null || at === offered || at === declined.getSnapshot()) return;
+    setOffered(at);
+    startAmend();
+  }, [at, declined, offered, startAmend]);
+  return {
+    offered,
+    decline: () => {
+      if (editing !== null) declined.set(editing);
+    },
+  };
+}
+
+function decodeHead(saved: unknown) {
+  return typeof saved === "string" ? saved : null;
+}
+
 export function useStagedOperation(
   target: CommandTarget,
   onStarted: () => void,
@@ -124,7 +153,10 @@ export function useChangeDiff(
 
 type WrittenScope = ChangesScope & { readonly viewed?: ViewedChange };
 
-export function useChangeActions(target: CommandTarget) {
+export function useChangeActions(
+  target: CommandTarget,
+  onCommitOutput: (line: string) => void,
+) {
   const mutate = useCommand(RepositoryChangesApi.mutate, {
     target,
     changes: "Index",
@@ -132,6 +164,7 @@ export function useChangeActions(target: CommandTarget) {
   });
   const commit = useCommand(RepositoryChangesApi.commit, {
     target,
+    output: onCommitOutput,
     answers: (written, input) =>
       changesAnswers({ ...input, amend: false }, written),
   });

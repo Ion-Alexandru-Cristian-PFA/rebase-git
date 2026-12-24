@@ -5,7 +5,8 @@ import {
   IconSearch,
   IconX,
 } from "@tabler/icons-react";
-import { type JSX, type KeyboardEvent, useRef } from "react";
+import { type JSX, type KeyboardEvent, type RefObject, useMemo } from "react";
+import { z } from "zod";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   DropdownMenu,
@@ -16,11 +17,14 @@ import {
 } from "#web/components/ui/dropdown-menu.tsx";
 import { Input } from "#web/components/ui/input.tsx";
 import { rowElementId } from "#web/features/branches-sidebar/branches-sidebar-rows.tsx";
-import type {
-  BranchesSidebarScope,
-  BranchesSidebarView,
+import {
+  type BranchesSidebarScope,
+  type BranchesSidebarView,
+  defaultExpandedSections,
 } from "#web/features/branches-sidebar/branches-sidebar-state.ts";
 import { treeElementId } from "#web/features/branches-sidebar/docked-tree.tsx";
+import { useEnvironment } from "#web/platform/query/environment-context.tsx";
+import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import { useStoredStore } from "#web/platform/store/stored-store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
 
@@ -45,7 +49,42 @@ export function useBranchesSidebarView() {
   return [useStore(store), store.set] as const;
 }
 
+export function useOpenRows() {
+  const { environmentId = "" } = useEnvironment();
+  const repository = useRepositoryScope()?.logicalRepositoryId ?? "";
+  const store = useStoredStore(
+    `rebase:branches-open:v1:${environmentId}:${repository}`,
+    decodeOpenRows,
+  );
+  const open = useStore(store);
+  const sections = useMemo(() => new Set(open.sections), [open]);
+  const folders = useMemo(() => new Map(Object.entries(open.folders)), [open]);
+  return {
+    sections,
+    folders,
+    setSection: (sectionId: string, expanded: boolean) => {
+      const current = store.getSnapshot();
+      const others = current.sections.filter((id) => id !== sectionId);
+      store.set({
+        ...current,
+        sections: expanded ? [...others, sectionId] : others,
+      });
+    },
+    setFolders: (folderIds: readonly string[], expanded: boolean) => {
+      const current = store.getSnapshot();
+      store.set({
+        ...current,
+        folders: {
+          ...current.folders,
+          ...Object.fromEntries(folderIds.map((id) => [id, expanded])),
+        },
+      });
+    },
+  };
+}
+
 export function BranchesSidebarFilter({
+  inputRef,
   onKeyDown,
   onQueryChange,
   onScopeChange,
@@ -53,6 +92,7 @@ export function BranchesSidebarFilter({
   scope,
   targetRowId,
 }: {
+  readonly inputRef: RefObject<HTMLInputElement | null>;
   readonly onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
   readonly onQueryChange: (query: string) => void;
   readonly onScopeChange: (scope: BranchesSidebarScope) => void;
@@ -60,7 +100,6 @@ export function BranchesSidebarFilter({
   readonly scope: BranchesSidebarScope;
   readonly targetRowId: string | undefined;
 }): JSX.Element {
-  const inputRef = useRef<HTMLInputElement>(null);
   const scopeLabel =
     scopeOptions.find((option) => option.value === scope)?.label ?? "All";
   return (
@@ -123,4 +162,16 @@ export function BranchesSidebarFilter({
 
 function decodeView(saved: unknown): BranchesSidebarView {
   return saved === "linear" ? "linear" : "tree";
+}
+
+const OpenRows = z.object({
+  sections: z.array(z.string()),
+  folders: z.record(z.string(), z.boolean()),
+});
+
+function decodeOpenRows(saved: unknown): z.infer<typeof OpenRows> {
+  const { success, data } = OpenRows.safeParse(saved);
+  return success
+    ? data
+    : { sections: [...defaultExpandedSections], folders: {} };
 }

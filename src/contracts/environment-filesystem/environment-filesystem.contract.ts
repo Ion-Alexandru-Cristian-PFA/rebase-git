@@ -8,6 +8,7 @@ const EntryKind = z.string().min(1).max(32);
 
 export const ListEnvironmentDirectory = z.object({
   includeHidden: z.boolean().optional(),
+  nearest: z.boolean().optional(),
   path: EnvironmentPath.optional(),
 });
 export type ListEnvironmentDirectory = z.infer<typeof ListEnvironmentDirectory>;

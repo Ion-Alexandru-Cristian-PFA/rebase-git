@@ -26,6 +26,7 @@ import {
 } from "#web/components/ui/context-menu.tsx";
 import { copyCommitMenu } from "#web/features/clipboard/copy-commit-menu.ts";
 import type { CommitInput } from "#web/features/commit-inspection/commit-input.ts";
+import type { BlameInput } from "#web/features/file-blame/file-blame.ts";
 import { RangeRow } from "#web/features/file-blame/range-row.tsx";
 import { useBlameViewport } from "#web/features/file-blame/use-blame-viewport.ts";
 import {
@@ -36,6 +37,7 @@ import {
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { useTheme } from "#web/features/theme/theme.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
+import { focusWasLost } from "#web/lib/focus.ts";
 import { listKeyIndex } from "#web/lib/list-key-index.ts";
 
 const blameCSS = `${diffSurfaceCSS}\n[data-line-annotation] { min-height: 24px; }`;
@@ -46,9 +48,9 @@ export interface BlameHandlers {
 }
 
 type BlameLinesProps = BlameHandlers & {
-  readonly path: string;
+  readonly input: BlameInput;
+  readonly takesFocus: boolean;
   readonly text: string;
-  readonly line: number | undefined;
   readonly ranges: readonly BlameRange[];
   readonly commits: readonly BlameCommit[];
 };
@@ -65,14 +67,15 @@ export function BlameLines(props: BlameLinesProps) {
 }
 
 function BlameList({
-  path,
+  input,
+  takesFocus,
   text,
-  line,
   ranges,
   commits,
   onSelectCommit,
   onOpenDetails,
 }: BlameLinesProps) {
+  const { path, line } = input;
   const theme = useTheme();
   const viewport = useBlameViewport(line, text);
   const dispatch = usePanelFeature()?.dispatch;
@@ -86,6 +89,10 @@ function BlameList({
   useEffect(() => {
     if (line !== undefined) follow(line);
   }, [line]);
+  useEffect(() => {
+    if (takesFocus && focusWasLost())
+      document.getElementById(listId)?.focus({ preventScroll: true });
+  }, [takesFocus, listId]);
   const found =
     selectedLine === undefined ? -1 : rangeContaining(ranges, selectedLine);
   const selected = found < 0 ? undefined : found;
@@ -164,6 +171,7 @@ function BlameList({
                 path: previous.path,
                 revision: previous.oid,
                 line: range.originalLine,
+                from: { ...input, line: range.start },
               },
             });
         },
@@ -227,6 +235,7 @@ function BlameList({
             }
             aria-label="Blamed lines"
             className="outline-none"
+            id={listId}
             onClick={onClick}
             onContextMenuCapture={onClick}
             onDoubleClick={onDoubleClick}

@@ -1,7 +1,10 @@
 import { act, StrictMode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import type { CodeSearchUpdate } from "#contracts/history-search/history-search.contract.ts";
+import {
+  type CodeSearchUpdate,
+  maximumCodeMatches,
+} from "#contracts/history-search/history-search.contract.ts";
 import type { RepositoryCommit } from "#contracts/repository-history/repository-history.contract.ts";
 import { repositoryScope } from "#tests-support/fixtures.ts";
 import { historyCommit, historyOid } from "#tests-support/history.ts";
@@ -30,9 +33,13 @@ const snapshot: HistorySnapshot = {
   status: "ready",
   synchronization: "complete",
   commitCount: 100,
-  refTargets: [],
+  refTargets: [
+    { name: "main", type: "branch", oid: commit(0).oid },
+    { name: "v1", type: "tag", oid: commit(0).oid },
+    { name: "side", type: "branch", oid: commit(9).oid },
+  ],
 };
-const noCode = { roots: [], open: async () => {} };
+const noCode = { open: async () => {} };
 
 describe("history search controls", () => {
   it("loads further matches by scrolling without opening a commit", async () => {
@@ -299,6 +306,60 @@ describe("history search controls", () => {
     await expect
       .element(page.getByRole("dialog", { name: "History search results" }))
       .toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(input).toHaveValue("history");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(input).toHaveValue("");
+  });
+
+  it("reaches the search with Ctrl+F, opens an arrowed result and clears with Escape", async () => {
+    const onNavigate = vi.fn(async () => undefined);
+    await render(
+      <>
+        <button type="button">Elsewhere</button>
+        <RepositoryHistorySearchControls
+          history={searchable(
+            vi
+              .fn<Search>()
+              .mockResolvedValue(result([commit(1), commit(2), commit(3)])),
+          )}
+          snapshot={snapshot}
+          onNavigate={onNavigate}
+          code={noCode}
+        />
+      </>,
+    );
+    const input = page.getByRole("searchbox");
+    const second = page.getByRole("button", {
+      name: /Repair shallow history 2/,
+    });
+    await page.getByRole("button", { name: "Elsewhere" }).click();
+    await userEvent.keyboard("{Control>}f{/Control}");
+    await expect.element(input).toHaveFocus();
+    await userEvent.keyboard("history");
+    await expect.element(second).toBeVisible();
+
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowUp}");
+    await expect.element(second).toHaveAttribute("aria-current", "true");
+    await expect
+      .element(input)
+      .toHaveAttribute("aria-activedescendant", second.element().id);
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .poll(() => onNavigate)
+      .toHaveBeenCalledExactlyOnceWith(commit(2).oid, expect.any(AbortSignal), {
+        keepFocus: false,
+      });
+    await expect.element(second).not.toBeInTheDocument();
+
+    await userEvent.keyboard("{Control>}f{/Control}");
+    await expect.element(second).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(second).not.toBeInTheDocument();
+    await expect.element(input).toHaveValue("history");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(input).toHaveValue("");
+    await expect.element(input).toHaveFocus();
   });
 
   it("cancels pending text and content revisions without showing stale results", async () => {
@@ -570,7 +631,7 @@ describe("history search controls", () => {
     },
   );
 
-  it("searches changed lines in the filtered history, stops, and opens a match with its files", async () => {
+  it("searches changed lines on every branch, stops, and opens a match with its files", async () => {
     const reader = searchable(vi.fn<Search>());
     const lookup = Promise.withResolvers<RepositoryCommit[]>();
     const ask = vi
@@ -586,7 +647,7 @@ describe("history search controls", () => {
           history={reader}
           snapshot={snapshot}
           onNavigate={onNavigate}
-          code={{ roots: [commit(0).oid], open }}
+          code={{ open }}
         />
       </RepositoryScopeProvider>,
       { environment: { subscribe } },
@@ -609,7 +670,7 @@ describe("history search controls", () => {
         repositoryId: scope.repositoryId,
         worktreePath: scope.worktreePath,
         text: "needle",
-        roots: [commit(0).oid],
+        roots: [commit(0).oid, commit(9).oid],
         path: "src",
       });
     const latest = runs.at(-1);
@@ -675,7 +736,7 @@ describe("history search controls", () => {
           history={searchable(vi.fn<Search>())}
           snapshot={snapshot}
           onNavigate={async () => {}}
-          code={{ roots: [commit(0).oid], open }}
+          code={{ open }}
         />
       </RepositoryScopeProvider>,
       { environment: { subscribe } },
@@ -712,7 +773,7 @@ describe("history search controls", () => {
           history={searchable(vi.fn<Search>())}
           snapshot={snapshot}
           onNavigate={async () => {}}
-          code={{ roots: [commit(0).oid], open: async () => {} }}
+          code={{ open: async () => {} }}
         />
       </RepositoryScopeProvider>,
       { environment: { subscribe } },
@@ -735,6 +796,60 @@ describe("history search controls", () => {
       .not.toBeInTheDocument();
   });
 
+  it("says when only the first matches are listed and that capitals must match", async () => {
+    const reader = searchable(vi.fn<Search>());
+    vi.spyOn(reader, "ask").mockImplementation(
+      (query) =>
+        Promise.resolve(
+          query._tag === "Commits"
+            ? query.oids.map((_, index) => commit(index))
+            : [],
+        ) as never,
+    );
+    const { runs, subscribe } = codeSearches();
+    await render(
+      <RepositoryScopeProvider scope={repositoryScope()}>
+        <RepositoryHistorySearchControls
+          history={reader}
+          snapshot={snapshot}
+          onNavigate={async () => {}}
+          code={{ open: async () => {} }}
+        />
+      </RepositoryScopeProvider>,
+      { environment: { subscribe } },
+    );
+    await page.getByRole("button", { name: "Search mode, Commits" }).click();
+    await page.getByRole("menuitemradio", { name: "Code" }).click();
+    const input = page.getByRole("searchbox", { name: "Search code" });
+    await input.fill("Needle");
+    await expect
+      .poll(() => runs.at(-1)?.input)
+      .toMatchObject({ text: "Needle" });
+    act(() => runs.at(-1)?.finish());
+    await expect
+      .element(page.getByText("No matches. Capitals must match exactly."))
+      .toBeVisible();
+
+    await input.fill("needle");
+    await expect
+      .poll(() => runs.at(-1)?.input)
+      .toMatchObject({ text: "needle" });
+    act(() => {
+      runs.at(-1)?.accept({
+        _tag: "CodeMatches",
+        matches: Array.from({ length: maximumCodeMatches }, (_, index) => ({
+          oid: commit(index).oid,
+          paths: ["src/a.ts"],
+        })),
+      });
+      runs.at(-1)?.finish();
+    });
+
+    await expect.element(page.getByText("First 1,000 matches")).toBeVisible();
+    await userEvent.type(input, "{Enter}");
+    await expect.element(page.getByText("1/1000+")).toBeVisible();
+  });
+
   it("opens a match with Enter from Path and clears the path with the query", async () => {
     const { runs, subscribe } = codeSearches();
     const open = vi.fn(async () => {});
@@ -744,7 +859,7 @@ describe("history search controls", () => {
           history={searchable(vi.fn<Search>())}
           snapshot={snapshot}
           onNavigate={async () => {}}
-          code={{ roots: [commit(0).oid], open }}
+          code={{ open }}
         />
       </RepositoryScopeProvider>,
       { environment: { subscribe } },
@@ -786,7 +901,7 @@ describe("history search controls", () => {
           history={reader}
           snapshot={snapshot}
           onNavigate={async () => {}}
-          code={{ roots: [commit(0).oid], open: async () => {} }}
+          code={{ open: async () => {} }}
         />
       </RepositoryScopeProvider>,
       { environment: { subscribe } },
@@ -864,16 +979,18 @@ interface CodeSearchRun {
   readonly input: unknown;
   readonly accept: (update: CodeSearchUpdate) => void;
   readonly signal: AbortSignal;
+  readonly finish: () => void;
 }
 
 function codeSearches() {
   const runs: CodeSearchRun[] = [];
   const subscribe: EnvironmentSubscriptions = (_route, input, accept, signal) =>
-    new Promise(() => {
+    new Promise((finish) => {
       runs.push({
         input,
         accept: accept as (update: CodeSearchUpdate) => void,
         signal,
+        finish: () => finish(undefined),
       });
     });
   return { runs, subscribe };

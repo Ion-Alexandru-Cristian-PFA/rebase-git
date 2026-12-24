@@ -61,8 +61,10 @@ async function fixture(tabs: readonly string[] = ["files"]) {
       read(path);
       return worktreeText(path === "src/app.ts" ? appSource : "# Readme\n");
     }),
-    respond(WorktreeFilesApi.searchNames, () => ({
-      paths: ["src/app.ts"],
+    respond(WorktreeFilesApi.searchNames, ({ query }) => ({
+      paths: ["src/new.ts", "src/app.ts"].filter((path) =>
+        path.includes(query),
+      ),
       complete: true,
     })),
     respond(WorktreeFilesApi.searchText, ({ query }) => ({
@@ -224,6 +226,26 @@ describe("worktree files", () => {
 
     await expect.element(row("src/new.ts")).toBeInTheDocument();
     expect(listed.mock.calls.map(([folder]) => folder)).toEqual(["", "src"]);
+  });
+
+  it("opens matching files from the search field while it keeps the focus", async () => {
+    const { screen, row } = await fixture();
+    await row("README.md").click();
+    const field = screen.getByRole("searchbox", { name: "Search files" });
+    await field.fill(".ts");
+    await expect.element(row("src/new.ts")).toBeVisible();
+
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .element(screen.getByRole("heading", { name: "new.ts" }))
+      .toBeVisible();
+    await userEvent.keyboard("{ArrowUp}{Enter}");
+    await expect
+      .element(screen.getByRole("heading", { name: "app.ts" }))
+      .toBeVisible();
+
+    await expect.element(field).toHaveFocus();
+    await expect.element(row("src/new.ts")).toBeVisible();
   });
 
   it("opens a text match at its line and shows a changed file's diff from the menu", async () => {

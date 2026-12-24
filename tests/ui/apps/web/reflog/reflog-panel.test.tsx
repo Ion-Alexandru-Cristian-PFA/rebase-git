@@ -70,6 +70,24 @@ describe("reflog panel", () => {
     );
   });
 
+  it("acts on the commit a row moved away from", async () => {
+    const shown = vi.fn(async (_oid: string) => undefined);
+    const screen = await renderPanel(reflogFixture(), shown);
+    const moved = screen.getByRole("treeitem", { name: /Rebased onto main/ });
+
+    await moved.click({ button: "right" });
+    await screen
+      .getByRole("menuitem", {
+        name: `Previous commit ${beforeRebase.slice(0, 7)}`,
+      })
+      .click();
+    await screen
+      .getByRole("menuitem", { name: "Show in graph", exact: true })
+      .click();
+
+    expect(shown).toHaveBeenCalledWith(beforeRebase);
+  });
+
   it("shows a toast when the commit cannot be shown in the graph", async () => {
     const screen = await renderPanel(reflogFixture(), async () => {
       throw new Error("The commit is not in the cached history.");

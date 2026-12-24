@@ -80,7 +80,7 @@ export const rebasePanel = {
   launchable: false,
 } satisfies WorkspacePanelDefinition;
 
-const commitInspectionPanel = {
+export const commitInspectionPanel = {
   acceptsInput: isCommitInput,
   Content: lazy(() =>
     import("#web/features/commit-inspection/commit-inspection.tsx").then(

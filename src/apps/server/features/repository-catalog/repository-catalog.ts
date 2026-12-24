@@ -1,16 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs";
-import { stat } from "node:fs/promises";
-import { basename, isAbsolute } from "node:path";
+import { lstat, stat } from "node:fs/promises";
+import { basename, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { and, asc, countDistinct, eq, ne, notExists, sql } from "drizzle-orm";
 import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import {
+  type LocateRepository,
   RepositoryCatalogApi,
   type RepositoryCatalogEntry,
   RepositoryColor,
   type RepositoryPathRejected,
 } from "#contracts/repository-catalog/repository-catalog.contract.ts";
+import type { EnvironmentEventPublisher } from "#server/adapters/environment-transport/environment-event-publisher.ts";
 import type { EnvironmentFeature } from "#server/adapters/environment-transport/environment-routes.ts";
 import { route } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
@@ -37,6 +39,7 @@ export function createRepositoryCatalog(
   return {
     find: (repositoryId: string) => findRepository(context, git, repositoryId),
     list: () => listRepositories(context),
+    locate: (input: LocateRepository) => locateRepository(context, git, input),
     recordOpened: (repositoryId: string) =>
       recordRepositoryOpened(context, repositoryId),
     remember: (path: string, repositoryId?: string) =>
@@ -74,9 +77,74 @@ async function findRepository(
         .where(eq(repositoryCatalogTable.id, repositoryId))
         .get(),
   );
-  return repository === undefined
-    ? undefined
-    : catalogEntry(await ensureRepositoryIdentity(context, git, repository));
+  if (repository === undefined) return undefined;
+  if (await isFolderMissing(repository.path))
+    throw repositoryRejected(
+      "FolderMissing",
+      `${repository.name} is no longer at ${repository.path}.`,
+    );
+  return catalogEntry(await ensureRepositoryIdentity(context, git, repository));
+}
+
+function isFolderMissing(path: string) {
+  return lstat(join(path, ".git")).then(
+    () => false,
+    (cause: unknown) =>
+      ["ENOENT", "ENOTDIR"].includes(fileSystemErrorCode(cause) ?? ""),
+  );
+}
+
+async function locateRepository(
+  context: EnvironmentContext,
+  git: GitCommandRunner,
+  { repositoryId, path, knownCommits }: LocateRepository,
+) {
+  const found = await resolveRepository(git, path);
+  if (
+    knownCommits.length > 0 &&
+    !(await hasAnyCommit(git, found.path, knownCommits))
+  )
+    throw repositoryPathRejected("DifferentRepository");
+  const located = await context.write(
+    "Could not locate repository",
+    async (database) => {
+      const holder = await database
+        .select({ id: repositoryCatalogTable.id })
+        .from(repositoryCatalogTable)
+        .where(eq(repositoryCatalogTable.path, found.path))
+        .get();
+      if (holder !== undefined && holder.id !== repositoryId) return "Taken";
+      return database
+        .update(repositoryCatalogTable)
+        .set({
+          gitCommonDirectory: found.gitCommonDirectory,
+          name: basename(found.path),
+          path: found.path,
+        })
+        .where(eq(repositoryCatalogTable.id, repositoryId))
+        .returning()
+        .get();
+    },
+  );
+  if (located === "Taken") throw repositoryPathRejected("AlreadyAdded");
+  if (located === undefined) throw repositoryMissing();
+  return catalogEntry(located);
+}
+
+async function hasAnyCommit(
+  git: GitCommandRunner,
+  directory: string,
+  commits: readonly string[],
+) {
+  const known = await runRepositoryGit(git, directory, [
+    "rev-list",
+    "--no-walk",
+    "--ignore-missing",
+    ...commits,
+  ]).catch(() => {
+    throw repositoryPathRejected("InspectionFailed");
+  });
+  return known.trim() !== "";
 }
 
 async function ensureRepositoryIdentity(
@@ -379,12 +447,18 @@ function catalogEntry(
 export function repositoryCatalogFeature(
   catalog: RepositoryCatalog,
   creation: RepositoryCreation,
+  events: EnvironmentEventPublisher,
 ): EnvironmentFeature {
   const api = RepositoryCatalogApi;
   return {
     routes: [
       route(api.list, async () => ({ repositories: await catalog.list() })),
       route(api.remember, (input) => catalog.remember(input.path)),
+      route(api.locate, async (input) => {
+        const located = await catalog.locate(input);
+        events.publishChanged([located.id]);
+        return located;
+      }),
       route(api.recordOpened, (input) =>
         catalog.recordOpened(input.repositoryId),
       ),

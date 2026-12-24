@@ -138,9 +138,9 @@ function ShownBranch() {
 
 describe("repository push", () => {
   it("pushes a branch without an upstream to origin and tracks it", async () => {
-    const f = await fixture(remoteSyncRefs("spike"));
+    const f = await fixture(remoteSyncRefs("spike", undefined, ["origin"]));
 
-    await page.getByRole("button", { name: "Push spike" }).click();
+    await page.getByRole("button", { name: "Publish to origin/spike" }).click();
 
     await expect
       .element(page.getByText("Pushed", { exact: true }))
@@ -150,8 +150,23 @@ describe("repository push", () => {
       branch: "spike",
       destination: { remote: "origin", branch: "spike" },
       setUpstream: true,
-      mode: { _tag: "FastForward" },
+      mode: { _tag: "FastForward", sourceOid: commitId },
     });
+  });
+
+  it("asks which remote to publish to when there are several", async () => {
+    const f = await fixture(remoteSyncRefs("spike"));
+
+    await page.getByRole("button", { name: "Publish spike" }).click();
+    await page.getByRole("menuitem", { name: "Publish to fork/spike" }).click();
+
+    await expect
+      .poll(() => f.pushed)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          destination: { remote: "fork", branch: "spike" },
+        }),
+      );
   });
 
   it("asks before replacing a diverged branch and reports a moved remote without retrying", async () => {
@@ -293,13 +308,13 @@ describe("repository push", () => {
   });
 
   it("offers no Pull when a branch without an upstream is rejected", async () => {
-    await fixture(remoteSyncRefs("spike"), async () => ({
+    await fixture(remoteSyncRefs("spike", undefined, ["origin"]), async () => ({
       _tag: "PushRejected",
       reason: "NonFastForward",
       detail: "Updates were rejected because the remote contains work.",
     }));
 
-    await page.getByRole("button", { name: "Push spike" }).click();
+    await page.getByRole("button", { name: "Publish to origin/spike" }).click();
 
     await expect
       .element(page.getByText("The remote has commits spike doesn't have."))
@@ -314,10 +329,12 @@ describe("repository push", () => {
   });
 
   it("pushes while the browser reports that it is offline", async () => {
-    const f = await fixture(remoteSyncRefs("spike"));
+    const f = await fixture(remoteSyncRefs("spike", undefined, ["origin"]));
     window.dispatchEvent(new Event("offline"));
     try {
-      await page.getByRole("button", { name: "Push spike" }).click();
+      await page
+        .getByRole("button", { name: "Publish to origin/spike" })
+        .click();
 
       await expect.poll(() => f.pushed.mock.calls.length).toBe(1);
     } finally {
@@ -330,9 +347,13 @@ describe("repository push", () => {
       .fn<() => Promise<string | null>>()
       .mockRejectedValueOnce(unanswered)
       .mockResolvedValue(commitId);
-    const f = await fixture(remoteSyncRefs("spike"), pendingPush(), verify);
+    const f = await fixture(
+      remoteSyncRefs("spike", undefined, ["origin"]),
+      pendingPush(),
+      verify,
+    );
 
-    await page.getByRole("button", { name: "Push spike" }).click();
+    await page.getByRole("button", { name: "Publish to origin/spike" }).click();
     await page.getByRole("button", { name: "Cancel" }).click();
 
     await page
@@ -373,8 +394,13 @@ describe("repository push", () => {
 
   it("keeps a running push when the graph toolbar closes", async () => {
     const aborted = vi.fn();
-    const f = await fixture(remoteSyncRefs("spike"), pendingPush(aborted));
-    const pushButton = page.getByRole("button", { name: "Push spike" });
+    const f = await fixture(
+      remoteSyncRefs("spike", undefined, ["origin"]),
+      pendingPush(aborted),
+    );
+    const pushButton = page.getByRole("button", {
+      name: "Publish to origin/spike",
+    });
     const progress = page.getByRole("dialog", { name: "Pushing" });
 
     await pushButton.click();

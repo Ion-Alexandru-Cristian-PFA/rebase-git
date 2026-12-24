@@ -1,5 +1,6 @@
 import {
   IconCheck,
+  IconChevronDown,
   IconGitMerge,
   IconGitPullRequest,
   IconGitPullRequestClosed,
@@ -16,6 +17,12 @@ import {
 } from "#contracts/pull-requests/pull-requests.contract.ts";
 import type { RepositoryRefTarget } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { submenu } from "#web/components/ui/action-menu.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "#web/components/ui/dropdown-menu.tsx";
 import { ToolbarButton } from "#web/components/ui/toolbar-button.tsx";
 import type { RefAction } from "#web/features/refs/ref-actions.ts";
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
@@ -76,9 +83,40 @@ export function CurrentPullRequest({
   readonly pullRequests: PullRequests;
 }) {
   const branch = useActiveHead()?.branch;
-  const [pullRequest] =
-    branch === undefined ? none : pullRequests.forBranch(branch);
+  const listed = branch === undefined ? none : pullRequests.forBranch(branch);
+  const [pullRequest] = listed;
   if (pullRequest === undefined) return null;
+  if (listed.length > 1)
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={<ToolbarButton />}
+          aria-label={`${listed.length} ${pullRequestTerms[pullRequest.kind].name}s`}
+        >
+          <PullRequestStateIcon pullRequest={pullRequest} />
+          <span className="tabular-nums">
+            {pullRequestReference(pullRequest)} +{listed.length - 1}
+          </span>
+          <IconChevronDown aria-hidden="true" className="size-3.5" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className="max-h-(--available-height) w-fit min-w-52 max-w-[min(26rem,90vw)] overflow-y-auto">
+          {listed.map((candidate) => (
+            <DropdownMenuItem
+              key={candidate.number}
+              aria-label={`Open ${describePullRequest(candidate)}${checksLabel(candidate)}, ${candidate.title}`}
+              onClick={() => openPullRequest(candidate)}
+            >
+              <PullRequestStateIcon pullRequest={candidate} />
+              <span className="shrink-0 text-muted-foreground tabular-nums">
+                {pullRequestReference(candidate)}
+              </span>
+              <span className="min-w-0 flex-1 truncate">{candidate.title}</span>
+              <PullRequestChecksIcon pullRequest={candidate} />
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
   return (
     <ToolbarButton
       aria-label={`Open ${describePullRequest(pullRequest)}${checksLabel(pullRequest)}`}

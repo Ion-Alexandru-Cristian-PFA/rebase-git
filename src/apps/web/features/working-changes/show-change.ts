@@ -1,5 +1,8 @@
 import type { Action } from "#web/components/ui/action-menu.tsx";
-import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
+import {
+  usePanelFeature,
+  useShowPanel,
+} from "#web/features/workspace-panel/api.ts";
 
 export interface ShowChangeInput {
   readonly _tag: "ShowChange";
@@ -31,5 +34,14 @@ export function useShowChangeAction() {
         input: { _tag: "ShowChange", path },
       });
     },
+  });
+}
+
+export function useOpenChanges() {
+  const show = useShowPanel();
+  return (worktreePath?: string) => ({
+    label: "Open changes",
+    onlyHere: true,
+    run: () => show({ type: "open", kind: "changes" }, worktreePath),
   });
 }

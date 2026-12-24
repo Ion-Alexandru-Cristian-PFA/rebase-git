@@ -4,6 +4,7 @@ import {
   IconPlayerPauseFilled,
 } from "@tabler/icons-react";
 import { useState } from "react";
+import type { RepositoryCatalogEntry } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
 import {
   Popover,
@@ -11,8 +12,7 @@ import {
   PopoverTrigger,
 } from "#web/components/ui/popover.tsx";
 import { operationKindLabel } from "#web/features/operation-recovery/operation-messages.ts";
-import type { OpenRepository } from "#web/features/project-navigation/projects-sidebar.tsx";
-import { useOpenWorktreePanel } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
+import { useOpenWorktreePanel } from "#web/features/workspace-panel/api.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
@@ -22,7 +22,10 @@ export function ProjectOperations({
   onOpen,
   collapsed = false,
 }: {
-  readonly repository: OpenRepository;
+  readonly repository: Pick<
+    RepositoryCatalogEntry,
+    "id" | "logicalRepositoryId" | "name"
+  >;
   readonly onOpen: (worktreePath: string) => void;
   readonly collapsed?: boolean;
 }) {

@@ -113,7 +113,7 @@ export function isSamePullRequestLink(url: string, reference: string) {
   );
 }
 
-function isAnyPullRequestLink(url: string) {
+export function isAnyPullRequestLink(url: string) {
   const path = linkPath(url);
   return (
     path !== undefined &&

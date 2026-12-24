@@ -1,5 +1,12 @@
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
@@ -32,6 +39,7 @@ import {
   ExperimentalSettings,
   saveNewUi,
 } from "#web/features/new-ui/new-ui.tsx";
+import { openRepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
@@ -76,6 +84,36 @@ describe("screens", () => {
     await expect.element(editor).not.toBeInTheDocument();
   });
 
+  it("hides the details while the history cache is cleared and opens them again after", async () => {
+    saveNewUi(true);
+    const { environmentId, repositoryId, unmount } = await renderWorkspace();
+    await graph.getByRole("row", { name: /^Commit 1,/ }).click();
+    await expect.element(details).toMatchTextContent("Inspected 1");
+    const history = openRepositoryHistory({
+      environmentId,
+      repositoryId,
+      logicalRepositoryId: repositoryId,
+    });
+    onTestFinished(() => history.close());
+
+    await history.ask({ _tag: "Storage", action: "clear" });
+
+    await expect
+      .element(page.getByText("History sync is paused."))
+      .toBeVisible();
+    await expect.element(details).not.toBeInTheDocument();
+    await screens.getByRole("button", { name: /^Changes/ }).click();
+    await screens.getByRole("button", { name: "Commits" }).click();
+    await expect.element(graph).toBeVisible();
+    await expect.element(details).not.toBeInTheDocument();
+
+    await unmount();
+    await renderWorkspace();
+    await graph.getByRole("row", { name: /^Commit 1,/ }).click();
+
+    await expect.element(details).toMatchTextContent("Inspected 1");
+  });
+
   it("shows the next commit as the selection moves through the graph", async () => {
     saveNewUi(true);
     await renderWorkspace();
@@ -87,40 +125,63 @@ describe("screens", () => {
     await expect.element(details).toMatchTextContent("Inspected 1");
   });
 
-  it("stays on Commits when the last details tab closes and reopens the same commit", async () => {
+  it("keeps the details closed until a commit is opened on purpose", async () => {
     saveNewUi(true);
     await renderWorkspace();
-    await screens.getByRole("button", { name: /^Changes/ }).click();
-    await screens.getByRole("button", { name: "Commits" }).click();
     await graph.getByRole("row", { name: /^Commit 0,/ }).click();
 
     await details.getByRole("button", { name: /^Close/ }).click();
 
     await expect.element(details).not.toBeInTheDocument();
     await expect.element(graph).toHaveFocus();
-    await expect
-      .element(page.getByRole("button", { name: "Open tab" }))
-      .toBeVisible();
+    await userEvent.keyboard("{ArrowDown}");
+    await screens.getByRole("button", { name: /^Changes/ }).click();
+    await expect.element(editor).toBeVisible();
+    await screens.getByRole("button", { name: "Commits" }).click();
+    const second = graph.getByRole("row", { name: /^Commit 1,/ });
+    await expect.element(second).toHaveAttribute("aria-selected", "true");
+    await expect.element(details).not.toBeInTheDocument();
 
-    await graph.getByRole("row", { name: /^Commit 0,/ }).click();
+    await second.dblClick();
 
-    await expect.element(details).toMatchTextContent("Inspected 0");
+    await expect.element(details).toMatchTextContent("Inspected 1");
+    await graph.getByRole("row", { name: /^Commit 2,/ }).click();
+    await expect.element(details).toMatchTextContent("Inspected 2");
   });
 
-  it("keeps moving through the graph when a selection reopens the details", async () => {
+  it("expands the details over the graph and brings the graph back", async () => {
     saveNewUi(true);
     await renderWorkspace();
     await graph.getByRole("row", { name: /^Commit 0,/ }).click();
-    await details.getByRole("button", { name: /^Close/ }).click();
-    await expect.element(details).not.toBeInTheDocument();
-    await expect.element(graph).toHaveFocus();
+    const height = () => details.element().getBoundingClientRect().height;
+    await expect.element(details).toBeVisible();
+    const before = height();
 
-    await userEvent.keyboard("{ArrowDown}");
-    await expect.element(details).toMatchTextContent("Inspected 1");
-    await userEvent.keyboard("{ArrowDown}");
+    await page.getByRole("separator", { name: "Resize details" }).dblClick();
 
-    await expect.element(details).toMatchTextContent("Inspected 2");
+    await expect.element(graph).not.toBeInTheDocument();
+    expect(height()).toBeGreaterThan(before * 1.5);
+    await details.getByRole("button", { name: "Restore details" }).click();
+    await expect.element(graph).toBeVisible();
+    expect(height()).toBeCloseTo(before, 0);
+
+    await details.getByRole("button", { name: "Expand details" }).click();
+    await expect.element(graph).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
     await expect.element(graph).toHaveFocus();
+  });
+
+  it("moves the keyboard to expanded details when Commits opens with its key", async () => {
+    saveNewUi(true);
+    await renderWorkspace();
+    await graph.getByRole("row", { name: /^Commit 0,/ }).click();
+    await details.getByRole("button", { name: "Expand details" }).click();
+    await userEvent.keyboard(withMod("e"));
+    await expect.element(editor).toBeVisible();
+
+    await userEvent.keyboard(withMod("g"));
+
+    await expect.element(details).toHaveFocus();
   });
 
   it("keeps a changed file in view when the details are made as small as possible", async () => {
@@ -137,11 +198,10 @@ describe("screens", () => {
     await expect.element(file).toBeInViewport({ ratio: 1 });
   });
 
-  it("keeps focus in the search box when Enter leaves Changes and reopens the details", async () => {
+  it("keeps focus in the search box when Enter leaves Changes and shows the details", async () => {
     saveNewUi(true);
     await renderWorkspace();
     await graph.getByRole("row", { name: /^Commit 0,/ }).click();
-    await details.getByRole("button", { name: /^Close/ }).click();
     await screens.getByRole("button", { name: /^Changes/ }).click();
     const search = page.getByRole("searchbox", { name: "Search history" });
     await search.fill("Commit 1");
@@ -175,6 +235,65 @@ describe("screens", () => {
     expect(pickerOverhang()).toBeLessThan(12);
   });
 
+  it("hides the branches with the keyboard and keeps them hidden", async () => {
+    saveNewUi(true);
+    const first = await renderWorkspace();
+    const branches = page.getByRole("navigation", { name: "Branches" });
+    await expect.element(branches).toBeVisible();
+
+    await userEvent.keyboard(withMod("b"));
+    await expect.element(branches).not.toBeInTheDocument();
+    await first.unmount();
+
+    await renderWorkspace();
+    await expect
+      .element(screens.getByRole("button", { name: /^Changes/ }))
+      .toBeVisible();
+    await expect.element(branches).not.toBeInTheDocument();
+
+    await page.getByRole("button", { name: "Show branches" }).click();
+    await expect.element(branches).toBeVisible();
+  });
+
+  it("switches screens and opens the branch picker with the keyboard, but not from a field or an open dialog", async () => {
+    saveNewUi(true);
+    await renderWorkspace();
+    await expect.element(graph).toBeVisible();
+
+    await userEvent.keyboard(withMod("e"));
+    await expect.element(editor).toBeVisible();
+    await editor.getByRole("textbox", { name: "Commit subject" }).click();
+    await userEvent.keyboard(withMod("g"));
+    await expect.element(editor).toBeVisible();
+
+    await screens.getByRole("button", { name: /^Changes/ }).click();
+    await userEvent.keyboard(withMod("g"));
+    await expect.element(graph).toHaveFocus();
+
+    await userEvent.keyboard(withMod("k"));
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+    await userEvent.keyboard(withMod("e"));
+    await userEvent.keyboard("{Control>}{Shift>}[Backquote]{/Shift}{/Control}");
+    await expect.element(page.getByRole("dialog")).toBeVisible();
+    await expect
+      .element(page.getByRole("region", { name: "Terminal" }))
+      .not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await expect.element(graph).toBeVisible();
+  });
+
+  it("opens Changes with the keyboard in the current interface and leaves the other keys alone", async () => {
+    await renderWorkspace();
+    await expect.element(graph).toBeVisible();
+
+    await userEvent.keyboard(withMod("k"));
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await userEvent.keyboard(withMod("e"));
+
+    await expect.element(editor).toBeVisible();
+  });
+
   it("keeps the whole top bar inside a phone-sized window", async () => {
     saveNewUi(true);
     await renderWorkspace(null, 340);
@@ -193,6 +312,12 @@ describe("screens", () => {
       .toBeLessThanOrEqual(340);
   });
 });
+
+function withMod(key: string) {
+  return navigator.platform.startsWith("Mac")
+    ? `{Meta>}${key}{/Meta}`
+    : `{Control>}${key}{/Control}`;
+}
 
 function sidebarWidth() {
   return screens.element().getBoundingClientRect().right;
@@ -247,7 +372,7 @@ async function renderWorkspace(settings: ReactNode = null, width = 1280) {
       }),
     ),
   );
-  return render(
+  const screen = await render(
     <div style={{ height: 720, width }}>
       <RepositoryScopeProvider
         scope={repositoryScope({
@@ -263,11 +388,15 @@ async function renderWorkspace(settings: ReactNode = null, width = 1280) {
             visible: true,
           }}
         >
-          <RepositoryWorkspace />
+          <RepositoryWorkspace
+            onRemoved={() => {}}
+            repositoryName="rebase-test"
+          />
         </WorkspacePanel.Sessions>
       </RepositoryScopeProvider>
       {settings}
     </div>,
     { environment: { environmentId, requests } },
   );
+  return { ...screen, environmentId, repositoryId };
 }

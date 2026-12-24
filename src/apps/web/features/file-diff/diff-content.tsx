@@ -6,24 +6,29 @@ import {
   type Virtualizer as VirtualizerInstance,
 } from "@pierre/diffs";
 import { FileDiff, useVirtualizer, Virtualizer } from "@pierre/diffs/react";
-import { IconFileDiff } from "@tabler/icons-react";
 import {
   type CSSProperties,
+  type KeyboardEvent,
   type ReactNode,
+  type RefObject,
   useCallback,
   useRef,
   useState,
 } from "react";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
 import type { createChangeDiffModel } from "#web/features/file-diff/diff-model.ts";
+import {
+  diffFacts,
+  FilePreview,
+} from "#web/features/file-diff/file-preview.tsx";
 import type { DiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
-import { NotDownloaded } from "#web/features/large-files/large-files.tsx";
+import type { DiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
 import { useTheme } from "#web/features/theme/theme.ts";
 
 export const diffThemes = { dark: "pierre-dark", light: "pierre-light" };
 
 export const diffSurfaceCSS =
-  ":host { --diffs-bg: var(--repository); background-color: var(--repository); }";
+  ":host { --diffs-bg: var(--repository); background-color: var(--repository); } ::slotted([slot=header-filename-suffix]) { flex-shrink: 99; min-width: 0; overflow: hidden; text-overflow: ellipsis; }";
 
 export const diffVirtualizerConfig = {
   overscrollSize: 600,
@@ -44,25 +49,30 @@ type Metadata = ReturnType<typeof createChangeDiffModel>["metadata"];
 interface DiffContentProps {
   readonly focus?: { readonly start: number; readonly end: number } | undefined;
   readonly diff: ChangeDiff;
+  readonly read: DiffRead;
   readonly metadata: Metadata;
   readonly preferences: DiffPreferences;
-  readonly expandContext: boolean;
-  readonly loadWhole?: (() => Promise<ChangeDiff>) | undefined;
   readonly selection?: {
     readonly range: SelectedLineRange | null;
-    readonly onChange: (range: SelectedLineRange | null) => void;
+    readonly edit?: {
+      readonly onChange: (range: SelectedLineRange | null) => void;
+      readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+      readonly ref?: RefObject<HTMLDivElement | null>;
+    };
   };
   readonly onRender?: (reveal: RevealRange) => void;
   readonly hunkAnnotations?: HunkAnnotations | undefined;
+  readonly previousPath?: string | null;
   readonly pathNote?: string | undefined;
+  readonly headerActions?: ReactNode;
 }
 
 export function DiffContent(props: DiffContentProps) {
-  const { diff, metadata, preferences } = props;
+  const { metadata, preferences } = props;
   const outer = useVirtualizer();
   const [splitFits, measure] = useSplitFits();
   const split = preferences.split && splitFits;
-  return metadata ? (
+  return metadata && metadata.hunks.length > 0 ? (
     <div ref={measure} className="flex min-h-0 min-w-0 flex-1 flex-col">
       {outer === undefined ? (
         <Virtualizer
@@ -75,52 +85,8 @@ export function DiffContent(props: DiffContentProps) {
         <DiffFile {...props} metadata={metadata} split={split} />
       )}
     </div>
-  ) : diff.kind === "missing" ? (
-    <NotDownloaded
-      path={diff.path}
-      bytes={Math.max(diff.beforeBytes, diff.afterBytes)}
-      commits={diff.largeFileCommits ?? []}
-    />
-  ) : diff.kind === "image" ? (
-    <div className="grid min-h-0 flex-1 grid-cols-2 gap-3 overflow-auto p-3">
-      {(["before", "after"] as const).map((side) => (
-        <figure key={side} className="min-w-0">
-          <figcaption className="mb-2 text-meta text-muted-foreground">
-            {side === "before" ? "Before" : "After"}
-          </figcaption>
-          {diff[side] ? (
-            <img
-              alt={`${side} ${diff.path}`}
-              src={`data:${diff.mime};base64,${diff[side]}`}
-              className="max-w-full object-contain"
-            />
-          ) : (
-            <p className="text-meta text-muted-foreground">No file</p>
-          )}
-        </figure>
-      ))}
-    </div>
   ) : (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center text-muted-foreground">
-      <IconFileDiff className="size-8" />
-      <p className="text-body">
-        {diff.kind === "conflict"
-          ? "Resolve this file's merge conflict before committing."
-          : diff.kind === "large"
-            ? "This file is too large for an inline preview."
-            : diff.kind === "text"
-              ? diff.before === diff.after
-                ? "File metadata changed."
-                : "This diff could not be displayed."
-              : `${diff.kind === "binary" ? "Binary file" : diff.kind === "symlink" ? "Symbolic link" : "Submodule"} changed.`}
-      </p>
-      {diff.beforeBytes === diff.afterBytes ? null : (
-        <p className="text-meta">
-          {diff.beforeBytes.toLocaleString()} →{" "}
-          {diff.afterBytes.toLocaleString()} bytes
-        </p>
-      )}
-    </div>
+    <FilePreview {...props} />
   );
 }
 
@@ -143,25 +109,30 @@ function useSplitFits() {
 function DiffFile({
   diff,
   metadata,
+  read: { expanded, loadWhole },
   preferences,
-  expandContext,
-  loadWhole,
   selection,
   focus,
   onRender,
   hunkAnnotations,
   pathNote,
+  headerActions,
   split,
 }: DiffContentProps & {
   readonly metadata: NonNullable<Metadata>;
   readonly split: boolean;
 }) {
+  const edit = selection?.edit;
   const theme = useTheme();
   const virtualizer = useVirtualizer();
   const revealed = useRef<object>(undefined);
   const focused =
     focus === undefined ? null : { ...focus, side: "additions" as const };
-  return (
+  const note = [
+    ...diffFacts(diff),
+    ...(pathNote === undefined ? [] : [pathNote]),
+  ].join(" · ");
+  const content = (
     <FileDiff<number>
       className="min-h-px"
       style={
@@ -172,15 +143,18 @@ function DiffFile({
         } as CSSProperties
       }
       fileDiff={metadata}
-      {...(pathNote === undefined
+      {...(note === ""
         ? {}
         : {
             renderHeaderFilenameSuffix: () => (
               <span className="font-sans text-meta text-muted-foreground">
-                {pathNote}
+                {note}
               </span>
             ),
           })}
+      {...(headerActions === undefined
+        ? {}
+        : { renderHeaderMetadata: () => headerActions })}
       {...(hunkAnnotations === undefined
         ? {}
         : {
@@ -195,7 +169,7 @@ function DiffFile({
         unsafeCSS: diffSurfaceCSS,
         diffStyle: split ? "split" : "unified",
         overflow: preferences.wrap ? "wrap" : "scroll",
-        expandUnchanged: expandContext && !metadata.isPartial,
+        expandUnchanged: expanded && !metadata.isPartial,
         expansionLineCount: 10,
         ...(loadWhole === undefined
           ? {}
@@ -203,10 +177,10 @@ function DiffFile({
               loadDiffFiles: async () =>
                 wholeFiles(diff.revision, await loadWhole()),
             }),
-        enableLineSelection: selection !== undefined,
-        ...(selection === undefined
+        enableLineSelection: edit !== undefined,
+        ...(edit === undefined
           ? {}
-          : { onLineSelectionEnd: selection.onChange }),
+          : { onLineSelectionEnd: (range) => edit.onChange(range) }),
         onPostRender: (container, instance, phase) => {
           if (phase === "unmount") return;
           const reveal = (range: SelectedLineRange) =>
@@ -223,6 +197,21 @@ function DiffFile({
         },
       }}
     />
+  );
+  return edit === undefined ? (
+    content
+  ) : (
+    <div
+      role="listbox"
+      aria-label="Changed lines"
+      aria-multiselectable
+      tabIndex={0}
+      className="outline-none focus-visible:ring-1 focus-visible:ring-ring/60 focus-visible:ring-inset"
+      onKeyDown={edit.onKeyDown}
+      ref={edit.ref}
+    >
+      {content}
+    </div>
   );
 }
 

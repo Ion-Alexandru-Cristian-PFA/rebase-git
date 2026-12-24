@@ -36,11 +36,16 @@ import { RepositoryReflogApi } from "#contracts/repository-reflog/repository-ref
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryStashesApi } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import type { GitCommand } from "#server/adapters/local-git/git-commands.ts";
-import { createRepository, fastImport, git } from "#tests-support/git.ts";
+import {
+  createRepository,
+  expectedCheckout,
+  fastImport,
+  git,
+} from "#tests-support/git.ts";
 import { openTestEnvironment } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 import { createChangeDiffModel } from "#web/features/file-diff/diff-model.ts";
-import { hunkLines } from "#web/features/working-changes/components/change-diff-viewer.tsx";
+import { hunkLines } from "#web/features/working-changes/components/diff-lines.ts";
 
 const exec = promisify(execFile);
 async function fixture(
@@ -167,6 +172,17 @@ describe("working changes through Git", () => {
           lfs: false,
         },
       ]);
+    },
+  );
+  it.skipIf(process.platform === "win32")(
+    "says that only the mode changed, unless Git ignores modes",
+    async () => {
+      const f = await fixture();
+      await chmod(join(f.directory, "file.txt"), 0o755);
+      expect((await f.diff()).mode).toEqual({ before: "644", after: "755" });
+      await writeFile(join(f.directory, "file.txt"), "edited\n");
+      await f.git("config", "core.fileMode", "false");
+      expect((await f.diff()).mode).toBeUndefined();
     },
   );
   it("counts the lines each changed file adds and removes", async () => {
@@ -569,6 +585,15 @@ describe("working changes through Git", () => {
     expect(undone.changes.unstaged).toEqual([]);
     expect(await readFile(file)).toEqual(edited);
   });
+  it("says that a discard can't be undone once Git has cleaned it up", async () => {
+    const f = await fixture();
+    await writeFile(join(f.directory, "fresh.txt"), "fresh\n");
+    const discarded = await f.mutate("discard", "unstaged");
+    await f.git("gc", "--prune=now");
+
+    await expect(f.undo(discarded)).rejects.toMatchObject({ reason: "Gone" });
+  });
+
   it("discards a folder that was replaced by a file only together with that file", async () => {
     const f = await fixture();
     const folder = join(f.directory, "folder");
@@ -1269,9 +1294,11 @@ describe("taking changes out of the last commit through Git", () => {
     f: AmendFixture,
     operation: RouteInput<typeof RepositoryOperationsApi.start>["operation"],
   ) =>
-    f
-      .routes(RepositoryOperationsApi)
-      .start({ ...f.scope, expectedHead: await f.commit(), operation });
+    f.routes(RepositoryOperationsApi).start({
+      ...f.scope,
+      ...(await expectedCheckout(f.directory)),
+      operation,
+    });
 
   it("puts whole files back when Amend is left and keeps the other staged files", async () => {
     const f = await amendFixture();
@@ -1335,6 +1362,46 @@ describe("taking changes out of the last commit through Git", () => {
     await f.leaveAmend();
 
     expect(await f.index()).toBe(numbered({ ...committed, 28: "LATER" }));
+  });
+  it("leaves a fresh line unstaged when it was unstaged together with a newer edit of a committed line", async () => {
+    const f = await amendFixture();
+    await f.stage({ ...committed, 15: "NEWER", 19: "FRESH" });
+    await f.lines("unstage", [15, 19]);
+    expect(await f.index()).toBe(numbered({ 2: "FIRST" }));
+
+    await f.leaveAmend();
+
+    expect(await f.index()).toBe(numbered({ ...committed, 15: "NEWER" }));
+  });
+  it("keeps a fresh staged line that touches the re-edited committed line that was unstaged", async () => {
+    const f = await amendFixture();
+    await f.stage({ ...committed, 15: "NEWER", 16: "FRESH" });
+    await f.lines("unstage", 15);
+
+    await f.leaveAmend();
+
+    expect(await f.index()).toBe(
+      numbered({ ...committed, 15: "NEWER", 16: "FRESH" }),
+    );
+  });
+  it("keeps the missing final newline and carriage returns of a file with overlapping lines", async () => {
+    const f = await amendFixture();
+    const text = (edits: Readonly<Record<number, string>>) =>
+      numbered(edits).replaceAll("\n", "\r\n").slice(0, -2);
+    const store = async (edits: Readonly<Record<number, string>>) => {
+      await writeFile(f.file, text(edits));
+      await f.git("add", "file.txt");
+    };
+    await store({});
+    await f.git("commit", "-m", "Parent");
+    await store({ 15: "SECOND", 30: "LAST" });
+    await f.git("commit", "-m", "Head");
+    await store({ 15: "SECOND", 30: "NEWER", 19: "FRESH" });
+    await f.lines("unstage", [19, 30]);
+
+    await f.leaveAmend();
+
+    expect(await f.index()).toBe(text({ 15: "SECOND", 30: "NEWER" }));
   });
   it("keeps a staged revert of other committed lines", async () => {
     const f = await amendFixture();
@@ -1511,6 +1578,7 @@ describe("taking changes out of the last commit through Git", () => {
     startOperation(f, {
       _tag: "Revert",
       commits: [await f.commit()],
+      mainline: null,
       commit: false,
     });
   it.each<{
@@ -1547,6 +1615,7 @@ describe("taking changes out of the last commit through Git", () => {
       run: async (f) =>
         f.routes(RepositoryReflogApi).reset({
           ...f.scope,
+          branch: "main",
           target: await f.commit("HEAD~"),
           mode: "mixed",
           expectedHead: await f.commit(),
@@ -2055,6 +2124,54 @@ describe("ignoring paths through Git", () => {
     expect(written.changes.unstaged).toEqual([]);
     await expect(access(join(linked, ".gitignore"))).rejects.toThrow();
   });
+  it("ignores every file of a type and untracks only the one asked for", async () => {
+    const f = await fixture();
+    await writeFile(join(f.directory, "other.txt"), "other\n");
+    await f.git("add", "other.txt");
+    await f.git("commit", "-m", "Other");
+    await writeFile(join(f.directory, "new.txt"), "new\n");
+    await writeFile(join(f.directory, "file.txt"), "local edit\n");
+    const request = {
+      ...f.scope,
+      target: "repository" as const,
+      paths: ["file.txt"],
+      extension: ".txt",
+    };
+
+    await expect(
+      f.service.ignore({ ...request, untrack: false }),
+    ).rejects.toMatchObject(ignoreTracked("file.txt", 1));
+    const written = await f.service.ignore({ ...request, untrack: true });
+
+    expect(await readFile(join(f.directory, ".gitignore"), "utf8")).toBe(
+      "*.txt\n",
+    );
+    expect(written.changes.staged.map(({ path }) => path)).toEqual([
+      "file.txt",
+    ]);
+    expect(written.changes.unstaged.map(({ path }) => path)).toEqual([
+      ".gitignore",
+    ]);
+  });
+  it.each(["changed again", "deleted", "hidden from Git and deleted"])(
+    "refuses to untrack a file with staged edits that was %s on disk",
+    async (kind) => {
+      const f = await fixture();
+      const path = join(f.directory, "file.txt");
+      await writeFile(path, "staged\n");
+      await f.git("add", "file.txt");
+      if (kind.startsWith("hidden"))
+        await f.git("update-index", "--assume-unchanged", "file.txt");
+      await (kind === "changed again" ? writeFile(path, "newer\n") : rm(path));
+
+      await expect(
+        f.ignore(["file.txt"], "repository", true),
+      ).rejects.toMatchObject({ reason: "Conflict" });
+
+      expect((await f.git("show", ":file.txt")).stdout).toBe("staged\n");
+      await expect(access(join(f.directory, ".gitignore"))).rejects.toThrow();
+    },
+  );
   it("asks before untracking a tracked file and keeps it on disk", async () => {
     const f = await fixture();
     await writeFile(join(f.directory, "file.txt"), "local edit\n");

@@ -21,8 +21,7 @@ export function CommitMessage({
   readonly labels: readonly RepositoryHistoryRefTarget[];
   readonly order: number;
 }) {
-  const { viewport, content, edges, measure, scroll, onKeyDown } =
-    useHorizontalScroll();
+  const { viewport, content, edges, measure, scroll } = useHorizontalScroll();
   return (
     <>
       <div className="relative z-[2] h-full min-w-0">
@@ -32,8 +31,8 @@ export function CommitMessage({
           inert={!edges.room}
           onScroll={measure}
           aria-label={`Commit message ${subject}`}
-          tabIndex={edges.room && (edges.left || edges.right) ? 0 : -1}
-          onKeyDown={onKeyDown}
+          data-commit-message
+          tabIndex={-1}
         >
           <div
             ref={content}
@@ -71,6 +70,7 @@ export function CommitMessage({
             className="absolute inset-y-0 z-[3] bg-[var(--graph-row-background)] px-2 text-body text-muted-foreground"
             style={{ right: graphMetadataWidth }}
             onClick={(event) => event.stopPropagation()}
+            tabIndex={-1}
             aria-label="Show message hidden by wide graph"
           >
             More ›

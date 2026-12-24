@@ -390,6 +390,37 @@ describe("repository refs", () => {
     );
   });
 
+  it("refuses to replace an ignored file with the one a branch tracks and keeps local edits", async () => {
+    const fixture = await createFixture();
+    const { repositoryPath } = fixture;
+    const secrets = join(repositoryPath, "secrets.env");
+    await git(repositoryPath, "switch", "-c", "tracked");
+    await writeFile(secrets, "from the branch\n");
+    await git(repositoryPath, "add", "secrets.env");
+    await git(repositoryPath, "commit", "-m", "Track secrets");
+    await git(repositoryPath, "switch", "main");
+    await writeFile(join(repositoryPath, ".git", "info", "exclude"), "*.env\n");
+    await writeFile(secrets, "mine\n");
+    await writeFile(join(repositoryPath, "README.md"), "edited\n");
+
+    await expect(
+      withRefsService(fixture, ({ refs, repositoryId }) =>
+        refs.checkout({
+          repositoryId,
+          target: { _tag: "LocalBranch", name: "tracked" },
+          worktreePath: repositoryPath,
+        }),
+      ),
+    ).rejects.toMatchObject({ _tag: "CheckoutRejected" });
+
+    expect(await readFile(secrets, "utf8")).toBe("mine\n");
+    expect(await readFile(join(repositoryPath, "README.md"), "utf8")).toBe(
+      "edited\n",
+    );
+    expect(await git(repositoryPath, "branch", "--show-current")).toBe("main");
+    expect(await git(repositoryPath, "stash", "list")).toBe("");
+  });
+
   it("preserves a staged edit undone on disk when switching to a branch named like a file", async () => {
     const fixture = await createFixture();
     const readme = join(fixture.repositoryPath, "README.md");
@@ -594,6 +625,57 @@ describe("repository refs", () => {
     await expect(
       git(fixture.repositoryPath, "stash", "list", "--format=%s"),
     ).resolves.toBe("On main: foreign");
+  });
+
+  it("detaches on a commit and carries local changes over", async () => {
+    const fixture = await createFixture();
+    const readme = join(fixture.repositoryPath, "README.md");
+    await writeFile(readme, contents("edited"));
+    const oid = await git(fixture.repositoryPath, "rev-parse", "feature~1");
+
+    const result = await withRefsService(fixture, ({ refs, repositoryId }) =>
+      refs.checkout({
+        repositoryId,
+        target: { _tag: "Commit", oid },
+        worktreePath: fixture.repositoryPath,
+      }),
+    );
+
+    expect(result).toEqual({
+      head: { commit: oid },
+      stash: "restored",
+      worktreePath: fixture.repositoryPath,
+    });
+    await expect(readFile(readme, "utf8")).resolves.toBe(
+      contents("edited", "feature"),
+    );
+  });
+
+  it("reports the commits a checkout from a detached HEAD leaves on no branch", async () => {
+    const fixture = await createFixture();
+    const { repositoryPath } = fixture;
+    await git(repositoryPath, "switch", "--detach", "main");
+    const commitLost = async (message: string) => {
+      await git(repositoryPath, "commit", "--allow-empty", "-m", message);
+      return git(repositoryPath, "rev-parse", "HEAD");
+    };
+    await commitLost("first");
+    const oid = await commitLost("second");
+
+    const [left, kept] = await withRefsService(
+      fixture,
+      async ({ refs, repositoryId }) => {
+        const checkout = (target: CheckoutRepositoryRef["target"]) =>
+          refs.checkout({ repositoryId, target, worktreePath: repositoryPath });
+        const left = await checkout({ _tag: "LocalBranch", name: "main" });
+        await git(repositoryPath, "branch", "keeper", oid);
+        await checkout({ _tag: "Commit", oid });
+        return [left, await checkout({ _tag: "LocalBranch", name: "main" })];
+      },
+    );
+
+    expect(left).toMatchObject({ left: { oid, commits: 2 } });
+    expect(kept).not.toHaveProperty("left");
   });
 
   it("refuses to check out a branch that another worktree holds", async () => {

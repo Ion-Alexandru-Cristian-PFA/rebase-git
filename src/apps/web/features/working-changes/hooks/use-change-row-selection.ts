@@ -8,7 +8,7 @@ import type { ChangeTreeRow } from "#web/features/file-diff/file-tree.ts";
 import { viewedChange } from "#web/features/working-changes/hooks/use-change-selection.ts";
 import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
 
-type Row = ChangeTreeRow<ChangedFile>;
+export type ChangeRow = ChangeTreeRow<ChangedFile>;
 
 interface Modifiers {
   readonly metaKey: boolean;
@@ -52,25 +52,25 @@ export function useChangeRowSelection(
     selection !== null && "folder" in selection && selection.section === section
       ? selection.folder
       : undefined;
-  const current = (row: Row) =>
+  const current = (row: ChangeRow) =>
     row.file === undefined
       ? row.key === folder
       : viewed?.section === section && viewed.path === row.key;
-  const selectFolder = (row: Row) => {
+  const selectFolder = (row: ChangeRow) => {
     anchors.current = { [section]: row.key };
     setChecked(nothingChecked);
     select({ section, folder: row.key });
   };
-  const open = (row: Row) => {
+  const open = (row: ChangeRow) => {
     if (row.file === undefined) return selectFolder(row);
     anchors.current = { [section]: row.key };
     setChecked({ ...nothingChecked, [section]: new Set(row.paths) });
     select({ section, path: row.key });
   };
   const extend = (
-    row: Row,
+    row: ChangeRow,
     modifiers: Modifiers,
-    rows: readonly Row[],
+    rows: readonly ChangeRow[],
     index: number,
   ) => {
     const start = rows.findIndex(
@@ -98,14 +98,17 @@ export function useChangeRowSelection(
     checked,
     folder,
     current,
-    pressed: (row: Row) =>
+    open,
+    checkAll: (paths: readonly string[]) =>
+      setChecked({ ...nothingChecked, [section]: new Set(paths) }),
+    pressed: (row: ChangeRow) =>
       row.file === undefined
         ? row.key === folder && checked.size === 0
         : checked.has(row.key),
     click: (
-      row: Row,
+      row: ChangeRow,
       modifiers: Modifiers,
-      rows: readonly Row[],
+      rows: readonly ChangeRow[],
       index: number,
     ) => {
       if (
@@ -115,7 +118,16 @@ export function useChangeRowSelection(
         return extend(row, modifiers, rows, index);
       open(row);
     },
-    menuOpened: (row: Row) => {
+    move: (
+      row: ChangeRow,
+      modifiers: Modifiers,
+      rows: readonly ChangeRow[],
+      index: number,
+    ) => {
+      if (!modifiers.shiftKey) return open(row);
+      if (row.file !== undefined) extend(row, modifiers, rows, index);
+    },
+    menuOpened: (row: ChangeRow) => {
       if (row.file === undefined || !checked.has(row.key)) open(row);
     },
   };

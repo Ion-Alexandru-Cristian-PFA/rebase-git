@@ -12,6 +12,12 @@ import {
   readConflictFiles,
   readUnmergedEntries,
 } from "#server/features/repository-conflicts/git/conflict-files.ts";
+import {
+  type ConflictTrees,
+  findRenames,
+  renameRevision,
+} from "#server/features/repository-conflicts/git/conflict-renames.ts";
+import { readResolvedConflicts } from "#server/features/repository-conflicts/git/restore-conflict.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
 
 export async function readConflictList(
@@ -19,15 +25,62 @@ export async function readConflictList(
   coordination: RepositoryCoordination,
   directory: string,
 ) {
-  const operation = await coordination.operation(directory);
-  const [unmerged, sides] = await Promise.all([
-    readUnmergedEntries(git, directory),
-    readConflictSides(git, directory, operation),
+  const { operation, sides, trees } = await readConflictOrigin(
+    git,
+    coordination,
+    directory,
+  );
+  const unmerged = await readUnmergedEntries(git, directory);
+  const [files, renames, { resolved }] = await Promise.all([
+    readConflictFiles(git, directory, unmerged),
+    findRenames(git, directory, unmerged, trees),
+    readResolvedConflicts(git, directory, operation, trees),
   ]);
+  const revisions = new Map(files.map((file) => [file.path, file.revision]));
   return {
     sides,
-    files: await readConflictFiles(git, directory, unmerged),
+    files,
+    renames: renames.map((rename) => ({
+      ...rename,
+      revision: renameRevision(
+        [rename.from, rename.current, rename.incoming].map(
+          (path) => revisions.get(path) ?? "",
+        ),
+      ),
+    })),
+    resolved: resolved.map(({ path, revision }) => ({ path, revision })),
   } satisfies ConflictList;
+}
+
+export async function readConflictOrigin(
+  git: GitCommandRunner,
+  coordination: RepositoryCoordination,
+  directory: string,
+) {
+  const operation = await coordination.operation(directory);
+  const sides = await readConflictSides(git, directory, operation);
+  const trees = {
+    base: sides.base.commit,
+    current: sides.current.commit,
+    incoming:
+      operation.kind === "revert"
+        ? await onlyParent(git, directory, sides.incoming.commit)
+        : sides.incoming.commit,
+  } satisfies ConflictTrees;
+  return { operation, sides, trees };
+}
+
+async function onlyParent(
+  git: GitCommandRunner,
+  directory: string,
+  commit: string | null,
+) {
+  if (commit === null) return null;
+  const [parent, second] = await Promise.all([
+    resolveCommit(git, directory, `${commit}^1`),
+    resolveCommit(git, directory, `${commit}^2`),
+  ]);
+  return second === null ? parent : null;
 }
 
 async function readConflictSides(

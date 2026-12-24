@@ -14,7 +14,7 @@ import {
   unanswered,
 } from "#tests-support/fake-requests.ts";
 import { fetchStatus, repositoryScope } from "#tests-support/fixtures.ts";
-import { render, testChanges } from "#tests-support/render.tsx";
+import { reconnecting, render, testChanges } from "#tests-support/render.tsx";
 import { RepositoryFetchSettings } from "#web/features/remote-sync/fetch-settings.tsx";
 import { RemoteSync } from "#web/features/remote-sync/remote-sync.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
@@ -22,7 +22,7 @@ import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.ts
 const scope = repositoryScope();
 const fresh = fetchStatus();
 const failed = fetchStatus({
-  failure: { _tag: "FetchFailed", reason: "Failed" },
+  failure: { _tag: "FetchFailed", reason: "Failed", detail: "" },
 });
 
 async function choose(name: string) {
@@ -117,7 +117,7 @@ describe("repository fetch controls", () => {
     await fixture(fresh, { connected: false });
     await expect
       .element(page.getByRole("status"))
-      .toHaveTextContent("You're offline");
+      .toHaveTextContent("Reconnecting");
     await expect
       .element(page.getByRole("combobox", { name: "Automatic fetch" }))
       .toBeDisabled();
@@ -163,7 +163,7 @@ async function fixture(
     {
       queryClient: changes.queryClient,
       environment: {
-        connected,
+        ...(connected ? {} : reconnecting),
         requests: fakeRequests(
           idleOperation,
           respond(RepositoryRefsApi.read, () => {

@@ -86,6 +86,26 @@ describe("creating repositories", () => {
     expect(await exists(destination)).toBe(false);
   });
 
+  it("creates the missing folders above a clone and removes them when it fails", async () => {
+    const root = await temporaryDirectory();
+    const remote = await bareRemote(root);
+    const { routes } = await environment();
+    const cloneFrom = (url: string) =>
+      routes.clone({
+        repositoryId: randomUUID(),
+        url,
+        path: join(root, "new", "nested", "shop"),
+      });
+
+    await expect(
+      cloneFrom(pathToFileURL(join(root, "nowhere.git")).href),
+    ).rejects.toMatchObject({ reason: "GitFailed" });
+    expect(await exists(join(root, "new"))).toBe(false);
+
+    const cloned = await cloneFrom(pathToFileURL(remote).href);
+    expect(cloned.path).toBe(join(root, "new", "nested", "shop"));
+  });
+
   it("initializes a folder that already holds files on the chosen branch", async () => {
     const root = await temporaryDirectory();
     const folder = join(root, "notes app");

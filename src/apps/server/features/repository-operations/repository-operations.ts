@@ -4,6 +4,7 @@ import {
 } from "#contracts/git/git-failures.contract.ts";
 import {
   type ExecuteOperation,
+  type OperationExecuted,
   type RepositoryOperation,
   RepositoryOperationsApi,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
@@ -14,15 +15,32 @@ import {
   uninterruptible,
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
-import { continueStagedCherryPick } from "#server/features/repository-operations/cherry-pick.ts";
 import {
+  movedFrom,
+  undoMove,
+} from "#server/features/repository-operations/moved-head.ts";
+import {
+  autostashConflict,
   operationError,
+  readParents,
   requireLanded,
   runChange,
 } from "#server/features/repository-operations/operation-outcome.ts";
+import {
+  continueStagedSequence,
+  readPausedSequence,
+} from "#server/features/repository-operations/staged-sequence.ts";
 import { startOperation } from "#server/features/repository-operations/start-operation.ts";
+import {
+  filesOfCommits,
+  filesOfReset,
+  requireUntrackedFilesKept,
+} from "#server/features/repository-operations/untracked-files.ts";
 import type { RepositoryChangePublisher } from "#server/features/repository-refs/repository-change-publisher.ts";
-import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
+import {
+  atRebaseEditStop,
+  type RepositoryCoordination,
+} from "#server/repository/repository-coordination.ts";
 
 export function repositoryOperationsFeature(
   dependencies: RepositoryDependencies & {
@@ -82,6 +100,15 @@ export function repositoryOperationsFeature(
         }),
         (input, git) => startOperation(git, coordination, input),
       ),
+      command(
+        api.undo,
+        {
+          name: "undo",
+          locks: ["refs", "worktree"],
+          duringOperation: atRebaseEditStop,
+        },
+        (input, git) => undoMove(git, input),
+      ),
     ],
   };
 }
@@ -90,15 +117,45 @@ async function recoverRepositoryOperation(
   git: GitCommandRunner,
   coordination: RepositoryCoordination,
   command: ExecuteOperation,
-) {
+): Promise<OperationExecuted> {
   const state = await coordination.operation(command.worktreePath);
   validateRecoveryAction(state, command);
+  if (command.action !== "continue")
+    await requireUntrackedFilesKept(
+      git,
+      command.worktreePath,
+      await filesOfReset(
+        git,
+        command.worktreePath,
+        command.action === "abort" ? state.origin : null,
+      ),
+    );
   if (
-    state.kind === "cherry-pick" &&
-    command.action === "continue" &&
-    (await continueStagedCherryPick(git, command.worktreePath))
-  )
-    return await coordination.operation(command.worktreePath);
+    command.action !== "abort" &&
+    (state.kind === "cherry-pick" ||
+      state.kind === "revert" ||
+      state.kind === "rebase")
+  ) {
+    const { worktreePath: directory } = command;
+    const paused = await readPausedSequence(git, directory, state.kind);
+    await requireUntrackedFilesKept(
+      git,
+      directory,
+      await filesOfCommits(git, directory, {
+        commits: await readParents(git, directory, paused.remaining),
+        mainline: paused.mainline,
+        direction: state.kind === "revert" ? "revert" : "apply",
+      }),
+    );
+    if (
+      state.kind !== "rebase" &&
+      command.action === "continue" &&
+      paused.staged
+    ) {
+      await continueStagedSequence(git, directory, state.kind, paused);
+      return await coordination.operation(directory);
+    }
+  }
   const exit = await runChange(git, {
     directory: command.worktreePath,
     arguments:
@@ -115,7 +172,15 @@ async function recoverRepositoryOperation(
       operation.kind === "idle" ||
       (command.action !== "abort" && advanced(state, operation)),
   );
-  return operation;
+  if (operation.kind !== "idle") return operation;
+  if (autostashConflict(exit) !== undefined)
+    return { ...operation, stashKept: true };
+  return command.action === "abort" || state.origin === null
+    ? operation
+    : {
+        ...operation,
+        ...(await movedFrom(git, command.worktreePath, state.origin)),
+      };
 }
 
 function advancedToStop(

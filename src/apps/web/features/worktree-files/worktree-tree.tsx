@@ -1,13 +1,20 @@
 import type { GitStatusEntry } from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Ref,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
 import type { RepositoryChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { WorktreeFilesApi } from "#contracts/worktree-files/worktree-files.contract.ts";
 import {
   type Action,
   ActionMenuItems,
-  submenu,
 } from "#web/components/ui/action-menu.tsx";
 import {
   ContextMenu,
@@ -15,10 +22,9 @@ import {
   ContextMenuTrigger,
 } from "#web/components/ui/context-menu.tsx";
 import { fileIcons } from "#web/components/ui/file-icon.tsx";
-import { writeClipboardText } from "#web/features/clipboard/write-clipboard-text.ts";
 import { useBlameAction } from "#web/features/file-blame/file-blame.ts";
 import { useFileHistoryAction } from "#web/features/file-history/file-history.ts";
-import { useErrorToast } from "#web/features/notifications/notifications.tsx";
+import { usePathActions } from "#web/features/file-paths/path-actions.ts";
 import { useShowChangeAction } from "#web/features/working-changes/show-change.ts";
 import {
   folderAncestors,
@@ -42,7 +48,13 @@ const treeCSS = `
   button[data-type='item'] { border-radius: var(--radius-control, 6px); }
 `;
 
+export interface WorktreeTreeHandle {
+  readonly moveToMatch: (step: 1 | -1) => void;
+  readonly openMatch: () => void;
+}
+
 export function WorktreeTree({
+  ref,
   scope,
   changes,
   matches,
@@ -52,6 +64,7 @@ export function WorktreeTree({
   active,
   onOpen,
 }: {
+  readonly ref: Ref<WorktreeTreeHandle>;
   readonly scope: WorktreeScope;
   readonly changes: RepositoryChanges | undefined;
   readonly matches: readonly string[];
@@ -132,6 +145,41 @@ export function WorktreeTree({
   useEffect(() => {
     model.setSearch(query === "" ? null : query);
   }, [model, query]);
+  const matchingFiles = () =>
+    model.getSearchMatchingPaths().filter((path) => !path.endsWith("/"));
+  const moved = useRef("");
+  const showBestMatch = useEffectEvent(
+    (searched: string, ranked: readonly string[]) => {
+      if (moved.current === searched) return;
+      moved.current = "";
+      if (searched === "") return;
+      const files = new Set(matchingFiles());
+      const best = ranked.find((path) => files.has(path));
+      if (best !== undefined) model.scrollToPath(best, { offset: "nearest" });
+    },
+  );
+  useEffect(() => showBestMatch(query, matches), [query, matches]);
+  useImperativeHandle(ref, () => ({
+    moveToMatch: (step) => {
+      const files = matchingFiles();
+      const from = files.indexOf(model.getFocusedPath() ?? "");
+      const next = files[from < 0 ? 0 : from + step];
+      if (next === undefined) return;
+      moved.current = query;
+      model.scrollToPath(next, { offset: "nearest" });
+    },
+    openMatch: () => {
+      const files = matchingFiles();
+      const focused = model.getFocusedPath();
+      const path = files.find((file) => file === focused) ?? files[0];
+      if (path === undefined) return;
+      echo.current = true;
+      for (const other of model.getSelectedPaths())
+        model.getItem(other)?.deselect();
+      echo.current = false;
+      model.getItem(path)?.select();
+    },
+  }));
   useEffect(
     () =>
       model.subscribe(() => {
@@ -173,7 +221,7 @@ export function WorktreeTree({
     echo.current = false;
   }, [model, selected, revealed, query, paths]);
   const [menuPath, setMenuPath] = useState<string | null>(null);
-  const actions = useRowActions(changes, ignored);
+  const actions = useRowActions(scope.worktreePath, changes, ignored);
   const failed = folders.find(
     ({ error }, index) =>
       error !== null &&
@@ -208,13 +256,14 @@ export function WorktreeTree({
 }
 
 function useRowActions(
+  worktreePath: string,
   changes: RepositoryChanges | undefined,
   ignored: readonly string[],
 ) {
   const fileHistory = useFileHistoryAction();
   const blame = useBlameAction();
   const showChange = useShowChangeAction();
-  const errorToast = useErrorToast();
+  const pathActions = usePathActions(worktreePath);
   return (path: string): readonly Action[] => {
     const folder = path.endsWith("/");
     const name = folder ? path.slice(0, -1) : path;
@@ -232,17 +281,7 @@ function useRowActions(
       ...(folder || !committed ? [] : fileHistory([name])),
       ...(folder || !committed ? [] : blame([name], null)),
       ...(folder || change.length === 0 ? [] : [showChange(name)]),
-      submenu({ id: "copy", label: "Copy", group: "edit" }, [
-        {
-          id: "copyPath",
-          label: "Path",
-          enabled: true,
-          run: () =>
-            void writeClipboardText(name).catch(() =>
-              errorToast.show("copyPath"),
-            ),
-        },
-      ]),
+      ...pathActions([name], true),
     ];
   };
 }

@@ -18,7 +18,7 @@ import type { WorkingChangesView } from "#web/features/working-changes/hooks/use
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 
 type IgnoreCommand = ReturnType<typeof useChangeActions>["ignore"];
-type IgnoreRequest = Pick<IgnorePaths, "target" | "paths">;
+type IgnoreRequest = Pick<IgnorePaths, "target" | "paths" | "extension">;
 
 interface PendingIgnore {
   readonly request: IgnoreRequest;
@@ -58,12 +58,25 @@ export function useIgnorePaths(
     actionFor: (paths: readonly string[], enabled: boolean): Action =>
       submenu(
         { id: "ignore", label: "Ignore", group: "edit" },
-        targets.map(({ target, label }) => ({
-          id: `ignore.${target}`,
-          label,
-          enabled,
-          run: () => void run({ target, paths }, false),
-        })),
+        targets.map(({ target, label }) => {
+          const id = `ignore.${target}`;
+          const [first, ...others] = ignoreChoices(paths).map(
+            (choice): Action => ({
+              id: `${id}.${choice.label}`,
+              label: choice.label,
+              enabled,
+              run: () => void run({ target, ...choice.request }, false),
+            }),
+          );
+          return first === undefined || others.length === 0
+            ? {
+                id,
+                label,
+                enabled,
+                run: () => void run({ target, paths }, false),
+              }
+            : submenu({ id, label }, [first, ...others]);
+        }),
       ),
     untrack: (path: string) =>
       setPending({
@@ -77,6 +90,25 @@ export function useIgnorePaths(
     },
     cancel: () => setPending(undefined),
   };
+}
+
+function ignoreChoices(paths: readonly string[]): readonly {
+  readonly label: string;
+  readonly request: Pick<IgnorePaths, "paths" | "extension">;
+}[] {
+  const [path] = paths;
+  if (path === undefined || paths.length > 1 || path.endsWith("/")) return [];
+  const folder = path.slice(0, path.lastIndexOf("/") + 1);
+  const extension = /.(\.[^./\r\n]+)$/.exec(fileName(path))?.[1];
+  return [
+    { label: "This file", request: { paths } },
+    ...(extension === undefined
+      ? []
+      : [{ label: `All ${extension} files`, request: { paths, extension } }]),
+    ...(folder === ""
+      ? []
+      : [{ label: "This folder", request: { paths: [folder] } }]),
+  ];
 }
 
 export type IgnoreActions = ReturnType<typeof useIgnorePaths>;
@@ -105,7 +137,11 @@ export function IgnoreConfirmation({
           ? `${action} ${fileName(path)}?`
           : `${action} ${count} files?`
       }
-    />
+    >
+      {count === 1
+        ? `${path} stays on your disk, but the next commit leaves it out of the repository.`
+        : "They stay on your disk, but the next commit leaves them out of the repository."}
+    </ConfirmNotice>
   );
 }
 

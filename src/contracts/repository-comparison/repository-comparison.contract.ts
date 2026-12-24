@@ -6,6 +6,9 @@ import {
 
 const Revision = z.string().max(128);
 
+export const LineEndings = z.enum(["LF", "CRLF", "mixed"]);
+export type LineEndings = z.infer<typeof LineEndings>;
+
 export const ChangeDiff = z.object({
   path: RepositoryPath,
   revision: Revision,
@@ -26,6 +29,9 @@ export const ChangeDiff = z.object({
   afterBytes: z.int().nonnegative(),
   mime: z.string().nullable(),
   patch: z.string(),
+  mode: z.object({ before: z.string(), after: z.string() }).optional(),
+  lineEndings: z.object({ before: LineEndings, after: LineEndings }).optional(),
+  showable: z.literal(true).optional(),
   largeFileCommits: z.array(ObjectId).max(2).readonly().optional(),
 });
 export type ChangeDiff = z.infer<typeof ChangeDiff>;

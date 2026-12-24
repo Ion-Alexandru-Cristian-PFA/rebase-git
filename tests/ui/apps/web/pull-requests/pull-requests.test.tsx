@@ -54,6 +54,37 @@ describe("branch pull requests", () => {
     );
   });
 
+  it("lets the header choose between several pull requests", async () => {
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    const screen = await renderPullRequests([
+      {
+        branch: "main",
+        pullRequests: [
+          pullRequest(8, { checks: "Failing" }),
+          pullRequest(7, { state: "Merged" }),
+        ],
+      },
+    ]);
+
+    await screen.getByRole("button", { name: "2 pull requests" }).click();
+    await expect
+      .element(
+        screen.getByRole("menuitem", {
+          name: "Open pull request #8, open, checks failing, Pull request 8",
+        }),
+      )
+      .toBeVisible();
+    await screen
+      .getByRole("menuitem", { name: /^Open pull request #7, merged/ })
+      .click();
+
+    expect(opened).toHaveBeenCalledExactlyOnceWith(
+      "https://github.com/octo/rebase/pull/7",
+      "_blank",
+      "noopener,noreferrer",
+    );
+  });
+
   it("opens a branch's newest pull request from its number without selecting the row", async () => {
     const opened = vi.spyOn(window, "open").mockReturnValue(null);
     const screen = await renderPullRequests();

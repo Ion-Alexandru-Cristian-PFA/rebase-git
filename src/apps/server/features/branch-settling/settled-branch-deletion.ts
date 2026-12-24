@@ -11,10 +11,12 @@ import {
 } from "#server/features/repository-refs/git/branches/branch-git.ts";
 import {
   deleteLocals,
-  readRefTargets,
   unmergedBranches,
 } from "#server/features/repository-refs/git/branches/delete-branches.ts";
-import { readRefTarget } from "#server/features/repository-refs/git/ref-git.ts";
+import {
+  readRefTarget,
+  readRefTargets,
+} from "#server/features/repository-refs/git/ref-git.ts";
 import { removeWorktree } from "#server/features/repository-worktrees/repository-worktrees.ts";
 import type { RepositoryAccess } from "#server/repository/repository-access.ts";
 import {

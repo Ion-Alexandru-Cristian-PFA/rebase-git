@@ -76,9 +76,10 @@ export function LinkPullRequestField({
 }) {
   const repositoryId = useRepositoryScope()?.repositoryId;
   const [reference, setReference] = useState("");
-  const problemId = useId();
+  const [unreadable, setUnreadable] = useState(false);
+  const messageId = useId();
   const number = pullRequestNumber(reference);
-  const { data, isError } = useEnvironmentQuery(
+  const { data, isError, isFetching } = useEnvironmentQuery(
     PullRequestsApi.find,
     repositoryId === undefined || number === undefined
       ? skipToken
@@ -92,12 +93,19 @@ export function LinkPullRequestField({
       : undefined;
   const problem =
     number === undefined
-      ? undefined
-      : data !== undefined && found === undefined
-        ? `No ${pullRequestTerms[data.kind].name} ${pullRequestTerms[data.kind].sigil}${number}`
-        : isError
-          ? "Couldn't look it up"
-          : undefined;
+      ? unreadable
+        ? "Enter a number or a link"
+        : undefined
+      : data?.pullRequest === null
+        ? `No ${pullRequestTerms[data.kind].name} ${pullRequestTerms[data.kind].sigil}${number} in this repository`
+        : data !== undefined && found === undefined
+          ? "This link is for another repository"
+          : isError
+            ? "Couldn't look it up"
+            : undefined;
+  const message =
+    problem ??
+    (found === undefined && isFetching ? "Looking it up…" : undefined);
   const link = (pullRequest: PullRequest) => {
     setLinked(branch, pullRequest, true);
     onLinked();
@@ -110,16 +118,20 @@ export function LinkPullRequestField({
           className="size-3.5 shrink-0 text-muted-foreground"
         />
         <Input
-          aria-describedby={problem === undefined ? undefined : problemId}
+          aria-describedby={message === undefined ? undefined : messageId}
           aria-invalid={problem === undefined ? undefined : true}
           aria-label={`${pullRequestTerms[kind].title} number or link`}
           autoFocus
           className="h-7 sm:h-6.5"
-          onChange={(event) => setReference(event.target.value)}
+          onChange={(event) => {
+            setReference(event.target.value);
+            setUnreadable(false);
+          }}
           onKeyDown={(event) => {
-            if (event.key !== "Enter" || found === undefined) return;
+            if (event.key !== "Enter") return;
             event.preventDefault();
-            link(found);
+            if (found !== undefined) link(found);
+            else setUnreadable(reference.trim() !== "");
           }}
           placeholder="Number or link"
           value={reference}
@@ -143,9 +155,13 @@ export function LinkPullRequestField({
           </kbd>
         </button>
       )}
-      {problem === undefined ? null : (
-        <p className="mt-1.5 pl-6 text-body text-destructive" id={problemId}>
-          {problem}
+      {message === undefined ? null : (
+        <p
+          className={`mt-1.5 pl-6 text-body ${problem === undefined ? "text-muted-foreground" : "text-destructive"}`}
+          id={messageId}
+          role="status"
+        >
+          {message}
         </p>
       )}
     </>

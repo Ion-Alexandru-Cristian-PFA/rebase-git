@@ -9,8 +9,8 @@ import {
   type KeptCheckoutStash,
   type RepositoryCheckedOut,
   type RepositoryCheckoutFailure,
-  type RepositoryRefTarget,
   type RepositoryWorktree,
+  type RevisionTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { uninterruptible } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
@@ -58,7 +58,45 @@ export async function checkoutRepositoryRef(
     checkoutWithAutoStash(git, worktree.path, target),
   );
   const head = await readCheckedOutHead(access, worktree.path);
-  return { head, stash, worktreePath: worktree.path };
+  const left =
+    worktree.head.branch === undefined
+      ? await commitsLeft(git, worktree.path, worktree.head.commit)
+      : undefined;
+  return {
+    head,
+    stash,
+    worktreePath: worktree.path,
+    ...(left === undefined ? {} : { left }),
+  };
+}
+
+async function commitsLeft(
+  git: GitCommandRunner,
+  directory: string,
+  oid: string,
+): Promise<RepositoryCheckedOut["left"]> {
+  try {
+    const output = await runRepositoryGit(
+      git,
+      directory,
+      [
+        "rev-list",
+        "--count",
+        oid,
+        "--not",
+        "HEAD",
+        "--branches",
+        "--tags",
+        "--remotes",
+      ],
+      checkoutCommand,
+    );
+    const commits = Number.parseInt(output.trim(), 10);
+    return commits > 0 ? { oid, commits } : undefined;
+  } catch (error) {
+    if (isGitFailed(error)) return undefined;
+    throw error;
+  }
 }
 
 async function checkoutWithAutoStash(
@@ -106,7 +144,7 @@ function requireWorktree(
 async function resolveTarget(
   git: GitCommandRunner,
   directory: string,
-  target: RepositoryRefTarget,
+  target: RevisionTarget,
 ): Promise<CheckoutTarget> {
   if (target._tag !== "RemoteBranch") return target;
   const local = await gitAccepts(git, directory, [
@@ -174,7 +212,7 @@ async function stashLocalChanges(
       "push",
       "--include-untracked",
       "--message",
-      `${token} before checking out ${target.name}`,
+      `${token} before checking out ${targetName(target)}`,
     ],
     checkoutCommand,
   ).then(
@@ -228,17 +266,21 @@ async function runCheckout(
       checkoutCommand,
     );
   } catch (error) {
-    throw isGitFailed(error) ? checkoutFailure(error, target.name) : error;
+    throw isGitFailed(error)
+      ? checkoutFailure(error, targetName(target))
+      : error;
   }
 }
+
+const switching = ["switch", "--no-overwrite-ignore"];
 
 function checkoutArguments(target: CheckoutTarget): readonly string[] {
   switch (target._tag) {
     case "LocalBranch":
-      return ["switch", target.name];
+      return [...switching, target.name];
     case "RemoteBranch":
       return [
-        "switch",
+        ...switching,
         "--create",
         target.name,
         "--track",
@@ -246,13 +288,19 @@ function checkoutArguments(target: CheckoutTarget): readonly string[] {
       ];
     case "DetachedRemoteBranch":
       return [
-        "switch",
+        ...switching,
         "--detach",
         `refs/remotes/${target.remote}/${target.name}`,
       ];
     case "Tag":
-      return ["switch", "--detach", `refs/tags/${target.name}`];
+      return [...switching, "--detach", `refs/tags/${target.name}`];
+    case "Commit":
+      return [...switching, "--detach", target.oid];
   }
+}
+
+function targetName(target: CheckoutTarget) {
+  return target._tag === "Commit" ? target.oid.slice(0, 8) : target.name;
 }
 
 function targetRef(target: CheckoutTarget) {
@@ -261,13 +309,15 @@ function targetRef(target: CheckoutTarget) {
       return `refs/heads/${target.name}`;
     case "Tag":
       return `refs/tags/${target.name}`;
+    case "Commit":
+      return target.oid;
     default:
       return `refs/remotes/${target.remote}/${target.name}`;
   }
 }
 
 type CheckoutTarget =
-  | RepositoryRefTarget
+  | RevisionTarget
   | {
       readonly _tag: "DetachedRemoteBranch";
       readonly name: string;
@@ -369,5 +419,7 @@ export function checkoutFailure(
       reason: "LocalChanges",
     };
   }
+  if (/resolve your current index first/i.test(error.detail))
+    return { _tag: "CheckoutRejected", reason: "Conflicts" };
   return repositoryRejected("GitFailed", error.detail);
 }

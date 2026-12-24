@@ -4,12 +4,10 @@ import {
   RepositoryId,
   RepositoryPath,
 } from "#contracts/git/git-values.contract.ts";
-import type {
-  OpenRepository,
-  ProjectsNavigation,
-} from "#web/features/project-navigation/projects-sidebar.tsx";
+import type { ProjectsNavigation } from "#web/features/project-navigation/projects-sidebar.tsx";
 import { useRepositoryCatalog } from "#web/features/repository-catalog/use-repository-catalog.ts";
 import type { SettingsSectionId } from "#web/features/settings/settings-sections.ts";
+import { distinctLabels } from "#web/lib/distinct-labels.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useStoredStore } from "#web/platform/store/stored-store.ts";
 
@@ -46,15 +44,21 @@ function decodeProjects(value: unknown): OpenProjects {
 }
 
 interface NavigationView {
-  readonly sidebarCollapsed: boolean;
   readonly workspaceView: ProjectsNavigation["workspaceView"];
   readonly settingsSection: SettingsSectionId | undefined;
-  readonly repositorySettingsId: string | undefined;
+  readonly repositorySettingsId: ProjectsNavigation["repositorySettingsId"];
   readonly openProjectRequest: number;
 }
 
 interface NavigationState extends NavigationView {
   readonly projects: OpenProjects;
+}
+
+interface Place {
+  readonly repositoryId?: string | undefined;
+  readonly worktreePath?: string | undefined;
+  readonly settingsSection?: SettingsSectionId | undefined;
+  readonly repositorySettingsId?: string | undefined;
 }
 
 export interface Navigation extends NavigationView, ProjectsNavigation {
@@ -63,14 +67,28 @@ export interface Navigation extends NavigationView, ProjectsNavigation {
 
 export type NavigationAction =
   | { readonly type: "show-open-project" }
-  | { readonly type: "open-repository"; readonly repository: OpenRepository }
+  | {
+      readonly type: "open-repository";
+      readonly repository: { readonly id: string };
+    }
   | { readonly type: "close-repository"; readonly repositoryId: string }
+  | {
+      readonly type: "restore-repository";
+      readonly repositoryId: string;
+      readonly index: number;
+      readonly selected: boolean;
+    }
+  | {
+      readonly type: "move-repository";
+      readonly repositoryId: string;
+      readonly targetId: string;
+    }
+  | { readonly type: "visit"; readonly place: Place }
   | {
       readonly type: "switch-worktree";
       readonly repositoryId: string;
       readonly worktreePath: string;
     }
-  | { readonly type: "collapse-sidebar"; readonly collapsed: boolean }
   | {
       readonly type: "show-settings";
       readonly section: SettingsSectionId | undefined;
@@ -102,9 +120,12 @@ export function useNavigation() {
   const catalog = new Map(
     repositories.map((repository) => [repository.id, repository]),
   );
-  const openRepositories = openRepositoryIds.flatMap(
-    (id) => catalog.get(id) ?? [],
-  );
+  const known = openRepositoryIds.flatMap((id) => catalog.get(id) ?? []);
+  const labels = distinctLabels(known);
+  const openRepositories = known.map((repository) => ({
+    ...repository,
+    label: labels.get(repository.path) ?? repository.name,
+  }));
   const navigation: Navigation = {
     ...view,
     openRepositories,
@@ -115,7 +136,17 @@ export function useNavigation() {
         ? view.workspaceView
         : "open-project",
   };
-  return { navigation, navigate };
+  const closeRepository = (repositoryId: string) => {
+    navigate({ type: "close-repository", repositoryId });
+    return () =>
+      navigate({
+        type: "restore-repository",
+        repositoryId,
+        index: openRepositoryIds.indexOf(repositoryId),
+        selected: selectedRepositoryId === repositoryId,
+      });
+  };
+  return { navigation, navigate, closeRepository };
 }
 
 export function worktreePathFor(
@@ -138,9 +169,15 @@ export function reduceNavigation(
         openProjectRequest: navigation.openProjectRequest + 1,
       };
     case "open-repository":
-      return openRepository(navigation, action.repository);
+      return openRepository(navigation, action.repository.id);
     case "close-repository":
       return closeRepository(navigation, action.repositoryId);
+    case "restore-repository":
+      return restoreRepository(navigation, action);
+    case "move-repository":
+      return moveRepository(navigation, action.repositoryId, action.targetId);
+    case "visit":
+      return visit(navigation, action.place);
     case "switch-worktree":
       return {
         ...navigation,
@@ -152,10 +189,6 @@ export function reduceNavigation(
           },
         },
       };
-    case "collapse-sidebar":
-      return navigation.sidebarCollapsed === action.collapsed
-        ? navigation
-        : { ...navigation, sidebarCollapsed: action.collapsed };
     case "show-settings":
       return { ...navigation, settingsSection: action.section };
     case "show-repository-settings":
@@ -165,17 +198,17 @@ export function reduceNavigation(
 
 function openRepository(
   navigation: NavigationState,
-  repository: OpenRepository,
+  repositoryId: string,
 ): NavigationState {
   const { openRepositoryIds } = navigation.projects;
   return {
     ...navigation,
     projects: {
       ...navigation.projects,
-      openRepositoryIds: openRepositoryIds.includes(repository.id)
+      openRepositoryIds: openRepositoryIds.includes(repositoryId)
         ? openRepositoryIds
-        : [...openRepositoryIds, repository.id],
-      selectedRepositoryId: repository.id,
+        : [...openRepositoryIds, repositoryId],
+      selectedRepositoryId: repositoryId,
     },
     workspaceView: "repository",
     repositorySettingsId: undefined,
@@ -210,12 +243,79 @@ function closeRepository(
   };
 }
 
+function restoreRepository(
+  navigation: NavigationState,
+  {
+    repositoryId,
+    index,
+    selected,
+  }: Extract<NavigationAction, { readonly type: "restore-repository" }>,
+): NavigationState {
+  const { projects } = navigation;
+  if (projects.openRepositoryIds.includes(repositoryId)) return navigation;
+  const restored = {
+    ...navigation,
+    projects: {
+      ...projects,
+      openRepositoryIds: projects.openRepositoryIds.toSpliced(
+        index,
+        0,
+        repositoryId,
+      ),
+    },
+  };
+  return selected && projects.selectedRepositoryId === undefined
+    ? openRepository(restored, repositoryId)
+    : restored;
+}
+
+function moveRepository(
+  navigation: NavigationState,
+  repositoryId: string,
+  targetId: string,
+): NavigationState {
+  const { projects } = navigation;
+  const ids = projects.openRepositoryIds;
+  const from = ids.indexOf(repositoryId);
+  const to = ids.indexOf(targetId);
+  if (from < 0 || to < 0 || from === to) return navigation;
+  return {
+    ...navigation,
+    projects: {
+      ...projects,
+      openRepositoryIds: ids.toSpliced(from, 1).toSpliced(to, 0, repositoryId),
+    },
+  };
+}
+
+function visit(
+  navigation: NavigationState,
+  { repositoryId, worktreePath, settingsSection, repositorySettingsId }: Place,
+): NavigationState {
+  if (repositoryId === undefined)
+    return {
+      ...navigation,
+      workspaceView: "open-project",
+      settingsSection,
+      repositorySettingsId,
+    };
+  const opened = openRepository(navigation, repositoryId);
+  const worktreePaths = { ...opened.projects.worktreePaths };
+  delete worktreePaths[repositoryId];
+  if (worktreePath !== undefined) worktreePaths[repositoryId] = worktreePath;
+  return {
+    ...opened,
+    projects: { ...opened.projects, worktreePaths },
+    settingsSection,
+    repositorySettingsId,
+  };
+}
+
 export function initialNavigation(
   projects = decodeProjects(null),
 ): NavigationState {
   return {
     projects,
-    sidebarCollapsed: false,
     workspaceView:
       projects.selectedRepositoryId === undefined
         ? "open-project"

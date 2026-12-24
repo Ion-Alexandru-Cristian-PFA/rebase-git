@@ -1,4 +1,5 @@
 import {
+  fullListing,
   type GitCommandRunner,
   type GitFailed,
   isGitFailed,
@@ -41,6 +42,32 @@ export async function readRefTarget(
     { ...refCommand, exitCodes: [0, 1] },
   );
   return output.trim() || undefined;
+}
+
+export type RefTargets = ReadonlyMap<string, string>;
+
+export async function readRefTargets(
+  git: GitCommandRunner,
+  directory: string,
+  patterns: readonly string[] = ["refs/heads", "refs/remotes", "refs/tags"],
+): Promise<RefTargets> {
+  const output = await runRepositoryGit(
+    git,
+    directory,
+    [
+      "for-each-ref",
+      "--format=%(refname)%00%(objectname)%00%(symref)",
+      ...patterns,
+    ],
+    { ...refCommand, ...fullListing },
+  );
+  return new Map(
+    output
+      .split("\n")
+      .map((line) => line.split("\0"))
+      .filter(([ref = "", , symref = ""]) => ref !== "" && symref === "")
+      .map(([ref = "", target = ""]) => [ref, target]),
+  );
 }
 
 export function isGitRejected(error: unknown): error is GitFailed {

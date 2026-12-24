@@ -1,12 +1,13 @@
 import { access, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
+import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   type MergeMode,
   RepositoryOperationsApi,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
-import { createMergeRepository } from "#tests-support/git.ts";
+import { createMergeRepository, expectedCheckout } from "#tests-support/git.ts";
 import { interruptGit, openTestEnvironment } from "#tests-support/server.ts";
 
 async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
@@ -20,14 +21,18 @@ async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
   const merge = async (
     ref: string,
     mode: MergeMode,
-    overrides: { expectedHead?: string; commit?: string } = {},
+    {
+      commit,
+      ...expected
+    }: { expectedHead?: string; expectedBranch?: string; commit?: string } = {},
   ) =>
     service.start({
       ...scope,
-      expectedHead: overrides.expectedHead ?? (await revParse("HEAD")),
+      ...(await expectedCheckout(directory)),
+      ...expected,
       operation: {
         _tag: "Merge",
-        source: { ref, commit: overrides.commit ?? (await revParse(ref)) },
+        source: { ref, commit: commit ?? (await revParse(ref)) },
         mode,
       },
     });
@@ -43,7 +48,9 @@ async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
       .split(" ")
       .slice(1);
   const status = async () => (await git("status", "--porcelain")).stdout.trim();
-  return { directory, git, merge, abort, parents, revParse, status };
+  const changes = () =>
+    environment.routes(RepositoryChangesApi).read({ ...scope, amend: false });
+  return { directory, git, merge, abort, parents, revParse, status, changes };
 }
 
 describe("Starting a merge", () => {
@@ -85,6 +92,9 @@ describe("Starting a merge", () => {
     });
     expect(await f.revParse("HEAD")).toBe(merged);
     expect(await f.status()).toBe("A  new.txt");
+    expect((await f.changes()).prepared).toContain("    clean");
+    await f.git("restore", "--staged", ".");
+    expect((await f.changes()).prepared).toBeNull();
   });
 
   it("stages a squash when Git is set to always create merge commits", async () => {
@@ -110,6 +120,10 @@ describe("Starting a merge", () => {
     ).rejects.toMatchObject({ reason: "Stale" });
     await expect(
       f.merge("clean", "merge", { commit: await f.revParse("ahead") }),
+    ).rejects.toMatchObject({ reason: "Stale" });
+    await f.git("branch", "twin");
+    await expect(
+      f.merge("clean", "merge", { expectedBranch: "twin" }),
     ).rejects.toMatchObject({ reason: "Stale" });
     expect(await f.revParse("HEAD")).toBe(main);
     expect(await f.status()).toBe("");

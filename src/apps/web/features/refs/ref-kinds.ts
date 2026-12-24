@@ -3,6 +3,7 @@ import type {
   BranchUpstreamTarget,
   RepositoryBranchesApi,
 } from "#contracts/repository-refs/repository-branches.contract.ts";
+import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type {
   RepositoryTagsApi,
   TagRejected,
@@ -66,6 +67,20 @@ export function refNameProblem(
   return undefined;
 }
 
+export function branchNameProblem(
+  { branches, remoteBranches }: RepositoryRefs,
+  name: string,
+  current?: string,
+): string | undefined {
+  return (
+    refNameProblem("branch", name, branches, current) ??
+    (name !== current &&
+    remoteBranches.some((branch) => `${branch.remote}/${branch.name}` === name)
+      ? `${name} is a remote branch.`
+      : undefined)
+  );
+}
+
 function isValidRefName(name: string) {
   if (name === "HEAD" || name === "@" || name.startsWith("-")) return false;
   if ([...name].some(isControlOrSpace)) return false;
@@ -104,7 +119,8 @@ export function refFailureMessages(
     InvalidBranchName: ({ name }) => `${name} is not a valid branch name.`,
     BranchExists: ({ name }) => `${name} already exists.`,
     BranchMoved: ({ name }) => `${name} changed since it was shown.`,
-    TagRejected: ({ reason }) => tagRejection(name, reason),
+    TagRejected: ({ reason, name: rejected = name }) =>
+      tagRejection(rejected, reason),
   };
 }
 
@@ -119,6 +135,6 @@ function tagRejection(name: string, reason: TagRejected["reason"]) {
     case "Moved":
       return `${name} changed since it was shown.`;
     case "RemoteDiffers":
-      return `The remote's ${name} is missing or is not the tag you have. Nothing was deleted.`;
+      return `The remote's ${name} is not the tag you have. It was kept.`;
   }
 }

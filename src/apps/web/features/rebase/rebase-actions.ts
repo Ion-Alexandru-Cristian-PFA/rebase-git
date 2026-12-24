@@ -2,6 +2,7 @@ import { skipToken } from "@tanstack/react-query";
 import { useState } from "react";
 import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { StartRebase } from "#contracts/repository-operations/repository-operations.contract.ts";
+import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { type Action, submenu } from "#web/components/ui/action-menu.tsx";
 import {
   useErrorToast,
@@ -17,6 +18,7 @@ import {
 } from "#web/features/refs/repository-refs.ts";
 import type { HistoryRange } from "#web/features/repository-history/history-graph.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
+import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
@@ -39,14 +41,20 @@ export function useRebaseStart() {
   const command = useOperationStart("Rebasing…");
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
+  const openChanges = useOpenChanges();
   const run = async (
-    expectedHead: string,
+    head: { readonly commit: string; readonly branch?: string | undefined },
     operation: Omit<StartRebase, "_tag">,
+    subject?: string,
   ) => {
-    const result = await command.run({
-      expectedHead,
-      operation: { _tag: "Rebase", ...operation },
-    });
+    const result = await command.run(
+      {
+        expectedHead: head.commit,
+        expectedBranch: head.branch ?? null,
+        operation: { _tag: "Rebase", ...operation },
+      },
+      subject,
+    );
     if (result._tag !== "Ok") {
       errorToast.failure("rebase", result);
       return;
@@ -56,6 +64,7 @@ export function useRebaseStart() {
         "rebase",
         "Rebase completed",
         "Git couldn't fully restore your local changes. A copy is saved in Stashes.",
+        openChanges(),
       );
     return result.value;
   };
@@ -81,6 +90,7 @@ export function useRebaseActions(
     readonly value: HistoryRange | undefined;
   }>();
   const changed = useChangedFileCount(inspected);
+  const unpushed = unpushedCount(refs, head?.branch);
   const sourceOf = (target: RefSourceTarget) =>
     refs === undefined ? undefined : refSource(refs, target);
   const rangeKey = (source: RefSource) =>
@@ -140,8 +150,11 @@ export function useRebaseActions(
         label: "Onto here",
         enabled: reason === undefined,
         ...(reason === undefined ? {} : { reason }),
+        ...(planned !== undefined && planned.count > unpushed
+          ? { detail: "Needs a force push" }
+          : {}),
         run: () =>
-          void command.run(head.commit, {
+          void command.run(head, {
             onto: { ref: source.ref, commit: source.commit },
             stash: (changed ?? 0) > 0,
           }),
@@ -213,6 +226,16 @@ export function useRebaseActions(
   };
 
   return { actionFor, inspect, moving, submittingPlan: command.submittingPlan };
+}
+
+export function unpushedCount(
+  refs: RepositoryRefs | undefined,
+  branch: string | undefined,
+) {
+  const upstream = refs?.branches.find(({ name }) => name === branch)?.upstream;
+  return upstream === undefined || upstream.gone
+    ? Infinity
+    : (upstream.ahead ?? 0);
 }
 
 export function useChangedFileCount(enabled: boolean) {

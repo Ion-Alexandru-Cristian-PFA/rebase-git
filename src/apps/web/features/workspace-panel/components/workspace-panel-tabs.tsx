@@ -1,7 +1,16 @@
 import { IconX } from "@tabler/icons-react";
 import { type ReactNode, useLayoutEffect, useState } from "react";
+import {
+  type Action,
+  ActionMenuItems,
+} from "#web/components/ui/action-menu.tsx";
 import { Button } from "#web/components/ui/button.tsx";
 import { Confirmation } from "#web/components/ui/confirmation.tsx";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
+} from "#web/components/ui/context-menu.tsx";
 import {
   HorizontalScrollButton,
   horizontalScrollViewport,
@@ -14,6 +23,7 @@ import {
   TabsTrigger,
 } from "#web/components/ui/tabs.tsx";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
+import { ShortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import { WorkspacePanelLauncher } from "#web/features/workspace-panel/components/workspace-panel-launcher.tsx";
 import {
   launchablePanels,
@@ -67,6 +77,31 @@ export function WorkspacePanelTabs({
     setClosing(asks ? tab : undefined);
     panel.dispatch({ type: asks ? "select" : "close", tab });
   };
+  const actionsFor = (tab: WorkspacePanelTab): readonly Action[] => {
+    const others = tabs.filter(
+      (other) =>
+        other !== tab && other !== lockedTab && unsaved(other) === undefined,
+    );
+    return [
+      {
+        id: "close",
+        label: "Close",
+        keys: ["Delete"],
+        enabled: tab !== lockedTab,
+        run: () => close(tab),
+      },
+      {
+        id: "closeOthers",
+        label: "Close others",
+        enabled: others.length > 0,
+        run: () => {
+          panel.dispatch({ type: "select", tab });
+          for (const other of others)
+            panel.dispatch({ type: "close", tab: other });
+        },
+      },
+    ];
+  };
   useLayoutEffect(() => {
     if (active === null) return;
     const tab = tabListRef.current?.querySelector<HTMLElement>(
@@ -117,6 +152,7 @@ export function WorkspacePanelTabs({
                         locked={tab === lockedTab}
                         label={labels.get(tab) ?? tab}
                         close={() => close(tab)}
+                        actions={() => actionsFor(tab)}
                       />
                     ))}
                   </TabsList>
@@ -184,62 +220,75 @@ function PanelTab({
   active,
   locked,
   close,
+  actions,
 }: {
   readonly tab: WorkspacePanelTab;
   readonly active: boolean;
   readonly label: string;
   readonly locked: boolean;
   readonly close: () => void;
+  readonly actions: () => readonly Action[];
 }) {
   const feature = workspacePanelDefinitions[tabKind(tab)];
   const extension = label.lastIndexOf(".");
   return (
-    <div
-      className={cn(
-        "group/tab flex h-6 max-w-36 shrink-0 items-center gap-1 rounded-control pl-1.5 text-meta",
-        active
-          ? "bg-accent text-foreground"
-          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-      )}
-    >
-      <Button
-        aria-label={`Close ${label} tab`}
-        disabled={locked}
-        size="icon-xs"
-        variant="ghost"
-        className="size-4 text-inherit hover:bg-muted sm:size-4"
-        onClick={close}
-      >
-        <feature.icon
-          aria-hidden="true"
-          className="size-3 group-hover/tab:hidden group-focus-visible/button:hidden"
-        />
-        <IconX
-          aria-hidden="true"
-          className="hidden size-3 group-hover/tab:block group-focus-visible/button:block"
-        />
-      </Button>
-      <TabsTrigger
-        value={tab}
-        aria-label={label}
-        className="h-full min-w-0 rounded-control pr-2 text-inherit focus-visible:ring-0"
-        onKeyDown={(event) => {
-          if (event.key === "Delete" && !locked) {
-            event.preventDefault();
-            close();
-          }
+    <ContextMenu>
+      <ContextMenuTrigger
+        className={cn(
+          "group/tab flex h-6 max-w-36 shrink-0 items-center gap-1 rounded-control pl-1.5 text-meta",
+          active
+            ? "bg-accent text-foreground"
+            : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+        )}
+        onMouseDown={(event) => {
+          if (event.button === 1) event.preventDefault();
+        }}
+        onAuxClick={(event) => {
+          if (event.button === 1 && !locked) close();
         }}
       >
-        {extension > 0 ? (
-          <span className="flex min-w-0">
-            <span className="truncate">{label.slice(0, extension)}</span>
-            <span className="shrink-0">{label.slice(extension)}</span>
-          </span>
-        ) : (
-          <span className="truncate">{label}</span>
-        )}
-      </TabsTrigger>
-    </div>
+        <Button
+          aria-label={`Close ${label} tab`}
+          disabled={locked}
+          size="icon-xs"
+          variant="ghost"
+          className="size-4 text-inherit hover:bg-muted sm:size-4"
+          onClick={close}
+        >
+          <feature.icon
+            aria-hidden="true"
+            className="size-3 group-hover/tab:hidden group-focus-visible/button:hidden"
+          />
+          <IconX
+            aria-hidden="true"
+            className="hidden size-3 group-hover/tab:block group-focus-visible/button:block"
+          />
+        </Button>
+        <TabsTrigger
+          value={tab}
+          aria-label={label}
+          className="h-full min-w-0 rounded-control pr-2 text-inherit focus-visible:ring-0"
+          onKeyDown={(event) => {
+            if (event.key === "Delete" && !locked) {
+              event.preventDefault();
+              close();
+            }
+          }}
+        >
+          {extension > 0 ? (
+            <span className="flex min-w-0">
+              <span className="truncate">{label.slice(0, extension)}</span>
+              <span className="shrink-0">{label.slice(extension)}</span>
+            </span>
+          ) : (
+            <span className="truncate">{label}</span>
+          )}
+        </TabsTrigger>
+      </ContextMenuTrigger>
+      <ContextMenuContent className="w-44">
+        <ActionMenuItems actions={actions} />
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 
@@ -277,6 +326,7 @@ function WorkspacePanelEmptyState({
                     className="size-2 rounded-full bg-primary"
                   />
                 ) : null}
+                {kind === "changes" ? <ShortcutKeys name="changes" /> : null}
               </span>
               <span className="text-badge font-normal text-muted-foreground">
                 {definition.description}

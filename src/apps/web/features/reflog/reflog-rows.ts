@@ -19,6 +19,7 @@ const timeFormat = new Intl.DateTimeFormat(undefined, {
 export interface ReflogRow {
   readonly id: string;
   readonly oid: string;
+  readonly previousOid?: string;
   readonly action: string;
   readonly description: string;
   readonly subject: string;
@@ -40,18 +41,21 @@ export function reflogRows(
     seen.set(recorded, repeats + 1);
     const id = `${recorded}-${repeats}`;
     const open = expanded.has(id);
+    const previousOid =
+      entry.action === "commit" || entry.action === "switch"
+        ? null
+        : entry.previousOid;
     const row: ReflogRow = {
       id,
       oid: entry.oid,
+      ...(previousOid === null ? {} : { previousOid }),
       action: entry.action,
       description: entry.description,
       subject: entry.subject,
       range:
-        entry.previousOid === null ||
-        entry.action === "commit" ||
-        entry.action === "switch"
+        previousOid === null
           ? short(entry.oid)
-          : `${short(entry.previousOid)} → ${short(entry.oid)}`,
+          : `${short(previousOid)} → ${short(entry.oid)}`,
       recordedAt: entry.recordedAt,
       orphaned: entry.orphaned,
       nested: false,
@@ -77,8 +81,8 @@ export function reflogRows(
   });
 }
 
-function short(oid: string | null) {
-  return oid === null ? "unknown" : oid.slice(0, 7);
+export function short(oid: string) {
+  return oid.slice(0, 7);
 }
 
 export function dayHeadings(rows: readonly ReflogRow[], now: number) {

@@ -5,7 +5,7 @@ import {
 } from "#web/platform/query/request-failure.ts";
 
 const reasons: Record<RepositoryNotCreated["reason"], string> = {
-  MalformedPath: "Choose a location inside an existing folder.",
+  MalformedPath: "Enter the full path of a folder.",
   DestinationNotEmpty: "This folder already exists and isn't empty.",
   InsideRepository: "This folder is already inside a Git repository.",
   InvalidBranch: "This isn't a valid branch name.",

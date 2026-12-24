@@ -213,6 +213,50 @@ describe("terminal panel", () => {
       .toBeVisible();
   });
 
+  it("asks before closing a terminal that runs a command", async () => {
+    const { screen, server } = await renderTerminals([restored]);
+    server.running.set(restored.id, "sleep");
+    await screen.getByRole("button", { name: "Show terminal" }).click();
+    const close = screen.getByRole("button", { name: "Close Terminal 1" });
+    const question = screen.getByRole("alertdialog", {
+      name: "sleep is still running. Close anyway?",
+    });
+
+    await close.click();
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(question).not.toBeInTheDocument();
+    expect(server.terminals).toEqual([restored]);
+
+    await close.click();
+    await question.getByRole("button", { name: "Close terminal" }).click();
+    await expect
+      .element(screen.getByLabelText("Shells"))
+      .toHaveTextContent("0");
+    await expect.element(question).not.toBeInTheDocument();
+  });
+
+  it("names terminals after their folders, with the parent when two match", async () => {
+    const { screen } = await renderTerminals([
+      { ...restored, folder: "/repo/cart/src" },
+      {
+        id: "00000000-0000-4000-8000-000000000043",
+        number: 2,
+        folder: "/repo/checkout/src",
+      },
+    ]);
+    await screen.getByRole("button", { name: "Show terminal" }).click();
+
+    await expect
+      .element(screen.getByRole("tab", { name: "Terminal 1" }))
+      .toHaveTextContent("1 src (cart)");
+    await screen
+      .getByRole("button", { name: "Collapse terminal list" })
+      .click();
+    await expect
+      .element(screen.getByRole("tab", { name: "Terminal 2 src (checkout)" }))
+      .toBeVisible();
+  });
+
   it("leaves a restored shell unloaded until the terminal is shown", async () => {
     const { screen, server } = await renderTerminals([restored]);
 

@@ -7,9 +7,12 @@ import {
   useMutationState,
   useQueryClient,
 } from "@tanstack/react-query";
-import { type RefObject, useRef } from "react";
+import { useRef } from "react";
 import { z } from "zod";
-import type { CommandProgressUpdate } from "#contracts/command-progress/command-progress.contract.ts";
+import type {
+  CommandProgressUpdate,
+  CommandReport,
+} from "#contracts/command-progress/command-progress.contract.ts";
 import type {
   EnvironmentRoute,
   RouteFailure,
@@ -63,10 +66,12 @@ type AnswerValue<Read extends EnvironmentRoute> =
 
 export interface CommandOptions<Route extends EnvironmentRoute> {
   readonly target?: CommandTarget | undefined;
+  readonly subject?: string;
   readonly changes?: RepositoryChangeKind;
   readonly rereads?: boolean;
   readonly before?: (input: RouteInput<Route>) => Promise<boolean>;
   readonly progress?: (update: CommandProgressUpdate) => void;
+  readonly output?: (line: string) => void;
   readonly answers?: (
     value: RouteSuccess<Route>,
     input: RouteInput<Route>,
@@ -86,6 +91,8 @@ export interface CommandState<Route extends EnvironmentRoute> {
   readonly submittedAt: number;
 }
 
+const running = new Map<string, AbortController>();
+
 export function answer<Read extends EnvironmentRoute>(
   route: Read,
   input: RouteInput<Read>,
@@ -99,10 +106,12 @@ export function useCommand<Route extends EnvironmentRoute>(
   route: Route,
   {
     target: explicitTarget,
+    subject,
     changes,
     rereads = true,
     before,
     progress,
+    output,
     answers,
   }: CommandOptions<Route> = {},
 ) {
@@ -117,20 +126,30 @@ export function useCommand<Route extends EnvironmentRoute>(
       (requestHas(route, "repositoryId") && scope !== undefined
         ? { repositoryId: scope.repositoryId }
         : undefined),
+    subject,
   );
-  const running = useRef<AbortController | undefined>(undefined);
+  const keyHash = hashKey(key);
+  const started = useRef<AbortController>(undefined);
   const mutation = useMutation<CommandResult<Route>, never, RouteInput<Route>>({
     mutationKey: key,
     mutationFn: async (input) => {
       const ready = await prepare(before, input);
       if (ready !== undefined) return ready;
+      const controller = new AbortController();
+      started.current = controller;
+      running.set(keyHash, controller);
       const result = await request(
         environment.requests,
         route,
         input,
-        running,
-        progress,
+        controller,
+        progress === undefined && output === undefined
+          ? undefined
+          : (report) =>
+              "line" in report ? output?.(report.line) : progress?.(report),
       );
+      if (started.current === controller) started.current = undefined;
+      if (running.get(keyHash) === controller) running.delete(keyHash);
       await settle(queryClient, environment.environmentId, input, result, {
         repositoryId: scoped ? inputRepositoryId(input) : null,
         changes,
@@ -163,7 +182,7 @@ export function useCommand<Route extends EnvironmentRoute>(
           }) as RouteInput<Route>,
     );
   };
-  const cancel = () => running.current?.abort();
+  const cancel = () => (started.current ?? running.get(keyHash))?.abort();
   const result = mutation.data;
   const observed = scoped && target === undefined ? [] : runs;
   return {
@@ -189,12 +208,14 @@ export type Command<Route extends EnvironmentRoute> = ReturnType<
 function commandKey(
   route: EnvironmentRoute,
   target: Partial<CommandTarget> | undefined,
+  subject: string | undefined,
 ) {
   return [
     "command",
     route._tag,
     ...(target?.repositoryId === undefined ? [] : [target.repositoryId]),
     ...(target?.worktreePath === undefined ? [] : [target.worktreePath]),
+    ...(subject === undefined ? [] : [{ subject }]),
   ];
 }
 
@@ -220,11 +241,9 @@ async function request<Route extends EnvironmentRoute>(
   requests: EnvironmentRequests,
   route: Route,
   input: RouteInput<Route>,
-  running: RefObject<AbortController | undefined>,
-  progress: ((update: CommandProgressUpdate) => void) | undefined,
+  controller: AbortController,
+  progress: ((report: CommandReport) => void) | undefined,
 ): Promise<CommandResult<Route>> {
-  const controller = new AbortController();
-  running.current = controller;
   try {
     const value = await requests(route, input, {
       signal: controller.signal,
@@ -237,8 +256,6 @@ async function request<Route extends EnvironmentRoute>(
     return controller.signal.aborted
       ? { _tag: "Cancelled" }
       : requestFailure(error);
-  } finally {
-    if (running.current === controller) running.current = undefined;
   }
 }
 

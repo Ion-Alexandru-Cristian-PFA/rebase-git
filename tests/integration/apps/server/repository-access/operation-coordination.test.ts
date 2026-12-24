@@ -143,7 +143,11 @@ it("keeps stashes out of a stopped rebase but still drops them, tags commits and
   expect(message).toBe("First");
   expect((await f.git("stash", "list")).stdout).toBe("");
   expect((await f.git("worktree", "list")).stdout).toContain("[main]");
-  await tags.delete({ ...tag, local: { object } });
+  await tags.delete({
+    ...f.scope,
+    tags: [{ name: "v1", object }],
+    local: true,
+  });
   expect((await f.git("tag", "--list")).stdout).toBe("");
 });
 
@@ -179,6 +183,7 @@ it("splits the commit at a rebase edit stop with a reset and plain commits", asy
     .split("\n");
   await f.reflog.reset({
     ...f.scope,
+    branch: null,
     target: parent,
     mode: "mixed",
     expectedHead: head,

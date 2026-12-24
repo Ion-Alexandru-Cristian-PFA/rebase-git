@@ -1,7 +1,6 @@
-import { IconArrowLeft, IconSearch } from "@tabler/icons-react";
-import { type JSX, useState } from "react";
+import { IconArrowLeft } from "@tabler/icons-react";
+import type { JSX } from "react";
 import { Button } from "#web/components/ui/button.tsx";
-import { Input } from "#web/components/ui/input.tsx";
 import {
   type SettingsSectionId,
   settingsSections,
@@ -16,13 +15,10 @@ export function SettingsSidebar({
   readonly section: SettingsSectionId;
   readonly selectSection: (section: SettingsSectionId) => void;
 }): JSX.Element {
-  const [query, setQuery] = useState("");
   const current = settingsSections.find(({ id }) => id === section);
   const highlighted = current?.parent ?? section;
-  const visibleSections = settingsSections.filter(
-    (item) =>
-      item.parent === undefined &&
-      item.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  const listedSections = settingsSections.filter(
+    (item) => item.parent === undefined,
   );
 
   return (
@@ -35,21 +31,8 @@ export function SettingsSidebar({
           Settings
         </h1>
       </div>
-      <div className="relative mx-3 mt-3">
-        <IconSearch
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          aria-label="Search settings"
-          className="pl-9"
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search settings…"
-          value={query}
-        />
-      </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pt-3">
-        {visibleSections.map((item) => {
+        {listedSections.map((item) => {
           const Icon = item.icon;
           const selected = item.id === highlighted;
 
@@ -66,11 +49,6 @@ export function SettingsSidebar({
             </button>
           );
         })}
-        {visibleSections.length === 0 ? (
-          <p className="px-3 py-2 text-body text-muted-foreground">
-            No settings found
-          </p>
-        ) : null}
       </div>
       <div className="shrink-0 px-3 pb-2">
         <Button

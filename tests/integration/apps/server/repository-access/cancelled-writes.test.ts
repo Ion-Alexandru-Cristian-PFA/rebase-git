@@ -1,6 +1,7 @@
-import { access, readFile, writeFile } from "node:fs/promises";
+import { access, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
+import type { CommandReport } from "#contracts/command-progress/command-progress.contract.ts";
 import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { RepositoryReflogApi } from "#contracts/repository-reflog/repository-reflog.contract.ts";
 import { RepositoryBranchesApi } from "#contracts/repository-refs/repository-branches.contract.ts";
@@ -16,9 +17,11 @@ describe("Writes whose request is cancelled once Git started", () => {
   it("finishes a hard reset", async () => {
     const f = await fixture("reset --hard");
     const target = await git(f.directory, "rev-parse", "HEAD~1");
+    await git(f.directory, "branch", "kept");
 
     await f.routes(RepositoryReflogApi).reset({
       ...f.scope,
+      branch: "main",
       target,
       mode: "hard",
       expectedHead: await git(f.directory, "rev-parse", "HEAD"),
@@ -27,6 +30,47 @@ describe("Writes whose request is cancelled once Git started", () => {
     expect(await git(f.directory, "rev-parse", "HEAD")).toBe(target);
     expect(await f.status()).toBe("");
   });
+
+  it.each([
+    { hook: "pre-commit", lands: false },
+    { hook: "post-commit", lands: true },
+  ])(
+    "leaves the branch and the staged files consistent when cancelled in the $hook hook",
+    async ({ hook, lands }) => {
+      const f = await fixture("never");
+      const before = await git(f.directory, "rev-parse", "HEAD");
+      await f.edit("staged\n");
+      await git(f.directory, "add", "file.txt");
+      await writeFile(
+        join(f.directory, ".git", "hooks", hook),
+        "#!/bin/sh\necho checking >&2\ntouch .git/hook-started\nwhile :; do sleep 1; done\n",
+        { mode: 0o755 },
+      );
+      const changes = f.routes(RepositoryChangesApi);
+      const { revision } = await changes.read({ ...f.scope, amend: false });
+
+      const committing = changes
+        .commit({ ...f.scope, amend: false, revision, message: "Cancelled" })
+        .catch(() => undefined);
+      await expect
+        .poll(() =>
+          access(join(f.directory, ".git", "hook-started")).then(
+            () => true,
+            () => false,
+          ),
+        )
+        .toBe(true);
+      expect(f.output.at(-1)).toEqual({ line: "checking" });
+      f.cancel();
+      await committing;
+
+      const head = await git(f.directory, "rev-parse", "HEAD");
+      expect(head !== before).toBe(lands);
+      expect(await f.status()).toBe(lands ? "" : "M  file.txt");
+      await rm(join(f.directory, ".git", "hooks", hook));
+      await git(f.directory, "commit", "--allow-empty", "-m", "Next");
+    },
+  );
 
   it("applies a popped stash and drops it", async () => {
     const f = await fixture("stash apply");
@@ -128,9 +172,17 @@ async function fixture(cancelledAt: string) {
   await git(directory, "add", "file.txt");
   await git(directory, "commit", "-m", "file");
   const repositoryId = (await environment.remember(directory)).id;
+  const output: CommandReport[] = [];
+  environment.progress.subscribe(
+    repositoryId,
+    RepositoryChangesApi.commit._tag,
+    (report) => output.push(report),
+  );
   return {
     directory,
     edit,
+    output,
+    cancel: () => request.abort(),
     scope: { repositoryId, worktreePath: directory },
     status: () => git(directory, "status", "--porcelain"),
     routes: <Api extends Parameters<typeof environment.routes>[0]>(api: Api) =>

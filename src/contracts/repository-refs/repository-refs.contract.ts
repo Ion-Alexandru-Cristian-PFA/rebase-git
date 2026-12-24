@@ -120,9 +120,15 @@ export const RepositoryRefTarget = z.discriminatedUnion("_tag", [
 ]);
 export type RepositoryRefTarget = z.infer<typeof RepositoryRefTarget>;
 
+export const RevisionTarget = z.discriminatedUnion("_tag", [
+  RepositoryRefTarget,
+  z.object({ _tag: z.literal("Commit"), oid: ObjectId }),
+]);
+export type RevisionTarget = z.infer<typeof RevisionTarget>;
+
 export const CheckoutRepositoryRef = z.object({
   ...WorktreeScope.shape,
-  target: RepositoryRefTarget,
+  target: RevisionTarget,
 });
 export type CheckoutRepositoryRef = z.infer<typeof CheckoutRepositoryRef>;
 
@@ -142,6 +148,9 @@ export type KeptCheckoutStash = z.infer<typeof KeptCheckoutStash>;
 export const RepositoryCheckedOut = z.object({
   head: RepositoryHead,
   stash: z.union([z.enum(["none", "restored"]), KeptCheckoutStash]),
+  left: z
+    .object({ oid: ObjectId, commits: z.int().positive() })
+    .exactOptional(),
   worktreePath: RepositoryPath,
 });
 export type RepositoryCheckedOut = z.infer<typeof RepositoryCheckedOut>;
@@ -158,7 +167,7 @@ export const BranchCheckedOutElsewhere = z.object({
 });
 export const CheckoutRejected = z.object({
   _tag: z.literal("CheckoutRejected"),
-  reason: z.enum(["LocalChanges", "StashFailed"]),
+  reason: z.enum(["LocalChanges", "StashFailed", "Conflicts"]),
 });
 
 export const RepositoryCheckoutFailure = z.discriminatedUnion("_tag", [

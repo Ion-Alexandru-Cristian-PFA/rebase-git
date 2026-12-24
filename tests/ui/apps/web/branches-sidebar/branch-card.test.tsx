@@ -134,7 +134,9 @@ describe("branch card", () => {
         .not.toBeInTheDocument();
       await expect
         .element(
-          screen.getByRole("treeitem", { name: /^draft, pull request #21/ }),
+          screen.getByRole("treeitem", {
+            name: /^draft, never pushed, pull request #21/,
+          }),
         )
         .toBeVisible();
       expect(links).toEqual([
@@ -142,6 +144,28 @@ describe("branch card", () => {
       ]);
     },
   );
+
+  it("says why a reference to a pull request can't be linked", async () => {
+    const screen = await renderCard();
+    await screen
+      .getByRole("treeitem", { name: "draft" })
+      .click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Link pull request…" }).click();
+    const field = screen.getByRole("textbox", {
+      name: "Pull request number or link",
+    });
+
+    await field.fill("latest");
+    await expect.element(field).not.toHaveAttribute("aria-invalid");
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .element(screen.getByText("Enter a number or a link"))
+      .toBeVisible();
+    await field.fill("https://github.com/someone/else/pull/21");
+    await expect
+      .element(screen.getByText("This link is for another repository"))
+      .toBeVisible();
+  });
 
   it("shows the last commit of a branch and when it settled", async () => {
     const screen = await renderCard();

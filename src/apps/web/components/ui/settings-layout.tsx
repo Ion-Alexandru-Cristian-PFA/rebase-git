@@ -14,7 +14,7 @@ export function SettingsPage({
   return (
     <div className="mx-auto w-full max-w-4xl space-y-8 px-4 pt-10 pb-16 sm:px-8 sm:pt-12">
       <h1
-        className="text-title font-semibold tracking-tight outline-none"
+        className="text-title font-semibold tracking-tight wrap-anywhere outline-none"
         ref={headingRef}
         tabIndex={headingRef === undefined ? undefined : -1}
       >

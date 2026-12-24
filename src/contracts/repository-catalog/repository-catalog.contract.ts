@@ -3,6 +3,7 @@ import { route } from "#contracts/environment-connection/environment-route.contr
 import { IsoDate } from "#contracts/environment-connection/iso-date.contract.ts";
 import { RepositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import {
+  ObjectId,
   RefName,
   RemoteUrl,
   RepositoryId,
@@ -44,6 +45,13 @@ export const RememberRepository = z.object({
 });
 export type RememberRepository = z.infer<typeof RememberRepository>;
 
+export const LocateRepository = z.object({
+  repositoryId: RepositoryId,
+  path: RepositoryPath,
+  knownCommits: z.array(ObjectId).max(100).readonly(),
+});
+export type LocateRepository = z.infer<typeof LocateRepository>;
+
 export const RecordRepositoryOpened = z.object({
   repositoryId: RepositoryId,
 });
@@ -67,6 +75,8 @@ export const RepositoryPathRejected = z.object({
     "NotDirectory",
     "NotRepository",
     "InspectionFailed",
+    "DifferentRepository",
+    "AlreadyAdded",
   ]),
 });
 export type RepositoryPathRejected = z.infer<typeof RepositoryPathRejected>;
@@ -117,6 +127,14 @@ export const RepositoryCatalogApi = {
     request: RememberRepository,
     success: RepositoryCatalogEntry,
     failure: RepositoryPathRejected,
+  }),
+  locate: route("repositories/locate", {
+    request: LocateRepository,
+    success: RepositoryCatalogEntry,
+    failure: z.discriminatedUnion("_tag", [
+      RepositoryPathRejected,
+      RepositoryRejected,
+    ]),
   }),
   defaults: route("repositories/defaults", {
     success: RepositoryDefaults,

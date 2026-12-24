@@ -7,7 +7,7 @@ import type {
   RepositoryRefTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type { RepositoryStash } from "#contracts/repository-stashes/repository-stashes.contract.ts";
-import { branchChoices } from "#web/features/branch-picker/branch-picker.tsx";
+import { branchChoices } from "#web/features/branch-picker/branch-choices.tsx";
 import {
   type BranchesSidebarFolderRow,
   buildBranchTree,
@@ -59,6 +59,7 @@ export interface BranchesSidebarRefRow extends RowHierarchy {
   readonly sectionId: string;
   readonly target: RepositoryRefTarget;
   readonly upstream?: BranchUpstream;
+  readonly unpushed?: boolean;
   readonly tip?: string;
   readonly settled?: SettledDay;
   readonly checkout?: {
@@ -99,8 +100,6 @@ export type BranchesSidebarItem =
       readonly row: BranchesSidebarRefRow;
     };
 
-export type RefSelectionMode = "replace" | "toggle" | "range" | "keep";
-
 const kindSections: Record<RefKind, string> = {
   branch: localBranchesSectionId,
   tag: tagsSectionId,
@@ -122,11 +121,14 @@ export function buildBranchesSidebarRows(
   scope: BranchesSidebarScope,
   tree: BranchesSidebarTreeOptions,
   stashes: readonly RepositoryStash[],
+  currentBranch = activeHead(refs, activeWorktreePath)?.branch,
 ): readonly BranchesSidebarRow[] {
   const matches = createMatcher(query);
   const searching = query.trim().length > 0;
   const filtering = searching || scope !== "all";
-  const currentBranch = activeHead(refs, activeWorktreePath)?.branch;
+  const remoteNames = new Set(refs.remoteBranches.map(({ name }) => name));
+  const hasRemotes =
+    remoteNames.size > 0 || (refs.remoteProviders?.length ?? 0) > 0;
   const mainPath = refs.worktrees.find((worktree) => worktree.main)?.path;
   const listed = <Source>(
     source: readonly Source[],
@@ -148,7 +150,11 @@ export function buildBranchesSidebarRows(
         current: branch.name === currentBranch,
         name: branch.name,
         target: { _tag: "LocalBranch", name: branch.name },
-        ...(branch.upstream === undefined ? {} : { upstream: branch.upstream }),
+        ...(branch.upstream === undefined
+          ? hasRemotes && !remoteNames.has(branch.name)
+            ? { unpushed: true }
+            : {}
+          : { upstream: branch.upstream }),
         ...(branch.target === undefined ? {} : { tip: branch.target }),
         ...(branch.settled === undefined ? {} : { settled: branch.settled }),
         ...(branch.worktreePath === undefined
@@ -266,7 +272,7 @@ export function buildBranchesSidebarRows(
         header,
         ...section.stashes.map(
           (stash, position): BranchesSidebarStashRow => ({
-            id: `stash:${stash.oid}`,
+            id: stashRowId(stash.oid),
             kind: "stash",
             level: 2,
             parentId: header.id,
@@ -345,58 +351,20 @@ export function firstDockedIndex(items: readonly BranchesSidebarItem[]) {
   );
 }
 
+export const rowHeight = 32;
+
 export function estimateItemHeight(item: BranchesSidebarItem | undefined) {
   if (item?.kind === "draft") return 40;
   if (item?.kind === "details") return 56;
-  return 32;
-}
-
-export function selectRefRows(
-  rows: readonly BranchesSidebarRow[],
-  selected: ReadonlySet<string>,
-  anchorId: string | undefined,
-  rowId: string,
-  mode: RefSelectionMode,
-): ReadonlySet<string> {
-  const kinds = new Map(
-    rows.flatMap((row) => {
-      const kind = selectableKind(row);
-      return kind === undefined ? [] : [[row.id, kind] as const];
-    }),
-  );
-  const kind = kinds.get(rowId);
-  const sameKind = (id: string | undefined): id is string =>
-    id !== undefined && kinds.get(id) === kind;
-  if (kind === undefined || mode === "replace") return new Set();
-  if (mode === "keep") return selected.has(rowId) ? selected : new Set();
-  if (mode === "toggle") {
-    const kept = [...selected].filter(sameKind);
-    const next = new Set(
-      kept.length === 0 && sameKind(anchorId) ? [anchorId] : kept,
-    );
-    if (next.has(rowId)) next.delete(rowId);
-    else next.add(rowId);
-    return next;
-  }
-  const from = rows.findIndex((row) => row.id === anchorId);
-  const to = rows.findIndex((row) => row.id === rowId);
-  if (from < 0 || !sameKind(anchorId)) return new Set([rowId]);
-  return new Set(
-    rows
-      .slice(Math.min(from, to), Math.max(from, to) + 1)
-      .filter((row) => selectableKind(row) === kind)
-      .map((row) => row.id),
-  );
-}
-
-function selectableKind(row: BranchesSidebarRow) {
-  if (row.kind !== "ref" || row.target._tag === "RemoteBranch")
-    return undefined;
-  return row.target._tag;
+  return rowHeight;
 }
 
 export function refRowId(sectionId: string, name: string) {
   return `ref:${sectionId}:${name}`;
+}
+
+export function stashRowId(oid: string) {
+  return `stash:${oid}`;
 }
 
 export function refFolderIds(
@@ -429,16 +397,6 @@ function sectionMatchesScope(scope: BranchesSidebarScope) {
     scope === "all" ||
     section.scope === scope ||
     (scope === "local" && section.scope === "settled");
-}
-
-export function toggleSection(
-  expandedSections: ReadonlySet<string>,
-  sectionId: string,
-): ReadonlySet<string> {
-  const next = new Set(expandedSections);
-  if (next.has(sectionId)) next.delete(sectionId);
-  else next.add(sectionId);
-  return next;
 }
 
 export function stepRow(

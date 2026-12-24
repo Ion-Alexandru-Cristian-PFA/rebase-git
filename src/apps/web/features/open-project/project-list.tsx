@@ -1,11 +1,14 @@
+import { IconFolderOpen } from "@tabler/icons-react";
 import type { JSX } from "react";
 import type { RepositoryCatalogEntry } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import {
+  type FolderItem,
   formatLastOpened,
   type OpenProjectRepositoryItem,
 } from "#web/features/open-project/open-project-state.ts";
 import { ProjectOperations } from "#web/features/operation-recovery/project-operations.tsx";
 import { RepositoryBadge } from "#web/features/repository-catalog/repository-badge.tsx";
+import { folderName } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 import { RepositorySettingsButton } from "#web/features/repository-settings/repository-settings-button.tsx";
 import { useNow } from "#web/lib/age-label.ts";
 
@@ -94,6 +97,45 @@ export function ProjectList({
         </button>
       )}
     </section>
+  );
+}
+
+export function FolderResult({
+  active,
+  item,
+  onOpen,
+}: {
+  readonly active: boolean;
+  readonly item: FolderItem;
+  readonly onOpen: () => void;
+}): JSX.Element {
+  const { path, repositoryPath } = item.folder;
+  return (
+    <button
+      aria-selected={active}
+      className="grid h-11 w-full min-w-0 grid-cols-[1.875rem_minmax(0,1fr)] items-center gap-[.7rem] rounded-control px-2.5 text-left outline-none hover:bg-accent data-[active=true]:bg-accent"
+      data-active={active}
+      id={openProjectItemId(item.key)}
+      onClick={onOpen}
+      role="option"
+      tabIndex={-1}
+      type="button"
+    >
+      <IconFolderOpen
+        aria-hidden="true"
+        className="size-5 justify-self-center text-muted-foreground"
+      />
+      <span className="flex min-w-0 items-baseline gap-[.65rem] max-[650px]:block">
+        <strong className="block max-w-full shrink-0 truncate text-body font-medium text-foreground">
+          {repositoryPath === undefined
+            ? `Browse ${folderName(path)}`
+            : `Open ${folderName(repositoryPath)}`}
+        </strong>
+        <span className="block min-w-0 truncate font-mono text-meta leading-[1.45] text-muted-foreground">
+          {repositoryPath ?? path}
+        </span>
+      </span>
+    </button>
   );
 }
 

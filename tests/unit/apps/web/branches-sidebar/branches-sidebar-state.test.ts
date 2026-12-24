@@ -14,10 +14,12 @@ import {
   defaultExpandedSections,
   filterTargetRowId,
   firstDockedIndex,
-  selectRefRows,
   stepRow,
-  toggleSection,
 } from "#web/features/branches-sidebar/branches-sidebar-state.ts";
+import {
+  nextRowOfKind,
+  selectRefRows,
+} from "#web/features/branches-sidebar/row-selection.ts";
 
 describe("branches sidebar state", () => {
   it("expands local branches by default and keeps remotes and tags collapsed", () => {
@@ -104,7 +106,7 @@ describe("branches sidebar state", () => {
     const rows = sidebarRows(
       refs,
       mainPath,
-      toggleSection(defaultExpandedSections, "settled"),
+      new Set([...defaultExpandedSections, "settled"]),
       "",
     );
 
@@ -130,7 +132,7 @@ describe("branches sidebar state", () => {
       "section:settled",
     ]);
     expect(
-      localRows(toggleSection(defaultExpandedSections, "settled")).slice(3),
+      localRows(new Set([...defaultExpandedSections, "settled"])).slice(3),
     ).toEqual(["section:settled", "ref:settled:feature"]);
   });
 
@@ -221,7 +223,7 @@ describe("branches sidebar state", () => {
     ).toEqual(["section:remote:origin", "ref:remote:origin:feature"]);
   });
 
-  it("selects local branches or tags by Ctrl and Shift without mixing the two", () => {
+  it("selects local branches, remote branches or tags by Ctrl and Shift without mixing them", () => {
     const rows = sidebarRows(
       branchScenarioRefs(),
       mainPath,
@@ -247,7 +249,11 @@ describe("branches sidebar state", () => {
     expect([
       ...selectRefRows(rows, new Set(), main, feature, "toggle"),
     ]).toEqual([main, feature]);
-    expect(selectRefRows(rows, range, feature, remote, "toggle").size).toBe(0);
+    expect([...selectRefRows(rows, range, feature, remote, "toggle")]).toEqual([
+      remote,
+    ]);
+    expect(nextRowOfKind(rows, main, 1)).toBe("ref:branches:topic");
+    expect(nextRowOfKind(rows, feature, 1)).toBeUndefined();
   });
 
   it("resolves the filter to an exact name, then in the branch picker's order, in both views", () => {
@@ -281,11 +287,11 @@ describe("branches sidebar state", () => {
     }
   });
 
-  it("steps through rows without wrapping and toggles sections", () => {
+  it("steps through rows without wrapping", () => {
     const rows = sidebarRows(
       branchScenarioRefs(),
       mainPath,
-      toggleSection(defaultExpandedSections, "tags"),
+      new Set([...defaultExpandedSections, "tags"]),
       "",
     );
 
@@ -295,9 +301,6 @@ describe("branches sidebar state", () => {
     expect(stepRow(rows, "ref:branches:feature", 1)).toBe(
       "section:remote:origin",
     );
-    expect(
-      toggleSection(defaultExpandedSections, "branches").has("branches"),
-    ).toBe(false);
   });
 
   it("lists stashes collapsed after tags, and filters them by name", () => {

@@ -1,4 +1,4 @@
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   type ChangedFile,
@@ -35,11 +35,15 @@ import {
 export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
   const directory = scope.worktreePath;
   const { head, indexPath } = await readHeadAndIndexPath(git, directory);
-  const [base, mergeResult] = await Promise.all([
+  const [base, mergeResult, squashed] = await Promise.all([
     comparisonBase(git, directory, head, scope.amend),
     unlessMissing(
       stat(join(dirname(indexPath), "AUTO_MERGE")),
       "Could not read the merge result.",
+    ),
+    unlessMissing(
+      readFile(join(dirname(indexPath), "SQUASH_MSG"), "utf8"),
+      "Could not read the prepared message.",
     ),
   ]);
   const listing = {
@@ -142,6 +146,7 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
       head,
       checkout,
       message: message.trimEnd(),
+      prepared: staged.length === 0 ? null : preparedMessage(squashed),
       revision: fingerprint(
         head ?? "",
         checkout,
@@ -170,6 +175,12 @@ export async function readComparisonBase(
   const directory = scope.worktreePath;
   const head = await readHead(git, directory);
   return comparisonBase(git, directory, head, scope.amend);
+}
+
+function preparedMessage(message: string | null) {
+  if (message === null || message.length <= preparedMessageLimit)
+    return message?.trimEnd() ?? null;
+  return message.slice(0, message.lastIndexOf("\n", preparedMessageLimit));
 }
 
 function indexIdentity(indexPath: string) {
@@ -218,6 +229,7 @@ async function comparisonBase(
 }
 const renameLimit = 1000;
 const countedUntrackedLimit = 1000;
+const preparedMessageLimit = 28_000;
 
 function stagedFiles(output: string) {
   const fields = output.split("\0");

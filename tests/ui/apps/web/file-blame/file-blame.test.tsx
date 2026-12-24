@@ -57,6 +57,7 @@ function Workspace() {
         contents={{
           commit: (
             <CommitInspection
+              onOpenCommit={() => {}}
               scope={{
                 repositoryId: scope.repositoryId,
                 worktreePath: scope.worktreePath,
@@ -124,7 +125,7 @@ async function fixture() {
 }
 
 describe("file blame", () => {
-  it("opens the introducing commit at its line and keeps the blamed range to come back to", async () => {
+  it("opens the introducing commit at its line and steps back from an earlier blame in the same tab", async () => {
     const { screen, blames, diffs } = await fixture();
     await screen
       .getByRole("button", { name: "src/app.ts", exact: true })
@@ -162,11 +163,20 @@ describe("file blame", () => {
       .click();
 
     await expect
-      .element(screen.getByRole("tab", { name: /^22222222\/app\.ts$/ }))
-      .toHaveAttribute("aria-selected", "true");
-    await expect
       .poll(() => blames.mock.calls.at(-1)?.[0])
       .toMatchObject({ path: "lib/app.ts", revision: added.oid });
+    expect(screen.getByRole("tab").elements()).toHaveLength(2);
+    const back = screen.getByRole("button", {
+      name: "Back to blame at 00000000",
+    });
+    await back.click();
+    await expect.element(back).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("listbox", { name: "Blamed lines" }))
+      .toHaveFocus();
+    await expect
+      .element(screen.getByRole("option", { name: /Tidy the app/ }))
+      .toHaveAttribute("aria-selected", "true");
   });
 
   it("moves an open blame tab to the line it is opened at again", async () => {
@@ -189,8 +199,10 @@ describe("file blame", () => {
         .getByRole("menuitem", { name: "Blame before this commit" })
         .click();
       await expect
-        .element(screen.getByRole("tab", { name: /^22222222\/app\.ts$/ }))
-        .toHaveAttribute("aria-selected", "true");
+        .element(
+          screen.getByRole("button", { name: "Back to blame at 00000000" }),
+        )
+        .toBeVisible();
       await expect
         .element(blamed.nth(row))
         .toHaveAttribute("aria-selected", "true");
@@ -201,7 +213,9 @@ describe("file blame", () => {
     await screen.getByRole("menuitem", { name: "Blame" }).click();
 
     await blameBefore(0);
-    await screen.getByRole("tab", { name: /^00000000\/app\.ts$/ }).click();
+    await screen
+      .getByRole("button", { name: "Back to blame at 00000000" })
+      .click();
     await blameBefore(1);
   });
 

@@ -10,6 +10,10 @@ import {
   type RestoreFiles,
   type RestoreOverwrites,
 } from "#contracts/commit-inspection/commit-inspection.contract.ts";
+import {
+  type DiscardedChanges,
+  RepositoryChangesApi,
+} from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
 import {
   type SignatureCheck,
@@ -29,6 +33,8 @@ import {
 import {
   changeDiff,
   changedFile,
+  discardedChanges,
+  repositoryChanges,
   repositoryScope,
   uncheckedSignature,
   unknownKeySignature,
@@ -72,6 +78,7 @@ function details(oid = historyOid(0), parentOid = historyOid(1)): Details {
     oid,
     parentOid,
     parents: [historyOid(1), historyOid(2)],
+    mentions: [],
     message: `Message ${oid}\n\nFull body.`,
     author: {
       name: "Alex",
@@ -108,6 +115,7 @@ async function fixture(
     ),
   };
   const restores: RestoreFiles[] = [];
+  const undone: DiscardedChanges[] = [];
   const previews: PreviewRestore[] = [];
   const verified: string[] = [];
   const signatures = new Map<
@@ -133,6 +141,11 @@ async function fixture(
       restores.push(command);
       const failure = overwrites.shift();
       if (failure !== undefined) throw rejected(failure);
+      return discardedChanges();
+    }),
+    respond(RepositoryChangesApi.undoDiscard, ({ discarded }) => {
+      undone.push(discarded);
+      return { changes: repositoryChanges(), diff: null };
     }),
   );
   const reader = historyReader({ commits: history(40), status: "ready" });
@@ -172,6 +185,7 @@ async function fixture(
                       }}
                       connected={connected}
                       writable={writable}
+                      onOpenCommit={inspection.openInGraph}
                     />
                   ),
                   changes: (
@@ -196,6 +210,7 @@ async function fixture(
     screen,
     client,
     restores,
+    undone,
     previews,
     overwrites,
     verified,
@@ -557,6 +572,45 @@ describe("commit inspection", () => {
       .toHaveAttribute("aria-selected", "true");
   });
 
+  it("uncovers the graph with Escape when the details cover it", async () => {
+    const { screen, grid } = await fixture();
+    await grid.getByRole("row", { name: /^Commit 1,/ }).click();
+    await userEvent.keyboard("{Enter}");
+    await screen.getByRole("button", { name: "Expand side panel" }).click();
+    await expect.element(grid).not.toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+
+    await expect.element(grid).toHaveFocus();
+    await expect
+      .element(screen.getByRole("button", { name: "Expand side panel" }))
+      .toBeVisible();
+  });
+
+  it("steps to a parent in the details and the graph together", async () => {
+    const { screen, grid } = await fixture();
+    await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
+
+    await screen
+      .getByRole("button", {
+        name: `Open commit ${historyOid(2).slice(0, 8)}`,
+      })
+      .first()
+      .click();
+
+    await expect
+      .element(
+        screen.getByRole("heading", { name: `Message ${historyOid(2)}` }),
+      )
+      .toBeVisible();
+    await expect
+      .element(grid.getByRole("row", { name: /^Commit 2,/ }))
+      .toHaveAttribute("aria-selected", "true");
+    await expect
+      .element(screen.getByRole("tab", { name: "Commit details" }))
+      .toHaveFocus();
+  });
+
   it("opens through the context menu and restores the prior tab and its state", async () => {
     const { screen, grid } = await fixture(
       {},
@@ -788,7 +842,7 @@ describe("commit inspection", () => {
       .element(screen.getByRole("button", { name: /second.bin/ }))
       .toBeVisible();
     await screen.getByRole("button", { name: /second.bin/ }).click();
-    await expect.element(screen.getByText("10 → 222 bytes")).toBeVisible();
+    await expect.element(screen.getByText("10 B → 222 B")).toBeVisible();
     resolveDetails(details());
     resolveDiff(diff("src/first.bin", 999));
     await expect.poll(() => completed).toBe(2);
@@ -797,7 +851,7 @@ describe("commit inspection", () => {
       .toMatchTextContent(`Message ${historyOid(1)}`);
     await expect
       .element(screen.getByRole("region", { name: "Commit file diff" }))
-      .toMatchTextContent("10 → 222 bytes");
+      .toMatchTextContent("10 B → 222 B");
     await expect
       .element(screen.getByText("10 → 999 bytes"))
       .not.toBeInTheDocument();
@@ -846,8 +900,8 @@ it("preserves the restored inspector target across connection-driven graph notif
 });
 
 describe("restoring files from a commit", () => {
-  it("previews and restores the selected files from before the commit", async () => {
-    const { screen, grid, previews, restores } = await fixture();
+  it("previews, restores and undoes the selected files from before the commit", async () => {
+    const { screen, grid, previews, restores, undone } = await fixture();
     await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
     await screen.getByRole("button", { name: /first.bin/ }).click();
     await screen
@@ -874,6 +928,9 @@ describe("restoring files from a commit", () => {
       source: "parent",
       paths: ["src/first.bin", "src/second.bin", "old.bin"],
     });
+    await expect.element(screen.getByText("Restored 2 files")).toBeVisible();
+    await screen.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(() => undone).toEqual([discardedChanges()]);
     await expect
       .element(screen.getByText("Working tree after restore"))
       .not.toBeInTheDocument();

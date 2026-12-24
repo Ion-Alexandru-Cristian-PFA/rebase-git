@@ -1,10 +1,21 @@
-import { lstat, readFile, readlink, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  readFile,
+  readlink,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import {
   CommitInspectionApi,
   type RestoreOverwrites,
 } from "#contracts/commit-inspection/commit-inspection.contract.ts";
+import {
+  type DiscardedChanges,
+  RepositoryChangesApi,
+} from "#contracts/repository-changes/repository-changes.contract.ts";
 import { createRepository, fastImport, git } from "#tests-support/git.ts";
 import { openTestEnvironment } from "#tests-support/server.ts";
 
@@ -48,6 +59,7 @@ async function fixture() {
     directory,
     head,
     service: environment.routes(CommitInspectionApi),
+    changes: environment.routes(RepositoryChangesApi),
     scope: { repositoryId: repository.id, worktreePath: directory, oid: head },
     read: (path: string) => readFile(join(directory, path), "utf8"),
   };
@@ -133,6 +145,70 @@ describe("restoring files from a commit", () => {
     expect(await f.read(spaced)).toBe("old\n");
     expect(await f.read("keep.txt")).toBe("keep\n");
     expect(await git(f.directory, "show", ":keep.txt")).toBe("staged");
+  });
+
+  it("undoes a restore with the edits it replaced, unless the files changed since", async () => {
+    const f = await fixture();
+    await writeFile(join(f.directory, spaced), "mine\n");
+    await writeFile(join(f.directory, "nested"), "in the way\n");
+    await writeFile(join(f.directory, "added.txt"), "staged\n");
+    await git(f.directory, "add", "added.txt");
+    const input = {
+      ...f.scope,
+      source: "parent" as const,
+      paths: [spaced, "nested/inner.txt", "added.txt"],
+    };
+    const restore = async () => {
+      const { fingerprint } = await f.service.restore(input).then(
+        () => ({ fingerprint: "" }),
+        (failure: RestoreOverwrites) => failure,
+      );
+      return f.service.restore({ ...input, overwrite: fingerprint });
+    };
+    const status = await git(f.directory, "status", "--porcelain", "-uall");
+    const undo = (discarded: DiscardedChanges | null) => {
+      if (discarded === null) throw new Error("Nothing was restored");
+      return f.changes.undoDiscard({ ...f.scope, amend: false, discarded });
+    };
+
+    const restored = await restore();
+    expect(await f.read("nested/inner.txt")).toBe("inner\n");
+    await undo(restored);
+
+    expect(await f.read(spaced)).toBe("mine\n");
+    expect(await f.read("nested")).toBe("in the way\n");
+    expect(await f.read("added.txt")).toBe("staged\n");
+    expect(await git(f.directory, "status", "--porcelain", "-uall")).toBe(
+      status,
+    );
+
+    const again = await restore();
+    await writeFile(join(f.directory, spaced), "newer\n");
+    await expect(undo(again)).rejects.toMatchObject({
+      _tag: "ChangesFailed",
+      reason: "Conflict",
+    });
+    expect(await f.read(spaced)).toBe("newer\n");
+    expect(
+      await f.service.restore({
+        ...f.scope,
+        source: "commit",
+        paths: ["link"],
+      }),
+    ).toBeNull();
+  });
+
+  it("refuses to replace a folder with the file it used to be", async () => {
+    const f = await fixture();
+    await rm(join(f.directory, "keep.txt"));
+    await mkdir(join(f.directory, "keep.txt"));
+    await writeFile(join(f.directory, "keep.txt", "mine.txt"), "mine\n");
+
+    await expect(
+      f.service.restore({ ...f.scope, source: "commit", paths: ["keep.txt"] }),
+    ).rejects.toMatchObject({ reason: "Unsupported" });
+
+    expect(await f.read("keep.txt/mine.txt")).toBe("mine\n");
   });
 
   it("counts local work that Git status hides as edits", async () => {

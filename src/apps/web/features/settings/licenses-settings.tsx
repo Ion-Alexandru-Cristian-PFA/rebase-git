@@ -11,7 +11,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "#web/components/ui/collapsible.tsx";
-import { Input } from "#web/components/ui/input.tsx";
+import { FilterInput } from "#web/components/ui/input.tsx";
 import {
   SettingsPage,
   SettingsSection,
@@ -65,10 +65,11 @@ export function LicensesSettings(): JSX.Element {
                 aria-hidden="true"
                 className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
               />
-              <Input
+              <FilterInput
                 aria-label="Search licenses"
                 className="pl-8"
                 onChange={(event) => setQuery(event.target.value)}
+                onClear={() => setQuery("")}
                 placeholder="Search licenses…"
                 type="search"
                 value={query}

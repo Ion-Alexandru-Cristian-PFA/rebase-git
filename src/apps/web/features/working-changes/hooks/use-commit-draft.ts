@@ -41,8 +41,8 @@ export function useCommitDraft(
   );
   const heads = useStore(recovery);
   const head = amendHead ?? changes?.head;
-  const fallback =
-    amendHead && changes ? draftFromMessage(changes.message) : emptyCommitDraft;
+  const prepared = amendHead ? changes?.message : changes?.prepared;
+  const fallback = prepared ? draftFromMessage(prepared) : emptyCommitDraft;
   useEffect(() => {
     if (!head || (!amendHead && !settled)) return;
     if (amendEdited) {
@@ -84,19 +84,29 @@ export function useCommitDraft(
     text: { store, fallback },
     message: () => commitMessage(store.getSnapshot() ?? fallback),
     clear: () => {
+      const cleared = store.getSnapshot();
       store.set(null);
       stopAmend();
+      return () => {
+        if (!isEdited(store.getSnapshot())) store.set(cleared);
+      };
     },
   };
 }
 
 export function useDraftText({ store, fallback }: CommitDraftText) {
   const draft = useStore(store) ?? fallback;
-  return [draft, (next: CommitDraft) => store.set(next)] as const;
+  const edit = (next: CommitDraft) =>
+    store.set(isEmpty(next) && isEmpty(fallback) ? null : next);
+  return [draft, edit] as const;
 }
 
 function isEdited(draft: CommitDraft | null) {
   return Boolean(draft?.subject.trim() || draft?.description.trim());
+}
+
+function isEmpty({ subject, description }: CommitDraft) {
+  return subject === "" && description === "";
 }
 
 function decodeHeads(saved: unknown): string[] {

@@ -1,5 +1,6 @@
 import { IconFileDiff } from "@tabler/icons-react";
 import {
+  type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
   type RefObject,
@@ -17,10 +18,12 @@ import {
 } from "#web/components/ui/resizable.tsx";
 import {
   FileListSection,
-  openMenu,
   RowLead,
 } from "#web/features/file-diff/file-list-section.tsx";
-import { FileListToolbar } from "#web/features/file-diff/file-list-toolbar.tsx";
+import {
+  clearFilterOnEscape,
+  FileListToolbar,
+} from "#web/features/file-diff/file-list-toolbar.tsx";
 import {
   FileRowName,
   LineCounts,
@@ -111,6 +114,34 @@ export function CommitFiles({
     </span>
   );
 
+  const extend = (
+    event: Pick<MouseEvent, "shiftKey">,
+    row: ChangeTreeRow<CommitFile>,
+    rows: readonly ChangeTreeRow<CommitFile>[],
+    index: number,
+  ) => {
+    const start = rows.findIndex(
+      (entry) => entry.key === (anchor.current ?? path),
+    );
+    const paths =
+      event.shiftKey && start >= 0
+        ? rows
+            .slice(Math.min(start, index), Math.max(start, index) + 1)
+            .flatMap((entry) => (entry.file ? entry.paths : []))
+        : row.paths;
+    const next = new Set(event.shiftKey ? [] : selected);
+    const remove = !event.shiftKey && paths.every((entry) => next.has(entry));
+    for (const entry of paths) {
+      if (remove) next.delete(entry);
+      else next.add(entry);
+    }
+    if (!event.shiftKey) anchor.current = row.key;
+    setChecked(next);
+    const [first] = next;
+    if (path !== null && !next.has(path) && first !== undefined)
+      selectInTree(first);
+  };
+
   const click = (
     event: MouseEvent<HTMLButtonElement>,
     row: ChangeTreeRow<CommitFile>,
@@ -118,29 +149,8 @@ export function CommitFiles({
     index: number,
     toggle: (key: string) => void,
   ) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey) {
-      const start = rows.findIndex(
-        (entry) => entry.key === (anchor.current ?? path),
-      );
-      const paths =
-        event.shiftKey && start >= 0
-          ? rows
-              .slice(Math.min(start, index), Math.max(start, index) + 1)
-              .flatMap((entry) => (entry.file ? entry.paths : []))
-          : row.paths;
-      const next = new Set(event.shiftKey ? [] : selected);
-      const remove = !event.shiftKey && paths.every((entry) => next.has(entry));
-      for (const entry of paths) {
-        if (remove) next.delete(entry);
-        else next.add(entry);
-      }
-      if (!event.shiftKey) anchor.current = row.key;
-      setChecked(next);
-      const [first] = next;
-      if (path !== null && !next.has(path) && first !== undefined)
-        selectInTree(first);
-      return;
-    }
+    if (event.metaKey || event.ctrlKey || event.shiftKey)
+      return extend(event, row, rows, index);
     anchor.current = row.key;
     if (row.file === undefined) {
       toggle(row.key);
@@ -149,6 +159,19 @@ export function CommitFiles({
     setChecked(new Set([row.file.path]));
     select(row.file.path);
     if (narrow) chooseTree(undefined);
+  };
+
+  const move = (
+    row: ChangeTreeRow<CommitFile>,
+    event: KeyboardEvent,
+    rows: readonly ChangeTreeRow<CommitFile>[],
+    index: number,
+  ) => {
+    if (row.file === undefined) return;
+    if (event.shiftKey) return extend(event, row, rows, index);
+    anchor.current = row.key;
+    setChecked(new Set(row.paths));
+    selectInTree(row.key);
   };
 
   const menuPaths = (row: ChangeTreeRow<CommitFile>) =>
@@ -165,12 +188,14 @@ export function CommitFiles({
   };
 
   const fileList = (
-    <div
+    <section
+      aria-label="Files"
       className={cn(
         "flex h-full min-h-0 flex-col border-border bg-sidebar pb-1",
         !narrow && !newUi && "border-l",
       )}
       ref={list}
+      onKeyDown={clearFilterOnEscape(filter, setFilter)}
     >
       <FileListToolbar
         filter={filter}
@@ -202,14 +227,17 @@ export function CommitFiles({
         }
         onMenuClose={onMenuClose}
         onMenuOpen={pick}
+        onMove={move}
       >
-        {(row, { rows, index, collapsed, toggle }) => {
+        {(row, { rows, index, collapsed, toggle, tabIndex }) => {
           const file = row.file;
           const statusId = `commit-status-${encodeURIComponent(row.key)}`;
           return (
             <>
               <button
                 type="button"
+                data-file-row={row.key}
+                tabIndex={tabIndex}
                 className="flex h-full min-w-0 flex-1 cursor-default items-center gap-2 text-left outline-none"
                 aria-label={
                   file
@@ -220,7 +248,6 @@ export function CommitFiles({
                 aria-expanded={file ? undefined : !collapsed.has(row.key)}
                 aria-describedby={file ? statusId : undefined}
                 onClick={(event) => click(event, row, rows, index, toggle)}
-                onKeyDown={openMenu}
               >
                 <RowLead row={row} collapsed={collapsed} />
                 <FileRowName row={row} tree={tree} statusId={statusId} />
@@ -230,7 +257,7 @@ export function CommitFiles({
           );
         }}
       </FileListSection>
-    </div>
+    </section>
   );
   const diff = children(treeShown ? null : treeToggle);
   const diffPanel = (
