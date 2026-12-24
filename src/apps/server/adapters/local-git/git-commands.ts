@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { pipeline, type Readable, type Writable } from "node:stream";
 import { StringDecoder } from "node:string_decoder";
 import { setImmediate } from "node:timers/promises";
+import { boundedDetail } from "#contracts/git/git-failures.contract.ts";
 import { environmentWithoutRepository } from "#server/adapters/local-git/git-environment.ts";
 
 export interface GitCommand {
@@ -67,7 +68,6 @@ export const fullListing = {
 const detached = process.platform !== "win32";
 const defaultMaximumOutputBytes = 16 * 1_048_576;
 const stopGraceMilliseconds = 5_000;
-const maximumDetailLength = 2_048;
 const progressLines = [
   /^[A-Z][a-z]+(?: (?:[a-z]+|LFS))*: +\d+% \(\d+\/\d+\)(?:, [\d.]+ (?:[KMG]i?B|B|bytes?)(?: \| [\d.]+ (?:[KMG]i?B|B|bytes?)\/s)?)?(?:, done\.)?$/,
   /^(?:Enumerating|Counting) objects: \d+(?:, done\.)?$/,
@@ -204,7 +204,7 @@ export function gitFailed(
   return {
     _tag: "GitFailed",
     reason,
-    detail: detail.slice(0, maximumDetailLength),
+    detail: boundedDetail(detail),
   };
 }
 
