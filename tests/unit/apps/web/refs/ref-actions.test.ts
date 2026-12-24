@@ -201,6 +201,16 @@ describe("ref actions", () => {
     expect(blocked("topic")).toMatchObject({ checkout: undefined });
   });
 
+  it("switches to the worktree that holds the local branch of a remote one", () => {
+    expect(
+      actionsFor("origin/topic", false, undefined, "Merge in progress")[0],
+    ).toMatchObject({
+      id: "checkout",
+      label: "Switch to topic",
+      enabled: true,
+    });
+  });
+
   it("disables every write without repository write access", () => {
     expect(reasons("feature", false)).toEqual({
       checkout: "Read only",
@@ -214,7 +224,13 @@ describe("ref actions", () => {
   });
 });
 
-function reasons(
+function reasons(...row: Parameters<typeof actionsFor>) {
+  return Object.fromEntries(
+    actionsFor(...row).map((action) => [action.id, action.reason]),
+  );
+}
+
+function actionsFor(
   name: string,
   writable = true,
   remoteProviders: RepositoryRefs["remoteProviders"] = [
@@ -236,15 +252,13 @@ function reasons(
         : candidate.name) === name,
   );
   if (row === undefined) throw new Error(`Missing row ${name}`);
-  return Object.fromEntries(
-    everyAction(
-      refActions(
-        row,
-        repository,
-        { activeWorktreePath: mainPath, writable, checkoutBlocked },
-        handlers,
-      ),
-    ).map((action) => [action.id, action.reason]),
+  return everyAction(
+    refActions(
+      row,
+      repository,
+      { activeWorktreePath: mainPath, writable, checkoutBlocked },
+      handlers,
+    ),
   );
 }
 
@@ -316,7 +330,10 @@ function refs() {
         upstream: upstream("origin/release"),
       },
     ],
-    remoteBranches: [{ name: "release", remote: "origin", target: commitId }],
+    remoteBranches: [
+      { name: "release", remote: "origin", target: commitId },
+      { name: "topic", remote: "origin", target: commitId },
+    ],
     tags: [{ name: "v1.0", target: commitId }],
     worktrees: mainAndTopicWorktrees(),
   });

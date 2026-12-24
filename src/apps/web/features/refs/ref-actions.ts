@@ -20,7 +20,10 @@ import {
   type RefKind,
   type StartPoint,
 } from "#web/features/refs/ref-kinds.ts";
-import { refSource } from "#web/features/refs/repository-refs.ts";
+import {
+  refSource,
+  resolveRefActivation,
+} from "#web/features/refs/repository-refs.ts";
 import type { ResetActionId } from "#web/features/reset/reset-actions.tsx";
 import {
   worktreeDrafts,
@@ -134,19 +137,21 @@ export function refActions(
       ? refs.branches.find(({ name }) => name === target.name)
       : undefined;
   const holder = branch?.worktreePath;
-  const current = holder === activeWorktreePath;
+  const activation = resolveRefActivation(refs, activeWorktreePath, target);
   const common: readonly RefAction[] = [
-    ...(current
+    ...(activation._tag === "AlreadyCurrent"
       ? []
       : [
           action({
             id: "checkout",
             label:
-              holder === undefined
+              activation._tag === "Checkout"
                 ? "Checkout"
-                : `Switch to ${worktreeName(holder)}`,
+                : `Switch to ${worktreeName(activation.worktreePath)}`,
             reason:
-              holder === undefined ? (readOnly ?? checkoutBlocked) : undefined,
+              activation._tag === "Checkout"
+                ? (readOnly ?? checkoutBlocked)
+                : undefined,
             run: () => checkout(target),
           }),
         ]),
