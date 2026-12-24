@@ -3,6 +3,7 @@ import { chmod, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   type OperationAction,
   RepositoryOperationsApi,
@@ -39,6 +40,8 @@ async function fixture() {
     service,
     scope,
     read,
+    changes: () =>
+      environment.routes(RepositoryChangesApi).read({ ...scope, amend: false }),
     execute,
     interruptGit: (command: string, applied: boolean) => {
       wrap = interruptGit(command, applied);
@@ -380,8 +383,9 @@ describe("Git operation recovery", () => {
     expect((await f.execute("continue")).kind).toBe("idle");
   });
 
-  it("does not finish a rebase step while the submodule commit it brings is unstaged", async () => {
+  it("does not finish a rebase step while the submodule commit it brings is unstaged, even when Git ignores submodules", async () => {
     const f = await submoduleFixture();
+    await f.git("config", "diff.ignoreSubmodules", "all");
     await f.git("switch", "topic");
     await expect(f.git("rebase", "main")).rejects.toBeDefined();
     await writeFile(join(f.directory, "file.txt"), "resolved\n");
@@ -394,6 +398,9 @@ describe("Git operation recovery", () => {
       enabled: false,
       reason: "Stage your changes before continuing the rebase.",
     });
+    expect((await f.changes()).unstaged.map(({ path }) => path)).toEqual([
+      "library",
+    ]);
 
     await f.git("add", "library");
     expect((await f.execute("continue")).kind).toBe("idle");

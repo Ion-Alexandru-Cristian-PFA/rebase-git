@@ -12,6 +12,12 @@ import type {
   WorktreeStatus,
 } from "#server/repository/repository-operation.ts";
 
+export function submodulesDuringMerge(merging: boolean) {
+  return merging
+    ? { globalArguments: ["-c", "diff.ignoreSubmodules=untracked"] }
+    : {};
+}
+
 const mainlineOption = /mainline\s*=\s*(\d+)/;
 const noCommitOption = /no-commit\s*=\s*true/;
 const nextInSequence = /^\s*(pick|revert)\s+([0-9a-f]+)/;

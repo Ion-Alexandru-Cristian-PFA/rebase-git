@@ -215,6 +215,31 @@ describe("repository stashes", () => {
     ).resolves.toBe("only copy\n");
   });
 
+  it("keeps a staged submodule commit even when Git ignores submodules", async () => {
+    const worktreePath = await fixture();
+    const library = join(worktreePath, "library");
+    await createRepository(library, { commits: ["one", "two"] });
+    const [first = "", second = ""] = (
+      await git(library, "rev-parse", "main~1", "main")
+    ).split("\n");
+    await git(library, "checkout", "--quiet", "--detach", first);
+    await git(worktreePath, "add", "library");
+    await git(worktreePath, "commit", "-qm", "add a library");
+    await git(worktreePath, "config", "diff.ignoreSubmodules", "all");
+    await git(
+      worktreePath,
+      "update-index",
+      "--cacheinfo",
+      `160000,${second},library`,
+    );
+
+    const { oid } = await save(worktreePath, "staged", ["library"]);
+
+    expect(await git(worktreePath, "rev-parse", `${oid}^2:library`)).toBe(
+      second,
+    );
+  });
+
   it("drops a stash by identity after the list moved", async () => {
     const worktreePath = await fixture();
     await edit(worktreePath, "a.txt", "first\n");

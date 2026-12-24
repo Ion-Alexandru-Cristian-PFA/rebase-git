@@ -14,6 +14,7 @@ import {
   operationFilesLeftOut,
   stagesOnly,
   statusPath,
+  submodulesDuringMerge,
   unstagedPaths,
 } from "#server/repository/operation-files.ts";
 import {
@@ -209,7 +210,13 @@ async function readOperationState(
   const lock = await readGitLock(directories, entries);
   const candidate = identifyOperation(metadata, stamps);
   const status =
-    candidate === "idle" ? null : await readWorktreeStatus(git, worktreePath);
+    candidate === "idle"
+      ? null
+      : await readWorktreeStatus(
+          git,
+          worktreePath,
+          metadata.AUTO_MERGE !== null,
+        );
   const unresolvedPaths = [...new Set(status?.unresolved)].sort();
   const kind =
     candidate === "squash" && unresolvedPaths.length === 0 ? "idle" : candidate;
@@ -316,17 +323,26 @@ function operationPhase(
   return edit ? "edit" : "ready";
 }
 
-async function readWorktreeStatus(git: GitCommandRunner, worktreePath: string) {
+async function readWorktreeStatus(
+  git: GitCommandRunner,
+  worktreePath: string,
+  merging: boolean,
+) {
   return parseWorktreeStatus(
-    await inspect(git, worktreePath, [
-      "status",
-      "--porcelain=v2",
-      "--branch",
-      "--no-ahead-behind",
-      "--no-renames",
-      "-z",
-      "--untracked-files=no",
-    ]),
+    await inspect(
+      git,
+      worktreePath,
+      [
+        "status",
+        "--porcelain=v2",
+        "--branch",
+        "--no-ahead-behind",
+        "--no-renames",
+        "-z",
+        "--untracked-files=no",
+      ],
+      submodulesDuringMerge(merging),
+    ),
   );
 }
 

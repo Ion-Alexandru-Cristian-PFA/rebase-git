@@ -1,4 +1,5 @@
 import { stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import {
   type ChangedFile,
   type ChangesScope,
@@ -11,28 +12,40 @@ import {
   runRepositoryGit,
   runRepositoryGitOutput,
 } from "#server/adapters/local-git/git-commands.ts";
-import { readTaken } from "#server/features/repository-changes/git/amend-record.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
   worktreeIdentities,
   worktreeLineCounts,
 } from "#server/features/repository-changes/git/change-files.ts";
 import {
-  readCheckout,
-  readHead,
-  readHeadAndIndexPath,
-} from "#server/features/repository-changes/git/read-head.ts";
-import {
   largeFilePaths,
   markLargeFile,
 } from "#server/features/repository-lfs/git-lfs.ts";
+import { readTaken } from "#server/repository/amend-record.ts";
 import { fingerprint } from "#server/repository/comparison/fingerprint.ts";
 import { lineCounts } from "#server/repository/comparison/line-counts.ts";
+import { submodulesDuringMerge } from "#server/repository/operation-files.ts";
+import { unlessMissing } from "#server/repository/operation-inspection.ts";
+import {
+  readCheckout,
+  readHead,
+  readHeadAndIndexPath,
+} from "#server/repository/read-head.ts";
 
 export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
   const directory = scope.worktreePath;
   const { head, indexPath } = await readHeadAndIndexPath(git, directory);
-  const base = await comparisonBase(git, directory, head, scope.amend);
+  const [base, mergeResult] = await Promise.all([
+    comparisonBase(git, directory, head, scope.amend),
+    unlessMissing(
+      stat(join(dirname(indexPath), "AUTO_MERGE")),
+      "Could not read the merge result.",
+    ),
+  ]);
+  const listing = {
+    ...fullListing,
+    ...submodulesDuringMerge(mergeResult !== null),
+  };
   const [status, stagedDiff, index, message, checkout] = await Promise.all([
     runRepositoryGit(
       git,
@@ -44,7 +57,7 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
         "-z",
         "--untracked-files=all",
       ],
-      fullListing,
+      listing,
     ),
     runRepositoryGitOutput(
       git,
@@ -74,7 +87,7 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
       : "",
     readCheckout(git, directory),
   ]);
-  const taken = await readTaken(indexPath, { head, checkout });
+  const taken = await readTaken(indexPath, head);
   const records = status
     .split("\0")
     .filter((record) => record.length > 0)
@@ -100,7 +113,7 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
           git,
           directory,
           ["diff", "--numstat", "--no-renames", "-z"],
-          fullListing,
+          listing,
         )
       : "",
     worktreeLineCounts(directory, untracked.slice(0, countedUntrackedLimit)),

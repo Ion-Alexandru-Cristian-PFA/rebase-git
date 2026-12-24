@@ -38,6 +38,8 @@ export async function withPatch<Value>(
           "--no-ext-diff",
           "--no-textconv",
           "--no-renames",
+          "--submodule=short",
+          "--ignore-submodules=dirty",
           "--src-prefix=a/",
           "--dst-prefix=b/",
           `--output=${part}`,
