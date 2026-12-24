@@ -6,6 +6,7 @@ import {
   RepositoryChangesApi,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
+  type OperationExecuted,
   type RepositoryOperation,
   RepositoryOperationsApi,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
@@ -16,6 +17,7 @@ import {
 } from "#tests-support/fake-requests.ts";
 import {
   changedFile,
+  commitId,
   conflictedRebase,
   repositoryChanges,
   repositoryOperation,
@@ -27,6 +29,7 @@ import {
   TestWorkspacePanel,
   workspacePanelScope,
 } from "#tests-support/workspace-panel.tsx";
+import { OperationChip } from "#web/features/operation-recovery/operation-chip.tsx";
 import { OperationRecoveryNotice } from "#web/features/operation-recovery/operation-recovery-toast.tsx";
 import { WorkingChanges } from "#web/features/working-changes/working-changes.tsx";
 import { PanelFeatureContext } from "#web/features/workspace-panel/api.ts";
@@ -74,12 +77,13 @@ async function fixture() {
   const environmentChanges = testChanges();
   let staged: string[] = [];
   const execute = vi.fn(
-    (_command: { readonly revision: string }): RepositoryOperation => operation,
+    (_command: { readonly revision: string }): OperationExecuted => operation,
   );
   const commit = vi.fn((_command: CommitChanges) => undefined);
   const changes = () =>
     repositoryChanges({
       revision: operation.revision,
+      message: "Stopped commit",
       unstaged: operation.unresolvedPaths.map((file) => changedFile(file, "U")),
       staged: staged.map((file) => changedFile(file, "A")),
     });
@@ -97,6 +101,11 @@ async function fixture() {
     <RepositoryScopeProvider scope={scope}>
       <TestWorkspacePanel scope={panelScope}>
         <OperationRecoveryNotice repositoryName="catalog-api" />
+        <div data-testid="top-bar">
+          <OperationChip scope={scope} onOpen={() => undefined}>
+            {null}
+          </OperationChip>
+        </div>
         <div
           className="dark text-foreground"
           style={{ width: 1100, height: 700 }}
@@ -192,6 +201,82 @@ describe("operation header in the Changes tab", () => {
     expect(f.commit).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ amend: false, message: "First part" }),
     );
+  });
+
+  it("turns Amend on with the commit's message at an edit stop until it is turned off", async () => {
+    showPanel(true);
+    const f = await fixture();
+    f.stage(["src/part.ts"]);
+    f.set({ ...editStop(), editing: commitId });
+    f.change("Index");
+    const amend = page.getByRole("checkbox", { name: "Amend last commit" });
+
+    await expect.element(amend).toBeChecked();
+    await expect
+      .element(page.getByLabelText("Commit subject"))
+      .toHaveValue("Stopped commit");
+
+    await amend.click();
+    await expect.element(amend).not.toBeChecked();
+    f.stage(["src/part.ts", "src/other.ts"]);
+    f.change("Index");
+    await expect
+      .element(page.getByRole("button", { name: "Commit 2 files" }))
+      .toBeVisible();
+    await expect.element(amend).not.toBeChecked();
+  });
+
+  it("says that uncommitted edits are set aside", async () => {
+    showPanel(true);
+    const f = await fixture();
+    f.set({ ...conflicted(), autostash: true });
+    f.change("Index");
+
+    await expect
+      .element(header())
+      .toMatchTextContent(
+        "Your uncommitted edits come back when the rebase ends.",
+      );
+  });
+
+  it("offers Continue in the top bar once everything is resolved, and Abort before", async () => {
+    showPanel(true);
+    const f = await fixture();
+    const chip = page.getByTestId("top-bar");
+    await expect
+      .element(chip.getByRole("button", { name: "Abort" }))
+      .toBeVisible();
+
+    f.set(ready());
+    f.change("Index");
+    await chip.getByRole("button", { name: "Continue", exact: true }).click();
+
+    await expect
+      .element(chip.getByRole("button", { name: "Abort" }))
+      .not.toBeInTheDocument();
+    expect(f.execute).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ action: "continue", revision: "two" }),
+    );
+  });
+
+  it("keeps a way to the conflicts when set-aside edits don't fit after Continue", async () => {
+    showPanel(true);
+    const f = await fixture();
+    f.set(ready());
+    f.change("Index");
+    f.execute.mockImplementationOnce(() => {
+      f.set(idle());
+      return { ...idle(), stashKept: true };
+    });
+
+    await header().getByRole("button", { name: "Continue rebase" }).click();
+
+    await expect
+      .element(page.getByText("Your uncommitted edits conflict"))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Open changes" }))
+      .toBeVisible();
   });
 
   it("says why Continue waits once the conflicts are resolved", async () => {

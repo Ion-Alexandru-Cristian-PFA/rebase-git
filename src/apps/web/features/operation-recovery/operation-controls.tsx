@@ -118,6 +118,11 @@ export function OperationControls({
           </div>
         </>
       )}
+      {operation?.autostash ? (
+        <p className="px-3 pb-2 text-meta text-muted-foreground">
+          Your uncommitted edits come back when the {label.toLowerCase()} ends.
+        </p>
+      ) : null}
       {state.error !== null ? (
         <p
           role="alert"

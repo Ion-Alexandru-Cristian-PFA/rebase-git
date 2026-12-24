@@ -1,6 +1,7 @@
 import { IconAlertTriangle } from "@tabler/icons-react";
 import { type ReactNode, useRef, useState } from "react";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
+import type { OperationAction } from "#contracts/repository-operations/repository-operations.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
 import {
@@ -27,13 +28,14 @@ export function OperationChip({
   const { operation } = state;
   const shown = operation !== null && showsOperationHeader(state);
   const chip = useRef<HTMLDivElement>(null);
-  const [abortedHere, setAbortedHere] = useState(false);
-  useFocusSurroundings(shown, chip, abortedHere);
+  const [leftHere, setLeftHere] = useState(false);
+  useFocusSurroundings(shown, chip, leftHere);
   if (!shown) return children;
   const label = operationLabel(state);
-  const abortable = operation.actions.some(
-    ({ action, enabled }) => action === "abort" && enabled,
-  );
+  const offers = (choice: OperationAction) =>
+    operation.actions.some(
+      ({ action, enabled }) => action === choice && enabled,
+    );
   const unavailable = !writable || state.checking || state.busy;
   return (
     <div
@@ -50,14 +52,27 @@ export function OperationChip({
           {operationHeading(state)}
         </span>
       </button>
-      {abortable ? (
+      {offers("continue") ? (
         <Button
           size="xs"
           variant="ghost"
           className="mr-1 text-inherit hover:bg-warning/15 hover:text-inherit"
           disabled={unavailable}
           onClick={() => {
-            setAbortedHere(false);
+            setLeftHere(true);
+            execute("continue", operation.revision);
+          }}
+        >
+          Continue
+        </Button>
+      ) : offers("abort") ? (
+        <Button
+          size="xs"
+          variant="ghost"
+          className="mr-1 text-inherit hover:bg-warning/15 hover:text-inherit"
+          disabled={unavailable}
+          onClick={() => {
+            setLeftHere(false);
             setAborting(operation.revision);
           }}
         >
@@ -72,7 +87,7 @@ export function OperationChip({
           onCancel={() => setAborting(undefined)}
           onConfirm={() => {
             setAborting(undefined);
-            setAbortedHere(true);
+            setLeftHere(true);
             execute("abort", operation.revision);
           }}
           title={`Abort ${label.toLowerCase()}?`}
