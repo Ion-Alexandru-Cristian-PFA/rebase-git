@@ -145,7 +145,6 @@ export function useRefActivation({
     if (
       scope === undefined ||
       refs === undefined ||
-      restored ||
       checkout.running ||
       checkingOutIn.current === scope.worktreePath ||
       offline(target)
@@ -154,7 +153,7 @@ export function useRefActivation({
     const activation = resolveRefActivation(refs, scope.worktreePath, target);
     if (activation._tag === "SwitchWorktree")
       scope.switchWorktree(activation.worktreePath);
-    else if (activation._tag === "Checkout") {
+    else if (activation._tag === "Checkout" && !restored) {
       const { worktreePath } = scope;
       checkingOutIn.current = worktreePath;
       void run({ target: activation.target })

@@ -71,30 +71,33 @@ describe("branch picker", () => {
     await expect.element(f.search).not.toBeInTheDocument();
   });
 
-  it("switches worktrees but checks nothing out while the server is offline", async () => {
-    const f = await fixture({
-      refs: {
-        ...branchScenarioRefs(),
-        remoteBranches: [{ name: "release", remote: "origin" }],
-      },
-      serverStops: true,
-    });
+  it.each(["stops", "is down after a reload"] as const)(
+    "switches worktrees but checks nothing out when the server %s",
+    async (server) => {
+      const f = await fixture({
+        refs: {
+          ...branchScenarioRefs(),
+          remoteBranches: [{ name: "release", remote: "origin" }],
+        },
+        server,
+      });
 
-    await expect
-      .element(page.getByRole("option", { name: "origin/release" }))
-      .toBeDisabled();
-    await expect
-      .element(page.getByText("Reconnect to switch branches."))
-      .toBeVisible();
-    await f.search.fill("release");
-    await userEvent.keyboard("{Enter}");
-    await expect.element(f.search).toBeVisible();
-    await f.search.fill("topic");
-    await userEvent.keyboard("{Enter}");
+      await expect
+        .element(page.getByRole("option", { name: "origin/release" }))
+        .toBeDisabled();
+      await expect
+        .element(page.getByText("Reconnect to switch branches."))
+        .toBeVisible();
+      await f.search.fill("release");
+      await userEvent.keyboard("{Enter}");
+      await expect.element(f.search).toBeVisible();
+      await f.search.fill("topic");
+      await userEvent.keyboard("{Enter}");
 
-    await expect.poll(() => f.switched).toHaveBeenCalledWith(topicPath);
-    expect(f.checkedOut).not.toHaveBeenCalled();
-  });
+      await expect.poll(() => f.switched).toHaveBeenCalledWith(topicPath);
+      expect(f.checkedOut).not.toHaveBeenCalled();
+    },
+  );
 
   it("offers a fork's branch when the local one follows another remote", async () => {
     const f = await fixture({
@@ -204,12 +207,12 @@ async function fixture({
   refs = branchScenarioRefs(),
   operation = idleOperation,
   switching,
-  serverStops = false,
+  server,
 }: {
   readonly refs?: RepositoryRefs;
   readonly operation?: FakeRoute;
   readonly switching?: Promise<void>;
-  readonly serverStops?: boolean;
+  readonly server?: "stops" | "is down after a reload";
 } = {}) {
   const created = vi.fn<(command: CreateRepositoryBranch) => void>();
   const checkedOut = vi.fn<(branch: string) => void>();
@@ -248,8 +251,13 @@ async function fixture({
   const screen = await renderPicker(true);
   const trigger = page.getByRole("button", { name: "Branch main" });
   await expect.element(trigger).toBeEnabled();
-  if (serverStops) {
+  if (server !== undefined) {
     await screen.unmount();
+    if (server === "is down after a reload")
+      for (const query of queryClient.getQueryCache().getAll())
+        queryClient.setQueryData(query.queryKey, query.state.data, {
+          updatedAt: 0,
+        });
     await renderPicker(false);
   }
   await trigger.click();
