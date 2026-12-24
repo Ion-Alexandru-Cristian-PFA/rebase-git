@@ -796,6 +796,39 @@ describe("ref editing", () => {
       .toBeVisible();
   });
 
+  it("asks before pushing a tag whose commits no branch of the remote has", async () => {
+    const environment = await refsEnvironment();
+    environment.rejectNext("pushTags", {
+      _tag: "TagsUnpublished",
+      commits: 3,
+      fingerprint: "f".repeat(64),
+    });
+    const screen = await renderBranches(environment);
+    await screen.getByRole("treeitem", { name: "Tags" }).click();
+    await screen
+      .getByRole("treeitem", { name: "v0.8" })
+      .click({ button: "right" });
+    await screen.getByRole("menuitem", { name: /^Push/ }).click();
+
+    const confirmation = screen.getByRole("alertdialog", {
+      name: "Push v0.8 to origin?",
+    });
+    await expect
+      .element(confirmation)
+      .toMatchTextContent("3 commits that no branch on origin has");
+    await confirmation.getByRole("button", { name: "Push" }).click();
+
+    await expect
+      .element(screen.getByText("Pushed v0.8 to origin"))
+      .toBeVisible();
+    expect(environment.requested).toHaveBeenLastCalledWith("pushTags", {
+      ...scope,
+      remote: "origin",
+      tags: ["v0.8"],
+      confirmation: "f".repeat(64),
+    });
+  });
+
   it("runs a graph tag label's menu through the sidebar instead of the commit menu", async () => {
     const environment = await refsEnvironment();
     const screen = await renderBranches(environment, spike, undefined, {
@@ -884,6 +917,7 @@ type UnmergedCommits = Omit<UnmergedBranch, "branch">;
 type RefFailure = RouteFailure<
   | (typeof RepositoryBranchesApi)[keyof typeof RepositoryBranchesApi]
   | typeof RepositoryTagsApi.delete
+  | typeof RepositoryPushApi.pushTags
 >;
 
 async function refsEnvironment() {

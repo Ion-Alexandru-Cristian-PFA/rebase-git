@@ -108,7 +108,10 @@ import {
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
 import { TagDetails } from "#web/features/refs/tag-details.tsx";
-import { useTagPush } from "#web/features/refs/tag-push.tsx";
+import {
+  TagPushConfirmation,
+  useTagPush,
+} from "#web/features/refs/tag-push.tsx";
 import { usePull } from "#web/features/remote-sync/use-pull.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import type { ResetActions } from "#web/features/reset/reset-actions.tsx";
@@ -336,7 +339,7 @@ export function BranchesSidebar({
                   run: (branch) => void pull.pull(branch),
                 }
               : undefined,
-            pushTags: tagPush,
+            pushTags: tagPush.handler,
             copyNames,
             settle,
             editing,
@@ -397,7 +400,7 @@ export function BranchesSidebar({
       selection.map(({ target }) => target),
       refs,
       { writable: editing.writable },
-      { copyNames, editing, pushTags: tagPush, settle },
+      { copyNames, editing, pushTags: tagPush.handler, settle },
     );
   };
 
@@ -418,7 +421,7 @@ export function BranchesSidebar({
                 ? [candidate.target]
                 : [],
             ),
-          handlers: { copyNames, editing, pushTags: tagPush, settle },
+          handlers: { copyNames, editing, pushTags: tagPush.handler, settle },
         });
 
   const rowActionsFor = (row: BranchesSidebarRow) =>
@@ -714,6 +717,7 @@ export function BranchesSidebar({
         pullRequests={pullRequests}
       />
       <RefEditingStatus editing={editing} onOpenCommit={onOpenCommit} />
+      <TagPushConfirmation push={tagPush} />
       <StashDropConfirmation commands={stashCommands} />
     </nav>
   );

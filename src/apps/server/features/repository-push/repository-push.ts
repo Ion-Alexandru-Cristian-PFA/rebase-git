@@ -5,6 +5,7 @@ import type {
   PushTags,
   RemoteBranchUpdated,
   TagsPushed,
+  TagsUnpublished,
 } from "#contracts/repository-push/repository-push.contract.ts";
 import { RepositoryPushApi } from "#contracts/repository-push/repository-push.contract.ts";
 import {
@@ -27,6 +28,7 @@ import {
   pushRefStatus,
 } from "#server/features/repository-push/git/push-failures.ts";
 import { reconcileRemoteBranch } from "#server/features/repository-push/git/reconcile-remote-branch.ts";
+import { fingerprint } from "#server/repository/comparison/fingerprint.ts";
 
 const pushTimeoutMilliseconds = 6 * 60 * 60_000;
 
@@ -98,10 +100,12 @@ async function trackDestination(
 
 async function pushTagsToRemote(
   git: GitCommandRunner,
-  { worktreePath, remote, tags }: PushTags,
+  { confirmation, worktreePath, remote, tags }: PushTags,
 ): Promise<TagsPushed> {
   const refs = tags.map((tag) => `refs/tags/${tag}`);
   await requireRemote(git, worktreePath, remote);
+  const objects = await readTagObjects(git, worktreePath, refs);
+  await requirePublished(git, worktreePath, remote, objects, confirmation);
   let output: GitCommandOutput;
   try {
     output = await git.run({
@@ -111,13 +115,13 @@ async function pushTagsToRemote(
         "--porcelain",
         "--atomic",
         remote,
-        ...refs.map((ref) => `${ref}:${ref}`),
+        ...refs.map((ref) => `${objects.get(ref)?.object ?? ref}:${ref}`),
       ],
       timeoutMilliseconds: pushTimeoutMilliseconds,
     });
   } catch (error) {
     if (!isGitFailed(error)) throw error;
-    await requireRemoteTags(git, worktreePath, remote, refs, error);
+    await requireRemoteTags(git, worktreePath, remote, objects, error);
     return { remote, pushed: [...tags], upToDate: [] };
   }
   const statuses = tags.map((tag, index) => ({
@@ -140,6 +144,67 @@ async function pushTagsToRemote(
   throw existing.length > 0
     ? pushError("TagExists", existing.join(", "))
     : classifyPushFailure(output, refs[0] ?? "");
+}
+
+interface TagObject {
+  readonly object: string;
+  readonly commit: string | undefined;
+}
+
+async function readTagObjects(
+  git: GitCommandRunner,
+  directory: string,
+  refs: readonly string[],
+): Promise<ReadonlyMap<string, TagObject>> {
+  const output = await runRepositoryGit(git, directory, [
+    "for-each-ref",
+    "--format=%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)",
+    ...refs,
+  ]);
+  const wanted = new Set(refs);
+  return new Map(
+    output.split("\n").flatMap((line): [string, TagObject][] => {
+      const [ref = "", object = "", type, peeled, peeledType] =
+        line.split("\0");
+      if (!wanted.has(ref)) return [];
+      const commit =
+        type === "commit"
+          ? object
+          : peeledType === "commit"
+            ? peeled
+            : undefined;
+      return [[ref, { object, commit }]];
+    }),
+  );
+}
+
+async function requirePublished(
+  git: GitCommandRunner,
+  directory: string,
+  remote: string,
+  tags: ReadonlyMap<string, TagObject>,
+  confirmation: string | undefined,
+) {
+  const current = fingerprint(
+    remote,
+    ...[...tags].flatMap(([ref, { object }]) => [ref, object]),
+  );
+  const tagged = [...tags.values()].flatMap(({ commit }) => commit ?? []);
+  if (confirmation === current || tagged.length === 0) return;
+  const count = await runRepositoryGit(git, directory, [
+    "rev-list",
+    "--count",
+    ...tagged,
+    "--not",
+    `--remotes=${remote}`,
+  ]);
+  const commits = Number.parseInt(count.trim(), 10);
+  if (commits > 0)
+    throw {
+      _tag: "TagsUnpublished",
+      commits,
+      fingerprint: current,
+    } satisfies TagsUnpublished;
 }
 
 async function addOrigin(
@@ -173,24 +238,22 @@ async function requireRemoteTags(
   git: GitCommandRunner,
   directory: string,
   remote: string,
-  refs: readonly string[],
+  tags: ReadonlyMap<string, TagObject>,
   failure: GitFailed,
 ) {
   const listed = await runRepositoryGit(
     git,
     directory,
-    ["ls-remote", "--refs", remote, ...refs],
+    ["ls-remote", "--refs", remote, ...tags.keys()],
     { timeoutMilliseconds: pushTimeoutMilliseconds },
   );
-  const local = await runRepositoryGit(git, directory, ["rev-parse", ...refs]);
   const arrived = new Map(
     listed
       .split("\n")
       .map((line) => line.split("\t"))
       .map(([oid, ref]) => [ref, oid]),
   );
-  const sent = local.trim().split("\n");
-  if (refs.some((ref, index) => arrived.get(ref) !== sent[index]))
+  if ([...tags].some(([ref, { object }]) => arrived.get(ref) !== object))
     throw processFailure(failure);
 }
 

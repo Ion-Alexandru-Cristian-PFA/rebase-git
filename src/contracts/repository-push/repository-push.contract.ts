@@ -43,6 +43,7 @@ export const PushTags = z.object({
   ...WorktreeScope.shape,
   remote: RemoteName,
   tags: z.array(RefName).min(1).max(100).readonly(),
+  confirmation: z.string().max(128).exactOptional(),
 });
 export type PushTags = z.infer<typeof PushTags>;
 
@@ -73,6 +74,13 @@ export const PushRejected = z.object({
 });
 export type PushRejected = z.infer<typeof PushRejected>;
 
+export const TagsUnpublished = z.object({
+  _tag: z.literal("TagsUnpublished"),
+  commits: z.int().positive(),
+  fingerprint: z.string().max(128),
+});
+export type TagsUnpublished = z.infer<typeof TagsUnpublished>;
+
 export const RepositoryPushApi = {
   push: repositoryCommand("repositories/push", {
     request: PushBranch,
@@ -90,7 +98,7 @@ export const RepositoryPushApi = {
   pushTags: repositoryCommand("repositories/push/tags", {
     request: PushTags,
     success: TagsPushed,
-    failure: PushRejected,
+    failure: z.discriminatedUnion("_tag", [PushRejected, TagsUnpublished]),
   }),
   addRemote: repositoryCommand("repositories/remotes/add", {
     request: WorktreeScope.extend({ url: RemoteUrl }),

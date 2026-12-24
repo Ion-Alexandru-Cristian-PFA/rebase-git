@@ -2,6 +2,7 @@ import { chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
@@ -429,6 +430,40 @@ describe("pushing tags", () => {
       await f.tip(f.local, "refs/tags/v1.0"),
     );
     expect(await git(f.remote, "tag", "--list")).toBe("v1.0\nv1.1");
+  });
+
+  it("asks before a tag publishes commits no branch of the remote has, and again when the tag moves", async () => {
+    const f = await fixture();
+    await commit(f.local, "unpublished");
+    await git(f.local, "tag", "--no-sign", "early");
+    const push = (confirmation?: string) =>
+      f.service.pushTags({
+        ...f.scope,
+        remote: "origin",
+        tags: ["early"],
+        ...(confirmation === undefined ? {} : { confirmation }),
+      });
+    const ask = z.object({
+      _tag: z.literal("TagsUnpublished"),
+      commits: z.int(),
+      fingerprint: z.string(),
+    });
+
+    const first = ask.parse(await f.failure(push()));
+    expect(first.commits).toBe(1);
+    expect(await git(f.remote, "tag", "--list")).toBe("");
+
+    await commit(f.local, "moved");
+    await git(f.local, "tag", "--no-sign", "--force", "early");
+    const moved = ask.parse(await f.failure(push(first.fingerprint)));
+    expect(moved.commits).toBe(2);
+
+    await expect(push(moved.fingerprint)).resolves.toMatchObject({
+      pushed: ["early"],
+    });
+    expect(await f.tip(f.remote, "refs/tags/early")).toBe(
+      await f.tip(f.local, "HEAD"),
+    );
   });
 
   it("pushes none of the tags when the remote has one of them on another commit", async () => {
