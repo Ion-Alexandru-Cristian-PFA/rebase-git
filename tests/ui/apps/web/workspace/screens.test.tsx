@@ -84,9 +84,9 @@ describe("screens", () => {
     await expect.element(editor).not.toBeInTheDocument();
   });
 
-  it("hides the details while the history cache is cleared", async () => {
+  it("hides the details while the history cache is cleared and opens them again after", async () => {
     saveNewUi(true);
-    const { environmentId, repositoryId } = await renderWorkspace();
+    const { environmentId, repositoryId, unmount } = await renderWorkspace();
     await graph.getByRole("row", { name: /^Commit 1,/ }).click();
     await expect.element(details).toMatchTextContent("Inspected 1");
     const history = openRepositoryHistory({
@@ -106,6 +106,12 @@ describe("screens", () => {
     await screens.getByRole("button", { name: "Commits" }).click();
     await expect.element(graph).toBeVisible();
     await expect.element(details).not.toBeInTheDocument();
+
+    await unmount();
+    await renderWorkspace();
+    await graph.getByRole("row", { name: /^Commit 1,/ }).click();
+
+    await expect.element(details).toMatchTextContent("Inspected 1");
   });
 
   it("shows the next commit as the selection moves through the graph", async () => {
