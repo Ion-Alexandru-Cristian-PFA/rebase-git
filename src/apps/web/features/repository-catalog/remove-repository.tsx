@@ -5,7 +5,11 @@ import { ConfirmDialog } from "#web/components/ui/alert-dialog.tsx";
 import { Button } from "#web/components/ui/button.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { forgetRepositoryRefs } from "#web/features/refs/repository-refs.ts";
-import { catalogWithout } from "#web/features/repository-catalog/use-repository-catalog.ts";
+import {
+  catalogWithout,
+  useRepositoryCatalog,
+} from "#web/features/repository-catalog/use-repository-catalog.ts";
+import { pathFromHome } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
@@ -19,6 +23,8 @@ export function RemoveRepositoryButton({
   readonly children: ReactNode;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const { homeFolder, repositories } = useRepositoryCatalog();
+  const repository = repositories.find(({ id }) => id === repositoryId);
   const { environmentId } = useEnvironment();
   const queryClient = useQueryClient();
   const errorToast = useErrorToast();
@@ -47,12 +53,16 @@ export function RemoveRepositoryButton({
         {children}
       </Button>
       <ConfirmDialog
-        action="Remove repository"
-        description="The repository and its files stay on disk."
+        action="Remove project"
+        description={
+          <span className="wrap-anywhere">
+            {`The files in ${pathFromHome(repository?.path ?? "", homeFolder)} stay on disk.`}
+          </span>
+        }
         onClose={() => setConfirming(false)}
         onConfirm={() => void remove()}
         open={confirming}
-        title="Remove repository?"
+        title={`Remove ${repository?.name ?? "project"} from Rebase?`}
       />
     </>
   );

@@ -66,12 +66,16 @@ describe("repository folder picker", () => {
     ]);
   });
 
-  it("creates and initializes a new folder named in place", async () => {
+  it("creates a repository in a new folder named in place", async () => {
     const { initialized } = await renderPicker();
     const picker = page.getByRole("dialog", { name: "Choose repository" });
 
-    await picker.getByRole("button", { name: "New folder" }).click();
-    await userEvent.keyboard("billing-worker{Enter}");
+    await picker.getByRole("button", { name: "New repository" }).click();
+    await userEvent.keyboard("billing-worker");
+    await expect
+      .element(picker.getByRole("button", { name: "Create billing-worker" }))
+      .toBeVisible();
+    await userEvent.keyboard("{Enter}");
 
     await expect
       .poll(() => initialized)
@@ -111,11 +115,11 @@ describe("repository folder picker", () => {
     ]);
   });
 
-  it("asks for the new folder's name right away when creating a repository", async () => {
+  it("asks for the new repository's name right away when creating a repository", async () => {
     await renderPicker({ naming: true });
 
     await expect
-      .element(page.getByRole("textbox", { name: "New folder name" }))
+      .element(page.getByRole("textbox", { name: "Repository name" }))
       .toHaveFocus();
   });
 

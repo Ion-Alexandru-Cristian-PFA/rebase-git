@@ -4,8 +4,8 @@ import {
   type ListEnvironmentDirectory,
 } from "#contracts/environment-filesystem/environment-filesystem.contract.ts";
 import {
+  type RememberedRepository,
   RepositoryCatalogApi,
-  type RepositoryCatalogEntry,
 } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { notCreatedMessage } from "#web/features/repository-catalog/repository-not-created.ts";
@@ -25,7 +25,7 @@ import { useCommand } from "#web/platform/query/use-command.ts";
 export type FolderPickerPurpose =
   | {
       readonly _tag: "Open";
-      readonly onRepositoryOpened: (repository: RepositoryCatalogEntry) => void;
+      readonly onRepositoryOpened: (repository: RememberedRepository) => void;
     }
   | {
       readonly _tag: "Choose";
@@ -38,7 +38,7 @@ export interface FolderStart {
   readonly naming?: boolean;
 }
 
-export type FolderAction = "Open" | "Initialize" | "Choose";
+export type FolderAction = "Open" | "Initialize" | "Create" | "Choose";
 
 type FolderSelection =
   | { readonly _tag: "Current" }
@@ -115,13 +115,15 @@ export function useFolderBrowser(
   const action: FolderAction =
     purpose._tag === "Choose"
       ? "Choose"
-      : selection._tag === "NewFolder" ||
-          (selection._tag === "Current" && initializable) ||
-          (selectedEntry !== undefined &&
-            selectedEntry.kind === "Folder" &&
-            directory?.repositoryPath === undefined)
-        ? "Initialize"
-        : "Open";
+      : selection._tag === "NewFolder"
+        ? "Create"
+        : (selection._tag === "Current" && initializable) ||
+            (selectedEntry !== undefined &&
+              selectedEntry.kind === "Folder" &&
+              directory?.repositoryPath === undefined)
+          ? "Initialize"
+          : "Open";
+  const initializes = action === "Create" || action === "Initialize";
   const bare = purpose._tag === "Open" && isBareRepository(selectedEntry);
   const targetPath =
     selectedPath === undefined || bare
@@ -162,7 +164,7 @@ export function useFolderBrowser(
       purpose.onChosen(targetPath);
       return;
     }
-    if (action === "Initialize") {
+    if (initializes) {
       if (initialBranch.trim() === "") return;
       const result = await initialize.run({
         path: targetPath,
@@ -178,6 +180,7 @@ export function useFolderBrowser(
 
   return {
     action,
+    initializes,
     branch: initialBranch,
     directory,
     entries: filterDirectoryEntries(directory?.entries ?? [], query),

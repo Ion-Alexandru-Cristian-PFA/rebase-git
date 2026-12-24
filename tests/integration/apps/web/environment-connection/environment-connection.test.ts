@@ -41,7 +41,7 @@ describe("browser Environment connection", () => {
 
     await expect(
       requests(RepositoryCatalogApi.list, undefined),
-    ).resolves.toEqual({ repositories: [] });
+    ).resolves.toMatchObject({ repositories: [] });
     await expect(
       requests(RepositoryCatalogApi.recordOpened, { repositoryId }),
     ).rejects.toMatchObject({

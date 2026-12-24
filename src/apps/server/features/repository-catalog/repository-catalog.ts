@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs";
 import { lstat, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { and, asc, countDistinct, eq, ne, notExists, sql } from "drizzle-orm";
@@ -452,7 +453,13 @@ export function repositoryCatalogFeature(
   const api = RepositoryCatalogApi;
   return {
     routes: [
-      route(api.list, async () => ({ repositories: await catalog.list() })),
+      route(api.list, async () => {
+        const [repositories, homeFolder] = await Promise.all([
+          catalog.list(),
+          realpathNative(homedir()).catch(() => homedir()),
+        ]);
+        return { homeFolder, repositories };
+      }),
       route(api.remember, (input) => catalog.remember(input.path)),
       route(api.locate, async (input) => {
         const located = await catalog.locate(input);

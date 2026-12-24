@@ -36,6 +36,7 @@ export const RepositoryCatalogEntry = z.object({
 export type RepositoryCatalogEntry = z.infer<typeof RepositoryCatalogEntry>;
 
 export const RepositoryCatalog = z.object({
+  homeFolder: RepositoryPath.exactOptional(),
   repositories: z.array(RepositoryCatalogEntry).max(10_000).readonly(),
 });
 export type RepositoryCatalog = z.infer<typeof RepositoryCatalog>;

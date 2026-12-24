@@ -140,7 +140,7 @@ export function RepositoryDirectoryList({
                 className="size-4 shrink-0 text-primary"
               />
               <input
-                aria-label="New folder name"
+                aria-label="Repository name"
                 ref={focusOnMount}
                 className="h-7 w-64 min-w-0 rounded-control border border-ring bg-transparent px-2 text-control text-foreground outline-none"
                 onChange={(event) => onNameNewFolder(event.target.value)}

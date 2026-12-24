@@ -20,6 +20,7 @@ describe("projects on the open project screen", () => {
         environment: {
           requests: fakeRequests(
             respond(RepositoryCatalogApi.list, () => ({
+              homeFolder: "/home/alex",
               repositories: Array.from({ length: 12 }, (_, index) =>
                 catalogEntry({
                   id: `project-${index}`,
@@ -40,7 +41,9 @@ describe("projects on the open project screen", () => {
       .getByRole("region", { name: "Projects" })
       .getByRole("option");
 
-    await expect.element(projects.first()).toMatchTextContent("project-0");
+    await expect
+      .element(projects.first())
+      .toMatchTextContent("~/code/project-0");
     expect(projects.elements()).toHaveLength(10);
 
     await page.getByRole("button", { name: "Show all 12 projects" }).click();
@@ -133,7 +136,7 @@ describe("projects on the open project screen", () => {
       .toBeVisible();
     await page.getByRole("button", { name: "Create a repository" }).click();
     await expect
-      .element(page.getByRole("textbox", { name: "New folder name" }))
+      .element(page.getByRole("textbox", { name: "Repository name" }))
       .toHaveFocus();
   });
 });

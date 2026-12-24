@@ -7,7 +7,7 @@ import {
 } from "@tabler/icons-react";
 import { type JSX, type KeyboardEvent, type ReactNode, useRef } from "react";
 import type { EnvironmentDirectoryEntry } from "#contracts/environment-filesystem/environment-filesystem.contract.ts";
-import type { RepositoryCatalogEntry } from "#contracts/repository-catalog/repository-catalog.contract.ts";
+import type { RememberedRepository } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   Dialog,
@@ -38,12 +38,14 @@ import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 const actionLabels: Record<FolderAction, string> = {
   Open: "Open repository",
   Initialize: "Initialize repository",
+  Create: "Create repository",
   Choose: "Choose folder",
 };
 
 const runningLabels: Record<FolderAction, string> = {
   Open: "Opening…",
   Initialize: "Initializing…",
+  Create: "Creating…",
   Choose: "Choose folder",
 };
 
@@ -227,7 +229,7 @@ export function RepositoryFolderBrowser({
             variant="ghost"
           >
             <IconFolderPlus aria-hidden="true" />
-            New folder
+            New repository
           </Button>
         ) : null}
         <p
@@ -236,7 +238,7 @@ export function RepositoryFolderBrowser({
         >
           {browser.selectionError}
         </p>
-        {browser.action === "Initialize" ? (
+        {browser.initializes ? (
           <div className="relative w-32 shrink-0">
             <IconGitBranch
               aria-hidden="true"
@@ -259,7 +261,7 @@ export function RepositoryFolderBrowser({
             browser.targetPath === undefined ||
             browser.running ||
             loading ||
-            (browser.action === "Initialize" && browser.branch.trim() === "")
+            (browser.initializes && browser.branch.trim() === "")
           }
           onClick={() => void browser.run()}
           type="button"
@@ -289,7 +291,7 @@ export function RepositoryFolderPicker({
 }: {
   readonly start: FolderStart;
   readonly onOpenChange: (open: boolean) => void;
-  readonly onRepositoryOpened: (repository: RepositoryCatalogEntry) => void;
+  readonly onRepositoryOpened: (repository: RememberedRepository) => void;
   readonly open: boolean;
 }): JSX.Element | null {
   const { availability, connectionState, status } = useEnvironment().status;

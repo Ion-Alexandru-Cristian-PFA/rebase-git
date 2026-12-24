@@ -8,7 +8,11 @@ import {
 } from "#web/features/open-project/open-project-state.ts";
 import { ProjectOperations } from "#web/features/operation-recovery/project-operations.tsx";
 import { RepositoryBadge } from "#web/features/repository-catalog/repository-badge.tsx";
-import { folderName } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
+import { useRepositoryCatalog } from "#web/features/repository-catalog/use-repository-catalog.ts";
+import {
+  folderName,
+  pathFromHome,
+} from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 import { RepositorySettingsButton } from "#web/features/repository-settings/repository-settings-button.tsx";
 import { useNow } from "#web/lib/age-label.ts";
 
@@ -69,9 +73,7 @@ export function ProjectList({
               <strong className="shrink-0 truncate text-body font-medium text-foreground">
                 {item.repository.name}
               </strong>
-              <span className="block min-w-0 truncate font-mono text-meta leading-[1.45] text-muted-foreground">
-                {item.repository.path}
-              </span>
+              <FolderPath path={item.repository.path} />
             </span>
             <span className="text-meta text-muted-foreground">
               {formatLastOpened(item.repository.lastOpenedAt, now)}
@@ -131,11 +133,21 @@ export function FolderResult({
             ? `Browse ${folderName(path)}`
             : `Open ${folderName(repositoryPath)}`}
         </strong>
-        <span className="block min-w-0 truncate font-mono text-meta leading-[1.45] text-muted-foreground">
-          {repositoryPath ?? path}
-        </span>
+        <FolderPath path={repositoryPath ?? path} />
       </span>
     </button>
+  );
+}
+
+function FolderPath({ path }: { readonly path: string }) {
+  const { homeFolder } = useRepositoryCatalog();
+  return (
+    <span
+      className="block min-w-0 truncate text-left font-mono text-meta leading-[1.45] text-muted-foreground"
+      dir="rtl"
+    >
+      <bdi dir="ltr">{pathFromHome(path, homeFolder)}</bdi>
+    </span>
   );
 }
 
