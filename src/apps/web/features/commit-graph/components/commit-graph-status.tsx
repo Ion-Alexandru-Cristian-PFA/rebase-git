@@ -1,5 +1,10 @@
 import { useState } from "react";
 import { Button } from "#web/components/ui/button.tsx";
+import {
+  graphMetadataClassName,
+  graphMetadataColumns,
+  graphRowHeight,
+} from "#web/features/commit-graph/layout/graph-geometry.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 
@@ -8,22 +13,28 @@ const loadingRowIds = Array.from(
   (_, index) => `commit-loading-row-${index}`,
 );
 
-export function CommitGraphLoading() {
+export function CommitGraphLoading({ top }: { readonly top: number }) {
   return (
     <div
       aria-label="Loading commit history"
-      className="pointer-events-none absolute inset-0 bg-repository"
+      className={`@container/graph pointer-events-none absolute inset-x-0 bottom-0 overflow-hidden bg-repository ${graphMetadataClassName}`}
       role="status"
+      style={{ top }}
     >
       {loadingRowIds.map((rowId) => (
         <div
-          className="grid h-9 grid-cols-[4rem_minmax(12rem,1fr)_10rem_7rem] items-center border-border/40 border-b px-3"
+          className="grid items-center"
           key={rowId}
+          style={{
+            gridTemplateColumns: `28px minmax(0, 1fr) ${graphMetadataColumns}`,
+            height: graphRowHeight,
+          }}
         >
-          <span className="h-px w-7 bg-border" />
+          <span className="size-2 justify-self-center rounded-full bg-muted" />
           <span className="h-2 w-2/5 rounded-control bg-muted" />
-          <span className="h-2 w-20 rounded-control bg-muted" />
-          <span className="h-2 w-12 rounded-control bg-muted" />
+          <span className="mx-3 h-2 rounded-control bg-muted" />
+          <span className="mr-6 h-2 rounded-control bg-muted" />
+          <span className="mr-6 h-2 rounded-control bg-muted @max-[760px]/graph:hidden" />
         </div>
       ))}
     </div>

@@ -40,10 +40,13 @@ export interface HistorySnapshot {
   readonly failure?: HistoryFailure;
 }
 
+export const maximumFoldedCommits = 100;
+
 export interface HistoryRow {
   readonly commit: RepositoryCommit;
   readonly lane: CommitLaneRow;
   readonly merge?: "collapsed" | "expanded";
+  readonly foldedCommits?: number;
 }
 
 export interface HistoryRows {

@@ -74,29 +74,35 @@ function useGraphRefAppearance() {
 
 export function CommitRefLabels({
   labels,
-  tabIndex,
 }: {
   readonly labels: readonly RepositoryHistoryRefTarget[];
-  readonly tabIndex?: number;
 }) {
   const local = new Set(
     labels
       .filter((label) => label.type === "branch")
       .map((label) => label.name),
   );
+  const published = labels.flatMap((label) => {
+    const target = labelRefTarget(label);
+    return target?._tag === "RemoteBranch" && local.has(target.name)
+      ? [{ label, ...target }]
+      : [];
+  });
   return (
     <span className="flex shrink-0 items-center gap-1">
       {labels
-        .filter(
-          (label) =>
-            label.type !== "remote-branch" ||
-            !local.has(label.name.slice(label.name.indexOf("/") + 1)),
-        )
+        .filter((label) => !published.some((remote) => remote.label === label))
         .map((label) => (
           <CommitRefPill
             key={`${label.type}\0${label.name}`}
             label={label}
-            tabIndex={tabIndex}
+            remotes={
+              label.type === "branch"
+                ? published
+                    .filter(({ name }) => name === label.name)
+                    .map(({ remote }) => remote)
+                : undefined
+            }
           />
         ))}
     </span>
@@ -105,25 +111,28 @@ export function CommitRefLabels({
 
 export function CommitRefPill({
   label,
+  remotes,
   onRemove,
-  tabIndex,
 }: {
   readonly label: Pick<RepositoryHistoryRefTarget, "name" | "type">;
+  readonly remotes?: readonly string[] | undefined;
   readonly onRemove?: (() => void) | undefined;
-  readonly tabIndex?: number | undefined;
 }) {
-  const face = useRefPillFace(label);
+  const face = useRefPillFace(label, remotes);
   const { operations } = useGraphRefAppearance();
-  if (label.type === "head") return <RefPillLabel label={label} />;
+  if (operations === undefined && label.type !== "head")
+    return (
+      <span className={refPillClassName} style={face.style}>
+        <CopyPill value={label.name} className={refPillContentClassName}>
+          {face.content}
+        </CopyPill>
+      </span>
+    );
   const pill = (
     <span className={refPillClassName} style={face.style}>
-      <CopyPill
-        value={face.name}
-        className={refPillContentClassName}
-        tabIndex={tabIndex}
-      >
+      <span className={`inline-flex items-center ${refPillContentClassName}`}>
         {face.content}
-      </CopyPill>
+      </span>
       <RefPillRemove name={label.name} onRemove={onRemove} />
     </span>
   );
@@ -167,8 +176,7 @@ function RefPillRemove({
     <button
       type="button"
       aria-label={`Remove ${name} from history`}
-      className="pointer-events-none absolute inset-y-0 right-0 grid w-4 place-items-center rounded-r-control opacity-0 outline-none focus-visible:ring-1 focus-visible:ring-primary group-focus-within/ref:pointer-events-auto group-focus-within/ref:opacity-100 group-hover/ref:pointer-events-auto group-hover/ref:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
-      style={{ background: "inherit" }}
+      className="grid w-4.5 place-items-center self-stretch rounded-r-control outline-none hover:bg-current/20 focus-visible:ring-1 focus-visible:ring-primary"
       onClick={onRemove}
     >
       <IconX aria-hidden="true" className="size-3" />
@@ -177,15 +185,11 @@ function RefPillRemove({
 }
 
 const refPillClassName =
-  "group/ref relative inline-flex shrink-0 items-center rounded-control border font-sans text-body leading-none";
+  "inline-flex shrink-0 items-center rounded-control border font-sans text-body leading-none";
 const refPillContentClassName =
-  "rounded-control px-1.5 py-0.5 outline-none focus-visible:ring-1 focus-visible:ring-primary";
+  "gap-1 rounded-control px-1.5 py-0.5 outline-none focus-visible:ring-1 focus-visible:ring-primary";
 
-export function refLabelName({ name, type }: RefPillFace) {
-  return type === "remote-branch" ? name.slice(name.indexOf("/") + 1) : name;
-}
-
-function useRefPillFace(label: RefPillFace) {
+function useRefPillFace(label: RefPillFace, remotes?: readonly string[]) {
   const { colors, currentBranch } = useGraphRefAppearance();
   const color =
     label.type === "tag"
@@ -201,12 +205,11 @@ function useRefPillFace(label: RefPillFace) {
   const local = label.type === "branch";
   const separator =
     label.type === "remote-branch" ? label.name.indexOf("/") : -1;
-  const remote = separator > 0 ? label.name.slice(0, separator) : undefined;
-  const name = refLabelName(label);
+  const shownRemotes =
+    separator > 0 ? [label.name.slice(0, separator)] : (remotes ?? []);
   const current =
     label.type === "head" || (local && label.name === currentBranch);
   return {
-    name,
     style: {
       color: local ? "var(--lane-foreground)" : color,
       borderColor: local
@@ -224,14 +227,16 @@ function useRefPillFace(label: RefPillFace) {
             className="mr-0.5 size-1.5 rounded-full bg-current"
           />
         ) : null}
-        {remote === undefined ? null : <GitProviderIcon remote={remote} />}
+        {shownRemotes.map((remote) => (
+          <GitProviderIcon key={remote} remote={remote} />
+        ))}
         {label.type === "tag" ? (
           <IconTag aria-hidden="true" className="size-3" />
         ) : null}
         {label.type === "commit" ? (
           <IconGitCommit aria-hidden="true" className="size-3" />
         ) : null}
-        {name}
+        {label.name}
       </>
     ),
   };

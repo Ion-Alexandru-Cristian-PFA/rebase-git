@@ -804,7 +804,8 @@ describe("ref editing", () => {
     });
 
     await screen
-      .getByRole("button", { name: "Copy v0.9" })
+      .getByText("v0.9", { exact: true })
+      .first()
       .click({ button: "right" });
     await expect
       .element(screen.getByRole("menuitem", { name: "Create tag here…" }))
@@ -837,7 +838,8 @@ describe("ref editing", () => {
       .not.toBeInTheDocument();
 
     await screen
-      .getByRole("button", { name: "Copy feature/wip" })
+      .getByText("feature/wip", { exact: true })
+      .first()
       .click({ button: "right" });
     await expect
       .element(screen.getByRole("menuitem", { name: "Checkout" }))

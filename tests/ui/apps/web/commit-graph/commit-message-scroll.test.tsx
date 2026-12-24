@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import {
+  history,
   historyOid,
   historyReader,
   mergeHistory,
@@ -8,8 +9,28 @@ import {
 } from "#tests-support/commit-graph-fixture.tsx";
 
 describe("commit message scrolling", () => {
+  it("shortens a long subject so that the labels after it stay in view", async () => {
+    const subject = "A long commit message ".repeat(20);
+    const reader = historyReader({
+      commits: history(2).map((commit) => ({ ...commit, subject })),
+      status: "ready",
+    });
+    reader.publish({
+      refTargets: [{ name: "release", oid: historyOid(1), type: "branch" }],
+    });
+    const screen = await renderGraph(reader);
+    const row = screen.getByRole("row", { name: /refs release$/ });
+    const message = row.getByRole("region").element().getBoundingClientRect();
+    await expect.element(row.getByText("release")).toBeVisible();
+    expect(
+      row.getByText("release").element().getBoundingClientRect().right,
+    ).toBeLessThanOrEqual(message.right);
+    await expect
+      .element(row.getByRole("button", { name: "Scroll message right" }))
+      .not.toBeInTheDocument();
+  });
+
   it("reveals every ref without moving the graph, other messages, or metadata", async () => {
-    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     const subject = "A long commit message ".repeat(20);
     const commits = mergeHistory().map((commit, index) =>
       index === 0
@@ -22,6 +43,11 @@ describe("commit message scrolling", () => {
         { name: "main", oid: historyOid(0), type: "branch" },
         { name: "v1", oid: historyOid(0), type: "tag" },
         { name: "stable", oid: historyOid(0), type: "tag" },
+        {
+          name: `a-tag-${"with-a-long-name-".repeat(6)}`,
+          oid: historyOid(0),
+          type: "tag",
+        },
         { name: "last-ref", oid: historyOid(0), type: "tag" },
       ],
     });
@@ -45,7 +71,7 @@ describe("commit message scrolling", () => {
     grid.focus();
     await userEvent.keyboard("{ArrowRight}");
     await expect.element(row).toHaveAttribute("aria-expanded", "true");
-    const last = row.getByRole("button", { name: "Copy last-ref" }).element();
+    const last = row.getByText("last-ref").element();
     const pressRight = async () => {
       await userEvent.keyboard("{ArrowRight}");
       return last.getBoundingClientRect().right;
@@ -60,13 +86,6 @@ describe("commit message scrolling", () => {
       ),
     ).toEqual(before.slice(0, 3));
     expect(text.getBoundingClientRect().left).toBeLessThan(before[3] ?? 0);
-    await expect
-      .element(row.getByRole("button", { name: "Copy last-ref" }))
-      .toBeVisible();
-    row.getByRole("button", { name: "Copy last-ref" }).element().focus();
-    await userEvent.keyboard("{Enter}");
-    await expect.poll(() => copy).toHaveBeenCalledWith("last-ref");
-    grid.focus();
     expect(grid.scrollLeft).toBe(0);
     await expect
       .poll(async () => {
@@ -85,6 +104,5 @@ describe("commit message scrolling", () => {
     );
     await expect.poll(() => message.element().scrollLeft).toBeGreaterThan(0);
     await expect.element(row).toHaveAttribute("aria-expanded", "false");
-    copy.mockRestore();
   });
 });

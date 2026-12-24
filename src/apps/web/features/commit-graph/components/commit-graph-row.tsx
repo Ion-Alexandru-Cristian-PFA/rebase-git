@@ -35,6 +35,7 @@ export const CommitGraphRow = memo(function CommitGraphRow({
   mark,
   current,
   copied,
+  foldedCommits,
   reserve = 0,
 }: {
   readonly commit: RepositoryCommit;
@@ -50,6 +51,7 @@ export const CommitGraphRow = memo(function CommitGraphRow({
   readonly mark?: "moving" | "base" | undefined;
   readonly current: boolean;
   readonly copied: boolean;
+  readonly foldedCommits: number | undefined;
   readonly reserve?: number;
 }) {
   const graph = graphControls(lane, merge, commit.subject);
@@ -83,6 +85,7 @@ export const CommitGraphRow = memo(function CommitGraphRow({
         graph={graph}
         order={order}
         copied={copied}
+        foldedCommits={foldedCommits}
       />
     </tr>
   );

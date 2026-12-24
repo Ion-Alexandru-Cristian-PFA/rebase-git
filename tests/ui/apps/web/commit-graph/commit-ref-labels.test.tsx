@@ -9,7 +9,7 @@ import {
 afterEach(() => vi.restoreAllMocks());
 
 describe("commit reference pills", () => {
-  it("copies the branch name without its remote on keyboard activation and preserves pill width", async () => {
+  it("copies the full branch name on keyboard activation and preserves pill width", async () => {
     const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     const screen = await render(
       <GraphRefAppearance
@@ -24,45 +24,41 @@ describe("commit reference pills", () => {
       </GraphRefAppearance>,
     );
     const pill = screen.getByRole("button", {
-      name: "Copy feature/cache",
+      name: "Copy origin/feature/cache",
     });
-    expect(pill.element().textContent).toBe("feature/cache");
+    expect(pill.element().textContent).toBe("origin/feature/cache");
     expect(pill.element().querySelector("svg")).not.toBeNull();
     await document.fonts.ready;
     const width = pill.element().getBoundingClientRect().width;
     pill.element().focus();
     await userEvent.keyboard("{Enter}");
-    await expect.poll(() => copy).toHaveBeenCalledWith("feature/cache");
+    await expect.poll(() => copy).toHaveBeenCalledWith("origin/feature/cache");
     await expect
       .element(screen.getByRole("status"))
-      .toHaveTextContent("Copied feature/cache");
+      .toHaveTextContent("Copied origin/feature/cache");
     expect(pill.element().getBoundingClientRect().width).toBe(width);
     await expect.element(screen.getByRole("status")).toHaveTextContent("");
   });
 
-  it("hides only the remote tip that matches a local branch on the same commit", async () => {
+  it("marks a local branch with every remote that has it on the same commit", async () => {
     const screen = await render(
       <CommitRefLabels
         labels={[
           { name: "main", oid: "a", type: "branch" },
+          { name: "topic", oid: "a", type: "branch" },
           { name: "origin/main", oid: "a", type: "remote-branch" },
+          { name: "fork/main", oid: "a", type: "remote-branch" },
           { name: "origin/feature/cache", oid: "a", type: "remote-branch" },
-          { name: "v1", oid: "a", type: "tag" },
         ]}
       />,
     );
-    await expect
-      .element(screen.getByRole("button", { name: "Copy feature/cache" }))
-      .toBeVisible();
-    await expect
-      .element(screen.getByRole("button", { name: "Copy main", exact: true }))
-      .toBeVisible();
-    await expect
-      .element(screen.getByRole("button", { name: "Copy v1", exact: true }))
-      .toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Copy main", exact: true }).all(),
-    ).toHaveLength(1);
+    const pill = (name: string) =>
+      screen.getByRole("button", { name: `Copy ${name}`, exact: true });
+    await expect.element(pill("origin/feature/cache")).toBeVisible();
+    await expect.element(pill("origin/main")).not.toBeInTheDocument();
+    await expect.element(pill("fork/main")).not.toBeInTheDocument();
+    expect(pill("main").element().querySelectorAll("svg")).toHaveLength(2);
+    expect(pill("topic").element().querySelectorAll("svg")).toHaveLength(0);
   });
 
   it("reports a failed clipboard write in a notification", async () => {
@@ -90,7 +86,7 @@ describe("commit reference pills", () => {
       .mockImplementation(() => {
         const field = document.activeElement;
         expect(field).toBeInstanceOf(HTMLTextAreaElement);
-        expect((field as HTMLTextAreaElement).value).toBe("main");
+        expect((field as HTMLTextAreaElement).value).toBe("origin/main");
         return true;
       });
     const screen = await render(
@@ -98,12 +94,12 @@ describe("commit reference pills", () => {
         labels={[{ name: "origin/main", oid: "a", type: "remote-branch" }]}
       />,
     );
-    const pill = screen.getByRole("button", { name: "Copy main" });
+    const pill = screen.getByRole("button", { name: "Copy origin/main" });
     pill.element().focus();
     await userEvent.keyboard("{Enter}");
     await expect
       .element(screen.getByRole("status"))
-      .toHaveTextContent("Copied main");
+      .toHaveTextContent("Copied origin/main");
     expect(fallback).toHaveBeenCalledWith("copy");
     expect(document.activeElement).toBe(pill.element());
     expect(document.querySelector("textarea")).toBeNull();

@@ -227,15 +227,14 @@ it.each(["Automatic", "Custom"] as const)(
       .element(
         screen
           .getByRole("group", { name: `${mode} history scope` })
-          .getByRole("button", { name: "Copy feature", exact: true }),
+          .getByText("feature", { exact: true }),
       )
       .toBeVisible();
     await expect
       .element(
         screen
           .getByRole("group", { name: `${mode} history scope` })
-          .getByRole("button", {
-            name: `Copy ${mode === "Automatic" ? "main" : "new-tag"}`,
+          .getByText(mode === "Automatic" ? "main" : "new-tag", {
             exact: true,
           }),
       )

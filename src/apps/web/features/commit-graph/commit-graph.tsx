@@ -45,7 +45,6 @@ import {
 import {
   GraphRefAppearance,
   graphRefLabels,
-  refLabelName,
 } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
 import { HistoryScopeStrip } from "#web/features/commit-graph/components/history-scope-strip.tsx";
 import {
@@ -111,8 +110,8 @@ export interface CommitGraphScope {
   readonly scope: HistoryScope;
   readonly removableRefKeys: ReadonlySet<string>;
   readonly selections: readonly HistorySelection[];
-  readonly reveal: (target: HistorySelection | undefined) => void;
   readonly toggleRef: (target: HistorySelection) => void;
+  readonly reveal: (target: HistorySelection | undefined) => void;
   readonly reset: (() => void) | undefined;
 }
 
@@ -233,7 +232,7 @@ export function CommitGraph({
     refNames: (oid) =>
       (labelsByOid.get(oid) ?? [])
         .filter(({ type }) => type !== "head")
-        .map(refLabelName),
+        .map(({ name }) => name),
   });
   const openDetails = (oid: string) =>
     runAction(commands.actionsFor(oid).find(({ id }) => id === "openDetails"));
@@ -453,7 +452,7 @@ export function CommitGraph({
                   aria-multiselectable="true"
                   aria-colcount={5}
                   aria-rowcount={total + headerRows}
-                  className="@container/graph absolute inset-0 block h-full w-full overflow-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden focus-visible:outline-2 focus-visible:outline-primary/70 focus-visible:outline-offset-[-2px]"
+                  className="@container/graph absolute inset-0 block h-full w-full overflow-auto [scrollbar-width:thin] focus-visible:outline-2 focus-visible:outline-primary/70 focus-visible:outline-offset-[-2px]"
                   onKeyDown={handleKeyDown}
                   onMouseDown={(event) => {
                     if (event.shiftKey) event.preventDefault();
@@ -498,16 +497,16 @@ export function CommitGraph({
                         Graph / Commit
                       </th>
                       <th
-                        className={`${graphAuthorCellClassName} h-full bg-repository pl-3 font-normal leading-7`}
+                        className={`${graphAuthorCellClassName} bg-repository pl-3 font-normal`}
                       >
                         <span className={graphAuthorNameClassName}>Author</span>
                       </th>
                       <th
-                        className={`${graphShaCellClassName} h-full bg-repository font-normal leading-7`}
+                        className={`${graphShaCellClassName} bg-repository font-normal`}
                       >
                         SHA
                       </th>
-                      <th className="sticky right-0 h-full bg-repository font-normal leading-7">
+                      <th className="sticky right-0 bg-repository font-normal">
                         Date
                       </th>
                     </tr>
@@ -564,6 +563,11 @@ export function CommitGraph({
                             ) === true
                           }
                           merge={merge}
+                          foldedCommits={
+                            merge === "collapsed"
+                              ? row.foldedCommits
+                              : undefined
+                          }
                           busy={
                             merge !== undefined &&
                             merge !== shownMerges.get(commit.oid) &&
@@ -589,11 +593,11 @@ export function CommitGraph({
                 </table>
               </CommitActionMenu>
               <ScrollTopButton
-                className="absolute top-0.5 right-1 z-30"
+                className="absolute top-0.5 right-4 z-30"
                 region={scrollRef}
               />
               {loading && windowRows.length === 0 && failure === undefined ? (
-                <CommitGraphLoading />
+                <CommitGraphLoading top={headerHeight} />
               ) : null}
               {failure !== undefined && windowRows.length === 0 ? (
                 <CommitGraphFailure

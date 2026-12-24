@@ -45,7 +45,7 @@
   --sidebar-primary: #2a54bf;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-ring: #2a54bf;
-  --selected: #cedaf2;
+  --selected: color-mix(in srgb, var(--primary) 24%, var(--repository));
   --success: #065f46;
   --destructive: #a61b1b;
   --warning: #903e0b;
@@ -97,7 +97,6 @@
   --sidebar-primary: #7c8cff;
   --sidebar-primary-foreground: #0c0c0f;
   --sidebar-ring: #7c8cff;
-  --selected: #222538;
   --success: #34d399;
   --destructive: #ef7a78;
   --warning: #fcd34d;
