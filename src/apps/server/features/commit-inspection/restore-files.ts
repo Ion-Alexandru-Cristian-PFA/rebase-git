@@ -5,8 +5,12 @@ import type {
   RestoreFiles,
   RestoreOverwrites,
 } from "#contracts/commit-inspection/commit-inspection.contract.ts";
-import { changesFailed } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
+  changesFailed,
+  type DiscardedChanges,
+} from "#contracts/repository-changes/repository-changes.contract.ts";
+import {
+  fullListing,
   type GitCommandRunner,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
@@ -14,10 +18,16 @@ import { hiddenFiles } from "#server/features/repository-changes/git/blocking-fi
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
   argumentGroups,
+  removeEmptyFolders,
   safeChangePath,
   safeChangePaths,
   worktreeIdentities,
 } from "#server/features/repository-changes/git/change-files.ts";
+import { withChangeIndex } from "#server/features/repository-changes/git/change-index.ts";
+import {
+  putBack,
+  snapshotChanges,
+} from "#server/features/repository-changes/git/discard-snapshot.ts";
 import {
   readWorktreeFile,
   withGitMode,
@@ -26,6 +36,7 @@ import { readRefTarget } from "#server/features/repository-refs/git/ref-git.ts";
 import { buildChangeDiff } from "#server/repository/comparison/build-change-diff.ts";
 import { fingerprint } from "#server/repository/comparison/fingerprint.ts";
 import { objectFile } from "#server/repository/comparison/read-object-file.ts";
+import { readCheckout } from "#server/repository/read-head.ts";
 
 const listedOverwrites = 20;
 
@@ -51,12 +62,56 @@ export async function previewRestore(
 export async function restoreFiles(
   git: GitCommandRunner,
   command: RestoreFiles,
-) {
+): Promise<DiscardedChanges | null> {
   const directory = command.worktreePath;
   const paths = [...new Set(command.paths)];
   const targets = await safeChangePaths(directory, paths);
   const source = await restoreSource(git, command);
-  await requireOverwriteConfirmed(git, directory, paths, command.overwrite);
+  const checkout = await readCheckout(git, directory);
+  let recover = async () => {};
+  return withChangeIndex(
+    git,
+    directory,
+    async (indexFile) => {
+      const touched = [
+        ...paths,
+        ...(await changeIo(() => blockingAncestors(directory, paths))),
+      ];
+      const conflicted = await unmergedPaths(git, directory);
+      const capture = () =>
+        snapshotChanges(git, directory, indexFile, {
+          paths: touched,
+          conflicted,
+        });
+      const before = await capture();
+      await requireOverwriteConfirmed(
+        git,
+        directory,
+        touched,
+        command.overwrite,
+      );
+      const write = await planFiles(git, directory, source, paths, targets);
+      recover = async () => {
+        for (const path of paths) await removeEmptyFolders(directory, path);
+        await putBack(git, directory, before, capture);
+      };
+      await write(indexFile);
+      const after = await capture();
+      return before.worktree === after.worktree
+        ? null
+        : { checkout, before, after, intentToAdd: [], left: [] };
+    },
+    () => recover(),
+  );
+}
+
+async function planFiles(
+  git: GitCommandRunner,
+  directory: string,
+  source: string,
+  paths: readonly string[],
+  targets: readonly string[],
+) {
   const present = await sourcePaths(git, directory, source, paths);
   const removed = targets.filter(
     (_, index) => !present.has(paths[index] ?? ""),
@@ -70,26 +125,45 @@ export async function restoreFiles(
       "Unsupported",
       `${folder} is a folder in the working tree. Move it before restoring.`,
     );
-  await changeIo(() => Promise.all(removed.map(removeFile)));
   const restored = paths.filter((path) => present.has(path));
-  if (restored.length === 0) return;
-  await runRepositoryGit(
+  return async (indexFile: string) => {
+    await changeIo(() => Promise.all(removed.map(removeFile)));
+    if (restored.length === 0) return;
+    await runRepositoryGit(
+      git,
+      directory,
+      [
+        "restore",
+        `--source=${source}`,
+        "--worktree",
+        "--no-recurse-submodules",
+        "--pathspec-from-file=-",
+        "--pathspec-file-nul",
+      ],
+      {
+        indexFile,
+        input: `${restored.join("\0")}\0`,
+        timeoutMilliseconds: 120_000,
+      },
+    );
+  };
+}
+
+async function unmergedPaths(git: GitCommandRunner, directory: string) {
+  const listed = await runRepositoryGit(
     git,
     directory,
-    [
-      "restore",
-      `--source=${source}`,
-      "--worktree",
-      "--no-recurse-submodules",
-      "--pathspec-from-file=-",
-      "--pathspec-file-nul",
-    ],
-    {
-      input: `${restored.join("\0")}\0`,
-      timeoutMilliseconds: 120_000,
-      signal: new AbortController().signal,
-    },
+    ["ls-files", "--unmerged", "-z"],
+    fullListing,
   );
+  return [
+    ...new Set(
+      listed
+        .split("\0")
+        .filter(Boolean)
+        .map((record) => record.slice(record.indexOf("\t") + 1)),
+    ),
+  ];
 }
 
 async function restoreSource(
@@ -114,13 +188,9 @@ async function restoreSource(
 async function requireOverwriteConfirmed(
   git: GitCommandRunner,
   directory: string,
-  paths: readonly string[],
+  checked: readonly string[],
   overwrite: string | undefined,
 ) {
-  const checked = [
-    ...paths,
-    ...(await changeIo(() => blockingAncestors(directory, paths))),
-  ];
   const statuses: string[][] = [];
   const marked: string[][] = [];
   for (const chunk of argumentGroups(checked)) {

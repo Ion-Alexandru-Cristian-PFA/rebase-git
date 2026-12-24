@@ -250,6 +250,6 @@ function quotedLine(path: string) {
 export function changedSinceDiscard() {
   return changesFailed(
     "Conflict",
-    "These files changed after the discard, so they were not restored.",
+    "These files changed since then, so nothing was undone.",
   );
 }

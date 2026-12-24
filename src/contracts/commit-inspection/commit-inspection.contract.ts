@@ -11,6 +11,7 @@ import {
 import {
   ChangedLines,
   ChangesFailure,
+  DiscardedChanges,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
 
@@ -113,7 +114,7 @@ export const CommitInspectionApi = {
   }),
   restore: repositoryCommand("repositories/commits/restore", {
     request: RestoreFiles,
-    success: z.void(),
+    success: DiscardedChanges.nullable(),
     failure: z.discriminatedUnion("_tag", [ChangesFailure, RestoreOverwrites]),
   }),
 };

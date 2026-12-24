@@ -66,7 +66,7 @@ export async function snapshotChanges(
     const staged = await tree();
     const worktree = await readWorktree(git, directory, paths);
     await update(
-      ["--index-info"],
+      ["--replace", "--index-info"],
       paths.flatMap((path) => {
         const entry = worktree.get(path);
         if (entry === "other" || entry === undefined) return [];
@@ -93,7 +93,7 @@ export async function restoreDiscarded(
   if ((await readCheckout(git, directory)) !== checkout)
     throw changesFailed(
       "Stale",
-      `These changes were discarded on ${checkout.replace("refs/heads/", "")}. Switch back to it to undo.`,
+      `These changes were made on ${checkout.replace("refs/heads/", "")}. Switch back to it to undo.`,
     );
   const restore = await planRestore(
     git,
@@ -182,7 +182,7 @@ export async function putBack(
   } catch {
     throw changesFailed(
       "Conflict",
-      `The discard stopped halfway and Git could not put your edits back. They are saved in the Git tree ${before.worktree}.`,
+      `This stopped halfway and Git could not put your edits back. They are saved in the Git tree ${before.worktree}.`,
     );
   }
 }

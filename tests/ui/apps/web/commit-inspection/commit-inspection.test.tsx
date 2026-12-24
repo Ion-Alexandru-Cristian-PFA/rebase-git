@@ -10,6 +10,10 @@ import {
   type RestoreFiles,
   type RestoreOverwrites,
 } from "#contracts/commit-inspection/commit-inspection.contract.ts";
+import {
+  type DiscardedChanges,
+  RepositoryChangesApi,
+} from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
 import {
   type SignatureCheck,
@@ -29,6 +33,8 @@ import {
 import {
   changeDiff,
   changedFile,
+  discardedChanges,
+  repositoryChanges,
   repositoryScope,
   uncheckedSignature,
   unknownKeySignature,
@@ -108,6 +114,7 @@ async function fixture(
     ),
   };
   const restores: RestoreFiles[] = [];
+  const undone: DiscardedChanges[] = [];
   const previews: PreviewRestore[] = [];
   const verified: string[] = [];
   const signatures = new Map<
@@ -133,6 +140,11 @@ async function fixture(
       restores.push(command);
       const failure = overwrites.shift();
       if (failure !== undefined) throw rejected(failure);
+      return discardedChanges();
+    }),
+    respond(RepositoryChangesApi.undoDiscard, ({ discarded }) => {
+      undone.push(discarded);
+      return { changes: repositoryChanges(), diff: null };
     }),
   );
   const reader = historyReader({ commits: history(40), status: "ready" });
@@ -196,6 +208,7 @@ async function fixture(
     screen,
     client,
     restores,
+    undone,
     previews,
     overwrites,
     verified,
@@ -861,8 +874,8 @@ it("preserves the restored inspector target across connection-driven graph notif
 });
 
 describe("restoring files from a commit", () => {
-  it("previews and restores the selected files from before the commit", async () => {
-    const { screen, grid, previews, restores } = await fixture();
+  it("previews, restores and undoes the selected files from before the commit", async () => {
+    const { screen, grid, previews, restores, undone } = await fixture();
     await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
     await screen.getByRole("button", { name: /first.bin/ }).click();
     await screen
@@ -889,6 +902,9 @@ describe("restoring files from a commit", () => {
       source: "parent",
       paths: ["src/first.bin", "src/second.bin", "old.bin"],
     });
+    await expect.element(screen.getByText("Restored 2 files")).toBeVisible();
+    await screen.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(() => undone).toEqual([discardedChanges()]);
     await expect
       .element(screen.getByText("Working tree after restore"))
       .not.toBeInTheDocument();
