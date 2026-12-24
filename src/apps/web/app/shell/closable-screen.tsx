@@ -1,4 +1,10 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { focusWasLost } from "#web/lib/focus.ts";
 
@@ -12,33 +18,36 @@ export function ClosableScreen({
   const [opener] = useState(() => document.activeElement);
   const screen = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (focusWasLost()) screen.current?.focus();
+    if (!screen.current?.contains(document.activeElement))
+      screen.current?.focus();
   }, []);
   const closeToOpener = () => {
     if (close === undefined) return;
     flushSync(close);
     if (focusWasLost() && opener instanceof HTMLElement) opener.focus();
   };
+  const closeOnEscape = useEffectEvent((event: KeyboardEvent) => {
+    if (
+      event.key !== "Escape" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      !(event.target instanceof Element) ||
+      !(
+        event.target === document.body || screen.current?.contains(event.target)
+      ) ||
+      holdsText(event.target)
+    )
+      return;
+    event.preventDefault();
+    closeToOpener();
+  });
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => closeOnEscape(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
   return (
-    <div
-      className="h-full outline-none"
-      onKeyDown={(event) => {
-        if (
-          event.key !== "Escape" ||
-          event.defaultPrevented ||
-          event.nativeEvent.isComposing ||
-          !(event.target instanceof Element) ||
-          !event.currentTarget.contains(event.target) ||
-          holdsText(event.target)
-        )
-          return;
-        event.preventDefault();
-        closeToOpener();
-      }}
-      ref={screen}
-      role="none"
-      tabIndex={-1}
-    >
+    <div className="h-full outline-none" ref={screen} tabIndex={-1}>
       {children(closeToOpener)}
     </div>
   );

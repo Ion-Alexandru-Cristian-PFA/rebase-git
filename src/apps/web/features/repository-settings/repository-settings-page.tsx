@@ -62,9 +62,9 @@ export function RepositorySettingsPage({
   return (
     <main
       aria-label="Repository settings"
-      className="h-full overflow-y-auto bg-repository"
+      className="flex h-full flex-col overflow-y-auto bg-repository"
     >
-      <header className="flex h-12 items-center border-b border-border/60 px-3">
+      <header className="flex h-12 shrink-0 items-center border-b border-border/60 px-3">
         <Button
           className="text-muted-foreground"
           onClick={onClose}

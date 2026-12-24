@@ -165,6 +165,16 @@ describe("application shell", () => {
     await page.getByRole("button", { name: "Back" }).click();
     await expect.element(projectSettings).toHaveFocus();
     await expect.element(graph).toBeVisible();
+
+    await projectSettings.click();
+    await expect.element(graph).not.toBeInTheDocument();
+    await expect
+      .poll(() => projectSettings.element() === document.activeElement)
+      .toBe(false);
+    (document.activeElement as HTMLElement).blur();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(projectSettings).toHaveFocus();
+    await expect.element(graph).toBeVisible();
   });
 
   it("opens the repository chosen in the folder picker", async () => {
