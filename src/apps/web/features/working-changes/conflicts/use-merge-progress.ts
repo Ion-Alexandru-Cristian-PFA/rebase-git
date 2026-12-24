@@ -1,5 +1,8 @@
 import { useState } from "react";
-import type { ConflictDocument } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
+import type {
+  ConflictDocument,
+  ConflictExcerpt,
+} from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
 
 export interface ConflictEdit {
   readonly line: number;
@@ -11,6 +14,7 @@ export interface MergeProgress {
   readonly total: number;
   readonly revision: string;
   readonly steps: readonly ConflictEdit[];
+  readonly excerpts?: readonly ConflictExcerpt[] | undefined;
 }
 
 export interface ConflictDraft {
@@ -59,6 +63,7 @@ export function useMergeProgress(
     record: (
       path: string,
       revision: string,
+      excerpts: readonly ConflictExcerpt[] | undefined,
       steps: (past: MergeProgress | undefined) => readonly ConflictEdit[],
     ) =>
       setFiles((current) => {
@@ -66,6 +71,7 @@ export function useMergeProgress(
         return new Map(current).set(path, {
           total: past?.total ?? 0,
           revision,
+          excerpts,
           steps: steps(past),
         });
       }),

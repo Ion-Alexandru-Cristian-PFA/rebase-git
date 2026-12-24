@@ -28,15 +28,21 @@ export type ConflictKind = z.infer<typeof ConflictKind>;
 export const WholeFileChoice = z.enum(["current", "incoming", "delete"]);
 export type WholeFileChoice = z.infer<typeof WholeFileChoice>;
 
-export const SideLabel = z.object({
-  ref: z.string().nullable(),
-  commit: ObjectId.nullable(),
-  subject: z.string().nullable(),
-});
+export const SideLabel = z.discriminatedUnion("_tag", [
+  z.object({
+    _tag: z.literal("Branch"),
+    name: z.string(),
+    replayed: z.int().nonnegative(),
+  }),
+  z.object({ _tag: z.literal("Commit"), subject: z.string() }),
+  z.object({ _tag: z.literal("Revert"), subject: z.string() }),
+  z.object({ _tag: z.literal("Stash") }),
+  z.object({ _tag: z.literal("Unknown") }),
+]);
 export type SideLabel = z.infer<typeof SideLabel>;
 
 export const ConflictSides = z.object({
-  base: SideLabel,
+  base: ObjectId.nullable(),
   current: SideLabel,
   incoming: SideLabel,
 });

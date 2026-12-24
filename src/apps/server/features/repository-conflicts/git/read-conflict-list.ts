@@ -11,6 +11,7 @@ import {
 import {
   readConflictFiles,
   readUnmergedEntries,
+  type StageEntry,
 } from "#server/features/repository-conflicts/git/conflict-files.ts";
 import {
   type ConflictTrees,
@@ -18,20 +19,22 @@ import {
   renameRevision,
 } from "#server/features/repository-conflicts/git/conflict-renames.ts";
 import { readResolvedConflicts } from "#server/features/repository-conflicts/git/restore-conflict.ts";
+import { readSubject } from "#server/repository/operation-names.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
+
+type Unmerged = ReadonlyMap<string, readonly StageEntry[]>;
 
 export async function readConflictList(
   git: GitCommandRunner,
   coordination: RepositoryCoordination,
   directory: string,
 ) {
-  const { operation, sides, trees } = await readConflictOrigin(
-    git,
-    coordination,
-    directory,
-  );
-  const unmerged = await readUnmergedEntries(git, directory);
-  const [files, renames, { resolved }] = await Promise.all([
+  const [{ operation, trees }, unmerged] = await Promise.all([
+    readConflictOrigin(git, coordination, directory),
+    readUnmergedEntries(git, directory),
+  ]);
+  const [sides, files, renames, { resolved }] = await Promise.all([
+    readConflictSides(git, directory, operation, trees, unmerged),
     readConflictFiles(git, directory, unmerged),
     findRenames(git, directory, unmerged, trees),
     readResolvedConflicts(git, directory, operation, trees),
@@ -58,16 +61,24 @@ export async function readConflictOrigin(
   directory: string,
 ) {
   const operation = await coordination.operation(directory);
-  const sides = await readConflictSides(git, directory, operation);
-  const trees = {
-    base: sides.base.commit,
-    current: sides.current.commit,
-    incoming:
-      operation.kind === "revert"
-        ? await onlyParent(git, directory, sides.incoming.commit)
-        : sides.incoming.commit,
-  } satisfies ConflictTrees;
-  return { operation, sides, trees };
+  const [current, incoming] = await Promise.all([
+    resolveCommit(git, directory, "HEAD"),
+    operation.commit === null
+      ? null
+      : resolveCommit(git, directory, operation.commit),
+  ]);
+  const [base, parent] = await Promise.all([
+    baseCommit(git, directory, operation.kind, incoming),
+    operation.kind === "revert" ? onlyParent(git, directory, incoming) : null,
+  ]);
+  return {
+    operation,
+    trees: {
+      base,
+      current,
+      incoming: operation.kind === "revert" ? parent : incoming,
+    } satisfies ConflictTrees,
+  };
 }
 
 async function onlyParent(
@@ -87,36 +98,79 @@ async function readConflictSides(
   git: GitCommandRunner,
   directory: string,
   operation: RepositoryOperation,
+  { base, current: head }: ConflictTrees,
+  unmerged: Unmerged,
 ) {
   const [current, incoming] = await Promise.all([
-    resolveCommit(git, directory, "HEAD"),
-    operation.commit === null
-      ? null
-      : resolveCommit(git, directory, operation.commit),
+    currentSide(git, directory, operation, head),
+    incomingSide(git, directory, operation, unmerged),
   ]);
-  const base = await baseCommit(git, directory, operation.kind, incoming);
-  const subjects = await readSubjects(git, directory, [
-    current,
-    incoming,
-    base,
-  ]);
-  const label = (commit: string | null, ref: string | null) =>
-    ({
-      ref: commit === null ? null : ref,
-      commit,
-      subject: commit === null ? null : (subjects.get(commit) ?? null),
-    }) satisfies SideLabel;
-  return {
-    current: label(
-      current,
-      operation.kind === "rebase" ? null : operation.branch,
+  return { base, current, incoming } satisfies ConflictSides;
+}
+
+async function currentSide(
+  git: GitCommandRunner,
+  directory: string,
+  { kind, branch, onto }: RepositoryOperation,
+  head: string | null,
+): Promise<SideLabel> {
+  if (kind === "rebase" && onto !== null) {
+    const replayed = await runRepositoryGit(git, directory, [
+      "rev-list",
+      "--count",
+      `${onto.commit}..HEAD`,
+    ]);
+    return { _tag: "Branch", name: onto.name, replayed: Number(replayed) };
+  }
+  if (kind !== "rebase" && branch !== null)
+    return { _tag: "Branch", name: branch, replayed: 0 };
+  if (head === null) return { _tag: "Unknown" };
+  const subject = await readSubject(git, directory, head);
+  return { _tag: "Commit", subject: subject ?? head.slice(0, 8) };
+}
+
+async function incomingSide(
+  git: GitCommandRunner,
+  directory: string,
+  { kind, commit, subject, mergedBranch }: RepositoryOperation,
+  unmerged: Unmerged,
+): Promise<SideLabel> {
+  if (mergedBranch !== null)
+    return { _tag: "Branch", name: mergedBranch, replayed: 0 };
+  if (commit !== null)
+    return {
+      _tag: kind === "revert" ? "Revert" : "Commit",
+      subject: subject ?? commit.slice(0, 8),
+    };
+  return kind === "idle" && (await fromStash(git, directory, unmerged))
+    ? { _tag: "Stash" }
+    : { _tag: "Unknown" };
+}
+
+async function fromStash(
+  git: GitCommandRunner,
+  directory: string,
+  unmerged: Unmerged,
+) {
+  const [applied] = [...unmerged].flatMap(([path, stages]) =>
+    stages.flatMap(({ side, oid }) =>
+      side === "incoming" && !path.includes("\n") ? [{ path, oid }] : [],
     ),
-    incoming: label(
-      incoming,
-      operation.kind === "rebase" ? operation.branch : operation.mergedBranch,
-    ),
-    base: label(base, null),
-  } satisfies ConflictSides;
+  );
+  if (applied === undefined) return false;
+  const stashes = (
+    await runRepositoryGit(git, directory, ["stash", "list", "--format=%H"])
+  )
+    .split("\n")
+    .filter(Boolean);
+  if (stashes.length === 0) return false;
+  const found = await runRepositoryGit(
+    git,
+    directory,
+    ["cat-file", "--batch-check=%(objectname)"],
+    { input: stashes.map((stash) => `${stash}:${applied.path}\n`).join("") },
+  );
+  return found.split("\n").includes(applied.oid);
 }
 
 async function baseCommit(
@@ -155,29 +209,4 @@ async function resolveCommit(
 
 function firstLine(text: string) {
   return text.split("\n")[0]?.trim() || null;
-}
-
-async function readSubjects(
-  git: GitCommandRunner,
-  directory: string,
-  commits: readonly (string | null)[],
-) {
-  const unique = [...new Set(commits.filter((commit) => commit !== null))];
-  if (unique.length === 0) return new Map<string, string>();
-  const output = await runRepositoryGit(git, directory, [
-    "log",
-    "--no-walk=unsorted",
-    "--no-show-signature",
-    "--format=%H%x00%s",
-    ...unique,
-  ]);
-  return new Map(
-    output
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => {
-        const [commit = "", subject = ""] = line.split("\0");
-        return [commit, subject] as const;
-      }),
-  );
 }

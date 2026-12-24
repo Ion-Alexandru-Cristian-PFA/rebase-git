@@ -9,6 +9,7 @@ import {
   FileListSection,
   RowLead,
 } from "#web/features/file-diff/file-list-section.tsx";
+import { sideName } from "#web/features/working-changes/conflicts/conflict-versions.tsx";
 import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
 
 export type ConflictFileSectionView = Pick<
@@ -99,7 +100,11 @@ export function ConflictFileSection({
                 {file ? (
                   <span className="min-w-0 max-w-[45%] truncate text-badge text-muted-foreground">
                     {rename === undefined
-                      ? conflictLabel(file, conflicts.sides)
+                      ? conflictLabel(
+                          file,
+                          conflicts.sides,
+                          conflicts.progress.of(path) !== undefined,
+                        )
                       : "both renamed"}
                   </span>
                 ) : null}
@@ -129,11 +134,16 @@ export function ConflictFileSection({
   );
 }
 
-function conflictLabel(file: ConflictFile, sides: ConflictSides | undefined) {
-  if (file.openRegions > 0) return `${file.openRegions} open`;
+function conflictLabel(
+  file: ConflictFile,
+  sides: ConflictSides | undefined,
+  merged: boolean,
+) {
+  const { openRegions } = file;
+  if (openRegions > 0)
+    return `${openRegions} ${openRegions === 1 ? "conflict" : "conflicts"}`;
+  if (merged) return "no conflicts left";
   if (file.stages.some((stage) => stage.binary)) return "binary";
-  const side = (name: "current" | "incoming") =>
-    sides?.[name].ref ?? sides?.[name].commit?.slice(0, 8) ?? name;
   switch (file.kind) {
     case "both-modified":
       return "both changed";
@@ -142,12 +152,12 @@ function conflictLabel(file: ConflictFile, sides: ConflictSides | undefined) {
     case "both-deleted":
       return "both deleted";
     case "deleted-in-current":
-      return `deleted in ${side("current")}`;
+      return `deleted in ${sideName(sides, "current")}`;
     case "deleted-in-incoming":
-      return `deleted in ${side("incoming")}`;
+      return `deleted in ${sideName(sides, "incoming")}`;
     case "added-in-current":
-      return `added in ${side("current")}`;
+      return `added in ${sideName(sides, "current")}`;
     case "added-in-incoming":
-      return `added in ${side("incoming")}`;
+      return `added in ${sideName(sides, "incoming")}`;
   }
 }

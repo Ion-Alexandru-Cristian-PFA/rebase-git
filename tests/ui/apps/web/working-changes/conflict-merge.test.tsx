@@ -1,6 +1,7 @@
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import {
+  type ConflictSides,
   type EditConflict,
   RepositoryConflictsApi,
 } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
@@ -15,7 +16,11 @@ import { ConflictMerge } from "#web/features/working-changes/conflicts/conflict-
 import { useConflicts } from "#web/features/working-changes/conflicts/use-conflicts.ts";
 
 const path = "src/steps.ts";
-const unknownSide = { ref: null, commit: null, subject: null };
+const sides: ConflictSides = {
+  base: null,
+  current: { _tag: "Branch", name: "main", replayed: 0 },
+  incoming: { _tag: "Branch", name: "topic", replayed: 0 },
+};
 const content = Array.from({ length: 12 }, (_, index) => [
   `export function step${index}() {`,
   "<<<<<<< HEAD",
@@ -73,7 +78,7 @@ async function fixture({
   let documentReads = 0;
   const requests = fakeRequests(
     respond(RepositoryConflictsApi.list, () => ({
-      sides: { base: unknownSide, current: unknownSide, incoming: unknownSide },
+      sides,
       files: [excerpted(saved, revision).file],
       renames: [],
       resolved: [],
@@ -104,7 +109,7 @@ async function fixture({
   );
   const file = page.getByRole("region", { name: "Working file" });
   await expect
-    .element(file.getByRole("button", { name: "Accept both" }).first())
+    .element(file.getByRole("button", { name: "Keep both" }).first())
     .toBeVisible();
   return {
     editOutside: (text: string) => {
@@ -159,7 +164,35 @@ it("says which conflict is active, marks it and moves the keyboard to it", async
   await expect.element(position("Conflict 11 of 12, line 82")).toBeVisible();
   await expect
     .poll(() => document.activeElement?.shadowRoot?.activeElement?.ariaLabel)
-    .toBe("Accept current change, line 82");
+    .toBe("Keep main, line 82");
+});
+
+it("leaves no choice under the pointer after one and goes on to the conflict that follows", async () => {
+  const { edits, file } = await fixture();
+  const choice = file.getByRole("button", {
+    name: "Keep topic, line 2",
+    exact: true,
+  });
+  const button = choice.element().getBoundingClientRect();
+  const pane = file.element().getBoundingClientRect();
+  await choice.click();
+  await expect.element(page.getByText("11/12 open")).toBeVisible();
+
+  await file.click({
+    position: {
+      x: button.x + button.width / 2 - pane.x,
+      y: button.y + button.height / 2 - pane.y,
+    },
+  });
+  await userEvent.keyboard("{Enter}{Alt>}{ArrowDown}{/Alt}");
+
+  await expect
+    .element(page.getByText("Conflict 1 of 11, line 6", { exact: true }))
+    .toBeVisible();
+  await expect
+    .poll(() => document.activeElement?.shadowRoot?.activeElement?.ariaLabel)
+    .toBe("Keep main, line 6");
+  expect(edits).toHaveLength(1);
 });
 
 it("saves a conflict written by hand and undoes it", async () => {
@@ -225,10 +258,7 @@ it("undoes the last choice by writing the conflict block back", async () => {
   const { edits, file, saved } = await fixture();
   await expect.element(page.getByText("12/12 open")).toBeVisible();
 
-  await file
-    .getByRole("button", { name: "Accept incoming change" })
-    .first()
-    .click();
+  await file.getByRole("button", { name: "Keep topic" }).first().click();
   await expect.element(page.getByText("11/12 open")).toBeVisible();
   await page.getByRole("button", { name: "Undo" }).click();
 
@@ -246,7 +276,7 @@ it("undoes the last choice by writing the conflict block back", async () => {
 
 it("offers no undo for a choice once the file changed outside the app", async () => {
   const { edits, file, saved, editOutside } = await fixture();
-  const incoming = file.getByRole("button", { name: "Accept incoming change" });
+  const incoming = file.getByRole("button", { name: "Keep topic" });
   const undo = page.getByRole("button", { name: "Undo" });
   await incoming.first().click();
   await expect.element(undo).toBeEnabled();
@@ -268,7 +298,7 @@ it("keeps remaining choices on the saved revision while an edit is pending", asy
     complete = resolve;
   });
   const { edits, file } = await fixture({ waitForSave: () => saving });
-  const incoming = file.getByRole("button", { name: "Accept incoming change" });
+  const incoming = file.getByRole("button", { name: "Keep topic" });
 
   await incoming.first().click();
   await expect.poll(() => edits.length).toBe(1);
@@ -286,17 +316,11 @@ it("keeps the unchanged excerpt mounted when a conflict in another one is resolv
   await expect.element(page.getByText("Line 49")).toBeInTheDocument();
   const second = file.element().querySelectorAll("diffs-container")[1];
 
-  await file
-    .getByRole("button", { name: "Accept incoming change" })
-    .first()
-    .click();
+  await file.getByRole("button", { name: "Keep topic" }).first().click();
 
   await expect.element(page.getByText("Line 45")).toBeInTheDocument();
   expect(second?.isConnected).toBe(true);
-  await file
-    .getByRole("button", { name: "Accept incoming change" })
-    .nth(5)
-    .click();
+  await file.getByRole("button", { name: "Keep topic" }).nth(5).click();
   await expect.poll(() => edits.length).toBe(2);
   expect(edits[1]).toMatchObject({ line: 46, revision: "saved-1" });
 });
@@ -304,10 +328,7 @@ it("keeps the unchanged excerpt mounted when a conflict in another one is resolv
 it("reads the document again when an edit finds the file changed on disk", async () => {
   const { edits, file, documentReads } = await fixture({ stale: true });
 
-  await file
-    .getByRole("button", { name: "Accept incoming change" })
-    .first()
-    .click();
+  await file.getByRole("button", { name: "Keep topic" }).first().click();
 
   await expect.poll(() => edits.length).toBe(1);
   await expect.poll(documentReads).toBe(2);
@@ -327,10 +348,7 @@ it("shows the text saved outside the app once no conflict block is left", async 
 
 it("undoes with the keyboard right after a choice", async () => {
   const { file, saved } = await fixture();
-  await file
-    .getByRole("button", { name: "Accept incoming change" })
-    .first()
-    .click();
+  await file.getByRole("button", { name: "Keep topic" }).first().click();
   await expect.element(page.getByText("11/12 open")).toBeVisible();
 
   await userEvent.keyboard("{Control>}z{/Control}");
@@ -376,6 +394,7 @@ it("mounts only the excerpts near the viewport while scrolling", async () => {
             record: () => {},
           },
           showNext: () => {},
+          sides,
         }}
         input={input}
         document={document}
@@ -386,7 +405,7 @@ it("mounts only the excerpts near the viewport while scrolling", async () => {
   );
   const file = page.getByRole("region", { name: "Working file" });
   await expect
-    .element(file.getByRole("button", { name: "Accept both" }).first())
+    .element(file.getByRole("button", { name: "Keep both" }).first())
     .toBeVisible();
   expect(
     file.element().querySelectorAll("diffs-container").length,

@@ -5,30 +5,38 @@ import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
 import {
   type ConflictFile,
   type ConflictRename,
-  type ConflictSide,
   type ConflictSides,
   type RenameChoice,
   RepositoryConflictsApi,
 } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { Confirmation } from "#web/components/ui/confirmation.tsx";
+import { quotedSubject } from "#web/features/operation-recovery/operation-messages.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 
 const sideOrder = ["current", "incoming", "base"] as const;
 
-const sideNames: Record<ConflictSide, string> = {
-  base: "Base",
-  current: "Current",
-  incoming: "Incoming",
-};
-
-const choiceLabels: Record<RenameChoice, string> = {
-  current: "Use current name",
-  incoming: "Use incoming name",
-  both: "Keep both",
-};
-
 const choiceOrder = ["current", "incoming", "both"] as const;
+
+export type MergedSide = "current" | "incoming";
+
+export function sideName(sides: ConflictSides | undefined, side: MergedSide) {
+  const label = sides?.[side];
+  switch (label?._tag) {
+    case "Branch":
+      return label.replayed === 0
+        ? label.name
+        : `${label.name} + ${label.replayed} ${label.replayed === 1 ? "commit" : "commits"}`;
+    case "Commit":
+      return quotedSubject(label.subject);
+    case "Revert":
+      return `revert of ${quotedSubject(label.subject)}`;
+    case "Stash":
+      return "stashed edits";
+    default:
+      return side === "current" ? "current changes" : "incoming changes";
+  }
+}
 
 export function ConflictVersions({
   file,
@@ -71,7 +79,7 @@ export function ConflictVersions({
                   : `${stage.binary && !images ? "Binary · " : ""}${stage.bytes.toLocaleString()} bytes`}
                 {stage === undefined ? null : content && images ? (
                   <img
-                    alt={`${sideNames[side]} version of ${file.path}`}
+                    alt={`${file.path} in ${versionLabel(side, sides)}`}
                     src={`data:${images.mime};base64,${content}`}
                     className="max-h-80 max-w-full self-start object-contain"
                   />
@@ -98,7 +106,11 @@ export function RenameChoices({
   readonly disabled: boolean;
   readonly onChoose: (choice: RenameChoice) => void;
 }) {
-  const [pending, setPending] = useState<"current" | "incoming" | null>(null);
+  const [pending, setPending] = useState<MergedSide | null>(null);
+  const choiceLabel = (choice: RenameChoice) =>
+    choice === "both"
+      ? "Keep both"
+      : `Keep name from ${sideName(sides, choice)}`;
   return (
     <section
       className="flex h-full min-h-0 min-w-0 flex-col overflow-auto bg-background"
@@ -131,14 +143,14 @@ export function RenameChoices({
                   choice === "both" ? onChoose(choice) : setPending(choice)
                 }
               >
-                {choiceLabels[choice]}
+                {choiceLabel(choice)}
               </Button>
             ))}
           </div>
         ) : (
           <Confirmation
             title={`Delete ${rename[pending === "current" ? "incoming" : "current"]}?`}
-            action={choiceLabels[pending]}
+            action={choiceLabel(pending)}
             disabled={disabled}
             onCancel={() => setPending(null)}
             onConfirm={() => {
@@ -152,7 +164,10 @@ export function RenameChoices({
   );
 }
 
-function versionLabel(side: ConflictSide, sides: ConflictSides | undefined) {
-  const identity = sides?.[side].ref ?? sides?.[side].commit?.slice(0, 8);
-  return identity ? `${sideNames[side]} · ${identity}` : sideNames[side];
+function versionLabel(
+  side: MergedSide | "base",
+  sides: ConflictSides | undefined,
+) {
+  if (side !== "base") return sideName(sides, side);
+  return sides?.base ? `Base · ${sides.base.slice(0, 8)}` : "Base";
 }

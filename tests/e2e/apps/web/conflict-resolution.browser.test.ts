@@ -30,11 +30,12 @@ test("rebases onto main from the branch menu, resolves each conflict block in th
       .getByRole("navigation", { name: "Branches" })
       .getByRole("treeitem", { name: "main", exact: true })
       .click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Rebase", exact: true }).click();
+    await page
+      .getByRole("menuitem", { name: "Rebase topic", exact: true })
+      .click();
     await page
       .getByRole("menuitem", { name: "Onto here", exact: true })
       .click();
-    await page.getByRole("button", { name: "Review conflicts" }).click();
     const conflicts = page.getByRole("region", { name: "Conflicted files" });
     await expect(
       conflicts.getByRole("button", { name: "Conflict two.txt" }),
@@ -46,11 +47,11 @@ test("rebases onto main from the branch menu, resolves each conflict block in th
     ).toBeVisible();
     const file = page.getByRole("region", { name: "Working file" });
     await file
-      .getByRole("button", { name: "Accept current change" })
+      .getByRole("button", { name: /^Keep main/ })
       .first()
       .click();
     const incoming = file.getByRole("button", {
-      name: "Accept incoming change",
+      name: /^Keep “incoming change”/,
     });
     await expect(incoming).toHaveCount(1);
     await incoming.click();
@@ -78,9 +79,9 @@ test("rebases onto main from the branch menu, resolves each conflict block in th
 
     const operation = page.getByRole("region", { name: "Operation" });
     await expect(operation.getByRole("heading")).toContainText(
-      "ready to continue",
+      "Ready to continue",
     );
-    await operation.getByRole("button", { name: "Continue rebase" }).click();
+    await operation.getByRole("button", { name: "Continue" }).click();
     await expect
       .poll(() =>
         git(repositoryPath, "--no-optional-locks", "status", "--porcelain"),
