@@ -283,7 +283,7 @@ function CommitsScreen({
       <ResizablePanel id="commit-graph" minSize="15%">
         <div
           aria-hidden={expanded}
-          className="flex h-full flex-col"
+          className="isolate flex h-full flex-col"
           inert={expanded}
         >
           <div className="min-h-0 flex-1">{graph}</div>

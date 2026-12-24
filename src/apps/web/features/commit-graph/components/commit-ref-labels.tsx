@@ -311,15 +311,17 @@ export function graphRefLabels(
     labels.set(head.commit, [{ name: "HEAD", oid: head.commit, type: "head" }]);
   for (const ref of refs) {
     if (ref.type === "head") continue;
+    const checkedOut = ref.type === "branch" && ref.name === head?.branch;
     if (
       ref.type !== "tag" &&
-      !(ref.type === "branch" && ref.name === head?.branch) &&
+      !checkedOut &&
       remote.has(ref.oid) &&
       !selected.has(`${ref.type}\0${ref.name}`)
     )
       continue;
     const current = labels.get(ref.oid);
     if (current === undefined) labels.set(ref.oid, [ref]);
+    else if (checkedOut) current.unshift(ref);
     else current.push(ref);
   }
   return labels;

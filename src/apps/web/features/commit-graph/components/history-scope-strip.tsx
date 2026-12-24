@@ -95,7 +95,7 @@ export function HistoryScopeStrip({
           />
         ) : null}
       </div>
-      {everyBranch ? null : (
+      {everyBranch || roots.length === 0 ? null : (
         <button
           type="button"
           onClick={() => onToggle(allBranches)}
