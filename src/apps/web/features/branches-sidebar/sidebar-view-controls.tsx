@@ -29,7 +29,7 @@ import { useStoredStore } from "#web/platform/store/stored-store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
 
 export const branchViewOptions = [
-  { value: "linear", label: "Linear view", Icon: IconList },
+  { value: "linear", label: "List view", Icon: IconList },
   { value: "tree", label: "Tree view", Icon: IconListTree },
 ] as const;
 

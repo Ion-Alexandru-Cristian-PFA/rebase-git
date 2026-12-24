@@ -24,10 +24,7 @@ export function rejectionFromGit(detail: string): RepositoryRejected {
       detail,
     )
   )
-    return repositoryRejected(
-      "LfsMissing",
-      "Git LFS isn't installed on this server.",
-    );
+    return repositoryRejected("LfsMissing", "Git LFS isn't installed.");
   return signingRejection(detail) ?? repositoryRejected("GitFailed", detail);
 }
 

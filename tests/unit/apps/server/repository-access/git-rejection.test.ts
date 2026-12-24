@@ -13,7 +13,7 @@ describe("rejection from Git", () => {
     [
       "git-lfs filter-process: git-lfs: command not found",
       "LfsMissing",
-      "Git LFS isn't installed on this server.",
+      "Git LFS isn't installed.",
     ],
     [
       "fatal: either user.signingkey or gpg.ssh.defaultKeyCommand needs to be configured",

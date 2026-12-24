@@ -35,9 +35,7 @@ export function SidebarStatus({
   if (repositoryRefs.refs === undefined) {
     return (
       <p className="px-2 py-3 text-meta text-muted-foreground" role="status">
-        {repositoryRefs.loading
-          ? "Loading branches…"
-          : "No repository selected."}
+        {repositoryRefs.loading ? "Loading branches…" : "No project selected."}
       </p>
     );
   }
@@ -58,14 +56,14 @@ function describeEmptyBranchesSidebar(
   const matching = query.trim().length > 0;
   switch (scope) {
     case "local":
-      return matching ? "No local branches match." : "No local branches.";
+      return matching ? "No matching local branches" : "No local branches.";
     case "remote":
-      return matching ? "No remote branches match." : "No remote branches.";
+      return matching ? "No matching remote branches" : "No remote branches.";
     case "tags":
-      return matching ? "No tags match." : "No tags.";
+      return matching ? "No matching tags" : "No tags.";
     case "stashes":
-      return matching ? "No stashes match." : "No stashes.";
+      return matching ? "No matching stashes" : "No stashes.";
     default:
-      return matching ? "No branches match." : "No branches or tags.";
+      return matching ? "No matching branches" : "No branches or tags.";
   }
 }

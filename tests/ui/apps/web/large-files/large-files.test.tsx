@@ -132,7 +132,7 @@ describe("large files in working changes", () => {
     });
 
     await expect
-      .element(page.getByText("Git LFS isn't installed on this server."))
+      .element(page.getByText("Git LFS isn't installed."))
       .toBeVisible();
     await expect
       .element(

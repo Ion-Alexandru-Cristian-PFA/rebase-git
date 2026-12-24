@@ -65,10 +65,7 @@ export async function planChanges(
         "A selected file has changed. Review the changes and try again.",
       );
     if (file.lfs && !lfsInstalled && command.action !== "unstage")
-      throw changesFailed(
-        "Unsupported",
-        "Git LFS isn't installed on this server.",
-      );
+      throw changesFailed("Unsupported", "Git LFS isn't installed.");
     if (
       file.lfs &&
       selection._tag === "Lines" &&

@@ -270,7 +270,7 @@ export function OpenProjectScreen({
             ) : null}
           </div>
         ) : query.trim().length > 0 && !folderLoading ? (
-          <EmptySearch message={folderError ?? "No repositories found"} />
+          <EmptySearch message={folderError ?? "No matches"} />
         ) : null}
       </div>
       <RepositoryFolderPicker

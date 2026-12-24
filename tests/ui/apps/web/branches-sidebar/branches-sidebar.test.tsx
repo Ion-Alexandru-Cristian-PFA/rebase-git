@@ -119,7 +119,7 @@ describe("branches sidebar", () => {
   it("switches views with arrow keys and remembers the choice after remounting", async () => {
     const { screen } = await renderSidebar();
     const treeView = screen.getByRole("radio", { name: "Tree view" });
-    const linearView = screen.getByRole("radio", { name: "Linear view" });
+    const linearView = screen.getByRole("radio", { name: "List view" });
     await expect.element(treeView).toBeChecked();
     treeView.element().focus();
     await userEvent.keyboard("{ArrowLeft}");
@@ -127,7 +127,7 @@ describe("branches sidebar", () => {
     await screen.unmount();
     const reopened = await renderSidebar();
     await expect
-      .element(reopened.screen.getByRole("radio", { name: "Linear view" }))
+      .element(reopened.screen.getByRole("radio", { name: "List view" }))
       .toBeChecked();
   });
 
@@ -617,7 +617,7 @@ describe("branches sidebar", () => {
     await filter.fill("missing");
     await expect
       .element(screen.getByRole("status"))
-      .toHaveTextContent("No tags match.");
+      .toHaveTextContent("No matching tags");
   });
 
   it("connects tree focus, navigation, expansion, and activation", async () => {
@@ -830,7 +830,7 @@ describe("branches sidebar", () => {
 
     await expect
       .element(screen.getByRole("status"))
-      .toHaveTextContent("No repository selected.");
+      .toHaveTextContent("No project selected.");
 
     await screen.rerender(view(repositoryScope({ repositoryId })));
     await expect
@@ -841,7 +841,7 @@ describe("branches sidebar", () => {
     reads[0]?.reject(unanswered);
     await expect
       .element(screen.getByRole("alert"))
-      .toMatchTextContent("The server stopped responding.");
+      .toMatchTextContent("Rebase stopped responding.");
     await screen.getByRole("button", { name: "Retry" }).click();
     await expect.poll(() => reads.length).toBe(2);
   });

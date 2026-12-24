@@ -40,7 +40,7 @@ function SettingsUnavailable({ close }: { readonly close: () => void }) {
       <p role="alert" className="text-body text-muted-foreground">
         {connected
           ? "Settings didn't load."
-          : "Settings can't load while the server is offline."}
+          : "Settings can't load while Rebase is offline."}
       </p>
       <Button
         autoFocus

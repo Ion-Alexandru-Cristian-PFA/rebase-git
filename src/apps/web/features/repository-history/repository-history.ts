@@ -201,9 +201,9 @@ export function describeHistoryFailure(failure: HistoryFailure) {
   switch (failure._tag) {
     case "Offline":
     case "Unavailable":
-      return "Commit history is unavailable while the Environment reconnects.";
+      return "Commit history is unavailable while Rebase reconnects.";
     case "StorageUnavailable":
-      return "This browser cannot store repository history.";
+      return "This browser can't store commit history.";
     case "Rejected":
       return describeFailure(failure);
   }

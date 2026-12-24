@@ -239,7 +239,7 @@ describe("Git LFS repositories", () => {
     ).rejects.toEqual({
       _tag: "ChangesFailed",
       reason: "Unsupported",
-      detail: "Git LFS isn't installed on this server.",
+      detail: "Git LFS isn't installed.",
     });
     expect((await f.lfs.read(f.scope)).installed).toBe(false);
   });

@@ -41,7 +41,7 @@ describe("worktree switcher", () => {
     const { screen, removed } = await renderSwitcher();
 
     await screen.getByRole("button", { name: "Worktree repo" }).click();
-    const search = screen.getByRole("combobox", { name: "Find worktree" });
+    const search = screen.getByRole("combobox", { name: "Filter worktrees" });
     await userEvent.keyboard("{ArrowDown}{ArrowDown}{Delete}");
     await expect.element(search).toHaveFocus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");

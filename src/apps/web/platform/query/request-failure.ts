@@ -24,7 +24,7 @@ type SharedFailure =
   | RefMissing
   | z.infer<typeof BranchCheckedOutElsewhere>;
 
-const repositoryMissing = "The repository is no longer available.";
+const repositoryMissing = "This project is no longer available.";
 
 const failureTags = new Set(["Rejected", "Unanswered", "Cancelled"]);
 
@@ -54,7 +54,7 @@ export function describeFailure<Failure extends TaggedFailure>(
 ): string {
   switch (failure._tag) {
     case "Unanswered":
-      return "The server stopped responding.";
+      return "Rebase stopped responding.";
     case "Cancelled":
       return "The request was cancelled.";
     case "Rejected":
@@ -80,7 +80,7 @@ function sharedWording(failure: TaggedFailure): string {
     case "RepositoryRejected":
       if (shared.reason === "Missing") return repositoryMissing;
       if (shared.reason === "FolderMissing")
-        return "The repository's folder is missing.";
+        return "The project's folder is missing.";
       if (shared.reason === "Busy") return "Another Git operation is running.";
       return detailOf(shared);
     case "RefMissing":

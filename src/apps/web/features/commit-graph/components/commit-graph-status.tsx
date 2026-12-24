@@ -67,14 +67,14 @@ export function CommitGraphPaused({
     try {
       await history.ask({ _tag: "Storage", action: "rebuild" });
     } catch {
-      errorToast.show("rebuildCache");
+      errorToast.show("downloadHistory");
     }
     setRebuilding(false);
   };
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
       <p className="m-0 text-body text-muted-foreground" role="status">
-        History sync is paused.
+        This project's history was cleared.
       </p>
       <Button
         className="text-control"
@@ -83,7 +83,7 @@ export function CommitGraphPaused({
         size="sm"
         variant="outline"
       >
-        Rebuild cache
+        Download again
       </Button>
     </div>
   );
