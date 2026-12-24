@@ -23,10 +23,8 @@ import {
   ChangeFileTree,
   DiscardUndo,
 } from "#web/features/working-changes/components/change-file-tree.tsx";
-import {
-  CommitEditor,
-  CommitFailure,
-} from "#web/features/working-changes/components/commit-editor.tsx";
+import { CommitEditor } from "#web/features/working-changes/components/commit-editor.tsx";
+import { CommitFailure } from "#web/features/working-changes/components/commit-output.tsx";
 import { CommitRow } from "#web/features/working-changes/components/commit-row.tsx";
 import { ConflictViewer } from "#web/features/working-changes/conflicts/conflict-viewer.tsx";
 import { viewedChange } from "#web/features/working-changes/hooks/use-change-selection.ts";

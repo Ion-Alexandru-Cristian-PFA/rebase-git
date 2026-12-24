@@ -15,12 +15,12 @@ import { usePull } from "#web/features/remote-sync/use-pull.ts";
 import {
   AmendCheckbox,
   type CommitEditorView,
-  CommitProgress,
   CommitSubject,
   maximumDescription,
   PreparedMessage,
   useCommitForm,
 } from "#web/features/working-changes/components/commit-editor.tsx";
+import { CommitProgress } from "#web/features/working-changes/components/commit-output.tsx";
 import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
 import {
   RepositoryScopeProvider,

@@ -1,9 +1,8 @@
-import { IconCheck, IconCopy, IconX } from "@tabler/icons-react";
+import { IconCheck } from "@tabler/icons-react";
 import { type KeyboardEvent, useId } from "react";
 import type { RepositoryChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
-import { Button, buttonVariants } from "#web/components/ui/button.tsx";
+import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
-import { CopyPill } from "#web/features/clipboard/copy-pill.tsx";
 import { useLargeFiles } from "#web/features/large-files/large-files.tsx";
 import { operationKindLabel } from "#web/features/operation-recovery/operation-messages.ts";
 import { useWorktreeOperation } from "#web/features/operation-recovery/use-operation.ts";
@@ -12,6 +11,7 @@ import {
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
 import { resolvePushTarget } from "#web/features/remote-sync/push-target.ts";
+import { CommitProgress } from "#web/features/working-changes/components/commit-output.tsx";
 import {
   draftFromMessage,
   useDraftText,
@@ -297,63 +297,5 @@ function useHeadPushed({
     upstream !== undefined &&
     !upstream.gone &&
     upstream.ahead === 0
-  );
-}
-
-export function CommitProgress({
-  output,
-  cancel,
-}: NonNullable<CommitEditorView["committing"]>) {
-  return (
-    <div className="flex h-7 min-w-0 flex-[1_1_8rem] items-center gap-2">
-      <p
-        role="status"
-        className="min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground"
-      >
-        {output}
-      </p>
-      <Button size="xs" variant="ghost" onClick={cancel}>
-        Cancel
-      </Button>
-    </div>
-  );
-}
-
-export function CommitFailure({
-  output,
-  dismiss,
-}: NonNullable<WorkingChangesView["failedCommit"]>) {
-  return (
-    <section
-      aria-label="Commit output"
-      className="shrink-0 border-destructive/30 border-t bg-destructive/10 px-3 py-2"
-    >
-      <div className="flex items-center gap-1">
-        <h2 role="alert" className="flex-1 text-control font-medium">
-          Couldn't commit
-        </h2>
-        <CopyPill
-          value={output}
-          label="output"
-          className={buttonVariants({ variant: "ghost", size: "xs" })}
-        >
-          <IconCopy /> Copy
-        </CopyPill>
-        <Button
-          aria-label="Dismiss commit output"
-          size="icon-xs"
-          variant="ghost"
-          onClick={() => {
-            dismiss();
-            document.getElementById(commitSubjectId)?.focus();
-          }}
-        >
-          <IconX />
-        </Button>
-      </div>
-      <pre className="mt-1 max-h-[min(14rem,30cqh)] overflow-auto font-mono text-meta outline-none focus-visible:ring-2 focus-visible:ring-ring/30">
-        {output}
-      </pre>
-    </section>
   );
 }
