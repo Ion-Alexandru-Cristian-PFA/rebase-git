@@ -149,7 +149,11 @@ export async function readRepositoryOperation(
           worktree.status.some(isStaged),
           unstagedPaths(worktree).length,
           leftovers.length,
-        ) ?? (await amendReason(directories.gitDirectory, worktree.head)));
+        ) ??
+        (await amendReason(
+          directories.gitDirectory,
+          async () => worktree.head,
+        )));
   const steps = kind === "rebase" ? rebaseSteps(metadata) : null;
   const progress =
     stepProgress(steps) ??

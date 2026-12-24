@@ -93,9 +93,14 @@ export function dropAmendRecord(gitDirectory: string) {
   return recordIo(() => rm(recordPath(gitDirectory), { force: true }));
 }
 
-export async function amendReason(gitDirectory: string, head: string | null) {
+export async function amendReason(
+  gitDirectory: string,
+  readHead: () => Promise<string | null>,
+) {
   const record = await readRecord(gitDirectory);
-  return record?.head === head ? "Commit or turn off Amend first." : null;
+  return record !== null && record.head === (await readHead())
+    ? "Commit or turn off Amend first."
+    : null;
 }
 
 export async function requireNothingTaken(
@@ -103,9 +108,8 @@ export async function requireNothingTaken(
   directory: string,
   gitDirectory: string,
 ) {
-  const reason = await amendReason(
-    gitDirectory,
-    await readHead(git, directory),
+  const reason = await amendReason(gitDirectory, () =>
+    readHead(git, directory),
   );
   if (reason !== null) throw repositoryRejected("Incompatible", reason);
 }
