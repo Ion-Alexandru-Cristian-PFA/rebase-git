@@ -5,6 +5,7 @@ import {
   fullListing,
   type GitCommandRunner,
   runRepositoryGit,
+  streamRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
@@ -18,12 +19,8 @@ import {
 } from "#server/repository/comparison/fingerprint.ts";
 import { parseWorktreeStatus } from "#server/repository/repository-operation.ts";
 
-export async function countChanges(
-  git: GitCommandRunner,
-  directory: string,
-  includeIgnored = false,
-) {
-  const output = await runRepositoryGit(
+export async function countChanges(git: GitCommandRunner, directory: string) {
+  const output = streamRepositoryGit(
     git,
     directory,
     [
@@ -34,28 +31,57 @@ export async function countChanges(
       "-z",
       "--find-renames",
       "--untracked-files=all",
-      ...(includeIgnored ? ["--ignored=matching"] : []),
     ],
-    fullListing,
+    { timeoutMilliseconds: fullListing.timeoutMilliseconds },
   );
-  const codes = statusCodes(output.split("\0"));
-  return {
-    unstaged: codes.filter((xy) => xy[1] !== " ").length,
-    staged: codes.filter(
-      (xy) => xy[0] !== " " && xy[0] !== "?" && !conflicted(xy),
-    ).length,
+  const codesIn = statusCodeReader();
+  let unstaged = 0;
+  let staged = 0;
+  for await (const chunk of output)
+    for (const xy of codesIn(chunk)) {
+      if (xy[1] === "R") unstaged += 2;
+      else if (xy[1] !== " ") unstaged++;
+      if (xy[0] !== " " && xy[0] !== "?" && !conflicted(xy)) staged++;
+    }
+  return { unstaged, staged };
+}
+
+function statusCodeReader() {
+  let rest = "";
+  let previousName = false;
+  return (chunk: string) => {
+    const codes: string[] = [];
+    const text = rest + chunk;
+    let start = 0;
+    let end = text.indexOf("\0");
+    while (end >= 0) {
+      const code = text.slice(start, start + 2);
+      if (!previousName) codes.push(code);
+      previousName = !previousName && code.includes("R");
+      start = end + 1;
+      end = text.indexOf("\0", start);
+    }
+    rest = text.slice(start);
+    return codes;
   };
 }
 
-function statusCodes(fields: readonly string[]) {
-  const codes: string[] = [];
-  for (let i = 0; i < fields.length; i++) {
-    const code = fields[i]?.slice(0, 2) ?? "";
-    if (code === "") continue;
-    codes.push(code);
-    if (code.includes("R")) i++;
-  }
-  return codes;
+async function hasChanges(git: GitCommandRunner, directory: string) {
+  const output = streamRepositoryGit(
+    git,
+    directory,
+    [
+      "status",
+      "--porcelain",
+      "-z",
+      "--no-renames",
+      "--untracked-files=normal",
+      "--ignored=matching",
+    ],
+    { timeoutMilliseconds: fullListing.timeoutMilliseconds },
+  );
+  for await (const _ of output) return true;
+  return false;
 }
 
 export async function confirmRemoval(
@@ -70,8 +96,7 @@ export async function confirmRemoval(
     return { force: false };
   }
   if (confirmation === "automatic") {
-    const { unstaged, staged } = await countChanges(git, path, true);
-    if (unstaged + staged > 0)
+    if (await hasChanges(git, path))
       throw repositoryRejected("Busy", "The worktree has local changes.");
     return { force: false };
   }

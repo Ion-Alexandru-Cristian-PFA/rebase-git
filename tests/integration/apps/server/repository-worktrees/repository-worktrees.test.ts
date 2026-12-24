@@ -11,7 +11,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { WorktreeChanged } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
-import { createLocalGitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
+import {
+  createLocalGitCommandRunner,
+  type GitCommandRunner,
+} from "#server/adapters/local-git/git-commands.ts";
 import { readChanges } from "#server/features/repository-changes/git/read-changes.ts";
 import {
   createWorktree,
@@ -19,6 +22,7 @@ import {
   removeWorktree,
   unlockWorktree,
 } from "#server/features/repository-worktrees/repository-worktrees.ts";
+import { countChanges } from "#server/features/repository-worktrees/worktree-changes.ts";
 import {
   readWorktreeFolder,
   setWorktreeFolder,
@@ -91,10 +95,11 @@ describe("repository worktrees", () => {
     expect(await git(main, "branch", "--list", "other")).toBe("");
   });
 
-  it("counts a rename as one file and every file of a new folder, as Changes does", async () => {
+  it("counts a staged rename as one file, an unstaged one as two and every file of a new folder, as Changes does", async () => {
     const { main } = await fixture();
     await writeFile(join(main, "README.md"), "one\ntwo\nthree\n");
     await writeFile(join(main, "plan.md"), "steps\n");
+    await writeFile(join(main, "todo.md"), "four\nfive\nsix\n");
     await git(main, "add", ".");
     await git(main, "commit", "-m", "add files");
     await git(main, "config", "status.renames", "copies");
@@ -102,6 +107,8 @@ describe("repository worktrees", () => {
     await git(main, "add", "COPY.md");
     await git(main, "mv", "README.md", "GUIDE.md");
     await writeFile(join(main, "plan.md"), "more steps\n");
+    await rename(join(main, "todo.md"), join(main, "done.md"));
+    await git(main, "add", "--intent-to-add", "done.md");
     await mkdir(join(main, "new"));
     await writeFile(join(main, "new", "a.md"), "a\n");
     await writeFile(join(main, "new", "b.md"), "b\n");
@@ -121,7 +128,27 @@ describe("repository worktrees", () => {
         },
       ],
     });
-    expect([snapshot.unstaged.length, snapshot.staged.length]).toEqual([3, 2]);
+    expect([snapshot.unstaged.length, snapshot.staged.length]).toEqual([5, 2]);
+  });
+
+  it("counts entries that Git splits over several reads", async () => {
+    const runner: GitCommandRunner = {
+      run: async () => {
+        throw new Error("The listing has to be streamed.");
+      },
+      stream: async function* () {
+        yield "R";
+        yield "  new.md";
+        yield "\0?? old.md\0 M a";
+        yield ".md\0?";
+        yield "? b.md\0";
+      },
+    };
+
+    expect(await countChanges(runner, "/repo")).toEqual({
+      unstaged: 2,
+      staged: 1,
+    });
   });
 
   it("counts uncommitted changes and deletes them only after the user saw them, never commits on no branch", async () => {
