@@ -63,7 +63,10 @@ describe("Rebase onto a target", () => {
     const f = await fixture();
     const started = await f.tip("topic");
     await writeFile(join(f.directory, "one.txt"), "edited\n");
-    expect((await f.start({ stash: true })).outcome).toBe("Stopped");
+    expect(await f.start({ stash: true })).toMatchObject({
+      outcome: "Stopped",
+      operation: { autostash: true },
+    });
     expect((await f.execute("abort")).kind).toBe("idle");
     expect(await f.tip("topic")).toBe(started);
     expect(await readFile(join(f.directory, "one.txt"), "utf8")).toBe(
@@ -96,6 +99,20 @@ describe("Rebase onto a target", () => {
     expect(
       await git(f.directory, "merge-base", "--is-ancestor", "main", "merged"),
     ).toBe("");
+  });
+
+  it("reports local edits that conflict when Continue finishes the rebase", async () => {
+    const f = await fixture();
+    await writeFile(join(f.directory, "file.txt"), "mine\n");
+    await f.start({ stash: true });
+    await writeFile(join(f.directory, "file.txt"), "resolved\n");
+    await git(f.directory, "add", "file.txt");
+    expect(await f.execute("continue")).toMatchObject({
+      kind: "idle",
+      autostash: false,
+      stashKept: true,
+    });
+    expect(await git(f.directory, "show", "stash@{0}:file.txt")).toBe("mine");
   });
 
   it("refuses without running Git when the branch, the target or the worktree changed", async () => {

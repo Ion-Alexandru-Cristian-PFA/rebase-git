@@ -35,6 +35,7 @@ export const RepositoryChanges = z.object({
   head: z.string().nullable(),
   checkout: Checkout,
   message: z.string(),
+  prepared: z.string().nullable(),
   unstaged: z.array(ChangedFile).readonly(),
   staged: z.array(ChangedFile).readonly(),
   renamesLimited: z.boolean(),

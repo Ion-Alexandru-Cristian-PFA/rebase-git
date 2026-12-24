@@ -46,6 +46,7 @@ const metadataNames = [
   "REVERT_HEAD",
   "MERGE_MSG",
   "SQUASH_MSG",
+  "MERGE_AUTOSTASH",
   "AUTO_MERGE",
   "rebase-merge/head-name",
   "rebase-merge/onto",
@@ -54,6 +55,7 @@ const metadataNames = [
   "rebase-merge/end",
   "rebase-merge/stopped-sha",
   "rebase-merge/amend",
+  "rebase-merge/autostash",
   "rebase-merge/done",
   "rebase-merge/git-rebase-todo",
   "rebase-apply/rebasing",
@@ -63,6 +65,7 @@ const metadataNames = [
   "rebase-apply/original-commit",
   "rebase-apply/head-name",
   "rebase-apply/onto",
+  "rebase-apply/autostash",
   "sequencer/head",
   "sequencer/todo",
   "sequencer/opts",
@@ -175,6 +178,12 @@ export async function readRepositoryOperation(
     staged: digest({ values, head: worktree.head, staged: worktree.staged }),
     stagesOnly:
       (kind === "cherry-pick" || kind === "revert") && stagesOnly(metadata),
+    autostash:
+      kind !== "idle" &&
+      (metadata["rebase-merge/autostash"] ??
+        metadata["rebase-apply/autostash"] ??
+        metadata.MERGE_AUTOSTASH) !== null,
+    editing: edit && worktree.head === stopped ? stopped : null,
     branch: branchName(
       metadata["rebase-merge/head-name"] ??
         metadata["rebase-apply/head-name"] ??

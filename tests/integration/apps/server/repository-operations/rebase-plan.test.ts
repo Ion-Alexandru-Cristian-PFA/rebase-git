@@ -56,7 +56,8 @@ async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
       "--format=%s|%an|%ae|%ad",
       "main~2..topic",
     );
-  return { directory, tip, step, start, execute, log };
+  const read = () => service.read(scope);
+  return { directory, tip, step, start, execute, read, log };
 }
 
 describe("Rebase with an edited plan", () => {
@@ -162,6 +163,7 @@ describe("Rebase with an edited plan", () => {
       operation: {
         kind: "rebase",
         phase: "edit",
+        editing: await f.tip("HEAD"),
         progress: { current: 1, total: 3 },
         steps: [
           { action: "edit", subject: "topic one", done: true },
@@ -170,6 +172,8 @@ describe("Rebase with an edited plan", () => {
         ],
       },
     });
+    await git(f.directory, "commit", "--amend", "-m", "Edited");
+    expect((await f.read()).editing).toBeNull();
     expect((await f.execute("continue")).kind).toBe("idle");
     expect(await git(f.directory, "log", "--format=%s", "-2")).toBe(
       "shared change\nFile, reworded",

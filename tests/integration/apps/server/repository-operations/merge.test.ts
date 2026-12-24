@@ -1,6 +1,7 @@
 import { access, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
+import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   type MergeMode,
   RepositoryOperationsApi,
@@ -43,7 +44,9 @@ async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
       .split(" ")
       .slice(1);
   const status = async () => (await git("status", "--porcelain")).stdout.trim();
-  return { directory, git, merge, abort, parents, revParse, status };
+  const changes = () =>
+    environment.routes(RepositoryChangesApi).read({ ...scope, amend: false });
+  return { directory, git, merge, abort, parents, revParse, status, changes };
 }
 
 describe("Starting a merge", () => {
@@ -85,6 +88,9 @@ describe("Starting a merge", () => {
     });
     expect(await f.revParse("HEAD")).toBe(merged);
     expect(await f.status()).toBe("A  new.txt");
+    expect((await f.changes()).prepared).toContain("    clean");
+    await f.git("restore", "--staged", ".");
+    expect((await f.changes()).prepared).toBeNull();
   });
 
   it("stages a squash when Git is set to always create merge commits", async () => {

@@ -15,6 +15,7 @@ import {
 } from "#server/adapters/local-git/git-commands.ts";
 import { startCherryPick } from "#server/features/repository-operations/cherry-pick.ts";
 import {
+  autostashConflict,
   exitCodeOf,
   type GitExit,
   hasStagedChanges,
@@ -82,17 +83,9 @@ function integrated(
   operation: RepositoryOperation,
   exit?: GitExit,
 ): Integrated {
-  const text =
-    exit === undefined
-      ? ""
-      : exit._tag === "Success"
-        ? `${exit.output.stderr}${exit.output.stdout}`
-        : exit.failure.detail;
   return {
     started: started(outcome, operation),
-    autostashConflict: /resulted in conflicts|safe in the stash/.test(text)
-      ? text
-      : undefined,
+    autostashConflict: autostashConflict(exit),
   };
 }
 

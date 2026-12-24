@@ -4,6 +4,7 @@ import {
 } from "#contracts/git/git-failures.contract.ts";
 import {
   type ExecuteOperation,
+  type OperationExecuted,
   type RepositoryOperation,
   RepositoryOperationsApi,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
@@ -15,6 +16,7 @@ import {
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
 import {
+  autostashConflict,
   operationError,
   requireLanded,
   runChange,
@@ -90,7 +92,7 @@ async function recoverRepositoryOperation(
   git: GitCommandRunner,
   coordination: RepositoryCoordination,
   command: ExecuteOperation,
-) {
+): Promise<OperationExecuted> {
   const state = await coordination.operation(command.worktreePath);
   validateRecoveryAction(state, command);
   if (
@@ -115,7 +117,9 @@ async function recoverRepositoryOperation(
       operation.kind === "idle" ||
       (command.action !== "abort" && advanced(state, operation)),
   );
-  return operation;
+  return operation.kind === "idle" && autostashConflict(exit) !== undefined
+    ? { ...operation, stashKept: true }
+    : operation;
 }
 
 function advancedToStop(

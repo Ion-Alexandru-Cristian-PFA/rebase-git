@@ -49,6 +49,18 @@ export function isGitLocked(detail: string) {
   return /\.lock['\s:]|another git process/i.test(detail);
 }
 
+export function autostashConflict(exit: GitExit | undefined) {
+  const text =
+    exit === undefined
+      ? ""
+      : exit._tag === "Success"
+        ? `${exit.output.stderr}${exit.output.stdout}`
+        : exit.failure.detail;
+  return /resulted in conflicts|safe in the stash/.test(text)
+    ? text
+    : undefined;
+}
+
 export function requireGitSuccess(output: GitCommandOutput) {
   if (output.exitCode === 0) return;
   const detail =

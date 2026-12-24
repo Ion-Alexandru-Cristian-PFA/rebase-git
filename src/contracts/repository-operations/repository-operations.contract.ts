@@ -52,6 +52,8 @@ export const RepositoryOperation = z.object({
   revision: z.string(),
   staged: z.string(),
   stagesOnly: z.boolean(),
+  autostash: z.boolean(),
+  editing: z.string().nullable(),
   branch: z.string().nullable(),
   commit: z.string().nullable(),
   mergedBranch: z.string().nullable(),
@@ -72,6 +74,10 @@ export const RepositoryOperation = z.object({
   steps: z.array(RebaseStep).readonly().nullable(),
 });
 export type RepositoryOperation = z.infer<typeof RepositoryOperation>;
+export const OperationExecuted = RepositoryOperation.extend({
+  stashKept: z.literal(true).exactOptional(),
+});
+export type OperationExecuted = z.infer<typeof OperationExecuted>;
 export const ExecuteOperation = z.object({
   ...WorktreeScope.shape,
   revision: z.string().regex(/^[a-f0-9]{64}$/),
@@ -168,7 +174,7 @@ export const RepositoryOperationsApi = {
   }),
   execute: repositoryCommand("repositories/operations/execute", {
     request: ExecuteOperation,
-    success: RepositoryOperation,
+    success: OperationExecuted,
     failure: OperationFailure,
   }),
   start: repositoryCommand("repositories/operations/start", {
