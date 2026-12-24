@@ -156,7 +156,7 @@ export function useConflictActions(
   };
 }
 
-export function useMergeProgress(
+function useMergeProgress(
   conflicted: readonly string[],
   document: ConflictDocument | undefined,
 ) {

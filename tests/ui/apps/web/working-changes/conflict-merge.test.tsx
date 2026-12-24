@@ -1,7 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import {
-  type ConflictPath,
   type EditConflict,
   RepositoryConflictsApi,
 } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
@@ -13,10 +12,10 @@ import {
 import { conflictDocument, repositoryId } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import { ConflictMerge } from "#web/features/working-changes/conflicts/conflict-merge.tsx";
-import { useMergeProgress } from "#web/features/working-changes/conflicts/use-conflicts.ts";
-import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
+import { useConflicts } from "#web/features/working-changes/conflicts/use-conflicts.ts";
 
 const path = "src/steps.ts";
+const unknownSide = { ref: null, commit: null, subject: null };
 const content = Array.from({ length: 12 }, (_, index) => [
   `export function step${index}() {`,
   "<<<<<<< HEAD",
@@ -44,17 +43,17 @@ function excerpted(text: string, revision?: string) {
   return conflictDocument(path, text, revision, [1, middle + 1]);
 }
 
-function QueriedMerge({ input }: { readonly input: ConflictPath }) {
-  const query = useEnvironmentQuery(RepositoryConflictsApi.document, input, {
-    changes: "index",
-  });
-  const progress = useMergeProgress([path], query.data);
-  if (query.data === undefined) return null;
+const scope = { repositoryId, worktreePath: "/repo" };
+const conflicted = [path];
+
+function QueriedMerge() {
+  const conflicts = useConflicts(scope, conflicted, path, () => {}, true);
+  if (conflicts.document === undefined) return null;
   return (
     <ConflictMerge
-      conflicts={{ progress, showNext: () => {} }}
-      input={input}
-      document={query.data}
+      conflicts={conflicts}
+      input={{ ...scope, path }}
+      document={conflicts.document}
       writable
     />
   );
@@ -72,8 +71,11 @@ async function fixture({
   let saved = content;
   let revision: string | undefined;
   let documentReads = 0;
-  const input = { repositoryId, worktreePath: "/repo", path };
   const requests = fakeRequests(
+    respond(RepositoryConflictsApi.list, () => ({
+      sides: { base: unknownSide, current: unknownSide, incoming: unknownSide },
+      files: [excerpted(saved, revision).file],
+    })),
     respond(RepositoryConflictsApi.document, () => {
       documentReads += 1;
       return excerpted(saved, revision);
@@ -94,7 +96,7 @@ async function fixture({
   );
   await render(
     <div className="dark text-foreground" style={{ width: 700, height: 500 }}>
-      <QueriedMerge input={input} />
+      <QueriedMerge />
     </div>,
     { environment: { requests }, queryClient },
   );
