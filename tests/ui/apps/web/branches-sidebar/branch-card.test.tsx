@@ -134,7 +134,9 @@ describe("branch card", () => {
         .not.toBeInTheDocument();
       await expect
         .element(
-          screen.getByRole("treeitem", { name: /^draft, pull request #21/ }),
+          screen.getByRole("treeitem", {
+            name: /^draft, never pushed, pull request #21/,
+          }),
         )
         .toBeVisible();
       expect(links).toEqual([

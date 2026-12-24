@@ -193,6 +193,7 @@ function Workspace({
       compare={compare}
       onBranchRenamed={historyScope.renameBranch}
       onShowReflog={showReflog}
+      onOpenCommit={openDetails}
       onOpenStash={openStash}
       onToggleHistoryRef={toggleHistoryRef}
       removableHistoryRefKeys={resolved?.removableRefKeys ?? noRefKeys}

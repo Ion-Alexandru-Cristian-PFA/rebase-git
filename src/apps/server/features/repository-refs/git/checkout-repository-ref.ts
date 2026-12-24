@@ -58,7 +58,45 @@ export async function checkoutRepositoryRef(
     checkoutWithAutoStash(git, worktree.path, target),
   );
   const head = await readCheckedOutHead(access, worktree.path);
-  return { head, stash, worktreePath: worktree.path };
+  const left =
+    worktree.head.branch === undefined
+      ? await commitsLeft(git, worktree.path, worktree.head.commit)
+      : undefined;
+  return {
+    head,
+    stash,
+    worktreePath: worktree.path,
+    ...(left === undefined ? {} : { left }),
+  };
+}
+
+async function commitsLeft(
+  git: GitCommandRunner,
+  directory: string,
+  oid: string,
+): Promise<RepositoryCheckedOut["left"]> {
+  try {
+    const output = await runRepositoryGit(
+      git,
+      directory,
+      [
+        "rev-list",
+        "--count",
+        oid,
+        "--not",
+        "HEAD",
+        "--branches",
+        "--tags",
+        "--remotes",
+      ],
+      checkoutCommand,
+    );
+    const commits = Number.parseInt(output.trim(), 10);
+    return commits > 0 ? { oid, commits } : undefined;
+  } catch (error) {
+    if (isGitFailed(error)) return undefined;
+    throw error;
+  }
 }
 
 async function checkoutWithAutoStash(

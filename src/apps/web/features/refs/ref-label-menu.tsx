@@ -14,7 +14,8 @@ import type { MergeActions } from "#web/features/merge/merge-actions.ts";
 import { useOperationInProgress } from "#web/features/operation-recovery/use-operation.ts";
 import { usePullRequests } from "#web/features/pull-requests/pull-requests.tsx";
 import type { RebaseActions } from "#web/features/rebase/rebase-actions.ts";
-import { refActions, refIntents } from "#web/features/refs/ref-actions.ts";
+import { refActions } from "#web/features/refs/ref-actions.ts";
+import { refIntents } from "#web/features/refs/ref-intents.ts";
 import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
 import { usePull } from "#web/features/remote-sync/use-pull.ts";
 import type { ResetActions } from "#web/features/reset/reset-actions.tsx";
@@ -120,9 +121,11 @@ function RefLabelActions({
           : undefined,
         pushTags: { pushing: false, run: ignored },
         settle: ignored,
+        copyNames: ignored,
         editing: {
           draft: ignored,
           startRename: ignored,
+          startUpstream: ignored,
           deletion: { request: ignored },
         },
       },

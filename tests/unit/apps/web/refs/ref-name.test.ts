@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { refNameProblem } from "#web/features/refs/ref-kinds.ts";
+import { repositoryRefs } from "#tests-support/fixtures.ts";
+import {
+  branchNameProblem,
+  refNameProblem,
+} from "#web/features/refs/ref-kinds.ts";
 
 const branches = [{ name: "main" }, { name: "fix/refs-watcher" }];
 
@@ -40,6 +44,16 @@ describe("ref name", () => {
     expect(refNameProblem("branch", "fix", branches)).toBe(
       "fix is a folder of branches.",
     );
+  });
+
+  it("refuses a local name that reads like a remote branch", () => {
+    const refs = repositoryRefs({
+      remoteBranches: [{ name: "main", remote: "origin" }],
+    });
+    expect(branchNameProblem(refs, "origin/main")).toBe(
+      "origin/main is a remote branch.",
+    );
+    expect(branchNameProblem(refs, "origin/next")).toBeUndefined();
   });
 
   it("words tag problems as tags", () => {

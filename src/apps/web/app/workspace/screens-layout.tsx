@@ -23,6 +23,7 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "#web/components/ui/resizable.tsx";
+import { type RefIntent, refIntents } from "#web/features/refs/ref-intents.ts";
 import { TerminalSplit } from "#web/features/terminal/terminal-panel.tsx";
 import type { Terminals } from "#web/features/terminal/use-terminals.ts";
 import { useChangedFileCount } from "#web/features/working-changes/hooks/use-working-changes.ts";
@@ -34,6 +35,7 @@ import {
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 import { PanelSessionTarget } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
 import { widthLimits } from "#web/features/workspace-panel/workspace-panel-state.ts";
+import { useListener } from "#web/lib/listener-bus.ts";
 import { rootFontSize } from "#web/lib/root-font-size.ts";
 import { cn } from "#web/lib/utils.ts";
 import { createStoredStore } from "#web/platform/store/stored-store.ts";
@@ -72,6 +74,11 @@ export function useBranchesPanel() {
     }
     branchesHidden.set(!hidden);
   };
+  useListener(refIntents, (intent) => {
+    if (!hidden || !opensNameField(intent)) return;
+    toggle();
+    setHidden(false);
+  });
   const onShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (!isBranchesShortcut(event) || !toggleRef.current?.checkVisibility())
       return;
@@ -114,6 +121,16 @@ export function BranchesToggle({
     >
       <Icon aria-hidden="true" />
     </Button>
+  );
+}
+
+function opensNameField(intent: RefIntent) {
+  return (
+    intent._tag === "DraftRef" ||
+    (intent._tag === "RunRefAction" &&
+      (intent.id === "newBranch" ||
+        intent.id === "rename" ||
+        intent.id === "setUpstream"))
   );
 }
 

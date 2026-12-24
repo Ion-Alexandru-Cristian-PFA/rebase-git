@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
+import type {
+  RepositoryRefs,
+  RepositoryRefTarget,
+} from "#contracts/repository-refs/repository-refs.contract.ts";
 import { sidebarRows } from "#tests-support/branches-sidebar-rows.ts";
 import {
   commitId,
@@ -14,7 +17,7 @@ import type { BranchesSidebarRefRow } from "#web/features/branches-sidebar/branc
 import {
   type RefActionHandlers,
   refActions,
-  selectedBranchActions,
+  selectedRefActions,
 } from "#web/features/refs/ref-actions.ts";
 import type { RefDeletion } from "#web/features/refs/ref-deletion.ts";
 
@@ -62,7 +65,9 @@ describe("ref actions", () => {
       "showReflog",
       "newBranch",
       "newWorktree",
+      "copyName",
       "rename",
+      "setUpstream",
       "settle",
       "deleteLocal",
     ]);
@@ -88,6 +93,7 @@ describe("ref actions", () => {
     ).toEqual([
       "checkout",
       "newBranch",
+      "copyName",
       "pushTags",
       "pushTag:origin",
       "pushTag:upstream",
@@ -105,12 +111,12 @@ describe("ref actions", () => {
     const requested: RefDeletion[] = [];
     const selection = (names: readonly string[]) =>
       everyAction(
-        selectedBranchActions(
-          names,
+        selectedRefActions(
+          localTargets(names),
           refs(),
           { writable: true },
           {
-            settle: handlers.settle,
+            ...handlers,
             editing: {
               ...handlers.editing,
               deletion: { request: (deletion) => requested.push(deletion) },
@@ -138,7 +144,57 @@ describe("ref actions", () => {
       Object.fromEntries(
         selection(["feature", "main"]).map(({ id, reason }) => [id, reason]),
       ),
-    ).toEqual({ deleteLocal: "Checked out" });
+    ).toEqual({ copyName: undefined, deleteLocal: "Checked out" });
+  });
+
+  it("deletes and copies remote branches or tags selected together", () => {
+    const requested: RefDeletion[] = [];
+    const copied: (readonly string[])[] = [];
+    const run = (targets: readonly RepositoryRefTarget[], id: string) =>
+      runAction(
+        everyAction(
+          selectedRefActions(
+            targets,
+            {
+              ...refs(),
+              remoteProviders: [{ remote: "origin", provider: "git" }],
+            },
+            { writable: true },
+            {
+              ...handlers,
+              copyNames: (names) => copied.push(names),
+              editing: {
+                ...handlers.editing,
+                deletion: { request: (deletion) => requested.push(deletion) },
+              },
+            },
+          ),
+        ).find((action) => action.id === id),
+      );
+    const remote = ["release", "topic"].map((name) => ({
+      _tag: "RemoteBranch" as const,
+      name,
+      remote: "origin",
+    }));
+    run(remote, "copyName");
+    run(remote, "deleteOn:origin");
+    run([{ _tag: "Tag", name: "v1.0" }], "deleteBoth");
+
+    expect(copied).toEqual([["origin/release", "origin/topic"]]);
+    expect(requested).toMatchObject([
+      {
+        branches: [
+          { remote: { name: "release" } },
+          { remote: { name: "topic" } },
+        ],
+      },
+      {
+        kind: "tag",
+        tags: [{ name: "v1.0", object: commitId }],
+        local: true,
+        remote: "origin",
+      },
+    ]);
   });
 
   it("settles the active branches of a selection next to Delete and unsettles it once every branch is settled", () => {
@@ -153,21 +209,21 @@ describe("ref actions", () => {
       ),
     };
     const selection = (names: readonly string[]) =>
-      selectedBranchActions(
-        names,
+      selectedRefActions(
+        localTargets(names),
         repository,
         { writable: true },
         {
-          editing: handlers.editing,
+          ...handlers,
           settle: (names, next) => settled.push([names, next]),
         },
       );
 
     const mixed = selection(["feature", "release"]);
-    expect(mixed.map(({ id }) => id)).toEqual(["settle", "delete"]);
-    runAction(mixed[0]);
-    runAction(selection(["release"])[0]);
-    expect(selection(["release"])[0]?.label).toBe("Unsettle");
+    expect(mixed.map(({ id }) => id)).toEqual(["copyName", "settle", "delete"]);
+    runAction(mixed[1]);
+    runAction(selection(["release"])[1]);
+    expect(selection(["release"])[1]?.label).toBe("Unsettle");
     expect(settled).toEqual([
       [["feature"], true],
       [["release"], false],
@@ -218,6 +274,7 @@ describe("ref actions", () => {
       newBranch: "Read only",
       newWorktree: "Read only",
       rename: "Read only",
+      setUpstream: "Read only",
       settle: "Read only",
     });
     expect(reasons("release", false)).toMatchObject({ delete: "Read only" });
@@ -262,6 +319,12 @@ function actionsFor(
   );
 }
 
+function localTargets(
+  names: readonly string[],
+): readonly RepositoryRefTarget[] {
+  return names.map((name) => ({ _tag: "LocalBranch", name }));
+}
+
 function pullAction(
   name: string,
   { ahead, gone = false }: { readonly ahead: number; readonly gone?: boolean },
@@ -304,11 +367,13 @@ const handlers: RefActionHandlers = {
   showReflog: () => undefined,
   pullRequests: () => [],
   settle: () => undefined,
+  copyNames: () => undefined,
   pull: undefined,
   pushTags: { pushing: false, run: () => undefined },
   editing: {
     draft: () => undefined,
     startRename: () => undefined,
+    startUpstream: () => undefined,
     deletion: { request: () => undefined },
   },
 };

@@ -1,7 +1,7 @@
 import { PreviewCard } from "@base-ui/react/preview-card";
 import {
-  IconCloud,
   IconCloudOff,
+  IconCloudUp,
   IconGitBranchDeleted,
 } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -10,7 +10,6 @@ import type {
   PullRequestKind,
 } from "#contracts/pull-requests/pull-requests.contract.ts";
 import type { RepositoryCommit } from "#contracts/repository-history/repository-history.contract.ts";
-import type { RemoteBranch } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { AuthorAvatar } from "#web/features/author-avatars/author-avatar.tsx";
 import type { BranchesSidebarRefRow } from "#web/features/branches-sidebar/branches-sidebar-state.ts";
 import {
@@ -61,14 +60,12 @@ export function BranchCard({
   linking,
   onLinkingEnd,
   pullRequests,
-  remoteBranches,
 }: {
   readonly handle: BranchCardHandle;
   readonly history: Pick<RepositoryHistory, "ask"> | undefined;
   readonly linking: string | undefined;
   readonly onLinkingEnd: () => void;
   readonly pullRequests: PullRequests;
-  readonly remoteBranches: readonly RemoteBranch[];
 }) {
   return (
     <PreviewCard.Root
@@ -103,7 +100,6 @@ export function BranchCard({
                   linking={linking === payload.row.name}
                   onLinked={() => handle.close()}
                   pullRequests={pullRequests.forBranch(payload.row.name)}
-                  remoteBranches={remoteBranches}
                   row={payload.row}
                 />
               </PreviewCard.Popup>
@@ -121,7 +117,6 @@ function BranchCardBody({
   linking,
   onLinked,
   pullRequests,
-  remoteBranches,
   row,
 }: {
   readonly history: Pick<RepositoryHistory, "ask"> | undefined;
@@ -129,7 +124,6 @@ function BranchCardBody({
   readonly linking: boolean;
   readonly onLinked: () => void;
   readonly pullRequests: readonly PullRequest[];
-  readonly remoteBranches: readonly RemoteBranch[];
   readonly row: BranchesSidebarRefRow;
 }) {
   const now = useNow();
@@ -164,8 +158,8 @@ function BranchCardBody({
           Worktree {worktreeName(row.checkout.path)}
         </CardLine>
       ) : null}
-      {neverPushed(row, remoteBranches) ? (
-        <CardLine icon={<IconCloud className="size-3.5" />}>
+      {row.unpushed ? (
+        <CardLine icon={<IconCloudUp className="size-3.5" />}>
           Never pushed
         </CardLine>
       ) : row.upstream?.gone ? (
@@ -226,16 +220,6 @@ function settledLabel(day: string, now: number) {
   if (days <= 0) return "Settled today";
   if (days === 1) return "Settled yesterday";
   return `Settled ${days} days ago`;
-}
-
-function neverPushed(
-  row: BranchesSidebarRefRow,
-  remoteBranches: readonly RemoteBranch[],
-): boolean {
-  return (
-    row.upstream === undefined &&
-    !remoteBranches.some((remote) => remote.name === row.name)
-  );
 }
 
 function CardLine({

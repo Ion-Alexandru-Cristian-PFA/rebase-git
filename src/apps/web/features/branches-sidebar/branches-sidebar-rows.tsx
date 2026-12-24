@@ -1,19 +1,25 @@
 import {
   IconChevronDown,
   IconCloud,
+  IconCloudOff,
+  IconCloudUp,
   IconEye,
   IconEyePlus,
   IconFolder,
   IconFolderOpen,
   IconGitBranch,
   IconGitBranchDeleted,
+  IconPlus,
   IconStack2,
   IconTag,
 } from "@tabler/icons-react";
 import { type JSX, useRef } from "react";
 import type { PullRequest } from "#contracts/pull-requests/pull-requests.contract.ts";
 import type { BranchUpstream } from "#contracts/repository-refs/repository-refs.contract.ts";
-import { ActionMenuItems } from "#web/components/ui/action-menu.tsx";
+import {
+  type Action,
+  ActionMenuItems,
+} from "#web/components/ui/action-menu.tsx";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -28,13 +34,15 @@ import type { BranchesSidebarFolderRow } from "#web/features/branches-sidebar/br
 import type {
   BranchesSidebarRefRow,
   BranchesSidebarSectionRow,
-  RefSelectionMode,
 } from "#web/features/branches-sidebar/branches-sidebar-state.ts";
+import type { RefSelectionMode } from "#web/features/branches-sidebar/row-selection.ts";
 import {
   describePullRequest,
   PullRequestLink,
 } from "#web/features/pull-requests/pull-requests.tsx";
 import type { RefAction } from "#web/features/refs/ref-actions.ts";
+import { upstreamLabel } from "#web/features/refs/repository-refs.ts";
+import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { compactCount } from "#web/lib/compact-count.ts";
 
 export function rowElementId(rowId: string): string {
@@ -59,11 +67,13 @@ const sectionLooks = {
 } as const;
 
 export function SectionRow({
+  actions,
   active,
   onActivate,
   onToggle,
   row,
 }: {
+  readonly actions: () => readonly Action[];
   readonly active: boolean;
   readonly onActivate: () => void;
   readonly onToggle: () => void;
@@ -72,7 +82,7 @@ export function SectionRow({
   const folder = row.kind === "folder";
   const look = folder ? undefined : sectionLooks[row.scope];
   const Icon = look?.Icon ?? (row.expanded ? IconFolderOpen : IconFolder);
-  return (
+  const item = (
     <button
       aria-expanded={row.expanded}
       aria-label={
@@ -83,12 +93,13 @@ export function SectionRow({
       aria-level={row.level}
       aria-posinset={row.position}
       aria-setsize={row.setSize}
-      className={`relative flex h-8 w-full cursor-default items-center rounded-control text-left outline-none select-none ${folder ? "gap-1.5 text-body text-sidebar-foreground hover:text-sidebar-accent-foreground" : `gap-2 px-1.5 text-body hover:bg-sidebar-accent/50 ${look?.className ?? ""}`} ${active ? "bg-sidebar-accent/75" : ""}`}
+      className={`flex h-full min-w-0 flex-1 cursor-default items-center text-left outline-none select-none ${folder ? "gap-1.5" : "gap-2 px-1.5"}`}
       id={rowElementId(row.id)}
       onClick={() => {
         onActivate();
         onToggle();
       }}
+      onContextMenu={onActivate}
       role="treeitem"
       style={
         folder
@@ -126,6 +137,63 @@ export function SectionRow({
       )}
     </button>
   );
+  const create =
+    !folder && row.scope === "local"
+      ? actions().find(({ id }) => id === "newBranch")
+      : undefined;
+  return (
+    <RowMenu actions={actions}>
+      <div
+        className={`flex h-8 w-full items-center rounded-control text-body ${folder ? "text-sidebar-foreground hover:text-sidebar-accent-foreground" : `hover:bg-sidebar-accent/50 ${look?.className ?? ""}`} ${active ? "bg-sidebar-accent/75" : ""}`}
+      >
+        {item}
+        {create === undefined ? null : (
+          <button
+            aria-label="New branch"
+            className="grid size-6 shrink-0 place-items-center rounded-control text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-1 focus-visible:ring-sidebar-ring disabled:opacity-40"
+            disabled={!create.enabled}
+            onClick={create.run}
+            tabIndex={-1}
+            type="button"
+          >
+            <IconPlus aria-hidden="true" className="size-3.5" />
+          </button>
+        )}
+      </div>
+    </RowMenu>
+  );
+}
+
+function RowMenu({
+  actions,
+  children,
+}: {
+  readonly actions: () => readonly Action[];
+  readonly children: JSX.Element;
+}) {
+  const acted = useRef(false);
+  return (
+    <ContextMenu
+      onOpenChange={(open, details) => {
+        if (!open) return;
+        if (actions().length === 0) details.cancel();
+        acted.current = false;
+      }}
+    >
+      <ContextMenuTrigger render={children} />
+      <ContextMenuContent
+        className="w-max min-w-64 max-w-md"
+        finalFocus={() => !acted.current}
+      >
+        <ActionMenuItems
+          actions={actions}
+          onRun={(action) => {
+            acted.current = action.takesFocus ?? action.group !== undefined;
+          }}
+        />
+      </ContextMenuContent>
+    </ContextMenu>
+  );
 }
 
 export function RefRow({
@@ -151,80 +219,67 @@ export function RefRow({
   readonly removableFromHistory: boolean;
   readonly selectedInHistory: boolean;
 }) {
-  const acted = useRef(false);
+  const follows = otherUpstream(row);
   return (
-    <ContextMenu
-      onOpenChange={(open) => {
-        if (open) acted.current = false;
-      }}
-    >
-      <ContextMenuTrigger
-        render={withCard(
-          card,
-          row,
-          <div
-            className={`group relative flex h-8 w-full cursor-default items-center rounded-control text-body outline-none select-none hover:bg-sidebar-accent/75 hover:text-sidebar-accent-foreground ${row.current ? "font-medium text-sidebar-accent-foreground" : "text-sidebar-foreground"} ${active || selected ? "bg-sidebar-accent" : ""}`}
+    <RowMenu actions={actions}>
+      {withCard(
+        card,
+        row,
+        <div
+          className={`group relative flex h-8 w-full cursor-default items-center rounded-control text-body outline-none select-none hover:bg-sidebar-accent/75 hover:text-sidebar-accent-foreground ${row.current ? "font-medium text-sidebar-accent-foreground" : "text-sidebar-foreground"} ${active || selected ? "bg-sidebar-accent" : ""}`}
+        >
+          <button
+            aria-level={row.level}
+            aria-posinset={row.position}
+            aria-setsize={row.setSize}
+            aria-label={refRowLabel(row, pullRequests)}
+            aria-current={row.current ? "true" : undefined}
+            aria-selected={active || selected}
+            className="relative flex h-full min-w-0 flex-1 items-center gap-2 rounded-control pr-1.5 text-left outline-none"
+            style={{ paddingLeft: 10 + (row.level - 2) * 18 }}
+            id={rowElementId(row.id)}
+            onClick={(event) => {
+              onActivate(
+                event.shiftKey
+                  ? "range"
+                  : event.ctrlKey || event.metaKey
+                    ? "toggle"
+                    : "replace",
+              );
+            }}
+            onContextMenu={() => onActivate("keep")}
+            role="treeitem"
+            tabIndex={-1}
+            type="button"
           >
-            <button
-              aria-level={row.level}
-              aria-posinset={row.position}
-              aria-setsize={row.setSize}
-              aria-label={refRowLabel(row, pullRequests)}
-              aria-current={row.current ? "true" : undefined}
-              aria-selected={active || selected}
-              className="relative flex h-full min-w-0 flex-1 items-center gap-2 rounded-control pr-1.5 text-left outline-none"
-              style={{ paddingLeft: 10 + (row.level - 2) * 18 }}
-              id={rowElementId(row.id)}
-              onClick={(event) => {
-                onActivate(
-                  event.shiftKey
-                    ? "range"
-                    : event.ctrlKey || event.metaKey
-                      ? "toggle"
-                      : "replace",
-                );
-              }}
-              onContextMenu={() => onActivate("keep")}
-              role="treeitem"
-              tabIndex={-1}
-              type="button"
-            >
-              {row.current ? (
-                <span
-                  aria-hidden="true"
-                  className="absolute size-1.5 rounded-full bg-primary"
-                  style={{ left: 1 + (row.level - 2) * 18 }}
-                />
-              ) : null}
-              <span className="min-w-0 truncate">{row.label}</span>
-              {row.upstream === undefined ? null : (
-                <SyncCounts upstream={row.upstream} />
+            {row.current ? (
+              <span
+                aria-hidden="true"
+                className="absolute size-1.5 rounded-full bg-primary"
+                style={{ left: 1 + (row.level - 2) * 18 }}
+              />
+            ) : null}
+            <span className="min-w-0 truncate">
+              {row.label}
+              {follows === undefined ? null : (
+                <span className="ml-2 text-meta font-normal text-muted-foreground">
+                  {follows}
+                </span>
               )}
-            </button>
-            <PullRequestLink pullRequests={pullRequests} />
-            <HistorySelectionButton
-              active={active}
-              onToggle={onToggleHistory}
-              removable={removableFromHistory}
-              row={row}
-              selected={selectedInHistory}
-            />
-          </div>,
-        )}
-      />
-      <ContextMenuContent
-        className="w-max min-w-64 max-w-md"
-        finalFocus={() => !acted.current}
-      >
-        <ActionMenuItems
-          actions={actions}
-          onRun={(action) => {
-            acted.current =
-              action.group !== undefined || action.takesFocus === true;
-          }}
-        />
-      </ContextMenuContent>
-    </ContextMenu>
+            </span>
+            <RowMarks row={row} />
+          </button>
+          <PullRequestLink pullRequests={pullRequests} />
+          <HistorySelectionButton
+            active={active}
+            onToggle={onToggleHistory}
+            removable={removableFromHistory}
+            row={row}
+            selected={selectedInHistory}
+          />
+        </div>,
+      )}
+    </RowMenu>
   );
 }
 
@@ -290,14 +345,50 @@ function refRowLabel(
   pullRequests: readonly PullRequest[],
 ): string {
   const [newest] = pullRequests;
+  const follows = otherUpstream(row);
   return [
     row.name,
     ...(row.current ? ["current branch"] : []),
     ...(row.checkout?.kind === "worktree" ? ["linked worktree"] : []),
     ...(row.upstream?.gone ? ["remote branch deleted"] : []),
+    ...(row.unpushed ? ["never pushed"] : []),
+    ...(follows === undefined ? [] : [`follows ${follows}`]),
     ...(newest === undefined ? [] : [describePullRequest(newest)]),
     ...(pullRequests.length > 1 ? [`${pullRequests.length - 1} more`] : []),
   ].join(", ");
+}
+
+function otherUpstream({ name, upstream }: BranchesSidebarRefRow) {
+  if (upstream === undefined || upstream.gone) return undefined;
+  const label = upstreamLabel(upstream);
+  return label.slice(label.indexOf("/") + 1) === name ? undefined : label;
+}
+
+function RowMarks({ row }: { readonly row: BranchesSidebarRefRow }) {
+  const elsewhere = row.checkout !== undefined && !row.current;
+  const Remote = row.upstream?.gone
+    ? IconCloudOff
+    : row.unpushed
+      ? IconCloudUp
+      : undefined;
+  return (
+    <span className="ml-auto flex shrink-0 items-center gap-1.5 text-meta font-normal text-muted-foreground">
+      {elsewhere ? (
+        <span className="flex items-center gap-1">
+          <IconFolder aria-hidden="true" className="size-3.5 shrink-0" />
+          <span className="hidden max-w-24 truncate @min-[16rem]:inline">
+            {worktreeName(row.checkout.path)}
+          </span>
+        </span>
+      ) : null}
+      {Remote === undefined ? null : (
+        <Remote aria-hidden="true" className="size-3.5 shrink-0" />
+      )}
+      {row.upstream === undefined ? null : (
+        <SyncCounts upstream={row.upstream} />
+      )}
+    </span>
+  );
 }
 
 function SyncCounts({
@@ -307,7 +398,7 @@ function SyncCounts({
 }) {
   if (gone || (ahead === 0 && behind === 0)) return null;
   return (
-    <span className="ml-auto flex shrink-0 items-center gap-1 text-meta font-normal tabular-nums">
+    <span className="flex items-center gap-1 tabular-nums">
       {ahead > 0 ? (
         <span
           aria-label={`${ahead} commits to push`}

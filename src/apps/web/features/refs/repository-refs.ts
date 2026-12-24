@@ -1,7 +1,9 @@
 import { type Query, type QueryClient, skipToken } from "@tanstack/react-query";
 import { useRef } from "react";
 import {
+  type BranchUpstream,
   type KeptCheckoutStash,
+  type RepositoryCheckedOut,
   type RepositoryRefs,
   RepositoryRefsApi,
   type RepositoryRefTarget,
@@ -11,6 +13,8 @@ import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
+import { refIntents } from "#web/features/refs/ref-intents.ts";
+import type { StartPoint } from "#web/features/refs/ref-kinds.ts";
 import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
 import { useShowPanel } from "#web/features/workspace-panel/api.ts";
 import {
@@ -181,6 +185,23 @@ export function useRefActivation({
           };
   const { run } = checkout;
   const checkingOutIn = useRef<string>(undefined);
+  const offerBranch = ({
+    commits,
+    oid,
+  }: NonNullable<RepositoryCheckedOut["left"]>) =>
+    statusToast.warning(
+      "createBranch",
+      commits === 1
+        ? "You left 1 commit on no branch"
+        : `You left ${commits.toLocaleString()} commits on no branch`,
+      `The last one is ${oid.slice(0, 8)}.`,
+      {
+        label: "Create branch",
+        run: () =>
+          void refIntents.emit({ _tag: "DraftRef", kind: "branch", oid }),
+        onlyHere: true,
+      },
+    );
   const offline = (target: RevisionTarget) =>
     !checkout.canRun &&
     scope !== undefined &&
@@ -205,14 +226,19 @@ export function useRefActivation({
       void run({ target: activation.target })
         .then((result) => {
           if (result._tag === "Ok") {
-            if (typeof result.value.stash === "object")
+            const { head, left, stash } = result.value;
+            const detached = head.branch === undefined;
+            if (typeof stash === "object")
               statusToast.warning(
                 "checkout",
-                `Checked out ${name}`,
-                checkoutStashMessage(result.value.stash, name),
-                reviewKept(result.value.stash),
+                detached ? `HEAD detached at ${name}` : `Checked out ${name}`,
+                checkoutStashMessage(stash, name),
+                reviewKept(stash),
               );
+            else if (detached)
+              statusToast.success("checkout", `HEAD detached at ${name}`);
             else statusToast.close("checkout");
+            if (left !== undefined) offerBranch(left);
             return;
           }
           const failure = rejection(result);
@@ -254,6 +280,12 @@ export function useRefActivation({
 
 export function revisionName(target: RevisionTarget) {
   return target._tag === "Commit" ? target.oid.slice(0, 8) : target.name;
+}
+
+export function refTargetName(target: RepositoryRefTarget) {
+  return target._tag === "RemoteBranch"
+    ? `${target.remote}/${target.name}`
+    : target.name;
 }
 
 export function resolveRefActivation(
@@ -304,6 +336,22 @@ export function headLabel({
   commit,
 }: RepositoryRefs["worktrees"][number]["head"]) {
   return branch ?? `Detached at ${commit.slice(0, 7)}`;
+}
+
+export function upstreamLabel(upstream: BranchUpstream | undefined) {
+  return upstream?.name.replace(/^refs\/heads\//, "") ?? "";
+}
+
+export function headStartPoint(
+  head: RepositoryRefs["worktrees"][number]["head"] | undefined,
+): StartPoint | undefined {
+  return head === undefined || isUnborn(head.commit)
+    ? undefined
+    : {
+        label: head.branch ?? head.commit.slice(0, 7),
+        name: "",
+        oid: head.commit,
+      };
 }
 
 export function isUnborn(commit: string | undefined) {

@@ -8,6 +8,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -19,6 +20,7 @@ import {
   estimateItemHeight,
   firstDockedIndex,
   isSectionItem,
+  rowHeight,
 } from "#web/features/branches-sidebar/branches-sidebar-state.ts";
 import {
   type PlacedRow,
@@ -26,12 +28,15 @@ import {
 } from "#web/features/branches-sidebar/row-motion.ts";
 import { pinnedRange } from "#web/lib/pinned-range.ts";
 
+export interface DockedSections {
+  readonly showRows: (rowId: string) => boolean;
+}
+
 type RenderItem = (item: BranchesSidebarItem) => ReactNode;
 
 export const treeElementId = "branches-tree";
 const overscanRows = 12;
 const listPadding = 8;
-const headerHeight = 32;
 
 export function DockedTree({
   activeRowId,
@@ -41,6 +46,7 @@ export function DockedTree({
   items,
   onKeyDown,
   renderItem,
+  sections,
   treeRef,
 }: {
   readonly activeRowId: string | undefined;
@@ -50,6 +56,7 @@ export function DockedTree({
   readonly items: readonly BranchesSidebarItem[];
   readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
   readonly renderItem: RenderItem;
+  readonly sections: Ref<DockedSections>;
   readonly treeRef: Ref<HTMLDivElement>;
 }): JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -78,8 +85,8 @@ export function DockedTree({
       Math.max(
         headersAfter(headers, activeIndex),
         headersAfter(headers, draftIndex),
-      ) * headerHeight,
-    scrollPaddingStart: headerHeight,
+      ) * rowHeight,
+    scrollPaddingStart: rowHeight,
   });
   const total = virtualizer.getTotalSize();
   const gap = dockIndex > 0 ? Math.max(0, viewportHeight - total) : 0;
@@ -119,6 +126,7 @@ export function DockedTree({
   const expansions = useRef<ReadonlyMap<string, boolean>>(new Map());
   const drafting = draftIndex >= 0;
   const wasDrafting = useRef(false);
+  const revealedRow = useRef<string>(undefined);
   useEffect(() => {
     const previous = expansions.current;
     expansions.current = new Map(
@@ -126,6 +134,8 @@ export function DockedTree({
     );
     const draftOpened = drafting && !wasDrafting.current;
     wasDrafting.current = drafting;
+    const revealed = revealedRow.current;
+    revealedRow.current = undefined;
     if (draftOpened) return;
     const toggled = items.findIndex(
       (item) =>
@@ -148,7 +158,7 @@ export function DockedTree({
     const nextHeader = headers.find((index) => index > toggled) ?? items.length;
     const firstRow = virtualizer.measurementsCache[toggled + 1];
     const lastRow = virtualizer.measurementsCache[nextHeader - 1];
-    const visibleEnd = height - headersAfter(headers, toggled) * headerHeight;
+    const visibleEnd = height - headersAfter(headers, toggled) * rowHeight;
     if (
       header !== undefined &&
       nextHeader > toggled + 1 &&
@@ -165,7 +175,7 @@ export function DockedTree({
     const scrolledAway =
       (shown.current.rowId === activeRowId || shown.current.removed) &&
       !shown.current.visible;
-    if (activeIndex >= 0 && !scrolledAway)
+    if (activeIndex >= 0 && !scrolledAway && revealed !== activeRowId)
       virtualizer.scrollToIndex(activeIndex, { align: "auto" });
   }, [activeIndex, activeRowId, drafting, headers, items, virtualizer]);
   useEffect(() => {
@@ -187,6 +197,29 @@ export function DockedTree({
       removed: false,
     };
   });
+
+  useImperativeHandle(sections, () => ({
+    showRows: (rowId) => {
+      const header = items.findIndex((item) => item.id === rowId);
+      const end = headers.find((index) => index > header) ?? items.length;
+      const top = virtualizer.scrollOffset ?? 0;
+      const height = virtualizer.scrollRect?.height ?? 0;
+      const first = virtualizer.measurementsCache[header + 1];
+      const last = virtualizer.measurementsCache[end - 1];
+      if (
+        end === header + 1 ||
+        first === undefined ||
+        last === undefined ||
+        (last.end > top + rowHeight &&
+          first.start <
+            top + height - headersAfter(headers, header) * rowHeight)
+      )
+        return false;
+      revealedRow.current = rowId;
+      virtualizer.scrollToOffset(first.start - rowHeight);
+      return true;
+    },
+  }));
 
   let cursor = 0;
   return (
@@ -239,7 +272,7 @@ export function DockedTree({
                 style={
                   pinned
                     ? {
-                        bottom: headersAfter(headers, row.index) * headerHeight,
+                        bottom: headersAfter(headers, row.index) * rowHeight,
                         top: 0,
                       }
                     : undefined

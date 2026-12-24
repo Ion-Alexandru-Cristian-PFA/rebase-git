@@ -96,6 +96,36 @@ describe("repository branches", () => {
     ).resolves.toBe("trunk");
   });
 
+  it("changes the remote branch a branch follows, removes it, and refuses one that is gone", async () => {
+    const fixture = await createFixture();
+    const [followed, unfollowed, again, missing] = await withBranches(
+      fixture,
+      async ({ branches, repositoryId }) => {
+        const follow = (remoteBranch: string | null) =>
+          branches.setUpstream({
+            name: "topic",
+            upstream:
+              remoteBranch === null
+                ? null
+                : { name: remoteBranch, remote: "origin" },
+            repositoryId,
+            worktreePath: fixture.repositoryPath,
+          });
+        return [
+          await follow("main"),
+          await follow(null),
+          await follow(null),
+          await follow("missing").catch((failure: unknown) => failure),
+        ];
+      },
+    );
+
+    expect(followed).toMatchObject({ upstream: { name: "origin/main" } });
+    expect(unfollowed).not.toHaveProperty("upstream");
+    expect(again).toEqual(unfollowed);
+    expect(missing).toEqual({ _tag: "RefMissing", name: "origin/missing" });
+  });
+
   it("renames the unborn branch of an empty repository", async () => {
     const root = await createTemporaryDirectory();
     const repositoryPath = join(root, "empty");

@@ -148,6 +148,9 @@ export type KeptCheckoutStash = z.infer<typeof KeptCheckoutStash>;
 export const RepositoryCheckedOut = z.object({
   head: RepositoryHead,
   stash: z.union([z.enum(["none", "restored"]), KeptCheckoutStash]),
+  left: z
+    .object({ oid: ObjectId, commits: z.int().positive() })
+    .exactOptional(),
   worktreePath: RepositoryPath,
 });
 export type RepositoryCheckedOut = z.infer<typeof RepositoryCheckedOut>;

@@ -19,11 +19,16 @@ export function isTreeKey(event: KeyboardEvent<HTMLElement>) {
 }
 
 export function treeKeyAction(
-  key: string,
+  event: KeyboardEvent<HTMLElement>,
   actions: {
     readonly activate: (row: BranchesSidebarRow) => void;
     readonly activeRow: BranchesSidebarRow | undefined;
     readonly clearQuery: () => void;
+    readonly copy: (row: Extract<BranchesSidebarRow, { kind: "ref" }>) => void;
+    readonly extend: (step: 1 | -1) => void;
+    readonly pageSize: number;
+    readonly search: () => void;
+    readonly selectSection: () => void;
     readonly collapse: (row: ExpandableRow) => void;
     readonly expand: (row: ExpandableRow) => void;
     readonly hasQuery: boolean;
@@ -35,7 +40,32 @@ export function treeKeyAction(
   },
 ): boolean {
   const { activeRow, rows } = actions;
+  const { key } = event;
+  const modified = event.ctrlKey || event.metaKey;
+  if (modified && key.toLowerCase() === "a") {
+    actions.selectSection();
+    return true;
+  }
+  if (modified && key.toLowerCase() === "c" && activeRow?.kind === "ref") {
+    actions.copy(activeRow);
+    return true;
+  }
+  if (event.shiftKey && activeRow?.kind === "ref")
+    if (key === "ArrowDown" || key === "ArrowUp") {
+      actions.extend(key === "ArrowDown" ? 1 : -1);
+      return true;
+    }
+  if (key.length === 1 && key !== " " && !modified && !event.altKey) {
+    actions.search();
+    return false;
+  }
   switch (key) {
+    case "PageDown":
+      actions.setActive(stepRow(rows, activeRow?.id, actions.pageSize));
+      return true;
+    case "PageUp":
+      actions.setActive(stepRow(rows, activeRow?.id, -actions.pageSize));
+      return true;
     case "ArrowDown":
       actions.setActive(stepRow(rows, activeRow?.id, 1));
       return true;

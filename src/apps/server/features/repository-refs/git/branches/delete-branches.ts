@@ -1,7 +1,4 @@
-import {
-  type RepositoryRejected,
-  repositoryRejected,
-} from "#contracts/git/git-failures.contract.ts";
+import type { RepositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import type {
   BranchCommitSummary,
   BranchDeletion,
@@ -14,13 +11,9 @@ import type {
 import type { RepositoryWorktree } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { uninterruptible } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
-  fullListing,
   type GitCommandRunner,
-  isGitFailed,
   runRepositoryGit,
-  runRepositoryGitOutput,
 } from "#server/adapters/local-git/git-commands.ts";
-import { branchWriteFailed } from "#server/features/repository-refs/git/branches/branch-failures.ts";
 import {
   branchRef,
   operationBranches,
@@ -28,29 +21,18 @@ import {
 } from "#server/features/repository-refs/git/branches/branch-git.ts";
 import {
   isGitRejected,
+  type RefTargets,
+  readRefTargets,
   refCommand,
 } from "#server/features/repository-refs/git/ref-git.ts";
+import { deleteRemoteRefs } from "#server/features/repository-refs/git/remote-ref-deletes.ts";
 import type { RepositoryAccess } from "#server/repository/repository-access.ts";
 
 const listedCommits = 20;
 const unmergedChecks = 8;
-const pushedPerCommand = 100;
-const pushCommand = { literalPathspecs: false, timeoutMilliseconds: 120_000 };
 
 type LocalTarget = NonNullable<BranchDeletion["local"]>;
 type RemoteTarget = NonNullable<BranchDeletion["remote"]>;
-type RefTargets = ReadonlyMap<string, string>;
-
-interface PushedRef {
-  readonly flag: string;
-  readonly ref: string;
-  readonly summary: string;
-}
-
-interface PushResult {
-  readonly pushed: readonly PushedRef[];
-  readonly stderr: string;
-}
 
 type DeletionFailure = RepositoryBranchesOperationFailure | RepositoryRejected;
 
@@ -101,31 +83,6 @@ export async function readUnmergedBranches(
 ) {
   const refs = await readRefTargets(git, worktreePath);
   return unmergedBranches(git, worktreePath, branches, refs);
-}
-
-export async function readRefTargets(
-  git: GitCommandRunner,
-  directory: string,
-): Promise<RefTargets> {
-  const output = await runRepositoryGit(
-    git,
-    directory,
-    [
-      "for-each-ref",
-      "--format=%(refname)%00%(objectname)%00%(symref)",
-      "refs/heads",
-      "refs/remotes",
-      "refs/tags",
-    ],
-    { ...refCommand, ...fullListing },
-  );
-  return new Map(
-    output
-      .split("\n")
-      .map((line) => line.split("\0"))
-      .filter(([ref = "", , symref = ""]) => ref !== "" && symref === "")
-      .map(([ref = "", target = ""]) => [ref, target]),
-  );
 }
 
 function deletionProblem(
@@ -255,129 +212,29 @@ async function deleteRemotes(
   remotes: readonly RemoteTarget[],
 ): Promise<PushedDeletes> {
   const deleted: RemoteTarget[] = [];
-  for (const [remote, batch] of remoteBatches(remotes)) {
-    const pushed = await pushDeletes(git, directory, remote, batch);
-    deleted.push(...pushed.deleted);
-    if (pushed.failure !== undefined)
-      return { deleted, failure: pushed.failure };
-  }
-  return { deleted };
-}
-
-function remoteBatches(remotes: readonly RemoteTarget[]) {
-  const batches: (readonly [string, readonly RemoteTarget[]])[] = [];
-  for (const [remote, group] of Map.groupBy(remotes, ({ remote }) => remote))
-    for (let start = 0; start < group.length; start += pushedPerCommand)
-      batches.push([remote, group.slice(start, start + pushedPerCommand)]);
-  return batches;
-}
-
-async function pushDeletes(
-  git: GitCommandRunner,
-  directory: string,
-  remote: string,
-  batch: readonly RemoteTarget[],
-): Promise<PushedDeletes> {
-  const leased = await pushDelete(git, directory, remote, batch, leaseTarget);
-  if ("failure" in leased) return { deleted: [], failure: leased.failure };
-  const stale = batch.filter(({ name }) =>
-    isStale(rejection(leased.pushed, name)?.summary),
-  );
-  if (stale.length === 0) return pushedDeletes(batch, leased);
-  const absent = await pushDelete(git, directory, remote, stale, leaseAbsent);
-  if ("failure" in absent) return { deleted: [], failure: absent.failure };
-  return pushedDeletes(batch, {
-    pushed: [
-      ...leased.pushed.filter(
-        ({ ref }) => !stale.some(({ name }) => ref === branchRef(name)),
-      ),
-      ...absent.pushed,
-    ],
-    stderr: absent.stderr,
-  });
-}
-
-async function pushDelete(
-  git: GitCommandRunner,
-  directory: string,
-  remote: string,
-  pending: readonly RemoteTarget[],
-  lease: (target: RemoteTarget) => string,
-): Promise<PushResult | { readonly failure: DeletionFailure }> {
-  try {
-    const { stderr, stdout } = await runRepositoryGitOutput(
+  for (const [remote, group] of Map.groupBy(remotes, ({ remote }) => remote)) {
+    const pushed = await deleteRemoteRefs(
       git,
       directory,
-      [
-        "push",
-        "--porcelain",
-        ...pending.map(
-          (target) =>
-            `--force-with-lease=${branchRef(target.name)}:${lease(target)}`,
-        ),
-        remote,
-        "--delete",
-        ...pending.map(({ name }) => branchRef(name)),
-      ],
-      { ...pushCommand, exitCodes: [0, 1] },
+      remote,
+      group.map((branch) => ({
+        ref: branchRef(branch.name),
+        target: branch.target,
+        source: branch,
+      })),
     );
-    return { pushed: pushedRefs(stdout), stderr };
-  } catch (error) {
-    if (!isGitFailed(error)) throw error;
-    return {
-      failure: branchWriteFailed(error, `${remote}/${pending[0]?.name ?? ""}`),
-    };
+    deleted.push(...pushed.deleted);
+    const { failure } = pushed;
+    if (failure !== undefined)
+      return {
+        deleted,
+        failure:
+          failure._tag === "RemoteMoved"
+            ? { _tag: "BranchMoved", name: remoteLabel(failure.source) }
+            : failure,
+      };
   }
-}
-
-function pushedRefs(stdout: string): readonly PushedRef[] {
-  return stdout.split("\n").flatMap((line) => {
-    const [flag = "", refs, summary = ""] = line.split("\t");
-    return refs === undefined
-      ? []
-      : [{ flag, ref: refs.slice(refs.lastIndexOf(":") + 1), summary }];
-  });
-}
-
-function pushedDeletes(
-  batch: readonly RemoteTarget[],
-  { pushed, stderr }: PushResult,
-): PushedDeletes {
-  const isDeleted = ({ name }: RemoteTarget) =>
-    pushed.some(({ ref }) => ref === branchRef(name)) &&
-    rejection(pushed, name) === undefined;
-  const deleted = batch.filter(isDeleted);
-  const rejected = batch.find((target) => !isDeleted(target));
-  if (rejected === undefined) return { deleted };
-  const name = remoteLabel(rejected);
-  const summary = rejection(pushed, rejected.name)?.summary;
-  return {
-    deleted,
-    failure: /\((?:stale info|fetch first)\)$/.test(summary ?? "")
-      ? { _tag: "BranchMoved", name }
-      : repositoryRejected(
-          "GitFailed",
-          summary === undefined ? stderr.trim() || name : `${name}: ${summary}`,
-        ),
-  };
-}
-
-function rejection(pushed: readonly PushedRef[], name: string) {
-  return pushed.find(
-    ({ flag, ref }) => ref === branchRef(name) && flag !== "-",
-  );
-}
-
-function leaseTarget({ target }: RemoteTarget) {
-  return target;
-}
-
-function leaseAbsent() {
-  return "";
-}
-
-function isStale(summary: string | undefined) {
-  return summary?.endsWith("(stale info)") === true;
+  return { deleted };
 }
 
 export async function deleteLocals(

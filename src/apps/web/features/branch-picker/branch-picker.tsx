@@ -1,8 +1,5 @@
 import {
-  IconCheck,
   IconCircleFilled,
-  IconCloud,
-  IconFolder,
   IconGitBranch,
   IconPlus,
   IconSearch,
@@ -10,16 +7,21 @@ import {
 } from "@tabler/icons-react";
 import { type KeyboardEvent, useId, useState } from "react";
 import { RepositoryBranchesApi } from "#contracts/repository-refs/repository-branches.contract.ts";
-import type {
-  RepositoryRefs,
-  RepositoryRefTarget,
-} from "#contracts/repository-refs/repository-refs.contract.ts";
+import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { Input } from "#web/components/ui/input.tsx";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "#web/components/ui/popover.tsx";
+import {
+  type BranchChoice,
+  BranchChoiceLabel,
+  branchChoices,
+  branchOptionClass,
+  isCurrent,
+  shownBranches,
+} from "#web/features/branch-picker/branch-choices.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import {
   useCurrentBranch,
@@ -41,11 +43,8 @@ import {
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
 import { RepositoryLabel } from "#web/features/repository-catalog/repository-badge.tsx";
-import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import { useCommand } from "#web/platform/query/use-command.ts";
-
-const shownBranches = 100;
 
 export function BranchPicker({
   repositoryName,
@@ -125,12 +124,6 @@ export function BranchPicker({
       </PopoverContent>
     </Popover>
   );
-}
-
-interface BranchChoice {
-  readonly id: string;
-  readonly target: Exclude<RepositoryRefTarget, { readonly _tag: "Tag" }>;
-  readonly worktree?: string;
 }
 
 function BranchList({
@@ -231,7 +224,7 @@ function BranchList({
     event.preventDefault();
   };
   const optionClass = (index: number) =>
-    `flex h-8 w-full shrink-0 cursor-default items-center gap-2 rounded-control px-2 text-left text-body outline-none disabled:opacity-50 ${index === highlighted ? "bg-accent text-foreground" : "text-foreground/80 hover:bg-accent/60"}`;
+    branchOptionClass(index === highlighted);
   return (
     <div className="flex flex-col gap-1">
       <div className="relative p-1">
@@ -280,14 +273,10 @@ function BranchList({
             tabIndex={-1}
             type="button"
           >
-            <ChoiceIcon choice={choice} current={isCurrent(choice, active)} />
-            <span className="min-w-0 flex-1 truncate">{choice.id}</span>
-            {choice.worktree === undefined ? null : (
-              <span className="flex min-w-0 max-w-2/5 items-center gap-1 text-meta text-muted-foreground">
-                <IconFolder aria-hidden="true" className="size-3.5 shrink-0" />
-                <span className="truncate">{choice.worktree}</span>
-              </span>
-            )}
+            <BranchChoiceLabel
+              choice={choice}
+              current={isCurrent(choice, active)}
+            />
           </button>
         ))}
         {creatable ? (
@@ -338,61 +327,4 @@ function BranchList({
       ) : null}
     </div>
   );
-}
-
-function ChoiceIcon({
-  choice,
-  current,
-}: {
-  readonly choice: BranchChoice;
-  readonly current: boolean;
-}) {
-  const Icon = current
-    ? IconCheck
-    : choice.target._tag === "RemoteBranch"
-      ? IconCloud
-      : IconGitBranch;
-  return (
-    <Icon
-      aria-hidden="true"
-      className={`size-3.5 shrink-0 ${current ? "" : "text-muted-foreground"}`}
-    />
-  );
-}
-
-function isCurrent({ target }: BranchChoice, active: string | undefined) {
-  return target._tag === "LocalBranch" && target.name === active;
-}
-
-export function branchChoices(
-  refs: RepositoryRefs,
-  worktreePath: string,
-  active: string | undefined,
-): readonly BranchChoice[] {
-  const local = refs.branches.map(
-    ({ name, worktreePath: checkedOut }): BranchChoice => ({
-      id: name,
-      target: { _tag: "LocalBranch", name },
-      ...(checkedOut === undefined || checkedOut === worktreePath
-        ? {}
-        : { worktree: worktreeName(checkedOut) }),
-    }),
-  );
-  const upstreams = new Map(
-    refs.branches.map(({ name, upstream }) => [name, upstream?.name]),
-  );
-  const opensLocal = (id: string, name: string) =>
-    upstreams.has(name) && (upstreams.get(name) ?? id) === id;
-  return [
-    ...local.filter((choice) => isCurrent(choice, active)),
-    ...local.filter((choice) => !isCurrent(choice, active)),
-    ...refs.remoteBranches
-      .filter(({ name, remote }) => !opensLocal(`${remote}/${name}`, name))
-      .map(
-        ({ name, remote }): BranchChoice => ({
-          id: `${remote}/${name}`,
-          target: { _tag: "RemoteBranch", name, remote },
-        }),
-      ),
-  ];
 }

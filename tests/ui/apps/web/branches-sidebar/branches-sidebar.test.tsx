@@ -37,7 +37,7 @@ import {
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import { historyRefKey } from "#web/features/commit-graph/scope/history-scope.ts";
-import { refIntents } from "#web/features/refs/ref-actions.ts";
+import { refIntents } from "#web/features/refs/ref-intents.ts";
 import { revisionName } from "#web/features/refs/repository-refs.ts";
 import {
   type RepositoryScope,
@@ -45,7 +45,7 @@ import {
 } from "#web/platform/query/repository-scope.tsx";
 
 describe("branches sidebar", () => {
-  beforeEach(() => localStorage.removeItem("rebase:branches-view:v1"));
+  beforeEach(() => localStorage.clear());
 
   it("scrolls every section in one list with their headers pinned and moves through them with the keyboard", async () => {
     const current = refs();
@@ -129,6 +129,154 @@ describe("branches sidebar", () => {
     await expect
       .element(reopened.screen.getByRole("radio", { name: "Linear view" }))
       .toBeChecked();
+  });
+
+  it("remembers the open sections and folders of the repository after remounting", async () => {
+    const environmentId = crypto.randomUUID();
+    const { screen } = await renderSidebar({
+      refs: nestedRefs(),
+      environmentId,
+    });
+    await screen.getByRole("treeitem", { name: "Tags (1)" }).click();
+    await screen.getByRole("treeitem", { name: "bugfix", exact: true }).click();
+    await expect
+      .element(screen.getByRole("treeitem", { name: "bugfix/login" }))
+      .toBeVisible();
+    await screen.unmount();
+
+    const reopened = await renderSidebar({
+      refs: nestedRefs(),
+      environmentId,
+    });
+
+    for (const name of ["bugfix/login", "v1.0.0"])
+      await expect
+        .element(reopened.screen.getByRole("treeitem", { name }))
+        .toBeVisible();
+  });
+
+  it("marks branches of other worktrees and branches that were never pushed", async () => {
+    const { screen } = await renderSidebar();
+    await expect
+      .element(
+        screen.getByRole("treeitem", {
+          name: "topic, linked worktree, never pushed",
+        }),
+      )
+      .toHaveTextContent("topictopic");
+    await expect
+      .element(screen.getByRole("treeitem", { name: "feature, never pushed" }))
+      .toBeVisible();
+  });
+
+  it("extends the selection with Shift, selects a section, copies names and types into the filter", async () => {
+    const { screen } = await renderSidebar();
+    const copied = vi.spyOn(navigator.clipboard, "writeText");
+    copied.mockResolvedValue();
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    const row = (name: RegExp) => tree.getByRole("treeitem", { name });
+    await row(/^feature/).click();
+
+    await userEvent.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
+    for (const name of [/^feature/, /^main/, /^topic/])
+      await expect.element(row(name)).toHaveAttribute("aria-selected", "true");
+    await userEvent.keyboard("{Shift>}{ArrowUp}{/Shift}");
+    await expect
+      .element(row(/^topic/))
+      .toHaveAttribute("aria-selected", "false");
+
+    await userEvent.keyboard("{Control>}ac{/Control}");
+    expect(copied).toHaveBeenLastCalledWith("feature\nmain\ntopic");
+
+    await userEvent.keyboard("rel");
+    const filter = screen.getByRole("textbox", { name: "Filter branches" });
+    await expect.element(filter).toHaveFocus();
+    await expect.element(filter).toHaveValue("rel");
+  });
+
+  it("starts branches from the Local header or a folder and asks before deleting a folder's branches", async () => {
+    const current = nestedRefs();
+    const { screen } = await renderSidebar({
+      refs: {
+        ...current,
+        branches: current.branches.map((branch) => ({
+          ...branch,
+          target: commitId,
+        })),
+      },
+    });
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    await screen.getByRole("button", { name: "New branch" }).click();
+    const field = screen.getByRole("textbox", { name: "New branch from main" });
+    await expect.element(field).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+
+    await tree.getByRole("treeitem", { name: "feature", exact: true }).click();
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    await screen
+      .getByRole("menuitem", { name: "New branch in feature…" })
+      .click();
+    await expect.element(field).toHaveValue("feature/");
+    await userEvent.keyboard("{Escape}");
+
+    await tree.getByRole("treeitem", { name: "feature", exact: true }).click();
+    await userEvent.keyboard("{Delete}");
+    const asked = screen.getByRole("alertdialog", {
+      name: "Delete 3 branches?",
+    });
+    await expect
+      .element(asked.getByRole("list"))
+      .toHaveTextContent(
+        "feature/zetaLocalfeature/api/zetaLocalfeature/api/alphaLocal",
+      );
+  });
+
+  it("shows the rows of an open section that are scrolled away before it closes the section", async () => {
+    const { screen } = await renderSidebar({
+      refs: { ...refs(), remoteBranches: remoteBranches(30) },
+    });
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    const origin = tree.getByRole("treeitem", { name: "origin (30)" });
+    const tags = tree.getByRole("treeitem", { name: "Tags (1)" });
+    const tag = tree.getByRole("treeitem", { name: "v1.0.0" });
+    await tags.click();
+    await origin.click();
+    await expect.element(tag).not.toBeInTheDocument();
+
+    await tags.click();
+    await expect.element(tag).toBeInViewport({ ratio: 1 });
+    await expect.element(tags).toHaveAttribute("aria-expanded", "true");
+
+    await tags.click();
+    await expect.element(tags).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("says a tag detached HEAD and offers a branch for the commits left behind", async () => {
+    const { screen } = await renderSidebar({
+      routes: [
+        respond(RepositoryRefsApi.checkout, async ({ worktreePath }) => ({
+          head: { commit: commitId },
+          stash: "none" as const,
+          left: { oid: "b".repeat(40), commits: 2 },
+          worktreePath,
+        })),
+      ],
+    });
+    await screen
+      .getByRole("textbox", { name: "Filter branches" })
+      .fill("v1.0.0");
+    await userEvent.keyboard("{Enter}");
+
+    await expect
+      .element(screen.getByText("HEAD detached at v1.0.0"))
+      .toBeInTheDocument();
+    await expect
+      .element(screen.getByText("You left 2 commits on no branch"))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Create branch" }).click();
+    await expect
+      .element(screen.getByRole("textbox", { name: "New branch from bbbbbbb" }))
+      .toHaveFocus();
   });
 
   it("navigates nested folders and checks out the full branch name", async () => {
@@ -553,10 +701,10 @@ describe("branches sidebar", () => {
     };
 
     await filter.fill("main");
-    await marked("main, current branch");
+    await marked("main, current branch, never pushed");
     await userEvent.keyboard("{Enter}");
     await filter.fill("feature");
-    await marked("feature");
+    await marked("feature, never pushed");
     await userEvent.keyboard("{Enter}");
 
     await expect
@@ -834,6 +982,7 @@ function pullRequests() {
 }
 
 async function renderSidebar({
+  environmentId = crypto.randomUUID(),
   refs: initial = refs(),
   routes = [],
   removableHistoryRefKeys = new Set(),
@@ -841,6 +990,7 @@ async function renderSidebar({
   stash = "none",
   switchWorktree,
 }: {
+  readonly environmentId?: string;
   readonly refs?: RepositoryRefs;
   readonly routes?: readonly FakeRoute[];
   readonly removableHistoryRefKeys?: ReadonlySet<string>;
@@ -881,6 +1031,7 @@ async function renderSidebar({
     </RepositoryScopeProvider>,
     {
       environment: {
+        environmentId,
         requests: fakeRequests(
           ...routes,
           idleOperation,
@@ -888,6 +1039,7 @@ async function renderSidebar({
           checkout,
         ),
       },
+      notifications: { currentRepositoryId: repositoryId },
       queryClient: changes.queryClient,
     },
   );

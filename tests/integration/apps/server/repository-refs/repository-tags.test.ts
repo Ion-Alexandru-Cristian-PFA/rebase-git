@@ -2,11 +2,10 @@ import { mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import type { DeleteRepositoryTag } from "#contracts/repository-refs/repository-tags.contract.ts";
 import { createLocalGitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
 import {
   createTag,
-  deleteTag,
+  deleteTags,
   readTagAnnotation,
 } from "#server/features/repository-refs/git/repository-tags.ts";
 import { createRepository, git } from "#tests-support/git.ts";
@@ -128,9 +127,9 @@ describe("repository tags", () => {
     await git(worktreePath, "tag", "--no-sign", "snapshot", "HEAD^{tree}");
     const tree = await git(worktreePath, "rev-parse", "HEAD^{tree}");
     const remove = (name: string, object: string) =>
-      deleteTag(runner, {
-        name,
-        local: { object },
+      deleteTags(runner, {
+        tags: [{ name, object }],
+        local: true,
         repositoryId,
         worktreePath,
       });
@@ -139,9 +138,9 @@ describe("repository tags", () => {
       _tag: "TagRejected",
       reason: "Moved",
     });
-    await expect(remove("v1.0", head)).resolves.toEqual({ name: "v1.0" });
+    await expect(remove("v1.0", head)).resolves.toEqual({ deleted: ["v1.0"] });
     await expect(remove("snapshot", tree)).resolves.toEqual({
-      name: "snapshot",
+      deleted: ["snapshot"],
     });
     await expect(git(worktreePath, "tag", "--list")).resolves.toBe("");
     await expect(remove("v1.0", head)).rejects.toMatchObject({
@@ -150,29 +149,41 @@ describe("repository tags", () => {
     });
   });
 
-  it("deletes a tag on a remote only when the remote has the same tag", async () => {
+  it("deletes tags on a remote and here except the ones the remote has moved", async () => {
     const { root, worktreePath, head } = await fixture();
     const remote = join(root, "remote.git");
     await git(root, "init", "--bare", remote);
     await git(worktreePath, "remote", "add", "origin", remote);
-    await git(worktreePath, "tag", "--no-sign", "v1.0");
-    await git(worktreePath, "push", "origin", "refs/tags/v1.0");
-    const tree = await git(worktreePath, "rev-parse", "HEAD^{tree}");
-    const remove = (object: string) =>
-      deleteTag(runner, {
-        name: "v1.0",
-        remote: { remote: "origin", object },
+    for (const name of ["v1.0", "moved", "unpushed"])
+      await git(worktreePath, "tag", "--no-sign", name);
+    await git(
+      worktreePath,
+      "push",
+      "origin",
+      "v1.0",
+      "HEAD^{tree}:refs/tags/moved",
+    );
+    const remove = (names: readonly string[]) =>
+      deleteTags(runner, {
+        tags: names.map((name) => ({ name, object: head })),
+        local: true,
+        remote: "origin",
         repositoryId,
         worktreePath,
-      } satisfies DeleteRepositoryTag);
-
-    await expect(remove(tree)).rejects.toMatchObject({
+      });
+    const moved = {
       _tag: "TagRejected",
       reason: "RemoteDiffers",
+      name: "moved",
+    };
+
+    await expect(remove(["moved"])).rejects.toEqual(moved);
+    await expect(remove(["v1.0", "moved", "unpushed"])).resolves.toEqual({
+      deleted: ["v1.0", "unpushed"],
+      failure: moved,
     });
-    await expect(remove(head)).resolves.toEqual({ name: "v1.0" });
-    await expect(git(remote, "tag", "--list")).resolves.toBe("");
-    await expect(git(worktreePath, "tag", "--list")).resolves.toBe("v1.0");
+    await expect(git(remote, "tag", "--list")).resolves.toBe("moved");
+    await expect(git(worktreePath, "tag", "--list")).resolves.toBe("moved");
   });
 });
 

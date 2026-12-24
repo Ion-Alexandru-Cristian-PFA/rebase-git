@@ -20,7 +20,7 @@ import {
   repositoryScope,
 } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
-import { refIntents } from "#web/features/refs/ref-actions.ts";
+import { refIntents } from "#web/features/refs/ref-intents.ts";
 import {
   type RepositoryScope,
   RepositoryScopeProvider,

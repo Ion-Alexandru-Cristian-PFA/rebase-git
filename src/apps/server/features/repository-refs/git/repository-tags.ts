@@ -5,10 +5,11 @@ import type {
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type {
   CreateRepositoryTag,
-  DeleteRepositoryTag,
+  DeletedTag,
+  DeleteRepositoryTags,
   ReadRepositoryTag,
   RepositoryTagAnnotation,
-  RepositoryTagDeleted,
+  RepositoryTagsDeleted,
   TagRejected,
 } from "#contracts/repository-refs/repository-tags.contract.ts";
 import {
@@ -21,12 +22,12 @@ import {
 import {
   isGitRejected,
   readRefTarget,
+  readRefTargets,
   refCommand,
   requireValidRefName,
 } from "#server/features/repository-refs/git/ref-git.ts";
+import { deleteRemoteRefs } from "#server/features/repository-refs/git/remote-ref-deletes.ts";
 import { rejectionFromGit } from "#server/repository/git-rejection.ts";
-
-const pushCommand = { literalPathspecs: false, timeoutMilliseconds: 120_000 };
 
 export async function createTag(
   git: GitCommandRunner,
@@ -48,42 +49,68 @@ export async function createTag(
   return object === undefined ? { name, target } : { name, target, object };
 }
 
-export async function deleteTag(
+export async function deleteTags(
   git: GitCommandRunner,
-  { name, local, remote, worktreePath }: DeleteRepositoryTag,
-): Promise<RepositoryTagDeleted> {
-  if (local !== undefined) await requireTagObject(git, worktreePath, name);
-  if (remote !== undefined)
-    try {
-      await runRepositoryGit(
-        git,
-        worktreePath,
-        [
-          "push",
-          `--force-with-lease=${tagRef(name)}:${remote.object}`,
-          remote.remote,
-          "--delete",
-          tagRef(name),
-        ],
-        pushCommand,
-      );
-    } catch (error) {
-      throw isGitRejected(error) && /stale info/.test(error.detail)
-        ? tagRejected("RemoteDiffers")
-        : error;
-    }
-  if (local !== undefined)
-    try {
-      await runRepositoryGit(
-        git,
-        worktreePath,
-        ["update-ref", "-d", tagRef(name), local.object],
-        refCommand,
-      );
-    } catch (error) {
-      throw isGitRejected(error) ? tagRejected("Moved") : error;
-    }
-  return { name };
+  { tags, local, remote, worktreePath }: DeleteRepositoryTags,
+): Promise<RepositoryTagsDeleted> {
+  if (local) await requireTagObjects(git, worktreePath, tags);
+  const { deleted, failure } =
+    remote === undefined
+      ? { deleted: tags }
+      : await deleteRemoteRefs(
+          git,
+          worktreePath,
+          remote,
+          tags.map((tag) => ({
+            ref: tagRef(tag.name),
+            target: tag.object,
+            source: tag,
+          })),
+        );
+  if (local && deleted.length > 0)
+    await deleteLocalTags(git, worktreePath, deleted);
+  const names = deleted.map(({ name }) => name);
+  if (failure === undefined) return { deleted: names };
+  const rejected =
+    failure._tag === "RemoteMoved"
+      ? tagRejected("RemoteDiffers", failure.source.name)
+      : failure;
+  if (names.length === 0) throw rejected;
+  return { deleted: names, failure: rejected };
+}
+
+async function requireTagObjects(
+  git: GitCommandRunner,
+  directory: string,
+  tags: readonly DeletedTag[],
+) {
+  const refs = await readRefTargets(git, directory, ["refs/tags"]);
+  for (const { name, object } of tags) {
+    const current = refs.get(tagRef(name));
+    if (current === undefined) throw refMissing(name);
+    if (current !== object) throw tagRejected("Moved", name);
+  }
+}
+
+async function deleteLocalTags(
+  git: GitCommandRunner,
+  directory: string,
+  tags: readonly DeletedTag[],
+) {
+  try {
+    await runRepositoryGit(git, directory, ["update-ref", "--stdin"], {
+      ...refCommand,
+      input: tags
+        .map(({ name, object }) => `delete ${tagRef(name)} ${object}\n`)
+        .join(""),
+    });
+  } catch (error) {
+    if (!isGitRejected(error)) throw error;
+    throw tagRejected(
+      "Moved",
+      /'refs\/tags\/([^']+)'/.exec(error.detail)?.[1] ?? tags[0]?.name,
+    );
+  }
 }
 
 export async function readTagAnnotation(
@@ -161,15 +188,6 @@ async function requireUnsignedTagsAllowed(
   if (value.trim() === "true") throw tagRejected("MessageRequired");
 }
 
-async function requireTagObject(
-  git: GitCommandRunner,
-  directory: string,
-  name: string,
-) {
-  if ((await readRefTarget(git, directory, tagRef(name))) === undefined)
-    throw refMissing(name);
-}
-
 async function writeTag(
   git: GitCommandRunner,
   directory: string,
@@ -196,8 +214,15 @@ function tagRef(name: string) {
   return `refs/tags/${name}`;
 }
 
-function tagRejected(reason: TagRejected["reason"]): TagRejected {
-  return { _tag: "TagRejected", reason };
+function tagRejected(
+  reason: TagRejected["reason"],
+  name?: string,
+): TagRejected {
+  return {
+    _tag: "TagRejected",
+    reason,
+    ...(name === undefined ? {} : { name }),
+  };
 }
 
 function tagWriteFailed(error: GitFailed): TagRejected | RepositoryRejected {

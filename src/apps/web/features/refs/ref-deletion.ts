@@ -11,7 +11,10 @@ import type {
   RemoteBranch,
   RepositoryRefs,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
-import { RepositoryTagsApi } from "#contracts/repository-refs/repository-tags.contract.ts";
+import {
+  type DeletedTag,
+  RepositoryTagsApi,
+} from "#contracts/repository-refs/repository-tags.contract.ts";
 import {
   useErrorToast,
   useStatusToast,
@@ -19,6 +22,7 @@ import {
 import {
   type RefKind,
   refFailureMessages,
+  refKinds,
 } from "#web/features/refs/ref-kinds.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
@@ -34,12 +38,16 @@ export interface BranchTarget {
 type BranchesDeletion = Extract<RefDeletion, { kind: "branch" }>;
 
 export type RefDeletion =
-  | { readonly kind: "branch"; readonly branches: readonly BranchTarget[] }
+  | {
+      readonly kind: "branch";
+      readonly branches: readonly BranchTarget[];
+      readonly ask?: boolean;
+    }
   | {
       readonly kind: "tag";
-      readonly name: string;
-      readonly local?: { readonly object: string };
-      readonly remote?: { readonly remote: string; readonly object: string };
+      readonly tags: readonly DeletedTag[];
+      readonly local: boolean;
+      readonly remote?: string;
     };
 
 interface PendingDeletion {
@@ -113,7 +121,7 @@ export function useRefDeletion({
   ) => {
     const next =
       deletion.kind === "tag"
-        ? await removeTag(deletion)
+        ? await removeTags(deletion)
         : await removeBranches(deletion, force, earlier);
     if (next !== undefined) {
       setPending(next);
@@ -125,15 +133,24 @@ export function useRefDeletion({
     focusTree();
   };
 
-  const removeTag = async (deletion: Extract<RefDeletion, { kind: "tag" }>) => {
-    const result = await deletes.tag.run(tagDeletionInput(deletion));
-    if (result._tag !== "Ok")
-      errorToast.failure(
+  const removeTags = async ({
+    kind: _,
+    ...request
+  }: Extract<RefDeletion, { kind: "tag" }>) => {
+    const result = await deletes.tag.run(request);
+    const messages = refFailureMessages(request.tags[0]?.name ?? "");
+    if (result._tag !== "Ok") {
+      errorToast.failure("deleteTag", result, messages);
+      return undefined;
+    }
+    const { deleted, failure } = result.value;
+    if (failure !== undefined)
+      errorToast.failure("deleteTag", { _tag: "Rejected", failure }, messages);
+    else
+      statusToast.success(
         "deleteTag",
-        result,
-        refFailureMessages(deletion.name),
+        `Deleted ${deleted.length === 1 ? deleted[0] : `${deleted.length} tags`}`,
       );
-    else statusToast.success("deleteTag", `Deleted ${deletion.name}`);
     return undefined;
   };
 
@@ -244,24 +261,42 @@ export function useRefDeletion({
   };
 }
 
-export function deletionSummary(deletion: RefDeletion) {
-  const targets = deletion.kind === "tag" ? [deletion] : deletion.branches;
-  const rows = targets.map((target) => {
-    const destinations = [];
-    if (target.local !== undefined) destinations.push("Local");
-    if (target.remote !== undefined)
-      destinations.push(`On ${target.remote.remote}`);
+interface DeletionRow {
+  readonly name: string;
+  readonly local: boolean;
+  readonly remote: string | undefined;
+  readonly unmerged?: UnmergedBranch | undefined;
+}
+
+export function deletionSummary(
+  deletion: RefDeletion,
+  unmerged: readonly UnmergedBranch[] = [],
+): { readonly title: string; readonly rows: readonly DeletionRow[] } {
+  const rows: readonly DeletionRow[] =
+    deletion.kind === "tag"
+      ? deletion.tags.map(({ name }) => ({
+          name,
+          local: deletion.local,
+          remote: deletion.remote,
+        }))
+      : deletion.branches.map((branch) => ({
+          name: branchLabel(branch),
+          local: branch.local !== undefined,
+          remote: branch.remote?.remote,
+          unmerged: unmerged.find((lost) =>
+            sameBranch(lost.branch, branchDeletionInput(branch)),
+          ),
+        }));
+  const [only] = rows;
+  if (rows.length !== 1 || only === undefined)
     return {
-      name: "name" in target ? target.name : branchLabel(target),
-      destinations,
+      title: `Delete ${rows.length.toLocaleString()} ${refKinds[deletion.kind].plural}?`,
+      rows,
     };
-  });
-  const count = rows.reduce((total, row) => total + row.destinations.length, 0);
-  const title =
-    count === 1
-      ? `Delete 1 ${deletion.kind === "tag" ? "tag" : "branch ref"}?`
-      : `Delete ${count} ${deletion.kind} refs?`;
-  return { title, rows };
+  const { name, local, remote } = only;
+  const place =
+    remote === undefined ? "" : `${local ? " here and" : ""} on ${remote}`;
+  return { title: `Delete ${name}${place}?`, rows };
 }
 
 function branchLabel({
@@ -285,20 +320,9 @@ export function upstreamBranches(refs: RepositoryRefs) {
 function confirmsFirst(deletion: RefDeletion) {
   return (
     deletion.kind === "tag" ||
+    deletion.ask === true ||
     deletion.branches.some((branch) => branch.remote !== undefined)
   );
-}
-
-function tagDeletionInput({
-  name,
-  local,
-  remote,
-}: Extract<RefDeletion, { kind: "tag" }>) {
-  return {
-    name,
-    ...(local === undefined ? {} : { local }),
-    ...(remote === undefined ? {} : { remote }),
-  };
 }
 
 function branchDeletionInput({ local, remote }: BranchTarget): BranchDeletion {
