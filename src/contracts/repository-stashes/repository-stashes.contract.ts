@@ -6,6 +6,7 @@ import {
 } from "#contracts/environment-connection/environment-route.contract.ts";
 import {
   ObjectId,
+  RefName,
   RepositoryPath,
   WorktreeScope,
 } from "#contracts/git/git-values.contract.ts";
@@ -58,6 +59,7 @@ export const ApplyStash = z.object({
   ...StashTarget.shape,
   restoreIndex: z.boolean(),
   drop: z.boolean(),
+  onlyOn: RefName.exactOptional(),
 });
 export type ApplyStash = z.infer<typeof ApplyStash>;
 

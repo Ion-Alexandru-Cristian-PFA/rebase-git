@@ -28,15 +28,25 @@ import {
 } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { BranchPicker } from "#web/features/branch-picker/branch-picker.tsx";
-import { revisionName } from "#web/features/refs/repository-refs.ts";
+import {
+  refTargetName,
+  revisionName,
+} from "#web/features/refs/repository-refs.ts";
 import { createEnvironmentQueryClient } from "#web/platform/query/environment-query.ts";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 describe("branch picker", () => {
-  it("creates a branch from the typed name and checks it out", async () => {
+  it("creates a branch from the typed name only after a second Enter and checks it out", async () => {
     const f = await fixture();
 
     await f.search.fill("fix login page");
+    const create = page.getByRole("option", {
+      name: "Create fix-login-page from main",
+    });
+    await expect.element(create).toHaveAttribute("aria-selected", "false");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(create).toHaveAttribute("aria-selected", "true");
+    expect(f.created).not.toHaveBeenCalled();
     await userEvent.keyboard("{Enter}");
 
     await expect
@@ -128,7 +138,9 @@ describe("branch picker", () => {
 
     await expect.element(page.getByRole("option")).toHaveTextContent("feature");
     await userEvent.keyboard("{Enter}");
-    await expect.poll(() => f.checkedOut).toHaveBeenCalledWith("feature");
+    await expect
+      .poll(() => f.checkedOut)
+      .toHaveBeenCalledWith("origin/feature");
     expect(f.created).not.toHaveBeenCalled();
   });
 
@@ -168,7 +180,7 @@ describe("branch picker", () => {
 
     await f.search.fill("hotfix");
     await expect
-      .element(page.getByRole("option", { name: "Create hotfix" }))
+      .element(page.getByRole("option", { name: "Create hotfix from main" }))
       .toBeDisabled();
     await userEvent.keyboard("{Enter}");
     await f.search.fill("feature");
@@ -253,7 +265,9 @@ async function fixture({
     respond(
       RepositoryRefsApi.checkout,
       async ({ target }): Promise<RepositoryCheckedOut> => {
-        checkedOut(revisionName(target));
+        checkedOut(
+          target._tag === "Commit" ? target.oid : refTargetName(target),
+        );
         await switching;
         return {
           head: { branch: revisionName(target), commit: commitId },

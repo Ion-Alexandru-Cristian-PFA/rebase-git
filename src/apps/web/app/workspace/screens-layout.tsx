@@ -16,7 +16,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { usePanelRef } from "react-resizable-panels";
-import type { ScreenName, Screens } from "#web/app/workspace/use-screens.ts";
+import type { Screens } from "#web/app/workspace/use-screens.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   ResizableHandle,
@@ -39,7 +39,10 @@ import {
 } from "#web/features/workspace-panel/components/workspace-panel-tabs.tsx";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 import { PanelSessionTarget } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
-import { widthLimits } from "#web/features/workspace-panel/workspace-panel-state.ts";
+import {
+  type ScreenName,
+  widthLimits,
+} from "#web/features/workspace-panel/workspace-panel-state.ts";
 import { useListener } from "#web/lib/listener-bus.ts";
 import { rootFontSize } from "#web/lib/root-font-size.ts";
 import { cn } from "#web/lib/utils.ts";
@@ -301,7 +304,7 @@ function CommitsScreen({
           <div className="min-h-0 flex-1">{graph}</div>
           {closed ? (
             <div className="flex h-8 shrink-0 items-center border-border border-t bg-background px-2">
-              <WorkspacePanelLauncher />
+              <WorkspacePanelLauncher active={null} launch={panel.launch} />
             </div>
           ) : null}
         </div>

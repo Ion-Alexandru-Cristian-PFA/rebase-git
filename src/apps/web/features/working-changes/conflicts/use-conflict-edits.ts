@@ -32,14 +32,13 @@ export function useConflictEdits(input: ConflictPath) {
       .finally(() => {
         busy.current = false;
       });
-    if (result._tag === "Ok") return result.value.file.revision;
-    if (conflictReason(result) === "Stale")
+    if (result._tag !== "Ok" && conflictReason(result) === "Stale")
       errorToast.show(
         "resolveConflict",
         "The file changed on disk. That version was kept.",
       );
     else errorToast.failure("resolveConflict", result);
-    return undefined;
+    return result._tag === "Ok" ? result.value.file.revision : undefined;
   };
   return {
     running: edit.running,
@@ -82,6 +81,26 @@ export function handEdit(
     edit: { line: first, count: removed.length, text: added.join("") },
     undo: { line: first, count: added.length, text: removed.join("") },
   };
+}
+
+export function editExcerpts(
+  excerpts: readonly ConflictExcerpt[],
+  { line, count, text }: ConflictEdit,
+) {
+  const edited = excerpts.findIndex(
+    (excerpt) =>
+      line >= excerpt.line &&
+      line + count <= excerpt.line + lines(excerpt.text).length,
+  );
+  if (edited < 0) return undefined;
+  const moved = lines(text).length - count;
+  return excerpts.map((excerpt, index): ConflictExcerpt => {
+    if (index < edited) return excerpt;
+    if (index > edited) return { ...excerpt, line: excerpt.line + moved };
+    const kept = lines(excerpt.text);
+    kept.splice(line - excerpt.line, count, text);
+    return { ...excerpt, text: kept.join("") };
+  });
 }
 
 function lines(text: string) {

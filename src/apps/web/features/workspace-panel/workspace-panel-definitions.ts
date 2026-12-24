@@ -25,12 +25,19 @@ import {
   editedPlanQuestion,
   isRebasePlanTarget,
 } from "#web/features/rebase/rebase-plan.ts";
-import { isStashInput } from "#web/features/stashes/stashes.ts";
-import { isShowChangeInput } from "#web/features/working-changes/show-change.ts";
+import {
+  isStashInput,
+  type StashInput,
+} from "#web/features/stashes/stashes.ts";
+import {
+  isShowChangeInput,
+  type ShowChangeInput,
+} from "#web/features/working-changes/show-change.ts";
 import type { WorkspacePanelDefinition } from "#web/features/workspace-panel/workspace-panel-model.ts";
 
 export const workingChangesPanel = {
-  acceptsInput: isShowChangeInput,
+  acceptsInput: (input: unknown): input is ShowChangeInput | StashInput =>
+    isShowChangeInput(input) || isStashInput(input),
   Content: lazy(() =>
     import("#web/features/working-changes/working-changes.tsx").then(
       (module) => ({ default: module.WorkingChangesPanel }),
@@ -48,10 +55,10 @@ export const worktreeFilesPanel = {
       (module) => ({ default: module.WorktreeFilesPanel }),
     ),
   ),
-  label: "Files",
+  label: "Working tree",
   icon: IconFolder,
   launchable: true,
-  description: "Browse the worktree's files",
+  description: "Browse files as they are on disk",
 } satisfies WorkspacePanelDefinition;
 
 export const reflogPanel = {
@@ -75,7 +82,7 @@ export const rebasePanel = {
       default: module.RebasePanel,
     })),
   ),
-  label: "Rebase",
+  label: "Rebase plan",
   icon: IconListDetails,
   launchable: false,
 } satisfies WorkspacePanelDefinition;
@@ -112,7 +119,7 @@ export const fileHistoryPanel = {
       (module) => ({ default: module.FileHistoryPanel }),
     ),
   ),
-  label: "History",
+  label: "File history",
   icon: IconFileTime,
   launchable: false,
 } satisfies WorkspacePanelDefinition;
@@ -179,7 +186,7 @@ export type WorkspacePanelInputAction = {
     : {
         readonly type: "input";
         readonly kind: Kind;
-        readonly input: PanelInput<Kind>;
+        readonly input: PanelInput<Kind> | undefined;
       };
 }[SingleWorkspacePanelKind];
 export type WorkspacePanelOpenAction =

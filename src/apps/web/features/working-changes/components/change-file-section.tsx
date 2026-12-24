@@ -41,7 +41,9 @@ import {
   changeSectionLabels,
   focusAfterFiles,
   headerId,
+  rowId,
 } from "#web/features/working-changes/components/change-file-row.tsx";
+import { DiscardButton } from "#web/features/working-changes/components/hunk-actions.tsx";
 import {
   type ChangeRow,
   type CheckedFiles,
@@ -100,6 +102,7 @@ export function ChangeFileSection({
   section,
   checkedFiles,
   filter,
+  onOpen,
   writable,
   act,
 }: {
@@ -107,6 +110,7 @@ export function ChangeFileSection({
   readonly section: ChangeSection;
   readonly checkedFiles: CheckedFiles;
   readonly filter: string;
+  readonly onOpen: () => void;
   readonly writable: boolean;
   readonly act: ChangeAction;
 }) {
@@ -142,14 +146,17 @@ export function ChangeFileSection({
     row: ChangeRow,
     paths: readonly string[],
     rows: readonly ChangeRow[],
-  ) =>
-    actOn(
-      chosen,
-      paths,
-      row.key,
-      rows.flatMap(({ key, file }) => (file || key === row.key ? [key] : [])),
+    follow: boolean,
+  ) => {
+    const order = rows.flatMap(({ key, file }) =>
+      file || key === row.key ? [key] : [],
     );
-  const followFocus = useRef(false);
+    followFocus.current = follow
+      ? focusAfterFiles(section, order, paths, row.key)
+      : [];
+    return actOn(chosen, paths, row.key, order);
+  };
+  const followFocus = useRef<readonly string[]>([]);
   const disabled = !writable || busy || loading;
   const discardDisabled = disabled || view.discardBlocked !== undefined;
   const label = changeSectionLabels[section];
@@ -293,11 +300,9 @@ export function ChangeFileSection({
     }
     const paths = rowPaths(row);
     const chosen = keyAction(
-      rowActions(paths, [row.key], async (chosen) => {
-        followFocus.current = true;
-        const written = await actOnRow(chosen, row, paths, rows);
-        if (written === undefined) followFocus.current = false;
-      }),
+      rowActions(paths, [row.key], (chosen) =>
+        actOnRow(chosen, row, paths, rows, true),
+      ),
       event,
     );
     if (chosen === undefined) return;
@@ -358,7 +363,6 @@ export function ChangeFileSection({
       name={`${label} files`}
       title={label}
       look={changeSectionLooks[section]}
-      grow={section === "unstaged"}
       headerId={headerId(section)}
       files={files}
       tree={preferences.tree}
@@ -374,6 +378,7 @@ export function ChangeFileSection({
         newUi && files.length > 0 ? (
           <div className="ml-auto flex shrink-0 gap-0.5">
             {stashAll !== undefined &&
+            !view.scope.amend &&
             (section === "unstaged" || !bothSides) ? (
               <Button
                 size="xs"
@@ -422,14 +427,13 @@ export function ChangeFileSection({
               <span className="mr-auto text-meta text-muted-foreground">
                 {selected.length} selected
               </span>
-              <Button
+              <DiscardButton
                 size="xs"
-                variant="ghost"
                 disabled={discardDisabled || largeFiles.blocked(selected)}
-                onClick={() => actOn("discard", selected)}
+                onDiscard={() => actOn("discard", selected)}
               >
                 Discard
-              </Button>
+              </DiscardButton>
               <Button
                 size="xs"
                 variant="outline"
@@ -461,23 +465,31 @@ export function ChangeFileSection({
             current={rowSelection.current(row)}
             disabled={disabled || (action === "stage" && blocked)}
             discardDisabled={discardDisabled || blocked}
-            onAct={(chosen) => actOnRow(chosen, row, paths, context.rows)}
+            onAct={(chosen) =>
+              actOnRow(
+                chosen,
+                row,
+                paths,
+                context.rows,
+                rowSelection.current(row),
+              )
+            }
             onClick={(event) => {
-              if (
-                event.detail === 2 &&
-                row.file !== undefined &&
-                !(event.metaKey || event.ctrlKey || event.shiftKey)
-              ) {
-                if (!disabled && !(action === "stage" && blocked))
-                  void actOnRow(action, row, row.paths, context.rows);
+              const plain = !(event.metaKey || event.ctrlKey || event.shiftKey);
+              if (event.detail === 2 && plain) {
+                if (row.file === undefined) context.toggle(row.key);
+                else if (!disabled && !(action === "stage" && blocked))
+                  void actOnRow(action, row, row.paths, context.rows, true);
                 return;
               }
               rowSelection.click(row, event, context.rows, context.index);
+              if (plain) onOpen();
             }}
             onContextMenu={() => rowSelection.menuOpened(row)}
             onFocus={() => {
-              if (!followFocus.current) return;
-              followFocus.current = false;
+              if (!followFocus.current.includes(rowId(section, row.key)))
+                return;
+              followFocus.current = [];
               rowSelection.open(row);
             }}
           />

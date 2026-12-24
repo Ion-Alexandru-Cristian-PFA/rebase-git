@@ -9,6 +9,7 @@ import {
   FileListSection,
   RowLead,
 } from "#web/features/file-diff/file-list-section.tsx";
+import { sideName } from "#web/features/working-changes/conflicts/conflict-versions.tsx";
 import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
 
 export type ConflictFileSectionView = Pick<
@@ -20,10 +21,12 @@ export function ConflictFileSection({
   view,
   filter,
   writable,
+  onOpen,
 }: {
   readonly view: ConflictFileSectionView;
   readonly filter: string;
   readonly writable: boolean;
+  readonly onOpen: () => void;
 }) {
   const { conflicts } = view;
   if (conflicts.rows.length === 0) return null;
@@ -37,7 +40,6 @@ export function ConflictFileSection({
         Icon: IconAlertTriangle,
         className: "text-destructive",
       }}
-      grow
       files={conflicts.rows}
       tree={view.preferences.tree}
       filter={filter}
@@ -75,7 +77,10 @@ export function ConflictFileSection({
               className="flex h-full min-w-20 flex-1 items-center gap-2 text-left outline-none"
               aria-label={`Conflict ${path}`}
               aria-pressed={chosen(path)}
-              onClick={() => view.select({ section: "conflicts", path })}
+              onClick={() => {
+                view.select({ section: "conflicts", path });
+                onOpen();
+              }}
             >
               <RowLead row={row} collapsed={collapsed} />
               <span className="truncate">{row.name}</span>
@@ -95,7 +100,11 @@ export function ConflictFileSection({
                 {file ? (
                   <span className="min-w-0 max-w-[45%] truncate text-badge text-muted-foreground">
                     {rename === undefined
-                      ? conflictLabel(file, conflicts.sides)
+                      ? conflictLabel(
+                          file,
+                          conflicts.sides,
+                          conflicts.progress.of(path) !== undefined,
+                        )
                       : "both renamed"}
                   </span>
                 ) : null}
@@ -125,11 +134,16 @@ export function ConflictFileSection({
   );
 }
 
-function conflictLabel(file: ConflictFile, sides: ConflictSides | undefined) {
-  if (file.openRegions > 0) return `${file.openRegions} open`;
+function conflictLabel(
+  file: ConflictFile,
+  sides: ConflictSides | undefined,
+  merged: boolean,
+) {
+  const { openRegions } = file;
+  if (openRegions > 0)
+    return `${openRegions} ${openRegions === 1 ? "conflict" : "conflicts"}`;
+  if (merged) return "no conflicts left";
   if (file.stages.some((stage) => stage.binary)) return "binary";
-  const side = (name: "current" | "incoming") =>
-    sides?.[name].ref ?? sides?.[name].commit?.slice(0, 8) ?? name;
   switch (file.kind) {
     case "both-modified":
       return "both changed";
@@ -138,12 +152,12 @@ function conflictLabel(file: ConflictFile, sides: ConflictSides | undefined) {
     case "both-deleted":
       return "both deleted";
     case "deleted-in-current":
-      return `deleted in ${side("current")}`;
+      return `deleted in ${sideName(sides, "current")}`;
     case "deleted-in-incoming":
-      return `deleted in ${side("incoming")}`;
+      return `deleted in ${sideName(sides, "incoming")}`;
     case "added-in-current":
-      return `added in ${side("current")}`;
+      return `added in ${sideName(sides, "current")}`;
     case "added-in-incoming":
-      return `added in ${side("incoming")}`;
+      return `added in ${sideName(sides, "incoming")}`;
   }
 }

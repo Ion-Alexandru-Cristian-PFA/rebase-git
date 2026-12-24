@@ -110,7 +110,7 @@ export function Processes({
                 className="size-4 shrink-0 text-muted-foreground"
               />
               <span
-                className={`truncate ${process.kind === "Server" || process.kind === "Monitor" ? "text-control font-medium" : "font-mono text-meta"}`}
+                className={`wrap-anywhere ${process.kind === "Server" || process.kind === "Monitor" ? "text-control font-medium" : "font-mono text-meta"}`}
               >
                 {label}
               </span>

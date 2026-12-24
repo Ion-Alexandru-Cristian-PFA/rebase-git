@@ -158,11 +158,11 @@ describe("comparison", () => {
     await page.getByRole("combobox", { name: "Compare to" }).fill("v1");
     await page.getByRole("option", { name: "v1" }).click();
     await expect
-      .element(screen.getByRole("tab", { name: "v1", exact: true }))
+      .element(screen.getByRole("tab", { name: "Compare: main → v1" }))
       .toHaveAttribute("aria-selected", "true");
     await screen.getByRole("button", { name: "Swap sides" }).click();
     await expect
-      .element(screen.getByRole("tab", { name: "main", exact: true }))
+      .element(screen.getByRole("tab", { name: "Compare: v1 → main" }))
       .toHaveAttribute("aria-selected", "true");
     expect(compares.mock.calls.at(-1)?.[0]).toMatchObject({
       from: { _tag: "Tag", name: "v1" },
@@ -181,6 +181,57 @@ describe("comparison", () => {
     await expect
       .element(screen.getByRole("button", { name: "First change" }))
       .toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("says which side the changes come from and what they are measured against", async () => {
+    const { screen, compares } = await fixture();
+    const header = screen.getByRole("region", { name: "Comparison" });
+    await expect
+      .element(header)
+      .toMatchTextContent(/Changes in\s*feature\s*since it split from\s*main/);
+
+    compares.mockImplementation(() =>
+      comparison({
+        from: main,
+        to: base,
+        base: main,
+        files: [changedFile("src/first.ts")],
+      }),
+    );
+    await screen.getByRole("button", { name: "Compare to feature" }).click();
+    await page.getByRole("combobox", { name: "Compare to" }).fill("v1");
+    await page.getByRole("option", { name: "v1" }).click();
+
+    await expect
+      .element(header)
+      .toMatchTextContent(/Changes in\s*v1\s*compared with\s*main/);
+  });
+
+  it("shows a clicked commit in the graph and opens its details with a double click or Enter", async () => {
+    const run = vi.fn();
+    const select = vi.fn();
+    const open = vi.fn();
+    const screen = await render(
+      <ComparisonCommits
+        commits={[
+          comparisonCommit({ oid: second, parentOid: first, subject: "Newer" }),
+        ]}
+        complete
+        run={undefined}
+        onRun={run}
+        onSelectCommit={select}
+        onOpenDetails={open}
+      />,
+    );
+    const commit = screen.getByRole("button", { name: "Newer" });
+
+    await commit.dblClick();
+    expect(select.mock.calls).toEqual([[second]]);
+    expect(run.mock.calls).toEqual([[{ first: 0, last: 0 }]]);
+    expect(open.mock.calls).toEqual([[second]]);
+    await userEvent.keyboard("{Enter}");
+
+    expect(open).toHaveBeenCalledTimes(2);
   });
 
   it("puts the older of two related commits on the left, also with equal times", async () => {
@@ -218,7 +269,7 @@ describe("comparison", () => {
       { environment: { requests } },
     );
 
-    await screen.getByRole("button", { name: "Compare with current" }).click();
+    await screen.getByRole("button", { name: "Compare with main" }).click();
     await expect.poll(() => opened).toHaveLength(1);
     await screen.getByRole("button", { name: "Compare these two" }).click();
     await expect

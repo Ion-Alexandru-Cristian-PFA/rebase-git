@@ -1,6 +1,4 @@
 import {
-  IconLayoutBottombarCollapse,
-  IconLayoutBottombarExpand,
   IconLayoutSidebarRightCollapse,
   IconLayoutSidebarRightExpand,
   IconPlus,
@@ -105,14 +103,7 @@ export function TerminalSplit({
 }
 
 function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
-  const { active, busy, collapsed, focusing, open } = terminals;
-  const labels = distinctLabels(
-    terminals.terminals.flatMap(({ folder }) =>
-      folder === undefined
-        ? []
-        : [{ name: worktreeName(folder), path: folder }],
-    ),
-  );
+  const { active, busy, focusing, open } = terminals;
   const count = terminals.terminals.length;
   useRefocus(count, (previous) => {
     if (open && count < previous && active !== undefined)
@@ -125,13 +116,12 @@ function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
       onValueChange={(id) => {
         if (typeof id === "string") terminals.select(id);
       }}
-      className="h-full flex-row bg-repository"
+      className="h-full flex-row bg-repository [anchor-name:--terminal]"
     >
       {busy === undefined ? null : (
         <ConfirmNotice
           key={busy.command}
           action="Close terminal"
-          notice="closeTerminal"
           onCancel={terminals.keep}
           onConfirm={() => void terminals.close(busy.id, busy.command)}
           title={`${busy.command} is still running. Close anyway?`}
@@ -154,72 +144,120 @@ function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
           </TabsContent>
         ))}
       </section>
-      <div
-        className={cn(
-          "flex flex-none flex-col gap-0.5 border-border border-l p-1.5",
-          collapsed ? "w-10 items-center" : "w-45",
-        )}
-      >
-        <div className="flex justify-end">
-          <Button
-            aria-label={
-              collapsed ? "Expand terminal list" : "Collapse terminal list"
-            }
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground"
-            onClick={() => terminals.collapse(!collapsed)}
-          >
-            {collapsed ? (
-              <IconLayoutSidebarRightExpand aria-hidden="true" />
-            ) : (
-              <IconLayoutSidebarRightCollapse aria-hidden="true" />
-            )}
-          </Button>
-        </div>
-        <TabsList
-          aria-label="Terminals"
-          className="flex-col items-stretch gap-0.5"
-        >
-          {terminals.terminals.map(({ id, number, folder = "" }) => (
-            <TerminalTab
-              key={id}
-              id={id}
-              folder={labels.get(folder)}
-              number={number}
-              collapsed={collapsed}
-              onSelect={() => terminals.select(id)}
-              onClose={() => void terminals.close(id)}
-            />
-          ))}
-        </TabsList>
-        {collapsed ? (
-          <Button
-            aria-keyshortcuts={shortcutAria("newTerminal")}
-            aria-label="New terminal"
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground"
-            disabled={!terminals.canCreate}
-            onClick={terminals.create}
-          >
-            <IconPlus aria-hidden="true" />
-          </Button>
-        ) : (
-          <Button
-            aria-keyshortcuts={shortcutAria("newTerminal")}
-            variant="ghost"
-            size="sm"
-            className="justify-start gap-2 px-2 font-normal text-muted-foreground"
-            disabled={!terminals.canCreate}
-            onClick={terminals.create}
-          >
-            <IconPlus aria-hidden="true" className="size-3.5" />
-            New terminal
-          </Button>
-        )}
-      </div>
+      {count === 1 ? (
+        <SingleTerminalActions terminals={terminals} />
+      ) : (
+        <TerminalList terminals={terminals} />
+      )}
     </Tabs>
+  );
+}
+
+function SingleTerminalActions({
+  terminals,
+}: {
+  readonly terminals: Terminals;
+}) {
+  return (
+    <div className="flex w-10 flex-none flex-col items-center gap-0.5 p-1.5">
+      <NewTerminalButton terminals={terminals} />
+      {terminals.terminals.map(({ id, number }) => (
+        <Button
+          key={id}
+          aria-label={`Close Terminal ${number}`}
+          variant="ghost"
+          size="icon-sm"
+          className="text-muted-foreground"
+          onClick={() => void terminals.close(id)}
+        >
+          <IconX aria-hidden="true" />
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+function NewTerminalButton({ terminals }: { readonly terminals: Terminals }) {
+  return (
+    <Button
+      aria-keyshortcuts={shortcutAria("newTerminal")}
+      aria-label="New terminal"
+      variant="ghost"
+      size="icon-sm"
+      className="text-muted-foreground"
+      disabled={!terminals.canCreate}
+      onClick={terminals.create}
+    >
+      <IconPlus aria-hidden="true" />
+    </Button>
+  );
+}
+
+function TerminalList({ terminals }: { readonly terminals: Terminals }) {
+  const { collapsed } = terminals;
+  const labels = distinctLabels(
+    terminals.terminals.flatMap(({ folder }) =>
+      folder === undefined
+        ? []
+        : [{ name: worktreeName(folder), path: folder }],
+    ),
+  );
+  return (
+    <div
+      className={cn(
+        "flex flex-none flex-col gap-0.5 border-border border-l p-1.5",
+        collapsed ? "w-10 items-center" : "w-45",
+      )}
+    >
+      <div className="flex justify-end">
+        <Button
+          aria-label={
+            collapsed ? "Expand terminal list" : "Collapse terminal list"
+          }
+          variant="ghost"
+          size="icon-sm"
+          className="text-muted-foreground"
+          onClick={() => terminals.collapse(!collapsed)}
+        >
+          {collapsed ? (
+            <IconLayoutSidebarRightExpand aria-hidden="true" />
+          ) : (
+            <IconLayoutSidebarRightCollapse aria-hidden="true" />
+          )}
+        </Button>
+      </div>
+      <TabsList
+        aria-label="Terminals"
+        className="flex-col items-stretch gap-0.5"
+      >
+        {terminals.terminals.map(({ id, number, folder = "" }) => (
+          <TerminalTab
+            key={id}
+            id={id}
+            folder={labels.get(folder)}
+            number={number}
+            collapsed={collapsed}
+            onSelect={() => terminals.select(id)}
+            onClose={() => void terminals.close(id)}
+          />
+        ))}
+      </TabsList>
+      {collapsed ? (
+        <NewTerminalButton terminals={terminals} />
+      ) : (
+        <Button
+          aria-keyshortcuts={shortcutAria("newTerminal")}
+          variant="ghost"
+          size="sm"
+          className="justify-start gap-2 px-2 font-normal text-muted-foreground"
+          disabled={!terminals.canCreate}
+          onClick={terminals.create}
+        >
+          <IconPlus aria-hidden="true" className="size-3.5" />
+          New terminal
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -285,13 +323,26 @@ export function TerminalToggle({
   readonly terminals: Terminals;
 }) {
   const button = useRef<HTMLButtonElement>(null);
+  const focusedBefore = useRef<HTMLElement>(null);
   const { toggle, open, opening, active, canCreate } = terminals;
   const wasOpen = useRef(open);
+  useEffect(() => {
+    const remember = ({ target, relatedTarget }: FocusEvent) => {
+      if (inTerminal(target) && !inTerminal(relatedTarget))
+        focusedBefore.current =
+          relatedTarget instanceof HTMLElement ? relatedTarget : null;
+    };
+    document.addEventListener("focusin", remember);
+    return () => document.removeEventListener("focusin", remember);
+  }, []);
   useLayoutEffect(() => {
     if (wasOpen.current && !open) {
       const focused = document.activeElement;
-      if (focused === document.body || focused?.closest("[data-terminal-pane]"))
-        button.current?.focus();
+      if (focused === document.body || inTerminal(focused)) {
+        focusedBefore.current?.focus();
+        if (document.activeElement !== focusedBefore.current)
+          button.current?.focus();
+      }
     }
     wasOpen.current = open;
   }, [open]);
@@ -305,16 +356,18 @@ export function TerminalToggle({
       aria-expanded={open}
       variant="ghost"
       size="icon-sm"
-      className="border-0 bg-transparent shadow-none aria-expanded:bg-transparent data-disabled:opacity-40"
+      className="border-0 shadow-none data-disabled:opacity-40"
       disabled={opening || (!open && active === undefined && !canCreate)}
       focusableWhenDisabled
       onClick={toggle}
     >
-      {open ? (
-        <IconLayoutBottombarCollapse aria-hidden="true" />
-      ) : (
-        <IconLayoutBottombarExpand aria-hidden="true" />
-      )}
+      <IconTerminal aria-hidden="true" />
     </Button>
+  );
+}
+
+function inTerminal(target: EventTarget | null) {
+  return (
+    target instanceof Element && target.closest("[data-terminal-pane]") !== null
   );
 }

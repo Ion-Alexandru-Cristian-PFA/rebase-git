@@ -1,8 +1,9 @@
 import type { IpcMainInvokeEvent } from "electron";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { setupLinks } from "#contracts/source-control/source-control.contract.ts";
 import {
   createTrustedIpcHandler,
-  isExternalPullRequestLink,
+  isExternalLink,
 } from "#desktop/platform/renderer-trust.ts";
 
 const { fromWebContents } = vi.hoisted(() => ({ fromWebContents: vi.fn() }));
@@ -43,37 +44,34 @@ describe("trusted IPC handler", () => {
 
 describe("external links", () => {
   it("opens only https GitHub, Azure DevOps, Bitbucket, GitLab and Forgejo pull request links in the system browser", () => {
+    expect(isExternalLink("https://github.com/octo/rebase/pull/7")).toBe(true);
+    expect(isExternalLink("http://github.com/octo/rebase/pull/7")).toBe(false);
+    expect(isExternalLink("https://github.com.evil.example/")).toBe(false);
     expect(
-      isExternalPullRequestLink("https://github.com/octo/rebase/pull/7"),
-    ).toBe(true);
-    expect(
-      isExternalPullRequestLink("http://github.com/octo/rebase/pull/7"),
-    ).toBe(false);
-    expect(isExternalPullRequestLink("https://github.com.evil.example/")).toBe(
-      false,
-    );
-    expect(
-      isExternalPullRequestLink(
+      isExternalLink(
         "https://dev.azure.com/acme/rebase/_git/rebase/pullrequest/7",
       ),
     ).toBe(true);
     expect(
-      isExternalPullRequestLink(
-        "https://bitbucket.org/acme/rebase/pull-requests/7",
-      ),
+      isExternalLink("https://bitbucket.org/acme/rebase/pull-requests/7"),
     ).toBe(true);
     expect(
-      isExternalPullRequestLink(
+      isExternalLink(
         "https://git.example.com/group/sub/rebase/-/merge_requests/7",
       ),
     ).toBe(true);
-    expect(
-      isExternalPullRequestLink("https://codeberg.org/forge/rebase/pulls/7"),
-    ).toBe(true);
-    expect(
-      isExternalPullRequestLink("https://git.example.com/group/rebase"),
-    ).toBe(false);
-    expect(isExternalPullRequestLink("file:///etc/passwd")).toBe(false);
+    expect(isExternalLink("https://codeberg.org/forge/rebase/pulls/7")).toBe(
+      true,
+    );
+    expect(isExternalLink("https://git.example.com/group/rebase")).toBe(false);
+    expect(isExternalLink("file:///etc/passwd")).toBe(false);
+  });
+
+  it("opens every setup link of the settings as the browser writes it", () => {
+    for (const link of Object.values(setupLinks)) {
+      expect(new URL(link).href).toBe(link);
+      expect(isExternalLink(link)).toBe(true);
+    }
   });
 });
 

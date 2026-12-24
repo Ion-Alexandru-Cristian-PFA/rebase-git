@@ -66,7 +66,7 @@ describe("drop and squash commits from the graph", () => {
     await userEvent.keyboard("{/Control}");
     await f.row("Fix typo").click({ button: "right" });
 
-    await f.screen.getByRole("menuitem", { name: "Drop 2 commits" }).click();
+    await f.screen.getByRole("menuitem", { name: "Drop 2 commits…" }).click();
 
     const confirmation = f.screen.getByRole("alertdialog", {
       name: "Drop 2 commits from topic?",
@@ -92,9 +92,9 @@ describe("drop and squash commits from the graph", () => {
   it("keeps a pending drop with the worktree and branch it was asked for", async () => {
     const f = await renderDrop();
     await f.row("Fix typo").click({ button: "right" });
-    await f.screen.getByRole("menuitem", { name: "Drop commit" }).click();
+    await f.screen.getByRole("menuitem", { name: "Drop commit…" }).click();
     const confirmation = f.screen.getByRole("alertdialog", {
-      name: "Drop this commit?",
+      name: "Drop “Fix typo” from topic?",
     });
     await expect.element(confirmation).toBeVisible();
 
@@ -132,18 +132,18 @@ describe("drop and squash commits from the graph", () => {
     await f.row("Fix typo").click();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
     await expect
-      .element(f.screen.getByRole("menuitem", { name: "Drop commit" }))
+      .element(f.screen.getByRole("menuitem", { name: "Drop commit…" }))
       .toBeVisible();
     await userEvent.keyboard(
       "{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}",
     );
     await expect
-      .element(f.screen.getByRole("menuitem", { name: "Drop commit" }))
+      .element(f.screen.getByRole("menuitem", { name: "Drop commit…" }))
       .toHaveFocus();
     await userEvent.keyboard("{Enter}");
 
     const confirmation = f.screen.getByRole("alertdialog", {
-      name: "Drop this commit?",
+      name: "Drop “Fix typo” from topic?",
     });
     await expect.element(confirmation).toBeVisible();
     await expect.element(confirmation).not.toHaveTextContent("force-push");
@@ -162,7 +162,7 @@ describe("drop and squash commits from the graph", () => {
     await expect
       .element(
         f.screen.getByRole("alertdialog", {
-          name: "Squash this commit into its parent?",
+          name: "Squash “Add retry” into its parent?",
         }),
       )
       .toMatchTextContent("force-push");

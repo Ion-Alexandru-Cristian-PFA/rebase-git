@@ -228,8 +228,8 @@ function terminalState(
       _tag: "ProtocolMismatch",
       message:
         failure.serverProtocol < environmentProtocol
-          ? "The local Rebase server is older than this browser client. Update the local package and restart Rebase."
-          : "This browser client cannot use the local Rebase protocol. Reload the page, then update the local package if the mismatch remains.",
+          ? "The running Rebase is older. Update Rebase and restart it."
+          : "Reload the page. If that doesn't help, update Rebase.",
     };
   return undefined;
 }

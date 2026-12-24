@@ -120,12 +120,12 @@ export async function searchHistory(
     : { commits };
 }
 
-interface SearchToken {
+export interface SearchToken {
   readonly kind: "any" | "author" | "ref";
   readonly value: string;
 }
 
-function parseSearchTokens(text: string): readonly SearchToken[] {
+export function parseSearchTokens(text: string): readonly SearchToken[] {
   const words = normalizeHistorySearch(text).split(" ").filter(Boolean);
   const tokens: SearchToken[] = [];
   for (const word of words) {

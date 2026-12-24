@@ -10,6 +10,7 @@ import {
   type ConflictFile,
   type ConflictImages,
   type ConflictList,
+  type ConflictSides,
   type EditConflict,
   RepositoryConflictsApi,
   type RestoreConflict,
@@ -37,10 +38,10 @@ const logo = "assets/logo.png";
 const pixel =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-const sides = {
-  base: { ref: null, commit: base, subject: null },
-  current: { ref: "main", commit: current, subject: "Rename the reader" },
-  incoming: { ref: "topic", commit: incoming, subject: "Read the status" },
+const sides: ConflictSides = {
+  base,
+  current: { _tag: "Branch", name: "main", replayed: 0 },
+  incoming: { _tag: "Branch", name: "topic", replayed: 0 },
 };
 
 const marker = [
@@ -80,14 +81,17 @@ async function fixture({
   waitForStage = async () => {},
   files = conflictedFiles,
   renames = [],
+  stopped = true,
 }: {
   readonly waitForStage?: () => Promise<void>;
   readonly files?: readonly ConflictFile[];
   readonly renames?: ConflictList["renames"];
+  readonly stopped?: boolean;
 } = {}) {
   const { queryClient, publish } = testChanges();
   let tooLarge = false;
-  const unresolved = new Set(files.map((file) => file.path));
+  const paths = files.map((file) => file.path);
+  const unresolved = new Set(stopped ? paths : []);
   const stages: StageConflict[] = [];
   const choices: ChooseConflict[] = [];
   const mutations: MutateChanges[] = [];
@@ -227,10 +231,15 @@ async function fixture({
     </div>,
     { environment: { requests }, queryClient },
   );
-  await expect
-    .element(page.getByRole("region", { name: "Conflicted files" }))
-    .toBeVisible();
+  if (stopped)
+    await expect
+      .element(page.getByRole("region", { name: "Conflicted files" }))
+      .toBeVisible();
   return {
+    stop: () => {
+      for (const path of paths) unresolved.add(path);
+      publish([repositoryId], "Index");
+    },
     stages,
     choices,
     renameChoices,
@@ -263,7 +272,7 @@ describe("conflicts in the Changes tab", () => {
     const f = await fixture();
     const section = page.getByRole("region", { name: "Conflicted files" });
     await expect.element(section).toMatchTextContent("Conflicts (3)");
-    await expect.element(section).toMatchTextContent("1 open");
+    await expect.element(section).toMatchTextContent("1 conflict");
     await expect.element(section).toMatchTextContent("deleted in main");
     await expect.element(section).toMatchTextContent("binary");
     for (const path of [conflicted, removed, logo]) {
@@ -278,9 +287,7 @@ describe("conflicts in the Changes tab", () => {
       .element(page.getByRole("button", { name: "Collapse staged" }))
       .toHaveTextContent("Staged (0)");
     await expect
-      .element(
-        page.getByRole("button", { name: "Commit 0 files", exact: true }),
-      )
+      .element(page.getByRole("button", { name: "Commit", exact: true }))
       .toBeDisabled();
 
     await page
@@ -302,7 +309,7 @@ describe("conflicts in the Changes tab", () => {
       .toHaveAttribute("aria-pressed", "true");
     const file = page.getByRole("region", { name: "Working file" });
 
-    await file.getByRole("button", { name: "Accept incoming change" }).click();
+    await file.getByRole("button", { name: "Keep topic" }).click();
 
     await expect
       .poll(() => f.edits.at(-1))
@@ -313,6 +320,9 @@ describe("conflicts in the Changes tab", () => {
         count: 5,
         text: "export const reader = readIncoming;\n",
       });
+    await expect
+      .element(file.getByText("export const reader = readIncoming;"))
+      .toBeVisible();
     await page
       .getByRole("button", { name: "Mark resolved", exact: true })
       .click();
@@ -329,7 +339,7 @@ describe("conflicts in the Changes tab", () => {
   it("keeps the undo of a file while another one is viewed", async () => {
     const f = await fixture();
     const undo = page.getByRole("button", { name: "Undo", exact: true });
-    await page.getByRole("button", { name: "Accept incoming change" }).click();
+    await page.getByRole("button", { name: "Keep topic" }).click();
     await expect.element(undo).toBeEnabled();
 
     await row(removed).click();
@@ -341,6 +351,21 @@ describe("conflicts in the Changes tab", () => {
     await expect
       .poll(() => f.edits.at(-1)?.text)
       .toBe(`${marker.join("\n")}\n`);
+  });
+
+  it("opens the first conflict when an operation stops while another file is viewed", async () => {
+    const f = await fixture({ stopped: false });
+    const other = page.getByRole("button", {
+      name: "Unstaged src/other.ts",
+      exact: true,
+    });
+    await other.click();
+
+    f.stop();
+
+    await expect
+      .element(row(conflicted))
+      .toHaveAttribute("aria-pressed", "true");
   });
 
   it("goes on with the next file in the list after resolving one", async () => {
@@ -425,7 +450,7 @@ describe("conflicts in the Changes tab", () => {
       .getByRole("button", { name: `Mark ${conflicted} resolved` })
       .click();
     await page.getByRole("button", { name: "Mark resolved anyway" }).click();
-    const commit = page.getByRole("button", { name: "Commit 1 file" });
+    const commit = page.getByRole("button", { name: "Commit 1 staged file" });
     await expect.element(commit).toBeDisabled();
 
     await page.getByRole("checkbox", { name: "Amend last commit" }).click();
@@ -437,12 +462,12 @@ describe("conflicts in the Changes tab", () => {
 
   it("keeps a block resolution and its undo when whole-file replacement is cancelled", async () => {
     const f = await fixture();
-    await page.getByRole("button", { name: "Accept incoming change" }).click();
+    await page.getByRole("button", { name: "Keep topic" }).click();
     const undo = page.getByRole("button", { name: "Undo", exact: true });
     await expect.element(undo).toBeEnabled();
 
     await page.getByRole("button", { name: "Whole file" }).click();
-    await page.getByRole("menuitem", { name: "Use current" }).click();
+    await page.getByRole("menuitem", { name: "Keep main" }).click();
     const prompt = page.getByRole("alertdialog");
     await expect.element(prompt).toMatchTextContent(conflicted);
     const cancel = prompt.getByRole("button", { name: "Cancel" });
@@ -464,10 +489,10 @@ describe("conflicts in the Changes tab", () => {
     const f = await fixture();
     await row(removed).click();
     await page.getByRole("button", { name: "Whole file" }).click();
-    await page.getByRole("menuitem", { name: "Use incoming" }).click();
+    await page.getByRole("menuitem", { name: "Keep topic" }).click();
     await page
       .getByRole("alertdialog")
-      .getByRole("button", { name: "Use incoming" })
+      .getByRole("button", { name: "Keep topic" })
       .click();
     await expect.element(row(removed)).not.toBeInTheDocument();
 
@@ -525,10 +550,10 @@ describe("conflicts in the Changes tab", () => {
       .element(row("was.txt"))
       .toHaveAttribute("aria-pressed", "true");
 
-    await page.getByRole("button", { name: "Use incoming name" }).click();
+    await page.getByRole("button", { name: "Keep name from topic" }).click();
     const prompt = page.getByRole("alertdialog");
     await expect.element(prompt).toMatchTextContent("Delete ours.txt");
-    await prompt.getByRole("button", { name: "Use incoming name" }).click();
+    await prompt.getByRole("button", { name: "Keep name from topic" }).click();
 
     await expect.element(row("was.txt")).not.toBeInTheDocument();
     expect(f.renameChoices).toEqual([
@@ -543,15 +568,10 @@ describe("conflicts in the Changes tab", () => {
   it("shows both versions of a conflicted image with the branch they come from", async () => {
     await fixture();
     await row(logo).click();
-    for (const [side, branch] of [
-      ["Current", "main"],
-      ["Incoming", "topic"],
-    ]) {
-      await expect.element(page.getByText(`${side} · ${branch}`)).toBeVisible();
+    for (const branch of ["main", "topic"])
       await expect
-        .element(page.getByRole("img", { name: `${side} version of ${logo}` }))
+        .element(page.getByRole("img", { name: `${logo} in ${branch}` }))
         .toBeVisible();
-    }
   });
 
   it("confirms before marking a file with markers resolved", async () => {
@@ -591,7 +611,7 @@ describe("conflicts in the Changes tab", () => {
 
     await page.getByRole("button", { name: "Whole file" }).click();
     await expect
-      .element(page.getByRole("menuitem", { name: "Use current" }))
+      .element(page.getByRole("menuitem", { name: "Keep main" }))
       .not.toBeInTheDocument();
     await page.getByRole("menuitem", { name: "Keep deletion" }).click();
     const prompt = page.getByRole("alertdialog");
@@ -616,8 +636,8 @@ describe("conflicts in the Changes tab", () => {
     await fixture();
     await row(logo).click();
     await page.getByRole("button", { name: "Whole file" }).click();
-    await page.getByRole("menuitem", { name: "Use incoming" }).click();
-    await page.getByRole("button", { name: "Use incoming" }).click();
+    await page.getByRole("menuitem", { name: "Keep topic" }).click();
+    await page.getByRole("button", { name: "Keep topic" }).click();
     await expect
       .element(page.getByText("The conflict changed on disk."))
       .toBeVisible();

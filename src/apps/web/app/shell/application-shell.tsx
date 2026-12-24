@@ -9,7 +9,10 @@ import {
 } from "react";
 import type { RepositoryFilesystemHost } from "#contracts/desktop-host/desktop-host.contract.ts";
 import type { DesktopUpdates } from "#contracts/desktop-updates/desktop-updates.contract.ts";
-import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
+import {
+  type RememberedRepository,
+  RepositoryCatalogApi,
+} from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import type {
   LocalEnvironmentSession,
   LocalEnvironmentSessionState,
@@ -17,8 +20,14 @@ import type {
 import { AddressBar } from "#web/app/shell/address.tsx";
 import { ApplicationLayout } from "#web/app/shell/application-layout.tsx";
 import { ClosableScreen } from "#web/app/shell/closable-screen.tsx";
-import { environmentSessionPresentation } from "#web/app/shell/environment-session-presentation.ts";
-import { RepositorySelectionProvider } from "#web/app/shell/repository-selection-provider.tsx";
+import {
+  ConnectionRefused,
+  environmentSessionStatus,
+} from "#web/app/shell/environment-session-status.tsx";
+import {
+  RepositorySelectionProvider,
+  useSelectedWorktree,
+} from "#web/app/shell/repository-selection-provider.tsx";
 import {
   RepositorySettingsView,
   SettingsScreen,
@@ -40,6 +49,7 @@ import {
   useCatalogRepository,
 } from "#web/features/repository-catalog/use-repository-catalog.ts";
 import { repositorySelectionError } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
+import { settingsParents } from "#web/features/settings/settings-section-id.ts";
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import {
   unavailableRequests,
@@ -69,6 +79,12 @@ interface ApplicationShellProps {
   readonly repositoryFilesystem: RepositoryFilesystemHost | undefined;
 }
 
+const refusals: ReadonlySet<LocalEnvironmentSessionState["_tag"]> = new Set([
+  "PairingRequired",
+  "AuthorizationFailed",
+  "ProtocolMismatch",
+]);
+
 export function ApplicationShell({
   session,
   ...props
@@ -82,7 +98,9 @@ export function ApplicationShell({
   const subscribe = connected ? state.subscribe : unavailableSubscriptions;
   const readable = connected;
   const writable = connected;
-  const status = environmentSessionPresentation(state);
+  const status = environmentSessionStatus(state);
+  if (environmentId === undefined && refusals.has(state._tag))
+    return <ConnectionRefused status={status} />;
   const environment = {
     environmentId,
     requests,
@@ -114,24 +132,29 @@ function Shell({
   readonly initialRepositoryPath: string | undefined;
 }): JSX.Element {
   const { navigation, navigate, closeRepository } = useNavigation();
-  const { openRepository, showRepository } = useRepositoryOpening(navigate);
+  const { openRepository, showRemembered, showRepository } =
+    useRepositoryOpening(navigate);
   const repositorySettingsId = useCatalogRepository(
     navigation.repositorySettingsId,
   )?.id;
   const selectedRepository = useCatalogRepository(
     navigation.selectedRepositoryId,
   );
+  const currentWorktreePath = useSelectedWorktree(navigation);
   const showRepositorySettings = (repositoryId: string | undefined) =>
     navigate({ type: "show-repository-settings", repositoryId });
   const openGitSettings = (repositoryId?: string) =>
     repositoryId === undefined
       ? navigate({ type: "show-settings", section: "source-control" })
       : showRepositorySettings(repositoryId);
-  const openNotifiedRepository = (repositoryId: string) => {
+  const openNotifiedRepository = (
+    repositoryId: string,
+    worktreePath?: string,
+  ) => {
     const repository = navigation.openRepositories.find(
       ({ id }) => id === repositoryId,
     );
-    if (repository !== undefined) openRepository(repository);
+    if (repository !== undefined) openRepository(repository, worktreePath);
   };
   return (
     <NotificationsProvider
@@ -140,6 +163,7 @@ function Shell({
           ? navigation.selectedRepositoryId
           : undefined
       }
+      currentWorktreePath={currentWorktreePath}
       openGitSettings={openGitSettings}
       openRepository={openNotifiedRepository}
       repositories={navigation.openRepositories.map(({ id, label }) => ({
@@ -147,7 +171,7 @@ function Shell({
         name: label,
       }))}
     >
-      <InitialRepository path={initialRepositoryPath} show={showRepository} />
+      <InitialRepository path={initialRepositoryPath} show={showRemembered} />
       <RepositorySelectionProvider navigation={navigation} navigate={navigate}>
         <PanelSessions
           navigation={navigation}
@@ -200,7 +224,12 @@ function Shell({
               navigation.settingsSection === undefined ? undefined : (
                 <SettingsScreen
                   close={() =>
-                    navigate({ type: "show-settings", section: undefined })
+                    navigate({
+                      type: "show-settings",
+                      section:
+                        navigation.settingsSection &&
+                        settingsParents[navigation.settingsSection],
+                    })
                   }
                 >
                   {(close) => (
@@ -230,7 +259,7 @@ function Shell({
                 {() => (
                   <OpenProjectScreen
                     onOpenRepository={openRepository}
-                    onRepositoryRemembered={showRepository}
+                    onRepositoryRemembered={showRemembered}
                     onOpenSettings={showRepositorySettings}
                   />
                 )}
@@ -241,7 +270,7 @@ function Shell({
                 repositoryName={
                   navigation.openRepositories.find(
                     ({ id }) => id === navigation.selectedRepositoryId,
-                  )?.label ?? "Repository"
+                  )?.label ?? "Project"
                 }
               />
             )}
@@ -257,7 +286,7 @@ function InitialRepository({
   show,
 }: {
   readonly path: string | undefined;
-  readonly show: (repository: OpenedRepository) => void;
+  readonly show: (repository: RememberedRepository) => void;
 }) {
   const toast = useErrorToast();
   const opened = useRef(false);
@@ -288,9 +317,7 @@ function useRepositoryOpening(navigate: Navigate) {
     rereads: false,
   });
   const available = status.availability === "available";
-  const showRepository = (repository: OpenedRepository) =>
-    navigate({ type: "open-repository", repository });
-  const openRepository = (
+  const showRepository = (
     repository: OpenedRepository,
     worktreePath?: string,
   ) => {
@@ -300,10 +327,18 @@ function useRepositoryOpening(navigate: Navigate) {
         repositoryId: repository.id,
         worktreePath,
       });
-    showRepository(repository);
+    navigate({ type: "open-repository", repository });
+  };
+  const showRemembered = (repository: RememberedRepository) =>
+    showRepository(repository, repository.worktreePath ?? repository.path);
+  const openRepository = (
+    repository: OpenedRepository,
+    worktreePath?: string,
+  ) => {
+    showRepository(repository, worktreePath);
     if (available) void recordOpened({ repositoryId: repository.id });
   };
-  return { openRepository, showRepository };
+  return { openRepository, showRemembered, showRepository };
 }
 
 function PanelSessions({

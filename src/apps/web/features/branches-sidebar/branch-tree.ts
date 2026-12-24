@@ -30,22 +30,27 @@ type BranchTreeNode<Ref extends TreeRef> =
       readonly kind: "folder";
       readonly label: string;
       readonly path: string;
-      current: boolean;
       readonly children: Map<string, BranchTreeNode<Ref>>;
     };
 
-const labelOrder = new Intl.Collator();
+const labelOrder = new Intl.Collator(undefined, { numeric: true });
+
+interface TreeOrder {
+  readonly searching: boolean;
+  readonly keepOrder: boolean;
+}
 
 export function buildBranchTree<Ref extends TreeRef>(
   refs: readonly Ref[],
   folders: ReadonlyMap<string, boolean>,
-  searching: boolean,
+  order: TreeOrder,
 ): readonly (Ref | BranchesSidebarFolderRow)[] {
+  const pinned = refs.find(({ current }) => current);
   const root = new Map<string, BranchTreeNode<Ref>>();
-  for (const row of refs) insertBranch(root, row);
+  for (const row of refs) if (row !== pinned) insertBranch(root, row);
   const first = refs[0];
   if (first === undefined) return [];
-  return flattenBranchTree(root, first.sectionId, folders, searching);
+  return flattenBranchTree(root, pinned, first.sectionId, folders, order);
 }
 
 function insertBranch<Ref extends TreeRef>(
@@ -68,48 +73,58 @@ function insertBranch<Ref extends TreeRef>(
         kind: "folder",
         label,
         path,
-        current: false,
         children: new Map(),
       };
       children.set(key, node);
     }
-    node.current ||= row.current;
     children = node.children;
   }
 }
 
 function flattenBranchTree<Ref extends TreeRef>(
   root: ReadonlyMap<string, BranchTreeNode<Ref>>,
+  pinned: Ref | undefined,
   sectionId: string,
   folders: ReadonlyMap<string, boolean>,
-  searching: boolean,
+  { searching, keepOrder }: TreeOrder,
 ): readonly (Ref | BranchesSidebarFolderRow)[] {
   const rows: (Ref | BranchesSidebarFolderRow)[] = [];
-  appendChildren(root, `section:${sectionId}`, 2);
+  const parentId = `section:${sectionId}`;
+  if (pinned !== undefined)
+    rows.push({
+      ...pinned,
+      level: 2,
+      parentId,
+      position: 1,
+      setSize: root.size + 1,
+    });
+  appendChildren(root, parentId, 2, rows.length);
   return rows;
 
   function appendChildren(
     children: ReadonlyMap<string, BranchTreeNode<Ref>>,
     parentId: string,
     level: number,
+    before = 0,
   ) {
     const sorted = [...children.values()].sort((left, right) => {
       if (left.kind !== right.kind) return left.kind === "folder" ? -1 : 1;
+      if (keepOrder && left.kind === "ref") return 0;
       return labelOrder.compare(left.label, right.label);
     });
     for (const [index, node] of sorted.entries()) {
       const hierarchy = {
         level,
         parentId,
-        position: index + 1,
-        setSize: sorted.length,
+        position: before + index + 1,
+        setSize: before + sorted.length,
       };
       if (node.kind === "ref") {
         rows.push({ ...node.row, ...hierarchy, label: node.label });
         continue;
       }
       const id = `folder:${sectionId}:${node.path}`;
-      const expanded = searching || (folders.get(id) ?? node.current);
+      const expanded = searching || folders.get(id) === true;
       const folder: BranchesSidebarFolderRow = {
         ...hierarchy,
         id,

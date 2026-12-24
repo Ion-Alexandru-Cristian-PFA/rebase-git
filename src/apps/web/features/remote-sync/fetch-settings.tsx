@@ -1,16 +1,16 @@
-import { type FormEvent, useId, useState } from "react";
+import { useId } from "react";
 import {
   type RepositoryFetchSetting,
   RepositoryPullApi,
 } from "#contracts/repository-pull/repository-pull.contract.ts";
-import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
 import { SettingsRow } from "#web/components/ui/settings-layout.tsx";
 import { SettingsSelect } from "#web/components/ui/settings-select.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
+import { useSettingDraft } from "#web/features/settings/setting-rows.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { describeFailure } from "#web/platform/query/request-failure.ts";
-import { useCommand } from "#web/platform/query/use-command.ts";
+import { answer, useCommand } from "#web/platform/query/use-command.ts";
 
 const inheritedSetting: RepositoryFetchSetting = { _tag: "Inherit" };
 
@@ -22,128 +22,95 @@ export function RepositoryFetchSettings({
   readonly canConfigure: boolean;
 }) {
   const id = useId();
-  const status = useEnvironmentQuery(
-    RepositoryPullApi.fetchStatus,
-    { repositoryId },
-    { changes: "refs" },
-  );
-  const configure = useCommand(RepositoryPullApi.configureFetch);
-  const setting = status.data?.setting ?? inheritedSetting;
-  const defaultIntervalSeconds = status.data?.defaultIntervalSeconds ?? 300;
-  const disabled =
-    !configure.canRun || !canConfigure || status.data === undefined;
-  const disabledReason = !configure.canRun
+  const target = { repositoryId };
+  const status = useEnvironmentQuery(RepositoryPullApi.fetchStatus, target, {
+    changes: "refs",
+  });
+  const configure = useCommand(RepositoryPullApi.configureFetch, {
+    answers: (value) => [answer(RepositoryPullApi.fetchStatus, target, value)],
+  });
+  const errorToast = useErrorToast();
+  const setting =
+    (configure.running ? configure.input?.setting : status.data?.setting) ??
+    inheritedSetting;
+  const defaultSeconds = status.data?.defaultIntervalSeconds ?? 300;
+  const seconds =
+    setting._tag === "Interval" ? setting.seconds : defaultSeconds;
+  const connected = configure.canRun && canConfigure;
+  const disabled = !connected || status.data === undefined;
+  const save = async (next: RepositoryFetchSetting) => {
+    const result = await configure.run({ repositoryId, setting: next });
+    errorToast.failure("saveFetchSettings", result);
+    return result;
+  };
+  const interval = useSettingDraft({
+    value: String(seconds),
+    problem: (text) =>
+      /^\d+$/.test(text) && Number(text) >= 1 && Number(text) <= 86_400
+        ? undefined
+        : "Enter a whole number from 1 to 86,400.",
+    save: (text) => save({ _tag: "Interval", seconds: Number(text) }),
+  });
+  const problem = !connected
     ? "Reconnect to change fetch settings."
     : status.error !== null
       ? describeFailure(status.error)
-      : !canConfigure
-        ? "Connect with repository write access to change fetch settings."
-        : undefined;
-  const [draft, setDraft] = useState<{
-    readonly mode: RepositoryFetchSetting["_tag"];
-    readonly seconds: string;
-  }>();
-  const mode = draft?.mode ?? setting._tag;
-  const seconds =
-    draft?.seconds ??
-    String(
-      setting._tag === "Interval" ? setting.seconds : defaultIntervalSeconds,
-    );
-  const [error, setError] = useState<string>();
-  const errorToast = useErrorToast();
-  const apply = (next: RepositoryFetchSetting) => {
-    setError(undefined);
-    void configure.run({ repositoryId, setting: next }).then((result) => {
-      if (result._tag === "Ok") setDraft(undefined);
-      else {
-        if (next._tag !== "Interval") setDraft(undefined);
-        errorToast.failure("saveFetchSettings", result);
-      }
-    });
-  };
-  const save = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (disabled || configure.running) return;
-    const interval = Number(seconds);
-    if (!Number.isInteger(interval) || interval < 1 || interval > 86_400) {
-      setError("Enter a whole number from 1 to 86,400.");
-      return;
-    }
-    apply({ _tag: "Interval", seconds: interval });
-  };
+      : undefined;
   return (
-    <form onSubmit={save}>
-      <fieldset
-        className="m-0 border-0 p-0"
-        disabled={disabled || configure.running}
-      >
-        <SettingsRow
-          title="Automatic fetch"
-          description={
-            <>
-              <span id={`${id}-scope`}>
-                Shared by clients connected to this repository.
-              </span>
-              {error === undefined ? null : (
-                <span
-                  className="block text-destructive"
-                  id={`${id}-error`}
-                  role="alert"
-                >
-                  {error}
-                </span>
-              )}
-              {disabled && disabledReason !== undefined ? (
-                <span className="block">{disabledReason}</span>
-              ) : null}
-            </>
-          }
-        >
-          <SettingsSelect
-            label="Automatic fetch"
-            describedBy={`${id}-scope`}
-            disabled={disabled || configure.running}
-            options={[
-              {
-                label: `Server default · ${formatFetchInterval(defaultIntervalSeconds)}`,
-                value: "Inherit",
-              },
-              { label: "Off", value: "Disabled" },
-              { label: "Custom interval", value: "Interval" },
-            ]}
-            value={mode}
-            onValueChange={(mode) => {
-              setDraft({ mode, seconds });
-              if (mode !== "Interval") apply({ _tag: mode });
-            }}
+    <SettingsRow
+      title="Automatic fetch"
+      description={
+        interval.error === undefined ? (
+          problem
+        ) : (
+          <span
+            className="block text-destructive"
+            id={`${id}-error`}
+            role="alert"
+          >
+            {interval.error}
+          </span>
+        )
+      }
+    >
+      <SettingsSelect
+        label="Automatic fetch"
+        disabled={disabled}
+        options={[
+          {
+            label: `Default (${formatFetchInterval(defaultSeconds)})`,
+            value: "Inherit",
+          },
+          { label: "Off", value: "Disabled" },
+          { label: "Custom interval", value: "Interval" },
+        ]}
+        value={setting._tag}
+        onValueChange={(mode) => {
+          interval.reset();
+          void save(
+            mode === "Interval" ? { _tag: mode, seconds } : { _tag: mode },
+          );
+        }}
+      />
+      {setting._tag === "Interval" ? (
+        <>
+          <Input
+            {...interval.inputProps}
+            aria-describedby={
+              interval.error === undefined ? undefined : `${id}-error`
+            }
+            aria-label="Interval in seconds"
+            className="w-24"
+            disabled={disabled}
+            max={86_400}
+            min={1}
+            step={1}
+            type="number"
           />
-          {mode === "Interval" ? (
-            <>
-              <Input
-                aria-label="Interval in seconds"
-                aria-describedby={
-                  error === undefined ? undefined : `${id}-error`
-                }
-                aria-invalid={error !== undefined}
-                className="w-24"
-                max={86_400}
-                min={1}
-                onChange={(event) =>
-                  setDraft({ mode, seconds: event.target.value })
-                }
-                required
-                step={1}
-                type="number"
-                value={seconds}
-              />
-              <Button size="sm" type="submit" variant="outline">
-                {configure.running ? "Saving…" : "Save"}
-              </Button>
-            </>
-          ) : null}
-        </SettingsRow>
-      </fieldset>
-    </form>
+          <span className="text-control text-muted-foreground">seconds</span>
+        </>
+      ) : null}
+    </SettingsRow>
   );
 }
 

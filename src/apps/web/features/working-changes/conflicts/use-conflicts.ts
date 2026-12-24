@@ -121,8 +121,8 @@ export function useConflictActions(
       | typeof RepositoryConflictsApi.chooseRename
     >,
   ) => {
+    errorToast.failure("resolveConflict", result);
     if (result._tag === "Ok") onResolved(path, result.value);
-    else errorToast.failure("resolveConflict", result);
   };
   const input = (path: string) => {
     const current = revision(path);

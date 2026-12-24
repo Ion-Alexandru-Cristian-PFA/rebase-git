@@ -740,6 +740,51 @@ describe("repository refs", () => {
     );
   });
 
+  it("says how far the local branch it opens for a remote one is behind and leaves it where it was", async () => {
+    const fixture = await createFixture();
+    const { repositoryPath } = fixture;
+    const before = await git(repositoryPath, "rev-parse", "main");
+    await git(repositoryPath, "branch", "--force", "late", "main");
+    await git(
+      repositoryPath,
+      "update-ref",
+      "refs/remotes/origin/late",
+      "feature",
+    );
+
+    const checkedOut = await withRefsService(
+      fixture,
+      ({ refs, repositoryId }) =>
+        refs.checkout({
+          repositoryId,
+          target: { _tag: "RemoteBranch", name: "late", remote: "origin" },
+          worktreePath: repositoryPath,
+        }),
+    );
+
+    expect(checkedOut).toMatchObject({
+      head: { branch: "late", commit: before },
+      behind: Number(
+        await git(repositoryPath, "rev-list", "--count", "main..feature"),
+      ),
+    });
+  });
+
+  it("reads tags made at the same moment with the highest version first", async () => {
+    const fixture = await createFixture();
+    for (const name of ["v1.9.0", "v1.10.0", "v1.2.0"])
+      await git(fixture.repositoryPath, "tag", "--no-sign", name, "main");
+
+    const { tags } = await withRefsService(fixture, ({ refs }) => refs.read());
+
+    expect(tags.map(({ name }) => name)).toEqual([
+      "v1.10.0",
+      "v1.9.0",
+      "v1.2.0",
+      "v1.0.0",
+    ]);
+  });
+
   it("detaches on a remote branch when the local branch tracks a local one of the same name", async () => {
     const fixture = await createFixture();
     await git(fixture.repositoryPath, "branch", "--no-track", "origin/feature");

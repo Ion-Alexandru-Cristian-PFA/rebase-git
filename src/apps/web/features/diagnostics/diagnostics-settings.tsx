@@ -124,7 +124,7 @@ function Watchers({
       {sample.watchers.map(({ repositoryId, failure }) => {
         const name =
           repositories.find(({ id }) => id === repositoryId)?.name ??
-          "Removed repository";
+          "Removed project";
         return failure === undefined ? (
           <SettingsRow
             icon={

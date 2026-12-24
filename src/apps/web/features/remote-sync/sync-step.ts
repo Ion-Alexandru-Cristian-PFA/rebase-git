@@ -20,7 +20,7 @@ export const staleLabel = ", last fetch failed";
 interface SyncStep {
   readonly label: string;
   readonly Icon: TablerIcon;
-  readonly count?: number;
+  readonly count?: number | string;
   readonly describe?: string;
   readonly run?: (() => void) | undefined;
 }
@@ -29,7 +29,8 @@ export function nextStep({
   pull,
   push,
   target,
-  fetched,
+  percent,
+  done,
   fetch,
   pullChanges,
   pushChanges,
@@ -37,16 +38,21 @@ export function nextStep({
   readonly pull: Pull;
   readonly push: Push;
   readonly target: PushTarget | undefined;
-  readonly fetched: boolean;
+  readonly percent: number | undefined;
+  readonly done: string | undefined;
   readonly fetch: (() => void) | undefined;
   readonly pullChanges: (() => void) | undefined;
   readonly pushChanges: (() => void) | undefined;
 }): SyncStep {
-  if (pull.pulling) return { label: "Pulling", Icon: IconArrowBarToDown };
-  if (push.running) return { label: "Pushing", Icon: IconArrowUp };
+  const measured =
+    percent === undefined ? {} : { count: `${Math.round(percent)}%` };
+  if (pull.pulling)
+    return { label: "Pulling", Icon: IconArrowBarToDown, ...measured };
+  if (push.checking) return { label: "Checking", Icon: IconRefresh };
+  if (push.running) return { label: "Pushing", Icon: IconArrowUp, ...measured };
   if (pull.fetchRunning) return { label: "Fetching", Icon: IconRefresh };
   const upstream = target?.upstream;
-  if (target !== undefined && (upstream === undefined || upstream.gone))
+  if (target !== undefined && upstream === undefined)
     return {
       label: "Publish",
       Icon: IconCloudUp,
@@ -76,13 +82,9 @@ export function nextStep({
       describe: `${retryLabel}${staleLabel}`,
       run: fetch,
     };
-  return fetched
-    ? {
-        label: upstream === undefined ? "Fetched" : "Up to date",
-        Icon: IconCheck,
-        run: fetch,
-      }
-    : { label: "Fetch", Icon: IconRefresh, run: fetch };
+  return done === undefined
+    ? { label: "Fetch", Icon: IconRefresh, run: fetch }
+    : { label: done, Icon: IconCheck, run: fetch };
 }
 
 function commits(count: number) {

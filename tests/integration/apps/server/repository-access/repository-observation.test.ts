@@ -37,8 +37,8 @@ it("observes linked worktrees through one watch until the change publisher close
     execute("git", ["-C", environment.home, ...args]);
   await createRepository(main);
   await git("-C", main, "worktree", "add", "-b", "linked", linked);
-  const mainEntry = await environment.remember(main);
   const linkedEntry = await environment.remember(linked);
+  const mainEntry = await environment.remember(main);
   const { access, git: runner, watcher } = environment;
   const events = createEnvironmentEventPublisher();
   const changed = vi.fn();

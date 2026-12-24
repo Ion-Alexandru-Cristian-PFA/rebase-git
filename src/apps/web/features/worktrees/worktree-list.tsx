@@ -115,13 +115,13 @@ export function WorktreeList({
           aria-autocomplete="list"
           aria-controls={`${id}-list`}
           aria-expanded="true"
-          aria-label="Find worktree"
+          aria-label="Filter worktrees"
           autoComplete="off"
           autoFocus
           className="h-7 pl-7 text-control sm:h-7"
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Find worktree"
+          placeholder="Filter worktrees"
           role="combobox"
           spellCheck={false}
           value={query}

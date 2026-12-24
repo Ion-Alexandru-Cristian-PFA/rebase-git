@@ -119,6 +119,34 @@ describe("ref editing", () => {
       .toBeVisible();
   });
 
+  it("creates a branch without switching to it, and keeps the typed name while looking elsewhere", async () => {
+    const environment = await refsEnvironment();
+    const screen = await renderBranches(environment, spike);
+    await screen
+      .getByRole("button", { name: `Commit ${spike.slice(0, 7)}` })
+      .click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Create branch here…" }).click();
+    const name = screen.getByRole("textbox", {
+      name: `New branch from ${spike.slice(0, 7)}`,
+    });
+    await name.fill("feature/my next");
+    await screen.getByRole("textbox", { name: "Filter branches" }).click();
+    await expect.element(name).toHaveValue("feature/my next");
+
+    await screen.getByRole("button", { name: "Create", exact: true }).click();
+
+    await expect
+      .element(
+        screen.getByRole("treeitem", { name: "feature/my-next, never pushed" }),
+      )
+      .toBeVisible();
+    expect(environment.requested).toHaveBeenCalledExactlyOnceWith("create", {
+      ...scope,
+      name: "feature/my-next",
+      startPoint: spike,
+    });
+  });
+
   it("leaves Enter and Escape to an input method that is still composing", async () => {
     const environment = await refsEnvironment();
     const screen = await renderBranches(environment, spike);
@@ -465,9 +493,7 @@ describe("ref editing", () => {
     await spike.click({ modifiers: ["ControlOrMeta"] });
 
     await spike.click({ button: "right" });
-    await screen
-      .getByRole("menuitem", { name: /Settle .*after 7 days/ })
-      .click();
+    await screen.getByRole("menuitem", { name: /^Move to Settled/ }).click();
     await expect
       .poll(() => environment.requested)
       .toHaveBeenCalledWith("settle", {
@@ -479,10 +505,20 @@ describe("ref editing", () => {
     await expect.element(settled).toHaveTextContent("Settled (2)");
     await expect.element(spike).not.toBeInTheDocument();
     await expect.element(tree).toHaveFocus();
+    await expect
+      .element(screen.getByText("Moved 2 branches to Settled"))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Undo" }).click();
+    await expect.element(spike).toBeVisible();
+    await expect.element(settled).not.toBeInTheDocument();
 
+    await tree.getByRole("treeitem", { name: "feature/done" }).click();
+    await spike.click({ modifiers: ["ControlOrMeta"] });
+    await spike.click({ button: "right" });
+    await screen.getByRole("menuitem", { name: /^Move to Settled/ }).click();
     await settled.click();
     await spike.click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Unsettle" }).click();
+    await screen.getByRole("menuitem", { name: "Move to Local" }).click();
     await expect.element(settled).toHaveTextContent("Settled (1)");
     expect(environment.requested).toHaveBeenLastCalledWith("settle", {
       ...scope,
@@ -515,7 +551,7 @@ describe("ref editing", () => {
       .getByRole("treeitem", { name: "feature/merged" })
       .click({ button: "right" });
     await screen.getByRole("menuitem", { name: "Delete" }).click();
-    await screen.getByRole("menuitem", { name: "Both" }).click();
+    await screen.getByRole("menuitem", { name: "Both…" }).click();
 
     const confirmation = screen.getByRole("alertdialog", {
       name: "Delete feature/merged here and on origin?",
@@ -562,7 +598,7 @@ describe("ref editing", () => {
       .getByRole("treeitem", { name: "feature/done" })
       .click({ button: "right" });
     await screen.getByRole("menuitem", { name: "Delete" }).click();
-    await screen.getByRole("menuitem", { name: "Both" }).click();
+    await screen.getByRole("menuitem", { name: "Both…" }).click();
     await screen
       .getByRole("alertdialog")
       .getByRole("button", { name: "Delete", exact: true })
@@ -609,7 +645,7 @@ describe("ref editing", () => {
       .getByRole("treeitem", { name: "feature/spike" })
       .click({ button: "right" });
     await screen.getByRole("menuitem", { name: "Delete" }).click();
-    await screen.getByRole("menuitem", { name: "Both" }).click();
+    await screen.getByRole("menuitem", { name: "Both…" }).click();
     const confirmation = screen.getByRole("alertdialog", {
       name: "Delete 2 branches?",
     });
@@ -675,9 +711,7 @@ describe("ref editing", () => {
     });
     await expect.element(name).toHaveFocus();
 
-    await expect
-      .element(screen.getByText("Lightweight", { exact: true }))
-      .toBeVisible();
+    await expect.element(screen.getByText(/^Lightweight tag/)).toBeVisible();
     await userEvent.keyboard("v1.0{Enter}");
     const tag = screen.getByRole("treeitem", { name: "v1.0" });
     await expect.element(tag).toBeVisible();
@@ -693,7 +727,11 @@ describe("ref editing", () => {
     const confirmation = screen.getByRole("alertdialog", {
       name: "Delete v1.0?",
     });
-    await expect.element(confirmation).toBeVisible();
+    await expect
+      .element(confirmation)
+      .toMatchTextContent(
+        "If origin has it too, the next fetch brings it back.",
+      );
     expect(environment.requested).not.toHaveBeenCalledWith(
       "deleteTag",
       expect.anything(),
@@ -721,9 +759,7 @@ describe("ref editing", () => {
     await screen
       .getByRole("textbox", { name: "Tag message" })
       .fill("Release 2.0");
-    await expect
-      .element(screen.getByText("Annotated", { exact: true }))
-      .toBeVisible();
+    await expect.element(screen.getByText(/^Annotated tag/)).toBeVisible();
     await screen.getByRole("textbox", { name: "Filter branches" }).click();
     await expect
       .element(screen.getByRole("textbox", { name: "Tag message" }))
@@ -796,6 +832,39 @@ describe("ref editing", () => {
       .toBeVisible();
   });
 
+  it("asks before pushing a tag whose commits no branch of the remote has", async () => {
+    const environment = await refsEnvironment();
+    environment.rejectNext("pushTags", {
+      _tag: "TagsUnpublished",
+      commits: 3,
+      fingerprint: "f".repeat(64),
+    });
+    const screen = await renderBranches(environment);
+    await screen.getByRole("treeitem", { name: "Tags" }).click();
+    await screen
+      .getByRole("treeitem", { name: "v0.8" })
+      .click({ button: "right" });
+    await screen.getByRole("menuitem", { name: /^Push/ }).click();
+
+    const confirmation = screen.getByRole("alertdialog", {
+      name: "Push v0.8 to origin?",
+    });
+    await expect
+      .element(confirmation)
+      .toMatchTextContent("3 commits that no branch on origin has");
+    await confirmation.getByRole("button", { name: "Push" }).click();
+
+    await expect
+      .element(screen.getByText("Pushed v0.8 to origin"))
+      .toBeVisible();
+    expect(environment.requested).toHaveBeenLastCalledWith("pushTags", {
+      ...scope,
+      remote: "origin",
+      tags: ["v0.8"],
+      confirmation: "f".repeat(64),
+    });
+  });
+
   it("runs a graph tag label's menu through the sidebar instead of the commit menu", async () => {
     const environment = await refsEnvironment();
     const screen = await renderBranches(environment, spike, undefined, {
@@ -804,7 +873,8 @@ describe("ref editing", () => {
     });
 
     await screen
-      .getByRole("button", { name: "Copy v0.9" })
+      .getByText("v0.9", { exact: true })
+      .first()
       .click({ button: "right" });
     await expect
       .element(screen.getByRole("menuitem", { name: "Create tag here…" }))
@@ -837,7 +907,8 @@ describe("ref editing", () => {
       .not.toBeInTheDocument();
 
     await screen
-      .getByRole("button", { name: "Copy feature/wip" })
+      .getByText("feature/wip", { exact: true })
+      .first()
       .click({ button: "right" });
     await expect
       .element(screen.getByRole("menuitem", { name: "Checkout" }))
@@ -882,6 +953,7 @@ type UnmergedCommits = Omit<UnmergedBranch, "branch">;
 type RefFailure = RouteFailure<
   | (typeof RepositoryBranchesApi)[keyof typeof RepositoryBranchesApi]
   | typeof RepositoryTagsApi.delete
+  | typeof RepositoryPushApi.pushTags
 >;
 
 async function refsEnvironment() {

@@ -1,7 +1,6 @@
 import { useState } from "react";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
 import type {
-  MovedHead,
   OperationAction,
   RepositoryOperation,
   RepositoryOperationsApi,
@@ -10,16 +9,16 @@ import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
+import { operationFinished } from "#web/features/operation-recovery/operation-messages.ts";
 import {
+  movedHeadStays,
   useOperationAction,
+  useUndoMove,
   useWorktreeOperation,
 } from "#web/features/operation-recovery/use-operation.ts";
 import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
-import type {
-  Command,
-  CommandResult,
-} from "#web/platform/query/use-command.ts";
+import type { CommandResult } from "#web/platform/query/use-command.ts";
 
 export interface OperationRecoveryState {
   readonly operation: RepositoryOperation | null;
@@ -27,13 +26,6 @@ export interface OperationRecoveryState {
   readonly checking: boolean;
   readonly busy: boolean;
   readonly error: string | null;
-  readonly completed: CompletedOperation | null;
-}
-
-interface CompletedOperation {
-  readonly operation: RepositoryOperation;
-  readonly action: OperationAction;
-  readonly moved: MovedHead | undefined;
 }
 
 type ExecuteRoute = typeof RepositoryOperationsApi.execute;
@@ -72,21 +64,15 @@ export function useOperationRecovery(
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
   const openChanges = useOpenChanges();
-  const finished = lastExecution(action, matched);
+  const undoMove = useUndoMove();
   const [retrying, setRetrying] = useState(false);
-  const [observed, setObserved] = useState<RepositoryOperation | null>(null);
-  const [forgotten, setForgotten] = useState(0);
   const operation = status?.revalidating ? null : (status?.operation ?? null);
-  if (operation !== null && operation.kind !== "idle") {
-    if (operation !== observed) setObserved(operation);
-    if (finished !== null && finished.submittedAt > forgotten)
-      setForgotten(finished.submittedAt);
-  }
   const connected = status !== null && (repository?.connected ?? false);
   const busy = (status?.busy ?? false) || retrying;
 
   const report = (
     choice: OperationAction,
+    ran: RepositoryOperation,
     result: CommandResult<ExecuteRoute>,
     messages: Parameters<typeof errorToast.failure>[2] = {},
   ) => {
@@ -102,6 +88,16 @@ export function useOperationRecovery(
         "A copy is saved in Stashes.",
         openChanges(),
       );
+    else if (result.value.kind === "idle") {
+      const { moved } = result.value;
+      const title = operationFinished(ran, choice);
+      if (moved === undefined) statusToast.success(choice, title);
+      else
+        statusToast.undoable(choice, title, {
+          run: () => undoMove(moved, "hard"),
+          applies: movedHeadStays(moved),
+        });
+    }
   };
   const execute = (choice: OperationAction, revision: string) => {
     if (
@@ -120,15 +116,17 @@ export function useOperationRecovery(
       if (fresh?.staged === operation.staged && allows(fresh, choice))
         report(
           choice,
+          fresh,
           await action.run({ action: choice, revision: fresh.revision }),
         );
-      else if (fresh?.kind !== "idle") report(choice, stale, movedOn);
+      else if (fresh?.kind !== "idle")
+        report(choice, operation, stale, movedOn);
       setRetrying(false);
     };
     void action.run({ action: choice, revision }).then((result) => {
       if (choice === "continue" && staleRejection(result))
         void continueFresh(result);
-      else report(choice, result);
+      else report(choice, operation, result);
     });
   };
 
@@ -138,41 +136,13 @@ export function useOperationRecovery(
     checking: status?.checking ?? true,
     busy,
     error: status?.error ?? null,
-    completed:
-      operation?.kind === "idle" &&
-      observed !== null &&
-      finished !== null &&
-      finished.submittedAt > forgotten
-        ? {
-            operation: observed,
-            action: finished.action,
-            moved: finished.moved,
-          }
-        : null,
   };
   return {
     state,
     writable: action.canRun,
     execute,
     refresh: () => status?.refresh(),
-    dismiss: () => {
-      if (finished !== null) setForgotten(finished.submittedAt);
-    },
   };
-}
-
-function lastExecution(
-  action: Command<ExecuteRoute>,
-  scope: WorktreeScope | undefined,
-) {
-  const last = action.lastOk;
-  return scope !== undefined && last?.value.kind === "idle"
-    ? {
-        submittedAt: last.submittedAt,
-        action: last.input.action,
-        moved: last.value.moved,
-      }
-    : null;
 }
 
 function staleRejection(result: CommandResult<ExecuteRoute>) {

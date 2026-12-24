@@ -132,7 +132,7 @@ describe("file blame", () => {
       .click({ button: "right" });
     await screen.getByRole("menuitem", { name: "Blame" }).click();
 
-    const tab = screen.getByRole("tab", { name: "app.ts", exact: true });
+    const tab = screen.getByRole("tab", { name: "Blame: app.ts" });
     await expect.element(tab).toHaveAttribute("aria-selected", "true");
     await expect
       .poll(() => blames.mock.calls.at(-1)?.[0])

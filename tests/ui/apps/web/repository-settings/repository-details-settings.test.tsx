@@ -37,9 +37,12 @@ describe("repository details settings", () => {
       .toBeEnabled();
   });
 
-  it("forgets the stored refs of a removed repository", async () => {
+  it("names the project and its folder before removing it and forgets its stored refs", async () => {
     const queryClient = createEnvironmentQueryClient();
-    const repository = catalogEntry();
+    const repository = catalogEntry({
+      name: "atlas",
+      path: "/home/alex/clients/atlas",
+    });
     const environmentId = crypto.randomUUID();
     const refsKey = environmentQueryKey(
       environmentId,
@@ -69,6 +72,7 @@ describe("repository details settings", () => {
           environmentId,
           requests: fakeRequests(
             respond(RepositoryCatalogApi.list, () => ({
+              homeFolder: "/home/alex",
               repositories: [repository],
             })),
             respond(RepositoryCatalogApi.remove, ({ repositoryId }) => ({
@@ -79,11 +83,14 @@ describe("repository details settings", () => {
       },
     );
 
-    await screen.getByRole("button", { name: "Remove repository" }).click();
-    await page
-      .getByRole("alertdialog")
-      .getByRole("button", { name: "Remove repository" })
-      .click();
+    await screen.getByRole("button", { name: "Remove project" }).click();
+    const question = page.getByRole("alertdialog", {
+      name: "Remove atlas from Rebase?",
+    });
+    await expect
+      .element(question)
+      .toMatchTextContent("The files in ~/clients/atlas stay on disk.");
+    await question.getByRole("button", { name: "Remove project" }).click();
 
     await expect.poll(() => onRemoved).toHaveBeenCalledOnce();
     expect(queryClient.getQueryData(refsKey)).toBeUndefined();

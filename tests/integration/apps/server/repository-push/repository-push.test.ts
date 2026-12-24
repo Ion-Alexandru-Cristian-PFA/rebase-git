@@ -2,6 +2,7 @@ import { chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
@@ -157,6 +158,37 @@ describe("pushing branches", () => {
     });
 
     expect(await f.tip(f.remote, "refs/heads/main")).toBe(rewritten);
+  });
+
+  it("lists what a force push removes and tells a dropped commit from one that was never pulled", async () => {
+    const f = await fixture();
+    const base = await f.tip(f.local, "HEAD");
+    const compare = async () =>
+      f.service.remoteOnly({
+        ...f.scope,
+        branch: "main",
+        tip: base,
+        remoteOid: await f.tip(f.local, "refs/remotes/origin/main"),
+      });
+    await commit(f.other, "teammate work");
+    await git(f.other, "push", "origin", "main");
+    await git(f.local, "fetch", "origin");
+    const neverPulled = await compare();
+
+    await git(f.local, "merge", "--ff-only", "origin/main");
+    await git(f.local, "reset", "--hard", base);
+
+    expect(neverPulled).toEqual({
+      commits: [
+        {
+          oid: await f.tip(f.remote, "refs/heads/main"),
+          subject: "teammate work",
+          author: expect.any(String),
+        },
+      ],
+      leftByBranch: false,
+    });
+    expect(await compare()).toEqual({ ...neverPulled, leftByBranch: true });
   });
 
   it("rejects a force push when a second writer moved the remote after review", async () => {
@@ -429,6 +461,153 @@ describe("pushing tags", () => {
       await f.tip(f.local, "refs/tags/v1.0"),
     );
     expect(await git(f.remote, "tag", "--list")).toBe("v1.0\nv1.1");
+  });
+
+  it("asks before a tag publishes commits no branch of the remote has, and again when the tag moves", async () => {
+    const f = await fixture();
+    await commit(f.local, "unpublished");
+    await git(f.local, "tag", "--no-sign", "early");
+    const push = (confirmation?: string) =>
+      f.service.pushTags({
+        ...f.scope,
+        remote: "origin",
+        tags: ["early"],
+        ...(confirmation === undefined ? {} : { confirmation }),
+      });
+    const ask = z.object({
+      _tag: z.literal("TagsUnpublished"),
+      commits: z.int(),
+      fingerprint: z.string(),
+    });
+
+    const first = ask.parse(await f.failure(push()));
+    expect(first.commits).toBe(1);
+    expect(await git(f.remote, "tag", "--list")).toBe("");
+
+    await commit(f.local, "moved");
+    await git(f.local, "tag", "--no-sign", "--force", "early");
+    const moved = ask.parse(await f.failure(push(first.fingerprint)));
+    expect(moved.commits).toBe(2);
+
+    await expect(push(moved.fingerprint)).resolves.toMatchObject({
+      pushed: ["early"],
+    });
+    expect(await f.tip(f.remote, "refs/tags/early")).toBe(
+      await f.tip(f.local, "HEAD"),
+    );
+  });
+
+  it("always asks when tags go to another address than the one it fetches from", async () => {
+    const f = await fixture();
+    const fork = join(f.root, "public.git");
+    await git(f.root, "init", "--bare", "-b", "main", fork);
+    await git(f.local, "remote", "set-url", "--push", "origin", fork);
+    await git(f.local, "tag", "--no-sign", "private");
+    const push = (confirmation = "") =>
+      f.service.pushTags({
+        ...f.scope,
+        remote: "origin",
+        tags: ["private"],
+        confirmation,
+      });
+
+    const asked = z
+      .object({ commits: z.null(), fingerprint: z.string() })
+      .parse(await f.failure(push()));
+    expect(await git(fork, "tag", "--list")).toBe("");
+
+    await expect(push(asked.fingerprint)).resolves.toMatchObject({
+      pushed: ["private"],
+    });
+  });
+
+  it("does not call an interrupted tag push done when only the address it fetches from has the tag", async () => {
+    const f = await fixture(interruptGit("push", false));
+    const fork = join(f.root, "public.git");
+    await git(f.root, "init", "--bare", "-b", "main", fork);
+    await git(f.local, "tag", "--no-sign", "v1.0");
+    await git(f.local, "push", "origin", "v1.0");
+    await git(f.local, "remote", "set-url", "--push", "origin", fork);
+    const push = (confirmation = "") =>
+      f.service.pushTags({
+        ...f.scope,
+        remote: "origin",
+        tags: ["v1.0"],
+        confirmation,
+      });
+    const { fingerprint } = z
+      .object({ fingerprint: z.string() })
+      .parse(await f.failure(push()));
+
+    expect(await f.failure(push(fingerprint))).toMatchObject({
+      reason: "GitFailed",
+    });
+  });
+
+  it("says which tags arrived when only some of the addresses take them", async () => {
+    const f = await fixture();
+    const fork = join(f.root, "public.git");
+    await git(f.root, "init", "--bare", "-b", "main", fork);
+    await commit(f.other, "their release");
+    await git(f.other, "tag", "--no-sign", "v2.0");
+    await git(f.other, "push", "origin", "v2.0");
+    await git(f.local, "remote", "set-url", "--add", "origin", fork);
+    await git(f.local, "tag", "--no-sign", "v2.0");
+    const push = (confirmation = "") =>
+      f.service.pushTags({
+        ...f.scope,
+        remote: "origin",
+        tags: ["v2.0"],
+        confirmation,
+      });
+    const { fingerprint } = z
+      .object({ fingerprint: z.string() })
+      .parse(await f.failure(push()));
+
+    expect(await f.failure(push(fingerprint))).toMatchObject({
+      _tag: "PushRejected",
+      reason: "PartlyPushed",
+      detail: "v2.0",
+    });
+    expect(await git(fork, "tag", "--list")).toBe("v2.0");
+  });
+
+  it("publishes the tagged commit even when a branch is named after it", async () => {
+    const f = await fixture();
+    const published = await f.tip(f.local, "main");
+    await git(f.local, "tag", "--no-sign", "v1.0");
+    const hidden = await commit(f.local, "private");
+    await git(f.local, "update-ref", `refs/heads/${published}`, hidden);
+
+    await f.service.pushTags({ ...f.scope, remote: "origin", tags: ["v1.0"] });
+
+    expect(await f.tip(f.remote, "refs/tags/v1.0")).toBe(published);
+  });
+
+  it.each([
+    ["a commit the remote has", "HEAD~1"],
+    ["a tree", "HEAD^{tree}"],
+  ])("pushes nothing when a confirmed tag moved to %s", async (_, target) => {
+    const f = await fixture();
+    await commit(f.local, "unpublished");
+    await git(f.local, "tag", "--no-sign", "early");
+    const push = (confirmation?: string) =>
+      f.service.pushTags({
+        ...f.scope,
+        remote: "origin",
+        tags: ["early"],
+        ...(confirmation === undefined ? {} : { confirmation }),
+      });
+    const { fingerprint } = z
+      .object({ fingerprint: z.string() })
+      .parse(await f.failure(push()));
+    await git(f.local, "tag", "--no-sign", "--force", "early", target);
+
+    expect(await f.failure(push(fingerprint))).toMatchObject({
+      _tag: "PushRejected",
+      reason: "SourceMoved",
+    });
+    expect(await git(f.remote, "tag", "--list")).toBe("");
   });
 
   it("pushes none of the tags when the remote has one of them on another commit", async () => {

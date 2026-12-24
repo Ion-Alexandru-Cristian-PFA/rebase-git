@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import {
   afterEach,
   beforeEach,
@@ -12,6 +12,7 @@ import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspect
 import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { RepositoryPullApi } from "#contracts/repository-pull/repository-pull.contract.ts";
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
+import { RepositoryStashesApi } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import {
   fakeRequests,
   idleOperation,
@@ -26,6 +27,8 @@ import {
   repositoryChanges,
   repositoryRefs,
   repositoryScope,
+  repositoryStash,
+  topicPath,
   upstream,
 } from "#tests-support/fixtures.ts";
 import {
@@ -53,7 +56,7 @@ const editor = page.getByRole("region", { name: "Commit editor" });
 
 describe("screens", () => {
   it("replaces the interface when New UI is turned on and brings it back when turned off", async () => {
-    await renderWorkspace(<ExperimentalSettings />);
+    await renderWorkspace({ settings: <ExperimentalSettings /> });
     const uncommitted = graph.getByRole("row", { name: /uncommitted/i });
     await expect.element(uncommitted).toBeVisible();
     await expect.element(screens).not.toBeInTheDocument();
@@ -84,6 +87,62 @@ describe("screens", () => {
     await expect.element(editor).not.toBeInTheDocument();
   });
 
+  it("shows a stash on the screen it was opened from and the changes once it is applied", async () => {
+    saveNewUi(true);
+    await renderWorkspace();
+    const stash = page.getByRole("region", { name: "Stash" });
+    const row = page.getByRole("treeitem", { name: /Try larger limits/ });
+    const changes = screens.getByRole("button", { name: /^Changes/ });
+    await changes.click();
+    await expect.element(editor).toBeVisible();
+    await page.getByRole("treeitem", { name: /^Stashes/ }).click();
+
+    await row.click();
+    await expect.element(stash).toBeVisible();
+    await expect.element(changes).toHaveAttribute("aria-current", "page");
+    await expect.element(editor).not.toBeInTheDocument();
+    await stash.getByRole("button", { name: "Close stash" }).click();
+    await expect.element(stash).not.toBeInTheDocument();
+    await expect.element(editor).toBeVisible();
+    await row.click();
+    await changes.click();
+    await expect.element(editor).toBeVisible();
+
+    await row.click();
+    await stash.getByRole("button", { name: "Apply" }).click();
+    await expect.element(stash).not.toBeInTheDocument();
+    await expect.element(editor).toBeVisible();
+
+    await screens.getByRole("button", { name: "Commits" }).click();
+    await row.click();
+    await expect
+      .element(details.getByRole("region", { name: "Stash" }))
+      .toBeVisible();
+    await expect.element(graph).toBeVisible();
+  });
+
+  it("stays on the same screen in another worktree of the project", async () => {
+    saveNewUi(true);
+    await renderWorkspace();
+    await expect.element(details).toBeVisible();
+    await screens.getByRole("button", { name: /^Changes/ }).click();
+    await expect.element(editor).toBeVisible();
+
+    await switchWorktree("topic");
+    await expect
+      .element(page.getByRole("button", { name: "Worktree topic" }))
+      .toBeVisible();
+    await expect.element(editor).toBeVisible();
+
+    await screens.getByRole("button", { name: "Commits" }).click();
+    await switchWorktree("repo");
+    await expect
+      .element(page.getByRole("button", { name: "Worktree repo" }))
+      .toBeVisible();
+    await expect.element(graph).toBeVisible();
+    await expect.element(details).toMatchTextContent(/Inspected \d/);
+  });
+
   it("hides the details while the history cache is cleared and opens them again after", async () => {
     saveNewUi(true);
     const { environmentId, repositoryId, unmount } = await renderWorkspace();
@@ -99,7 +158,7 @@ describe("screens", () => {
     await history.ask({ _tag: "Storage", action: "clear" });
 
     await expect
-      .element(page.getByText("History sync is paused."))
+      .element(page.getByText("This project's history was cleared."))
       .toBeVisible();
     await expect.element(details).not.toBeInTheDocument();
     await screens.getByRole("button", { name: /^Changes/ }).click();
@@ -112,6 +171,17 @@ describe("screens", () => {
     await graph.getByRole("row", { name: /^Commit 1,/ }).click();
 
     await expect.element(details).toMatchTextContent("Inspected 1");
+  });
+
+  it("opens Changes in a repository without commits until another screen is chosen", async () => {
+    saveNewUi(true);
+    await renderWorkspace({ unborn: true });
+    await expect.element(editor).toBeVisible();
+
+    await screens.getByRole("button", { name: "Commits" }).click();
+
+    await expect.element(graph).toBeVisible();
+    await expect.element(editor).not.toBeInTheDocument();
   });
 
   it("shows the next commit as the selection moves through the graph", async () => {
@@ -296,7 +366,7 @@ describe("screens", () => {
 
   it("keeps the whole top bar inside a phone-sized window", async () => {
     saveNewUi(true);
-    await renderWorkspace(null, 340);
+    await renderWorkspace({ width: 340 });
     await expect
       .element(page.getByRole("button", { name: /^Push/ }).first())
       .toBeVisible();
@@ -313,6 +383,33 @@ describe("screens", () => {
   });
 });
 
+async function switchWorktree(name: string) {
+  await page.getByRole("button", { name: /^Worktree / }).click();
+  await page.getByRole("option", { name: new RegExp(`^${name},`) }).click();
+}
+
+function WorktreeScope({
+  children,
+  repositoryId,
+}: {
+  readonly children: ReactNode;
+  readonly repositoryId: string;
+}) {
+  const [worktreePath, switchWorktree] = useState<string>(mainPath);
+  return (
+    <RepositoryScopeProvider
+      scope={repositoryScope({
+        repositoryId,
+        logicalRepositoryId: repositoryId,
+        worktreePath,
+        switchWorktree,
+      })}
+    >
+      {children}
+    </RepositoryScopeProvider>
+  );
+}
+
 function withMod(key: string) {
   return navigator.platform.startsWith("Mac")
     ? `{Meta>}${key}{/Meta}`
@@ -328,7 +425,15 @@ function pickerOverhang() {
   return Math.abs(picker.getBoundingClientRect().right - sidebarWidth());
 }
 
-async function renderWorkspace(settings: ReactNode = null, width = 1280) {
+async function renderWorkspace({
+  settings = null,
+  width = 1280,
+  unborn = false,
+}: {
+  readonly settings?: ReactNode;
+  readonly width?: number;
+  readonly unborn?: boolean;
+} = {}) {
   const environmentId = crypto.randomUUID();
   const repositoryId = crypto.randomUUID();
   const oid = historyOid(10);
@@ -345,17 +450,28 @@ async function renderWorkspace(settings: ReactNode = null, width = 1280) {
     respond(RepositoryRefsApi.read, async () =>
       repositoryRefs({
         repositoryId,
-        branches: [
-          {
-            name: "main",
-            target: oid,
-            upstream: upstream("origin/main", { ahead: 2 }),
-            worktreePath: mainPath,
-          },
-        ],
+        branches: unborn
+          ? []
+          : [
+              {
+                name: "main",
+                target: oid,
+                upstream: upstream("origin/main", { ahead: 2 }),
+                worktreePath: mainPath,
+              },
+            ],
         remoteProviders: [{ remote: "origin", provider: "git" }],
         worktrees: [
-          { head: { branch: "main", commit: oid }, main: true, path: mainPath },
+          {
+            head: { branch: "main", commit: unborn ? "0".repeat(40) : oid },
+            main: true,
+            path: mainPath,
+          },
+          {
+            head: { branch: "topic", commit: oid },
+            main: false,
+            path: topicPath,
+          },
         ],
       }),
     ),
@@ -364,6 +480,17 @@ async function renderWorkspace(settings: ReactNode = null, width = 1280) {
       repositoryChanges({ head: oid, unstaged: [changedFile("a.txt")] }),
     ),
     respond(RepositoryChangesApi.diff, ({ path }) => changeDiff(path)),
+    respond(RepositoryStashesApi.list, () => ({
+      stashes: [repositoryStash()],
+      truncated: false,
+    })),
+    respond(RepositoryStashesApi.contents, () => ({
+      base: oid,
+      files: [],
+      truncated: false,
+      untracked: null,
+    })),
+    respond(RepositoryStashesApi.apply, () => ({ conflicts: 0 })),
     respond(CommitInspectionApi.inspect, (command) =>
       commitInspection({
         oid: command.oid,
@@ -374,12 +501,7 @@ async function renderWorkspace(settings: ReactNode = null, width = 1280) {
   );
   const screen = await render(
     <div style={{ height: 720, width }}>
-      <RepositoryScopeProvider
-        scope={repositoryScope({
-          repositoryId,
-          logicalRepositoryId: repositoryId,
-        })}
-      >
+      <WorktreeScope repositoryId={repositoryId}>
         <WorkspacePanel.Sessions
           environment={{
             environmentId,
@@ -393,7 +515,7 @@ async function renderWorkspace(settings: ReactNode = null, width = 1280) {
             repositoryName="rebase-test"
           />
         </WorkspacePanel.Sessions>
-      </RepositoryScopeProvider>
+      </WorktreeScope>
       {settings}
     </div>,
     { environment: { environmentId, requests } },

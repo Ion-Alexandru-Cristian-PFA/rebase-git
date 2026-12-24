@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type {
+  ChangedFile,
   ChangeSection,
   RepositoryChanges,
   ViewedChange,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
+import { comparePaths, fileFilter } from "#web/features/file-diff/file-tree.ts";
 import type { ShowChangeInput } from "#web/features/working-changes/show-change.ts";
 
 export interface ConflictSelection {
@@ -35,10 +37,19 @@ export function inFolder(folder: string, path: string) {
 export function useChangeSelection(
   changes: RepositoryChanges | undefined,
   conflicted: readonly string[],
+  filter: string,
   requested: ShowChangeInput | undefined,
 ) {
+  const visible = useMemo(
+    () => filtered(changes, conflicted, filter),
+    [changes, conflicted, filter],
+  );
   const [selection, setSelection] = useState<SelectedChange | null>(null);
   const [shownRequest, setShownRequest] = useState<ShowChangeInput>();
+  const [firstConflict] = conflicted;
+  const stopped = firstConflict !== undefined;
+  const [wasStopped, setWasStopped] = useState(stopped);
+  if (stopped !== wasStopped) setWasStopped(stopped);
   if (
     requested !== undefined &&
     requested !== shownRequest &&
@@ -51,14 +62,79 @@ export function useChangeSelection(
       return [located, setSelection] as const;
     }
   }
+  if (stopped && !wasStopped && selection?.section !== "conflicts") {
+    const first: ConflictSelection = {
+      section: "conflicts",
+      path: firstConflict,
+    };
+    setSelection(first);
+    return [first, setSelection] as const;
+  }
   const shown =
     selection === null
       ? changes === undefined
         ? null
         : firstChange(changes, conflicted)
-      : settled(selection, changes, conflicted);
+      : settled(selection, changes, conflicted, visible);
   if (selection !== shown) setSelection(shown);
-  return [shown, setSelection] as const;
+  return [matching(shown, visible), setSelection] as const;
+}
+
+type VisibleChanges = ReturnType<typeof filtered>;
+
+function filtered(
+  changes: RepositoryChanges | undefined,
+  conflicted: readonly string[],
+  filter: string,
+) {
+  if (changes === undefined || filter === "") return { changes, conflicted };
+  const matches = fileFilter(filter);
+  return {
+    changes: {
+      ...changes,
+      unstaged: changes.unstaged.filter((file) => matches(file.path)),
+      staged: changes.staged.filter((file) => matches(file.path)),
+    },
+    conflicted: conflicted.filter(matches),
+  };
+}
+
+function matching(
+  selection: SelectedChange | null,
+  { changes, conflicted }: VisibleChanges,
+) {
+  if (selection === null || changes === undefined) return selection;
+  const { section } = selection;
+  const shown =
+    section === "conflicts"
+      ? conflicted.includes(selection.path)
+      : holds(changes[section], selection);
+  return shown ? selection : firstChange(changes, conflicted);
+}
+
+function holds(
+  files: readonly ChangedFile[],
+  selection: ViewedChange | FolderSelection,
+) {
+  return files.some((file) =>
+    "folder" in selection
+      ? inFolder(selection.folder, file.path)
+      : file.path === selection.path,
+  );
+}
+
+function nextChange(
+  selection: ViewedChange | FolderSelection,
+  { changes }: VisibleChanges,
+): ViewedChange | undefined {
+  const { section } = selection;
+  const files = changes?.[section] ?? [];
+  const left = {
+    path: "folder" in selection ? selection.folder : selection.path,
+  };
+  const next =
+    files.find((file) => comparePaths(file, left) > 0) ?? files.at(-1);
+  return next && { section, path: next.path };
 }
 
 function firstChange(
@@ -92,27 +168,22 @@ function settled(
   selection: SelectedChange,
   changes: RepositoryChanges | undefined,
   conflicted: readonly string[],
+  visible: VisibleChanges,
 ): SelectedChange | null {
   if (changes === undefined) return selection;
-  if ("folder" in selection)
-    return changes[selection.section].some((file) =>
-      inFolder(selection.folder, file.path),
-    )
-      ? selection
-      : firstChange(changes, conflicted);
-  const { path } = selection;
-  if (conflicted.includes(path))
+  if (!("folder" in selection) && conflicted.includes(selection.path))
     return selection.section === "conflicts"
       ? selection
-      : { section: "conflicts", path };
-  if (
-    selection.section !== "conflicts" &&
-    changes[selection.section].some((file) => file.path === path)
-  )
-    return selection;
-  if (changes.staged.some((file) => file.path === path))
-    return { section: "staged", path };
-  if (changes.unstaged.some((file) => file.path === path))
-    return { section: "unstaged", path };
-  return firstChange(changes, conflicted);
+      : { section: "conflicts", path: selection.path };
+  if (selection.section !== "conflicts") {
+    if (holds(changes[selection.section], selection)) return selection;
+    const next = nextChange(selection, visible);
+    if (next !== undefined) return next;
+  }
+  return (
+    ("folder" in selection
+      ? null
+      : locate(changes, conflicted, selection.path)) ??
+    firstChange(changes, conflicted)
+  );
 }

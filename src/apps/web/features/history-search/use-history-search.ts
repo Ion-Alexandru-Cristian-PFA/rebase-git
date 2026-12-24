@@ -88,6 +88,7 @@ export function useHistorySearch(
   opened: boolean,
   onNavigate: OpenCommitResult,
   code: CodeSearchScope,
+  onClear: () => void,
 ) {
   const [state, setState] = useState(emptySearch);
   const errorToast = useErrorToast();
@@ -97,6 +98,7 @@ export function useHistorySearch(
   const latest = useRef(state);
   const running = useRef<AbortController | undefined>(undefined);
   const selectedOid = useRef<string | undefined>(undefined);
+  const openedResult = useRef(false);
   const navigate = useRef(onNavigate);
   const scope = useRef({ code, repository, subscribe, refTargets });
   const currentRevision = useRef(revision);
@@ -318,6 +320,7 @@ export function useHistorySearch(
       const commit = latest.current.commits[index];
       if (commit === undefined) return;
       selectedOid.current = commit.oid;
+      openedResult.current = true;
       publish({ ...latest.current, selected: index });
       const paths = latest.current.files.get(commit.oid);
       if (latest.current.mode === "Code" && paths !== undefined)
@@ -352,6 +355,10 @@ export function useHistorySearch(
     selectedOid.current = undefined;
     publish({ ...latest.current, ...next });
     search();
+    if (latest.current.text === "" && openedResult.current) {
+      openedResult.current = false;
+      onClear();
+    }
   };
 
   return {

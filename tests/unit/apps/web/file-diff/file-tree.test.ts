@@ -28,6 +28,27 @@ describe("changed file tree", () => {
       "  panel.tsx",
     ]);
   });
+  it.each([true, false])(
+    "sorts by path with numbers in natural order, as a tree: %s",
+    (tree) => {
+      const paths = ["src/file-10.ts", "src/file-2.ts", "assets/logo.png"].map(
+        (path) => ({ path }),
+      );
+      expect(changeTree(paths, tree, "").map(({ row }) => row.key)).toEqual([
+        "assets/logo.png",
+        "src/file-2.ts",
+        "src/file-10.ts",
+      ]);
+    },
+  );
+  it("keeps the files of a folder together when another folder has the same number", () => {
+    const paths = ["r1/c", "r01/b", "r1/a", "r1.md"].map((path) => ({ path }));
+    expect(
+      changeTreeRows(changeTree(paths, true, ""), new Set()).map(
+        ({ key }) => key,
+      ),
+    ).toEqual(["r01/", "r01/b", "r1/", "r1/a", "r1/c", "r1.md"]);
+  });
   it("hides the files of a joined folder when it is collapsed", () => {
     expect(shape(new Set(["src/app/web/"]))).toEqual([
       "readme.md",

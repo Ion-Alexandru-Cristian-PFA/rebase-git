@@ -1,5 +1,6 @@
 import { createTwoFilesPatch, diffLines } from "diff";
 import {
+  type ChangesFailure,
   changesFailed,
   type MutateChanges,
   type RepositoryChanges,
@@ -64,10 +65,7 @@ export async function planChanges(
         "A selected file has changed. Review the changes and try again.",
       );
     if (file.lfs && !lfsInstalled && command.action !== "unstage")
-      throw changesFailed(
-        "Unsupported",
-        "Git LFS isn't installed on this server.",
-      );
+      throw changesFailed("Unsupported", "Git LFS isn't installed.");
     if (
       file.lfs &&
       selection._tag === "Lines" &&
@@ -190,11 +188,7 @@ async function applyMutation(
       base,
       index,
     );
-    if (diff.revision !== selection.revision)
-      throw changesFailed(
-        "Stale",
-        "The file changed since these lines were selected. Review the updated diff.",
-      );
+    if (diff.revision !== selection.revision) throw linesMoved;
     if (diff.kind !== "text") throw wholeFileOnly();
     const reverse = command.action !== "stage";
     const target = selectedLinesText(diff, selection.lines, reverse);
@@ -313,7 +307,7 @@ async function discardFiles(
           ["--reverse", ...target],
           patchFile,
           index,
-        ).catch(overlappingChanges);
+        ).catch(refusedAs(overlapsUnstaged));
     },
     index,
   );
@@ -388,28 +382,35 @@ async function applyChangePatch(
   command: MutateChanges,
   patch: string,
 ) {
-  const apply = (extra: readonly string[]) =>
+  const apply = (extra: readonly string[], refusal: ChangesFailure) =>
     runRepositoryGit(
       git,
       command.worktreePath,
       ["apply", "--whitespace=nowarn", ...extra],
       { ...index, input: patch },
-    ).catch(overlappingChanges);
+    ).catch(refusedAs(refusal));
   if (command.action === "discard" && command.section === "unstaged") {
-    await apply([]);
+    await apply([], linesMoved);
     return;
   }
-  await apply(["--cached"]);
-  if (command.action === "discard") await apply([]);
+  await apply(["--cached"], linesMoved);
+  if (command.action === "discard") await apply([], overlapsUnstaged);
 }
 
-function overlappingChanges(error: unknown): never {
-  throw isGitFailed(error)
-    ? changesFailed(
-        "Conflict",
-        "These changes overlap unstaged edits or no longer apply. Nothing was discarded. Stage or discard the unstaged edits first.",
-      )
-    : error;
+const linesMoved = changesFailed(
+  "Stale",
+  "The file changed since these lines were selected. Review the updated diff.",
+);
+
+const overlapsUnstaged = changesFailed(
+  "Conflict",
+  "These changes overlap unstaged edits. Stage or discard the unstaged edits first.",
+);
+
+function refusedAs(refusal: ChangesFailure) {
+  return (error: unknown): never => {
+    throw isGitFailed(error) ? refusal : error;
+  };
 }
 
 export function selectedChangeText(

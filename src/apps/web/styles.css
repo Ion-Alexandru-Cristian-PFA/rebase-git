@@ -12,7 +12,7 @@
   --grey-5: #d0d8e4;
   --grey-6: #c3cddb;
   --grey-7: #768192;
-  --grey-8: #4a5466;
+  --grey-8: #3b4555;
   --grey-9: #1a2230;
   --popover: var(--grey-1);
   --dialog: var(--grey-1);
@@ -45,23 +45,23 @@
   --sidebar-primary: #2a54bf;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-ring: #2a54bf;
-  --selected: #cedaf2;
+  --selected: color-mix(in srgb, var(--primary) 24%, var(--repository));
   --success: #065f46;
   --destructive: #a61b1b;
   --warning: #903e0b;
   --warning-surface: #fef3c7;
   --info: #075985;
   --special: #6b25d7;
-  --lane-0: #2563eb;
-  --lane-1: #15803d;
-  --lane-2: #7c3aed;
-  --lane-3: #c2410c;
-  --lane-4: #4d7c0f;
-  --lane-5: #0e7490;
-  --lane-6: #dc2626;
-  --lane-7: #b45309;
+  --lane-0: #1453dd;
+  --lane-1: #126f35;
+  --lane-2: #722bec;
+  --lane-3: #aa390b;
+  --lane-4: #426b0d;
+  --lane-5: #0d6982;
+  --lane-6: #b71d1d;
+  --lane-7: #9c4808;
   --lane-foreground: #ffffff;
-  --tag-label: #64748b;
+  --tag-label: #556276;
   --elevation-raised:
     inset 0 1px 0 rgb(255 255 255 / 18%), 0 1px 3px rgb(20 40 80 / 10%),
     0 1px 2px rgb(20 40 80 / 14%);
@@ -97,7 +97,6 @@
   --sidebar-primary: #7c8cff;
   --sidebar-primary-foreground: #0c0c0f;
   --sidebar-ring: #7c8cff;
-  --selected: #222538;
   --success: #34d399;
   --destructive: #ef7a78;
   --warning: #fcd34d;
@@ -191,6 +190,21 @@
   box-shadow: var(--elevation-menu);
   --accent: var(--popover-accent);
   --border: var(--popover-accent);
+}
+
+@utility notices-above-inputs {
+  bottom: 1rem;
+  @supports (bottom: anchor(--commit-box top)) {
+    bottom: max(
+      1rem,
+      anchor(--commit-box top, 0px) +
+      0.5rem,
+      anchor(--discard-undo top, 0px) +
+      0.5rem,
+      anchor(--terminal top, 0px) +
+      0.5rem
+    );
+  }
 }
 
 @utility elevation-dialog {

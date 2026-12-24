@@ -1,5 +1,5 @@
 import { IconUser } from "@tabler/icons-react";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import {
   type GitIdentity,
   GitIdentityApi,
@@ -16,7 +16,16 @@ import {
   SettingsField,
   SettingsRow,
 } from "#web/components/ui/settings-layout.tsx";
-import { useSetting } from "#web/features/settings/setting-rows.tsx";
+import { useErrorToast } from "#web/features/notifications/notifications.tsx";
+import {
+  useSetting,
+  useSettingDraft,
+} from "#web/features/settings/setting-rows.tsx";
+import { useEnvironment } from "#web/platform/query/environment-context.tsx";
+import type {
+  RequestFailure,
+  TaggedFailure,
+} from "#web/platform/query/request-failure.ts";
 
 export function ServerIdentityRow({
   icon,
@@ -34,10 +43,15 @@ export function ServerIdentityRow({
   const missing =
     saved !== undefined &&
     (saved.name === undefined || saved.email === undefined);
+  const wrongEmail = emailProblem(saved?.email ?? "") !== undefined;
   const [open, setOpen] = useState<boolean>();
   return (
     <SettingsRow
-      {...(missing ? { badge: "Identity missing" } : {})}
+      {...(missing
+        ? { badge: "Identity missing" }
+        : wrongEmail
+          ? { badge: "Check the email" }
+          : {})}
       description={
         identity.error !== undefined ? (
           `Available · ${identity.error}`
@@ -55,17 +69,12 @@ export function ServerIdentityRow({
             details: {
               label: "Git identity",
               open: open ?? missing,
-              onOpenChange: (next: boolean) => {
-                identity.reset();
-                setOpen(next);
-              },
+              onOpenChange: setOpen,
               content: (
-                <IdentityForm
-                  busy={identity.busy}
-                  error={identity.saveError}
-                  onSave={async (next) => {
-                    const result = await identity.save(next);
-                    if (result._tag === "Ok") setOpen(false);
+                <IdentityFields
+                  onSave={(next) => {
+                    setOpen(true);
+                    return identity.save(next);
                   }}
                   saved={saved}
                 />
@@ -73,7 +82,7 @@ export function ServerIdentityRow({
             },
           })}
       icon={icon}
-      status={missing ? "attention" : "ready"}
+      status={missing || wrongEmail ? "attention" : "ready"}
       title="Git"
       value={version}
     />
@@ -101,19 +110,20 @@ export function RepositoryIdentityRow({
     (data.local.name !== undefined || data.local.email !== undefined);
   const effective: GitIdentity | undefined =
     data === undefined ? undefined : { ...data.inherited, ...data.local };
+  const wrongEmail = emailProblem(effective?.email ?? "") !== undefined;
   return (
     <SettingsRow
       description={
         identity.error !== undefined ? (
           identity.error
         ) : effective === undefined ? undefined : blank.length > 0 ? (
-          `This repository sets a blank ${blank.join(" and ")}.`
+          `This project sets a blank ${blank.join(" and ")}.`
         ) : effective.name === undefined || effective.email === undefined ? (
           "Add your name and email to commit."
         ) : (
           <>
             <IdentityText identity={effective} />
-            {overridden ? " · set for this repository" : null}
+            {overridden ? " · set for this project" : null}
           </>
         )
       }
@@ -121,20 +131,15 @@ export function RepositoryIdentityRow({
         ? {}
         : {
             details: {
-              label: "Repository identity",
+              label: "Project identity",
               open: open ?? blank.length > 0,
-              onOpenChange: (next: boolean) => {
-                identity.reset();
-                setOpen(next);
-              },
+              onOpenChange: setOpen,
               content: (
-                <IdentityForm
-                  busy={identity.busy}
-                  error={identity.saveError}
+                <IdentityFields
                   inherited={data.inherited}
-                  onSave={async (next) => {
-                    const result = await identity.save(next);
-                    if (result._tag === "Ok") setOpen(false);
+                  onSave={(next) => {
+                    setOpen(true);
+                    return identity.save(next);
                   }}
                   saved={data.local}
                 />
@@ -147,7 +152,8 @@ export function RepositoryIdentityRow({
           className="size-4.5 text-muted-foreground"
         />
       }
-      {...(blank.length > 0 ? { status: "attention" } : {})}
+      {...(wrongEmail ? { badge: "Check the email" } : {})}
+      {...(blank.length > 0 || wrongEmail ? { status: "attention" } : {})}
       title="Identity"
     />
   );
@@ -192,17 +198,92 @@ export function IdentityDialog({
   );
 }
 
+function IdentityFields({
+  saved,
+  inherited,
+  onSave,
+}: {
+  readonly saved: GitIdentity;
+  readonly inherited?: GitIdentity;
+  readonly onSave: (
+    identity: GitIdentity,
+  ) => Promise<{ readonly _tag: "Ok" } | RequestFailure<TaggedFailure>>;
+}) {
+  const id = useId();
+  const { connected } = useEnvironment();
+  const errorToast = useErrorToast();
+  const requested = useRef<GitIdentity>(undefined);
+  const save = async (next: GitIdentity) => {
+    requested.current = next;
+    const result = await onSave(next);
+    if (requested.current === next) requested.current = undefined;
+    errorToast.failure("saveIdentity", result);
+    return result;
+  };
+  const latest = () => requested.current ?? saved;
+  const name = useSettingDraft({
+    value: saved.name ?? "",
+    save: (text) => save(identityOf(text, latest().email ?? "")),
+  });
+  const email = useSettingDraft({
+    value: saved.email ?? "",
+    problem: emailProblem,
+    save: (text) => save(identityOf(latest().name ?? "", text)),
+  });
+  const overridden =
+    inherited !== undefined &&
+    (saved.name !== undefined || saved.email !== undefined);
+  return (
+    <div className="grid gap-4">
+      <SettingsField id={`${id}-name`} label="Name">
+        <Input
+          {...name.inputProps}
+          autoComplete="name"
+          disabled={!connected}
+          id={`${id}-name`}
+          maxLength={256}
+          placeholder={inherited?.name ?? "Your name"}
+        />
+      </SettingsField>
+      <SettingsField error={email.error} id={`${id}-email`} label="Email">
+        <Input
+          {...email.inputProps}
+          autoComplete="email"
+          disabled={!connected}
+          id={`${id}-email`}
+          inputMode="email"
+          maxLength={256}
+          placeholder={inherited?.email ?? "you@example.com"}
+        />
+      </SettingsField>
+      {overridden ? (
+        <Button
+          className="justify-self-end"
+          disabled={!connected}
+          onClick={() => {
+            name.reset();
+            email.reset();
+            void save({});
+          }}
+          size="xs"
+          variant="outline"
+        >
+          Remove override
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 function IdentityForm({
   action,
   saved,
-  inherited,
   busy,
   error,
   onSave,
 }: {
-  readonly action?: string;
+  readonly action: string;
   readonly saved: GitIdentity;
-  readonly inherited?: GitIdentity;
   readonly busy: boolean;
   readonly error: string | undefined;
   readonly onSave: (identity: GitIdentity) => Promise<void>;
@@ -210,17 +291,15 @@ function IdentityForm({
   const id = useId();
   const [name, setName] = useState(saved.name ?? "");
   const [email, setEmail] = useState(saved.email ?? "");
+  const [invalid, setInvalid] = useState<string>();
   const next = identityOf(name, email);
-  const ready =
-    action === undefined
-      ? next.name !== saved.name || next.email !== saved.email
-      : next.name !== undefined && next.email !== undefined;
-  const overridden =
-    inherited !== undefined &&
-    (saved.name !== undefined || saved.email !== undefined);
+  const ready = next.name !== undefined && next.email !== undefined;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (ready && !busy) void onSave(next);
+    if (!ready || busy) return;
+    const problem = emailProblem(email.trim());
+    setInvalid(problem);
+    if (problem === undefined) void onSave(next);
   };
   return (
     <form className="grid gap-4" onSubmit={submit}>
@@ -230,18 +309,19 @@ function IdentityForm({
           id={`${id}-name`}
           maxLength={256}
           onChange={(event) => setName(event.target.value)}
-          placeholder={inherited?.name ?? "Your name"}
+          placeholder="Your name"
           value={name}
         />
       </SettingsField>
-      <SettingsField id={`${id}-email`} label="Email">
+      <SettingsField error={invalid} id={`${id}-email`} label="Email">
         <Input
+          aria-invalid={invalid !== undefined}
           autoComplete="email"
           id={`${id}-email`}
           inputMode="email"
           maxLength={256}
           onChange={(event) => setEmail(event.target.value)}
-          placeholder={inherited?.email ?? "you@example.com"}
+          placeholder="you@example.com"
           value={email}
         />
       </SettingsField>
@@ -249,22 +329,9 @@ function IdentityForm({
         <p aria-live="polite" className="text-meta text-destructive">
           {error}
         </p>
-        <div className="flex shrink-0 gap-2">
-          {overridden ? (
-            <Button
-              disabled={busy}
-              onClick={() => void onSave({})}
-              size="xs"
-              type="button"
-              variant="outline"
-            >
-              Remove override
-            </Button>
-          ) : null}
-          <Button disabled={!ready || busy} size="xs" type="submit">
-            {action ?? "Save"}
-          </Button>
-        </div>
+        <Button disabled={!ready || busy} size="xs" type="submit">
+          {action}
+        </Button>
       </div>
     </form>
   );
@@ -277,6 +344,8 @@ function IdentityText({ identity }: { readonly identity: GitIdentity }) {
   ]
     .filter((part) => part !== undefined)
     .join(" ");
+  if (emailProblem(identity.email ?? "") !== undefined)
+    return <span className="text-foreground/90 wrap-anywhere">{value}</span>;
   return (
     <HiddenText
       hideLabel={`Hide identity ${value}`}
@@ -293,4 +362,10 @@ function identityOf(name: string, email: string): GitIdentity {
     ...(trimmedName === "" ? {} : { name: trimmedName }),
     ...(trimmedEmail === "" ? {} : { email: trimmedEmail }),
   };
+}
+
+function emailProblem(email: string) {
+  return email === "" || /^\S+@\S+$/.test(email)
+    ? undefined
+    : "Enter an email address, like you@example.com.";
 }

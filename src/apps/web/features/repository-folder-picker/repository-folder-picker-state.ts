@@ -29,6 +29,13 @@ export function folderName(path: string) {
   return path.split(/[\\/]/).findLast((segment) => segment !== "") ?? path;
 }
 
+export function pathFromHome(path: string, homeFolder: string | undefined) {
+  const home = homeFolder?.replace(/[\\/]+$/, "");
+  if (!home || !path.startsWith(home)) return path;
+  const rest = path.slice(home.length);
+  return /^(?:$|[\\/])/.test(rest) ? `~${rest}` : path;
+}
+
 export function filterDirectoryEntries(
   entries: readonly EnvironmentDirectoryEntry[],
   query: string,

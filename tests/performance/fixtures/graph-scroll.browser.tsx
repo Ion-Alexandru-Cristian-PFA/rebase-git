@@ -151,6 +151,7 @@ export function mountGraph(laneCount: number) {
         <NotificationsProvider
           repositories={[]}
           currentRepositoryId={undefined}
+          currentWorktreePath={undefined}
           openRepository={() => {}}
           openGitSettings={() => {}}
         >
@@ -165,6 +166,7 @@ export function mountGraph(laneCount: number) {
               removableRefKeys: new Set(),
               selections: [],
               toggleRef: () => {},
+              reveal: () => {},
               reset: undefined,
             }}
           />

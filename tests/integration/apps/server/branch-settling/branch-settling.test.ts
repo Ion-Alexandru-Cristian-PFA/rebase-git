@@ -88,6 +88,7 @@ describe("branch settling", () => {
       { number: number; state: "MERGED"; head: string }[]
     > = {};
     const f = await settlingFixture(fakeGitHub(pullRequests).github);
+    await f.deleteSettledAfter(3);
     const commit = (branch: string) =>
       `commit refs/heads/${branch}\ncommitter Rebase test <rebase@example.test> 1700000000 +0000\ndata ${branch.length}\n${branch}\nfrom refs/heads/main\n\n`;
     await fastImport(
@@ -147,6 +148,7 @@ describe("branch settling", () => {
 
   it("keeps and reports a settled worktree containing only ignored files", async () => {
     const f = await settlingFixture(fakeGitHub({}).github);
+    await f.deleteSettledAfter(3);
     const path = worktreePath(f, "topic");
     await appendFile(
       join(f.repositoryPath, ".git", "config"),
@@ -175,6 +177,7 @@ describe("branch settling", () => {
       { number: number; state?: "MERGED"; head?: string }[]
     > = {};
     const f = await settlingFixture(fakeGitHub(pullRequests).github);
+    await f.deleteSettledAfter(3);
     const main = await git(f.repositoryPath, "rev-parse", "main");
     const branches = ["rebasing", "bisecting", "reopened", "reused", "done"];
     await fastImport(
@@ -222,6 +225,7 @@ describe("branch settling", () => {
       fakeGitHub({}).github,
       "git@git.example.test:Octo/rebase.git",
     );
+    await f.deleteSettledAfter(3);
     await fastImport(
       f.repositoryPath,
       ["pushed", "sent", "local"]
@@ -249,18 +253,18 @@ describe("branch settling", () => {
 
     await expect(f.settling.settings(scope)).resolves.toEqual({
       autoSettle: true,
-      deleteSettledAfter: 3,
+      deleteSettledAfter: 0,
     });
     const changed: unknown[] = [];
     f.events.subscribe((_, repositoryIds, kind) =>
       changed.push([repositoryIds, kind]),
     );
-    const off = { autoSettle: false, deleteSettledAfter: 0 };
+    const changedSettings = { autoSettle: false, deleteSettledAfter: 7 };
     await expect(
-      f.settling.saveSettings({ ...scope, ...off }),
-    ).resolves.toEqual(off);
+      f.settling.saveSettings({ ...scope, ...changedSettings }),
+    ).resolves.toEqual(changedSettings);
     expect(changed).toEqual([[[f.repositoryId], "Refs"]]);
-    await expect(f.settling.settings(scope)).resolves.toEqual(off);
+    await expect(f.settling.settings(scope)).resolves.toEqual(changedSettings);
 
     await f.settling.settle({
       ...scope,
@@ -332,6 +336,13 @@ async function settlingFixture(
       settle: (input: Parameters<typeof settling.settle>[0]) =>
         settling.settle(input),
     },
+    deleteSettledAfter: (days: number) =>
+      git(
+        f.repositoryPath,
+        "config",
+        "rebase.deleteSettledAfter",
+        String(days),
+      ),
     fetch: () => pull.fetch({ repositoryId, branch: "main" }),
     fetchStatus: () => pull.fetchStatus({ repositoryId }),
     branches: async () =>

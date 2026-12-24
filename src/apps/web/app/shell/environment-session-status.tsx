@@ -1,7 +1,9 @@
 import type { LocalEnvironmentSessionState } from "#web/app/environment/local-environment-session.ts";
 import type { EnvironmentStatus } from "#web/platform/query/environment-context.tsx";
 
-export function environmentSessionPresentation(
+const newLink = "Run “rebase open” to get a new link.";
+
+export function environmentSessionStatus(
   state: LocalEnvironmentSessionState,
 ): EnvironmentStatus {
   switch (state._tag) {
@@ -9,8 +11,8 @@ export function environmentSessionPresentation(
       return {
         availability: "connecting",
         connectionState: state._tag,
-        detail: "Open the pairing URL printed by the local Rebase process.",
-        status: "Pairing required",
+        detail: newLink,
+        status: "This browser isn't connected to Rebase",
       };
     case "Authorizing":
       return {
@@ -41,34 +43,56 @@ export function environmentSessionPresentation(
       return {
         availability: "unavailable",
         connectionState: state._tag,
-        detail: authorizationFailureDetail(state),
-        status: "Authorization failed",
+        ...authorizationFailure(state),
       };
     case "ProtocolMismatch":
       return {
         availability: "unavailable",
         connectionState: state._tag,
         detail: state.message,
-        status: "Protocol mismatch",
+        status: "This page doesn't match the running Rebase",
       };
   }
 }
 
-function authorizationFailureDetail(
-  state: Extract<
-    LocalEnvironmentSessionState,
-    { readonly _tag: "AuthorizationFailed" }
-  >,
-) {
-  switch (state.failure.failure._tag) {
+function authorizationFailure({
+  failure: { failure },
+}: Extract<
+  LocalEnvironmentSessionState,
+  { readonly _tag: "AuthorizationFailed" }
+>) {
+  switch (failure._tag) {
     case "InvalidHost":
     case "InvalidOrigin":
-      return "Open the exact pairing URL printed by the local Rebase process.";
+      return {
+        status: "Rebase can't be opened at this address",
+        detail: newLink,
+      };
     case "ExpiredPairing":
+      return { status: "This link has expired", detail: newLink };
     case "PairingAlreadyUsed":
+      return { status: "This link was already used", detail: newLink };
     case "InvalidPairing":
-      return "Run “rebase open” for a new pairing link. It reuses the local server or starts one if needed.";
+      return { status: "This link is no longer valid", detail: newLink };
     default:
-      return "Restart Rebase and open the new pairing URL it prints.";
+      return {
+        status: "Rebase refused the connection",
+        detail: "Restart Rebase to connect again.",
+      };
   }
+}
+
+export function ConnectionRefused({
+  status: { status, detail },
+}: {
+  readonly status: EnvironmentStatus;
+}) {
+  return (
+    <main className="grid h-svh place-items-center bg-background p-6">
+      <div className="max-w-md space-y-1 text-center" role="alert">
+        <h1 className="text-heading font-semibold">{status}</h1>
+        <p className="text-body text-muted-foreground">{detail}</p>
+      </div>
+    </main>
+  );
 }

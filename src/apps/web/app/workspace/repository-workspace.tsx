@@ -5,7 +5,10 @@ import {
 } from "#web/app/workspace/screens-layout.tsx";
 import { TopBar } from "#web/app/workspace/top-bar.tsx";
 import { useCommitInspection } from "#web/app/workspace/use-commit-inspection.ts";
-import { useScreens } from "#web/app/workspace/use-screens.ts";
+import {
+  useFirstCommitScreen,
+  useScreens,
+} from "#web/app/workspace/use-screens.ts";
 import { BranchesSidebar } from "#web/features/branches-sidebar/branches-sidebar.tsx";
 import { useCherryPick } from "#web/features/cherry-pick/cherry-pick-menu.tsx";
 import { CommitGraph } from "#web/features/commit-graph/commit-graph.tsx";
@@ -14,6 +17,7 @@ import {
   type HistorySelection,
 } from "#web/features/commit-graph/scope/history-scope.ts";
 import { useHistoryScope } from "#web/features/commit-graph/scope/use-history-scope.ts";
+import { commitInputOid } from "#web/features/commit-inspection/commit-input.ts";
 import { useCompareActions } from "#web/features/comparison/comparison.ts";
 import { useMergeActions } from "#web/features/merge/merge-actions.ts";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
@@ -32,7 +36,10 @@ import {
   RewriteConfirmation,
   useRewriteCommits,
 } from "#web/features/rebase/rewrite-commits.tsx";
-import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
+import {
+  activeHead,
+  useScopedRepositoryRefs,
+} from "#web/features/refs/repository-refs.ts";
 import { RemoteSync } from "#web/features/remote-sync/remote-sync.tsx";
 import { RepositoryFolder } from "#web/features/repository-catalog/repository-folder.tsx";
 import { useRepositoryHistory } from "#web/features/repository-history/repository-history.ts";
@@ -47,6 +54,7 @@ import {
 import { useTerminals } from "#web/features/terminal/use-terminals.ts";
 import { useUncommittedChanges } from "#web/features/working-changes/hooks/use-working-changes.ts";
 import { LazyPanel } from "#web/features/workspace-panel/components/lazy-panel.tsx";
+import type { PanelLaunch } from "#web/features/workspace-panel/components/workspace-panel-launcher.tsx";
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import {
   blamePanel,
@@ -155,7 +163,7 @@ function Workspace({
   const openStash = (oid: string) =>
     dispatch({
       type: "open",
-      kind: "stash",
+      kind: newUi && screens.screen === "changes" ? "changes" : "stash",
       input: { _tag: "Stash", oid },
       focus: false,
     });
@@ -173,10 +181,18 @@ function Workspace({
   } = useCommitInspection(scope.connected);
   const newUi = useNewUi();
   const screens = useScreens(history);
+  useFirstCommitScreen(refs && activeHead(refs, worktreePath)?.commit);
   const sidebar = useBranchesPanel();
   const followCommit = (oid: string) => {
     if (newUi) screens.keepTab(oid);
     graphRef.current?.followOid(oid);
+  };
+  const showTip = (oid: string) => {
+    if (newUi && screens.screen !== "commits") return;
+    if (newUi) screens.keepTab(oid);
+    void graphRef.current
+      ?.navigateToOid(oid, undefined, { keepFocus: true })
+      .catch(() => undefined);
   };
   const toggleHistoryRef = (target: HistorySelection) => {
     if (newUi) screens.showCommits();
@@ -195,6 +211,7 @@ function Workspace({
       onShowReflog={showReflog}
       onOpenCommit={openDetails}
       onOpenStash={openStash}
+      onShowTip={showTip}
       onToggleHistoryRef={toggleHistoryRef}
       removableHistoryRefKeys={resolved?.removableRefKeys ?? noRefKeys}
       selectedHistoryRefKeys={resolved?.selectedRefKeys ?? noRefKeys}
@@ -227,6 +244,7 @@ function Workspace({
         <reflogPanel.Content
           reset={reset}
           onOpenDetails={openDetails}
+          onSelectCommit={followCommit}
           onShowInGraph={async (oid) => {
             if (newUi) screens.keepTab(oid);
             dispatch({ type: "expand", expanded: false });
@@ -237,7 +255,11 @@ function Workspace({
     ),
     compare: (
       <LazyPanel>
-        <comparePanel.Content history={history} />
+        <comparePanel.Content
+          history={history}
+          onOpenDetails={openDetails}
+          onSelectCommit={followCommit}
+        />
       </LazyPanel>
     ),
     rebase: (
@@ -245,6 +267,17 @@ function Workspace({
         <rebasePanel.Content history={history} onClose={closeRebasePlan} />
       </LazyPanel>
     ),
+  };
+  const launch: PanelLaunch = () => {
+    const oid = graphRef.current?.activeOid();
+    if (oid === undefined) return {};
+    const comparing = compare.offerFor(oid);
+    return {
+      commit: { enabled: true, run: () => openDetails(oid) },
+      ...(comparing && {
+        compare: { ...comparing, detail: oid.slice(0, 8) },
+      }),
+    };
   };
   const graphProps = {
     ref: graphRef,
@@ -254,6 +287,10 @@ function Workspace({
     compare,
     cherryPick,
     rewrite,
+    shownDetails:
+      panelState.open && panelState.active === "commit"
+        ? commitInputOid(panelState.inputs?.commit)
+        : undefined,
     onOpenDetails: openDetails,
     onOpenCodeMatch: openCodeMatch,
     onOpenChanges: () => dispatch({ type: "open", kind: "changes" }),
@@ -269,6 +306,7 @@ function Workspace({
       removableRefKeys: resolved?.removableRefKeys ?? noRefKeys,
       selections: resolved?.selections ?? [],
       toggleRef: historyScope.toggleRef,
+      reveal: historyScope.reveal,
       reset: historyScope.reset,
     },
     history,
@@ -285,6 +323,7 @@ function Workspace({
               graphRef={graphRef}
               history={history}
               onOpenCodeMatch={openCodeMatch}
+              onClearSearch={() => historyScope.reveal(undefined)}
               pullRequests={pullRequests}
               repositoryName={repositoryName}
               scope={scope}
@@ -304,7 +343,7 @@ function Workspace({
               toolbarInset={false}
             />
           }
-          panel={{ contents, lockedTab }}
+          panel={{ contents, lockedTab, launch }}
           terminals={terminals}
         />
       )}
@@ -343,6 +382,7 @@ function Workspace({
               lockedTab={lockedTab}
               uncommitted={uncommitted !== undefined}
               contents={contents}
+              launch={launch}
             />
           </WorkspacePanel.Group>
         )}

@@ -11,11 +11,13 @@ import { headStartPoint } from "#web/features/refs/repository-refs.ts";
 import {
   type WorktreeDraft,
   worktreeDrafts,
+  worktreeFolderName,
 } from "#web/features/worktrees/worktree-draft.ts";
 import { WorktreeForm } from "#web/features/worktrees/worktree-form.tsx";
 import { WorktreeList } from "#web/features/worktrees/worktree-list.tsx";
 import {
   useWorktrees,
+  type WorktreeRow,
   type Worktrees,
 } from "#web/features/worktrees/worktrees.ts";
 import { useRefocus } from "#web/lib/focus.ts";
@@ -39,14 +41,21 @@ export function WorktreeSwitcher() {
   useRefocus(worktrees.confirmation.row, () => triggerRef.current?.focus());
   const active = worktrees.rows.find((row) => row.active);
   if (worktrees.refs === undefined || active === undefined) return null;
-  const named = !active.worktree.main || (newUi && worktrees.rows.length > 1);
+  const label = newUi
+    ? worktreeLabel(active)
+    : active.worktree.main
+      ? undefined
+      : active.name;
   return (
     <>
       <Popover
         open={open}
         onOpenChange={(next, details) => {
           if (!next && insideMenu(details.event)) return details.cancel();
-          if (next) setOpen(true);
+          if (details.reason === "escape-key" && draft !== undefined) {
+            details.cancel();
+            setDraft(undefined);
+          } else if (next) setOpen(true);
           else close();
         }}
       >
@@ -57,20 +66,14 @@ export function WorktreeSwitcher() {
           ref={triggerRef}
           className="flex h-7 min-w-0 items-center gap-1.5 rounded-control px-1.5 text-body text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 aria-expanded:bg-muted aria-expanded:text-foreground"
         >
-          {named ? (
+          {label === undefined ? null : (
             <>
               {newUi ? null : <span aria-hidden="true">/</span>}
               <IconFolder aria-hidden="true" className="size-3.5 shrink-0" />
-              <span className="max-w-48 truncate text-foreground">
-                {active.name}
-              </span>
+              <span className="max-w-48 truncate text-foreground">{label}</span>
             </>
-          ) : null}
-          {newUi && !named ? (
-            <IconFolder aria-hidden="true" className="size-4 shrink-0" />
-          ) : (
-            <IconSelector aria-hidden="true" className="size-3.5 shrink-0" />
           )}
+          <IconSelector aria-hidden="true" className="size-3.5 shrink-0" />
         </PopoverTrigger>
         <PopoverContent
           align="start"
@@ -99,6 +102,14 @@ export function WorktreeSwitcher() {
   );
 }
 
+function worktreeLabel({ name, worktree }: WorktreeRow) {
+  if (worktree.main) return "Main worktree";
+  const { branch } = worktree.head;
+  return branch !== undefined && name === worktreeFolderName(branch)
+    ? "Worktree"
+    : name;
+}
+
 function RemoveConfirmation({
   confirmation,
 }: {
@@ -109,20 +120,27 @@ function RemoveConfirmation({
   return (
     <ConfirmNotice
       key={review?.fingerprint}
-      notice="removeWorktree"
       action="Remove"
       disabled={review === undefined}
       busy={busy ? "Removing" : undefined}
       onCancel={cancel}
       onConfirm={confirm}
-      title={`Remove ${row.worktree.path}?`}
+      title={`Remove worktree ${row.name}?`}
     >
       {changed && "The worktree changed. "}
-      {review === undefined
-        ? "Checking for changes…"
-        : review.count === 0
-          ? "This deletes the folder, including any ignored files."
-          : "This deletes the folder, including uncommitted changes and ignored files."}
+      {review === undefined ? (
+        "Checking for changes…"
+      ) : (
+        <span className="wrap-anywhere">
+          This deletes {row.worktree.path}, including{" "}
+          {review.count === 0
+            ? "any ignored files."
+            : "uncommitted changes and ignored files."}
+          {row.worktree.head.branch === undefined
+            ? null
+            : ` The branch ${row.worktree.head.branch} stays.`}
+        </span>
+      )}
       {review !== undefined && review.count > 0 && (
         <p className="mt-1 wrap-anywhere">
           {review.paths.join(", ")}

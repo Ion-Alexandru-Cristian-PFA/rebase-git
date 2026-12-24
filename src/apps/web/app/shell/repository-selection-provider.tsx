@@ -26,15 +26,7 @@ export function RepositorySelectionProvider({
   const { selectedRepositoryId, workspaceView } = navigation;
   const selected = useCatalogRepository(selectedRepositoryId);
   const repository = workspaceView === "repository" ? selected : undefined;
-  const preferredWorktreePath =
-    selected === undefined
-      ? ""
-      : worktreePathFor(navigation.worktreePaths, selected);
-  const refs = useLiveRefs(selected);
-  const worktreePath =
-    refs === undefined
-      ? preferredWorktreePath
-      : resolveActiveWorktreePath(refs, preferredWorktreePath);
+  const worktreePath = useSelectedWorktree(navigation) ?? "";
   const repositoryId = repository?.id;
   const logicalRepositoryId = repository?.logicalRepositoryId ?? repositoryId;
   const switchWorktree = (path: string) => {
@@ -60,6 +52,19 @@ export function RepositorySelectionProvider({
   return (
     <RepositoryScopeProvider scope={scope}>{children}</RepositoryScopeProvider>
   );
+}
+
+export function useSelectedWorktree({
+  selectedRepositoryId,
+  worktreePaths,
+}: Navigation) {
+  const selected = useCatalogRepository(selectedRepositoryId);
+  const refs = useLiveRefs(selected);
+  if (selected === undefined) return undefined;
+  const preferred = worktreePathFor(worktreePaths, selected);
+  return refs === undefined
+    ? preferred
+    : resolveActiveWorktreePath(refs, preferred);
 }
 
 function useLiveRefs(repository: RepositoryCatalogEntry | undefined) {

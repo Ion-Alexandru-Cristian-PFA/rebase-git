@@ -135,6 +135,7 @@ async function fixture(
   let rejectAmendReads = false;
   let diffsRejected = rejectDiffs;
   let staleMutations = false;
+  let leftOver: readonly string[] = [path];
   let writesHeld: Promise<void> | undefined;
   let reads = 0;
   let diffReads = 0;
@@ -163,7 +164,7 @@ async function fixture(
         revision: `revision-${mutations.length}`,
         unstaged:
           command.action !== "stage"
-            ? [changedFile(path)]
+            ? leftOver.map((path) => changedFile(path))
             : selection._tag === "Files"
               ? snapshot.unstaged.filter(
                   (file) => !selection.paths.includes(file.path),
@@ -282,6 +283,9 @@ async function fixture(
     rejectMutationsAsStale: () => {
       staleMutations = true;
     },
+    leaveOnly: (path: string) => {
+      leftOver = [path];
+    },
     rejectAmendReads: () => {
       rejectAmendReads = true;
     },
@@ -394,6 +398,8 @@ describe("working changes", () => {
     await page.getByRole("button", { name: "Expand unstaged" }).click();
     await expect.element(folder).toBeVisible();
     await expect.element(nested).toHaveAttribute("aria-expanded", "false");
+    await nested.dblClick();
+    await expect.element(nested).toHaveAttribute("aria-expanded", "true");
     await page.getByRole("button", { name: "Collapse staged" }).click();
     await page.getByRole("button", { name: "Expand staged" }).click();
     await expect
@@ -432,7 +438,7 @@ describe("working changes", () => {
     await expect.poll(() => f.mutations.length).toBe(1);
     expect(f.mutations[0]?.selection).toEqual({
       _tag: "Files",
-      paths: [path, nestedPath],
+      paths: [nestedPath, path],
     });
   });
   it("shows only the files matching the filter in a folder diff", async () => {
@@ -557,7 +563,7 @@ describe("working changes", () => {
       .toMatchObject([
         {
           action: "discard",
-          selection: { _tag: "Files", paths: [path, "src/other.ts"] },
+          selection: { _tag: "Files", paths: ["src/other.ts", path] },
         },
       ]);
   });
@@ -1115,7 +1121,9 @@ describe("working changes", () => {
       afterWrite: hunksDiff("one-hunk", lines, oneHunk, firstHunk),
     });
     const next = page.getByRole("button", { name: "Next hunk" });
-    await expect.element(page.getByText("–/2", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("2 hunks", { exact: true }))
+      .toBeVisible();
     await next.click();
     await expect.element(page.getByText("1/2", { exact: true })).toBeVisible();
     await expect
@@ -1181,7 +1189,9 @@ describe("working changes", () => {
     );
     f.emitChange();
 
-    await expect.element(page.getByText("–/2", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("2 hunks", { exact: true }))
+      .toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Discard hunk" }))
       .not.toBeInTheDocument();
@@ -1203,7 +1213,9 @@ describe("working changes", () => {
     );
     f.emitChange();
 
-    await expect.element(page.getByText("–/1", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("1 hunk", { exact: true }))
+      .toBeVisible();
   });
   it("clears a selected file once it leaves the list", async () => {
     const other = "src/write-status.ts";
@@ -1235,7 +1247,7 @@ describe("working changes", () => {
     await discard.click();
     await expect
       .element(page.getByRole("status"))
-      .toHaveTextContent("Discarded read-status.ts, Ctrl+Z to undo");
+      .toHaveTextContent("Discarded read-status.ts");
 
     await page.getByRole("textbox", { name: "Commit subject" }).click();
     await userEvent.keyboard("{Control>}z{/Control}");
@@ -1261,13 +1273,9 @@ describe("working changes", () => {
         .getByRole("button", { name: `Discard unstaged ${name}`, exact: true })
         .click();
     await discard("report.ts");
-    await expect
-      .element(notice)
-      .toHaveTextContent("Discarded report.ts, Ctrl+Z to undo");
+    await expect.element(notice).toHaveTextContent("Discarded report.ts");
     await discard(path);
-    await expect
-      .element(notice)
-      .toHaveTextContent("Discarded read-status.ts, Ctrl+Z to undo");
+    await expect.element(notice).toHaveTextContent("Discarded read-status.ts");
 
     f.switchBranch("refs/heads/topic");
     await expect.element(notice).not.toBeInTheDocument();
@@ -1276,10 +1284,8 @@ describe("working changes", () => {
     await expect.element(notice).toBeVisible();
     expect(f.undos).toEqual([]);
 
-    await page.getByRole("button", { name: /to undo$/ }).click();
-    await expect
-      .element(notice)
-      .toHaveTextContent("Discarded report.ts, Ctrl+Z to undo");
+    await page.getByRole("button", { name: "Undo discard" }).click();
+    await expect.element(notice).toHaveTextContent("Discarded report.ts");
   });
 
   it("offers to undo a discard next to the diff when the file list is hidden", async () => {
@@ -1290,7 +1296,7 @@ describe("working changes", () => {
       .getByRole("button", { name: "Discard hunk", exact: true })
       .click();
 
-    await page.getByRole("button", { name: /to undo$/ }).click();
+    await page.getByRole("button", { name: "Undo discard" }).click();
 
     await expect.poll(() => f.undos.length).toBe(1);
   });
@@ -1302,7 +1308,7 @@ describe("working changes", () => {
     });
     await discard.click();
     await discard.click();
-    const undo = page.getByRole("button", { name: /to undo$/ });
+    const undo = page.getByRole("button", { name: "Undo discard" });
     const release = f.holdWrites();
     await undo.click();
     await expect.poll(() => f.undos.length).toBe(1);
@@ -1335,15 +1341,20 @@ describe("working changes", () => {
       await discard.click();
       await expect.poll(() => f.mutations.length).toBe(1);
       await discard.click();
-      const undo = page.getByRole("button", { name: /to undo$/ });
+      const undo = page.getByRole("button", { name: "Undo discard" });
       await expect.poll(() => f.mutations.length).toBe(2);
       const release = f.holdWrites();
       await undo.click();
       await expect.poll(() => f.undos.length).toBe(1);
       release(changesFailed(reason, "These files changed."));
+      const problem = page.getByText("These files changed.");
+      await expect.element(problem).toBeVisible();
       await expect
-        .element(page.getByText("These files changed."))
-        .toBeVisible();
+        .poll(() => {
+          const { bottom } = problem.element().getBoundingClientRect();
+          return bottom < undo.element().getBoundingClientRect().top;
+        })
+        .toBe(true);
 
       await undo.click();
       await undo.click();
@@ -1363,8 +1374,8 @@ describe("working changes", () => {
       .click();
     await expect
       .element(page.getByRole("status"))
-      .toHaveTextContent("Discarded read-status.ts, Ctrl+Z to undo");
-    const undo = page.getByRole("button", { name: /to undo$/ });
+      .toHaveTextContent("Discarded read-status.ts");
+    const undo = page.getByRole("button", { name: "Undo discard" });
     const release = f.holdWrites();
     await undo.click();
     await expect.poll(() => f.undos.length).toBe(1);
@@ -1394,7 +1405,7 @@ describe("working changes", () => {
   });
   it("offers a stored discard again after a restart for a week", async () => {
     const day = 24 * 60 * 60 * 1_000;
-    const undo = page.getByRole("button", { name: /to undo$/ });
+    const undo = page.getByRole("button", { name: "Undo discard" });
     const openWithDiscard = (days: number) => {
       const draftKey = crypto.randomUUID();
       localStorage.setItem(
@@ -1424,7 +1435,7 @@ describe("working changes", () => {
       name: `Discard unstaged ${path}`,
       exact: true,
     });
-    const undo = page.getByRole("button", { name: /to undo$/ });
+    const undo = page.getByRole("button", { name: "Undo discard" });
     await discard.click();
     await expect.element(undo).toBeVisible();
     await f.switchWorktree("/repo/topic");
@@ -1453,13 +1464,55 @@ describe("working changes", () => {
     await button(`Stage ${path}`).click();
     const subject = page.getByRole("textbox", { name: "Commit subject" });
     await subject.fill("Update status");
-    await button("Commit 1 file").click();
+    await button("Commit 1 staged file").click();
     await expect.element(subject).toHaveValue("");
+    await expect
+      .element(page.getByText("No changes", { exact: true }))
+      .toBeVisible();
 
-    await page.getByRole("button", { name: /to undo$/ }).click();
+    (document.activeElement as HTMLElement).blur();
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await page.getByRole("button", { name: "Undo discard" }).click();
     await expect
       .poll(() => f.undos.map(({ discarded }) => discarded))
       .toEqual([discardedChanges("1")]);
+  });
+  it("forgets every discard of the branch once the notice is dismissed", async () => {
+    const f = await fixture(["report.ts"]);
+    for (const name of ["report.ts", path])
+      await page
+        .getByRole("button", { name: `Discard unstaged ${name}`, exact: true })
+        .click();
+    await expect
+      .element(page.getByRole("status"))
+      .toHaveTextContent("Discarded read-status.ts");
+
+    await page.getByRole("button", { name: "Dismiss discard" }).click();
+
+    await expect.element(page.getByRole("status")).not.toBeInTheDocument();
+    await userEvent.keyboard("{Control>}z{/Control}");
+    expect(f.undos).toEqual([]);
+  });
+  it("discards no second file when a double click lands on the row that moved up", async () => {
+    const f = await fixture(["src/second.ts", "src/third.ts"]);
+    const discard = (name: string) =>
+      page.getByRole("button", {
+        name: `Discard unstaged ${name}`,
+        exact: true,
+      });
+    await page.getByRole("button", { name: `Stage src/second.ts` }).click();
+    await expect.element(discard("src/third.ts")).toBeEnabled();
+
+    discard("src/third.ts")
+      .element()
+      .dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, detail: 2 }),
+      );
+    await discard("src/third.ts").click();
+
+    await expect
+      .poll(() => f.mutations.map(({ action }) => action))
+      .toEqual(["stage", "discard"]);
   });
   it("fills an empty draft with the message Git prepared for a squash", async () => {
     const f = await fixture([], {
@@ -1494,6 +1547,39 @@ describe("working changes", () => {
       .toHaveValue("");
     expect(f.commits).toHaveLength(1);
   });
+  it("stages everything first when the last staged file was unstaged or a filter hides files", async () => {
+    const f = await fixture(["src/other.ts"], {
+      staged: [changedFile("src/ready.ts")],
+    });
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    const filter = page.getByRole("textbox", { name: "Filter changed files" });
+    await subject.fill("Only this file");
+    await expect.element(button("Commit 1 staged file")).toBeEnabled();
+    f.leaveOnly("src/ready.ts");
+    await button("Unstage src/ready.ts").click();
+    await expect.element(button("Stage 1 file")).toBeEnabled();
+
+    await subject.click();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await expect.element(button("Commit 1 staged file")).toBeEnabled();
+    expect(f.commits).toEqual([]);
+    expect(f.mutations.at(-1)).toMatchObject({
+      action: "stage",
+      selection: { _tag: "All" },
+    });
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await expect.poll(() => f.commits).toHaveLength(1);
+
+    await f.view.unmount();
+    await fixture(["src/other.ts"]);
+    await expect.element(button("Commit all 2 files")).toBeVisible();
+    await filter.fill("other");
+    await expect.element(button("Stage all 2 files")).toBeEnabled();
+    await filter.fill("src");
+    await expect.element(button("Commit all 2 files")).toBeVisible();
+  });
   it("retains the commit draft on failure", async () => {
     const f = await fixture();
     await stageAll();
@@ -1504,7 +1590,7 @@ describe("working changes", () => {
       changesFailed("Conflict", "Commit hook rejected this message."),
     );
     await page
-      .getByRole("button", { name: "Commit 1 file", exact: true })
+      .getByRole("button", { name: "Commit 1 staged file", exact: true })
       .click();
     await expect
       .element(page.getByText("Commit hook rejected this message."))
@@ -1514,7 +1600,7 @@ describe("working changes", () => {
       .toHaveValue("Keep the draft");
     f.rejectCommit();
     await page
-      .getByRole("button", { name: "Commit 1 file", exact: true })
+      .getByRole("button", { name: "Commit 1 staged file", exact: true })
       .click();
     await expect
       .element(page.getByRole("textbox", { name: "Commit subject" }))
@@ -1536,7 +1622,7 @@ describe("working changes", () => {
       f.rejectCommit(repositoryRejected(reason, detail));
 
       await page
-        .getByRole("button", { name: "Commit 1 file", exact: true })
+        .getByRole("button", { name: "Commit 1 staged file", exact: true })
         .click();
       await expect.element(page.getByText(detail)).toBeVisible();
       await page.getByRole("button", { name: "Open settings" }).click();
@@ -1624,7 +1710,7 @@ describe("working changes", () => {
     const f = await fixture([], { rejectDiffs: true });
     await expect
       .element(page.getByRole("alert"))
-      .toMatchTextContent("The server stopped responding.");
+      .toMatchTextContent("Rebase stopped responding.");
     const diffReads = f.diffReads();
     f.acceptDiffs();
     await page.getByRole("button", { name: "Refresh", exact: true }).click();
@@ -1742,7 +1828,7 @@ describe("working changes", () => {
     });
     await stage.click();
     await expect.element(stage).toBeDisabled();
-    const commit = page.getByRole("button", { name: "Commit 1 file" });
+    const commit = page.getByRole("button", { name: "Commit 1 staged file" });
     await expect.element(commit).toBeDisabled();
     await expect
       .element(page.getByRole("textbox", { name: "Commit subject" }))
@@ -1768,6 +1854,56 @@ describe("working changes", () => {
       .element(page.getByRole("textbox", { name: "Commit subject" }))
       .toHaveValue("Unsent message");
   });
+  it("keeps a draft on the branch it was written on and offers it on the next one", async () => {
+    const draftKey = crypto.randomUUID();
+    localStorage.setItem(
+      `rebase:commit-draft:v1:${draftKey}`,
+      JSON.stringify({ subject: "Saved before", description: "Why" }),
+    );
+    const f = await fixture([], { draftKey });
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    const description = page.getByLabelText("Commit description");
+    const offer = page.getByRole("button", { name: "Use draft from main" });
+    await expect.element(subject).toHaveValue("Saved before");
+    await expect.element(offer).not.toBeInTheDocument();
+
+    f.switchBranch("refs/heads/topic");
+    await expect.element(subject).toHaveValue("");
+    await expect.element(offer).toBeVisible();
+    f.switchBranch("refs/heads/main");
+    await expect.element(subject).toHaveValue("Saved before");
+    f.switchBranch("refs/heads/topic");
+    await offer.click();
+
+    await expect.element(subject).toHaveValue("Saved before");
+    await expect.element(description).toHaveValue("Why");
+    await expect.element(subject).toHaveFocus();
+    f.switchBranch("refs/heads/main");
+    await expect.element(subject).toHaveValue("");
+  });
+  it("keeps the draft another window wrote for another branch", async () => {
+    const draftKey = crypto.randomUUID();
+    const key = `rebase:commit-draft:v1:${draftKey}`;
+    const f = await fixture([], { draftKey });
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    await subject.fill("Written here");
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        latest: "refs/heads/topic",
+        drafts: {
+          "refs/heads/main": { subject: "Written here", description: "" },
+          "refs/heads/topic": { subject: "Written there", description: "" },
+        },
+      }),
+    );
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+    await subject.fill("Written here again");
+
+    f.switchBranch("refs/heads/topic");
+
+    await expect.element(subject).toHaveValue("Written there");
+  });
   it("moves focus to the next file after staging one from the keyboard", async () => {
     await fixture(["src/second.ts"]);
     const button = (name: string) =>
@@ -1780,6 +1916,67 @@ describe("working changes", () => {
     await userEvent.keyboard("{Enter}");
     await expect.element(button("Collapse unstaged")).toHaveFocus();
   });
+  it("opens the next file, or the one before the last, when the open one is staged", async () => {
+    await fixture(["src/second.ts", "src/third.ts", "src/a-first.ts"]);
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const opened = async (name: string) => {
+      const row = button(`Unstaged ${name}`);
+      await expect.element(row).toHaveAttribute("aria-current", "true");
+      await expect.element(row).toHaveAttribute("aria-pressed", "true");
+      await expect.element(row).toHaveFocus();
+    };
+    await button("Unstaged src/second.ts").click();
+
+    await button("Stage src/second.ts").click();
+    await opened("src/third.ts");
+    await userEvent.keyboard(" ");
+    await opened(path);
+  });
+  it("opens the first match while the filter hides the open file", async () => {
+    await fixture(["README.md"]);
+    const row = (name: string) =>
+      page.getByRole("button", { name: `Unstaged ${name}`, exact: true });
+    const filter = page.getByRole("textbox", { name: "Filter changed files" });
+    await row(path).click();
+
+    await filter.fill("read");
+    await expect.element(row(path)).toHaveAttribute("aria-current", "true");
+    await filter.fill("readme");
+    await expect
+      .element(row("README.md"))
+      .toHaveAttribute("aria-current", "true");
+    await filter.fill("nothing");
+    await expect
+      .element(page.getByRole("button", { name: "Next hunk" }))
+      .not.toBeInTheDocument();
+    await filter.fill("");
+
+    await expect.element(row(path)).toHaveAttribute("aria-current", "true");
+  });
+  it("keeps focus in the diff after its last hunk, so a second Delete discards nothing", async () => {
+    const f = await fixture(["src/second.ts"]);
+    page.getByRole("listbox", { name: "Changed lines" }).element().focus();
+    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    f.leaveOnly("src/second.ts");
+    await userEvent.keyboard("{Delete}");
+    await expect
+      .element(
+        page.getByRole("button", {
+          name: "Unstaged src/second.ts",
+          exact: true,
+        }),
+      )
+      .toHaveAttribute("aria-current", "true");
+    await expect
+      .element(page.getByRole("region", { name: "File diff" }))
+      .toHaveFocus();
+
+    await userEvent.keyboard("{Delete}");
+
+    await expect.element(page.getByText("1 hunk")).toBeVisible();
+    expect(f.mutations).toHaveLength(1);
+  });
   it("keeps focus in Changes after its last hunk is staged beside a hidden file list", async () => {
     const f = await fixture();
     f.view.container.style.width = "500px";
@@ -1790,7 +1987,7 @@ describe("working changes", () => {
     await userEvent.keyboard("{Enter}");
 
     await expect
-      .element(page.getByRole("region", { name: "Working changes" }))
+      .element(page.getByRole("region", { name: "File diff" }))
       .toHaveFocus();
   });
   it("keeps focus in the subject while a commit runs and after it fails", async () => {
@@ -1811,15 +2008,15 @@ describe("working changes", () => {
     releaseAgain(changesFailed("Conflict", "The hook said no."));
     await expect.element(subject).toHaveFocus();
   });
-  it("commits with Ctrl+Enter and shows subject length past 50 characters", async () => {
+  it("commits with Ctrl+Enter and shows the subject length only past 72 characters", async () => {
     const f = await fixture();
     const subject = page.getByRole("textbox", { name: "Commit subject" });
-    const longSubject =
-      "Speed up working changes diff clicks and local history search";
+    const usual = "a".repeat(72);
+    const longSubject = "a".repeat(73);
+    await subject.fill(usual);
+    await expect.element(page.getByText("72")).not.toBeInTheDocument();
     await subject.fill(longSubject);
-    await expect
-      .element(page.getByText(`${longSubject.length}/72`, { exact: true }))
-      .toBeVisible();
+    await expect.element(page.getByText("73", { exact: true })).toBeVisible();
     (subject.element() as HTMLInputElement).focus();
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
     await expect.poll(() => f.commits).toHaveLength(1);

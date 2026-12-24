@@ -114,7 +114,7 @@ describe("ref actions", () => {
         selectedRefActions(
           localTargets(names),
           refs(),
-          { writable: true },
+          { activeWorktreePath: mainPath, writable: true },
           {
             ...handlers,
             editing: {
@@ -159,7 +159,7 @@ describe("ref actions", () => {
               ...refs(),
               remoteProviders: [{ remote: "origin", provider: "git" }],
             },
-            { writable: true },
+            { activeWorktreePath: mainPath, writable: true },
             {
               ...handlers,
               copyNames: (names) => copied.push(names),
@@ -212,7 +212,7 @@ describe("ref actions", () => {
       selectedRefActions(
         localTargets(names),
         repository,
-        { writable: true },
+        { activeWorktreePath: mainPath, writable: true },
         {
           ...handlers,
           settle: (names, next) => settled.push([names, next]),
@@ -223,7 +223,7 @@ describe("ref actions", () => {
     expect(mixed.map(({ id }) => id)).toEqual(["copyName", "settle", "delete"]);
     runAction(mixed[1]);
     runAction(selection(["release"])[1]);
-    expect(selection(["release"])[1]?.label).toBe("Unsettle");
+    expect(selection(["release"])[1]?.label).toBe("Move to Local");
     expect(settled).toEqual([
       [["feature"], true],
       [["release"], false],

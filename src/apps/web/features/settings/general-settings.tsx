@@ -11,6 +11,7 @@ import {
 import { SettingsSelect } from "#web/components/ui/settings-select.tsx";
 import { CopyPill } from "#web/features/clipboard/copy-pill.tsx";
 import { DesktopUpdateRows } from "#web/features/settings/desktop-update-rows.tsx";
+import type { SettingsSectionId } from "#web/features/settings/settings-section-id.ts";
 import {
   saveThemePreference,
   type ThemePreference,
@@ -28,6 +29,10 @@ const themeOptions = themePreferences.map((value) => ({
   label: themeLabels[value],
   value,
 }));
+
+export function settingsOpenerId(section: SettingsSectionId) {
+  return `open-settings-${section}`;
+}
 
 export function GeneralSettings({
   desktopUpdates,
@@ -60,10 +65,9 @@ export function GeneralSettings({
             productVersion={productVersion}
           />
         )}
-      </SettingsSection>
-      <SettingsSection title="Diagnostics">
         <SettingsRow title="Open source licenses">
           <Button
+            id={settingsOpenerId("licenses")}
             onClick={() => selectSection("licenses")}
             size="sm"
             variant="outline"
@@ -71,8 +75,9 @@ export function GeneralSettings({
             View licenses
           </Button>
         </SettingsRow>
-        <SettingsRow title="Processes and errors">
+        <SettingsRow title="Diagnostics">
           <Button
+            id={settingsOpenerId("diagnostics")}
             onClick={() => selectSection("diagnostics")}
             size="sm"
             variant="outline"

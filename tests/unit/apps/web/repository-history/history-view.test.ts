@@ -46,6 +46,31 @@ describe("history view", () => {
     ).toEqual(["merge", "main", "side", "base"]);
   });
 
+  it("counts the commits that expanding a merge brings into view", () => {
+    const graph = historyGraph([
+      commit("merge", ["main", "third"], 1),
+      commit("third", ["second", "nested"], 2),
+      commit("nested", ["base"], 3),
+      commit("second", ["base"], 4),
+      commit("main", ["base"], 5),
+      commit("base", [], 10),
+    ]);
+    const folded = (scope: HistoryScopeQuery) =>
+      new HistoryView(graph, scope, [])
+        .rows(0, 10)
+        .flatMap(({ oid, foldedCommits }) =>
+          foldedCommits === undefined ? [] : [[oid, foldedCommits]],
+        );
+    expect(folded(historyScope(["merge"]))).toEqual([["merge", 2]]);
+    expect(
+      folded(
+        historyScope(["merge"], {
+          expanded: [{ childOid: "merge", parentOid: "third" }],
+        }),
+      ),
+    ).toEqual([["third", 1]]);
+  });
+
   it("keeps a missing first parent missing and a nested line hidden below a collapsed merge", () => {
     expect(
       ordered(

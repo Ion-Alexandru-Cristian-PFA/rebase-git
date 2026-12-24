@@ -56,6 +56,7 @@ export function ConflictViewer({
           <WholeFileMenu
             key={file.revision}
             file={file}
+            sides={conflicts.sides}
             disabled={!writable || view.busy || view.loading}
             onChoose={(choice) => conflicts.choose(file.path, choice)}
           />

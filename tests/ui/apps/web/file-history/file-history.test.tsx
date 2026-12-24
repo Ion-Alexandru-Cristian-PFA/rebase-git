@@ -28,6 +28,7 @@ import {
 } from "#tests-support/workspace-panel.tsx";
 import { CommitInspection } from "#web/features/commit-inspection/commit-inspection.tsx";
 import { FileHistoryPanel } from "#web/features/file-history/file-history-panel.tsx";
+import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
@@ -82,6 +83,8 @@ const movedHead = "b".repeat(40);
 async function fixture() {
   const diffs = vi.fn((command: InspectCommitDiff) => changeDiff(command.path));
   const skips: string[] = [];
+  const selects = vi.fn();
+  const details = vi.fn();
   let head = commitId;
   let held = Promise.resolve();
   const { queryClient, publish } = testChanges();
@@ -152,7 +155,10 @@ async function fixture() {
               ),
               history: (
                 <RepositoryScopeProvider scope={scope}>
-                  <FileHistoryPanel />
+                  <FileHistoryPanel
+                    onOpenDetails={details}
+                    onSelectCommit={selects}
+                  />
                 </RepositoryScopeProvider>
               ),
             }}
@@ -184,7 +190,7 @@ async function fixture() {
     publish([scope.repositoryId], "Refs");
     return release;
   };
-  return { screen, diffs, skips, openHistory, moveHead };
+  return { screen, diffs, skips, selects, details, openHistory, moveHead };
 }
 
 describe("file history", () => {
@@ -192,10 +198,10 @@ describe("file history", () => {
     const { screen, diffs, openHistory } = await fixture();
 
     await openHistory("src/app.ts");
-    const tab = screen.getByRole("tab", { name: "app.ts", exact: true });
+    const tab = screen.getByRole("tab", { name: "History: app.ts" });
     await expect.element(tab).toHaveAttribute("aria-selected", "true");
     await expect.element(tab).toHaveFocus();
-    await expect.element(screen.getByText("3 commits in")).toBeInTheDocument();
+    await expect.element(screen.getByText("Commits (3)")).toBeInTheDocument();
     await screen.getByRole("option", { name: /Move the app/ }).click();
     await expect
       .poll(() => diffs.mock.calls.at(-1)?.[0])
@@ -207,19 +213,70 @@ describe("file history", () => {
 
     await openHistory("src/notes.md");
     await expect
-      .element(screen.getByRole("tab", { name: "notes.md", exact: true }))
+      .element(screen.getByRole("tab", { name: "History: notes.md" }))
       .toHaveAttribute("aria-selected", "true");
     await openHistory("src/app.ts");
 
     await expect
-      .element(screen.getByRole("tab", { name: "app.ts", exact: true }))
+      .element(screen.getByRole("tab", { name: "History: app.ts" }))
       .toHaveAttribute("aria-selected", "true");
     expect(
       screen
         .getByRole("tab")
         .elements()
         .map((tab) => tab.textContent),
-    ).toEqual(["Commit details", "app.ts", "notes.md"]);
+    ).toEqual(["Commit details", "History: app.ts", "History: notes.md"]);
+  });
+  it("opens from the plus menu for the file in view", async () => {
+    const { screen } = await fixture();
+    const plus = screen.getByRole("button", { name: "Open tab" });
+    await screen
+      .getByRole("button", { name: "src/notes.md", exact: true })
+      .click();
+
+    await plus.click();
+    await screen
+      .getByRole("menuitem", { name: "File history notes.md" })
+      .click();
+    await expect
+      .element(screen.getByRole("tab", { name: "History: notes.md" }))
+      .toHaveAttribute("aria-selected", "true");
+
+    await plus.click();
+    await screen.getByRole("menuitem", { name: "Reflog" }).click();
+    await plus.click();
+    await expect
+      .element(screen.getByRole("menuitem", { name: "Blame Select a file" }))
+      .toHaveAttribute("aria-disabled", "true");
+  });
+  it("shows a clicked commit in the graph and opens its details with a double click or Enter", async () => {
+    const { screen, selects, details, openHistory } = await fixture();
+    await openHistory("src/app.ts");
+
+    await screen.getByRole("option", { name: /Tidy the app/ }).click();
+    expect(selects.mock.calls).toEqual([[historyOid(0)]]);
+    expect(details).not.toHaveBeenCalled();
+    await screen.getByRole("option", { name: /Move the app/ }).dblClick();
+    expect(details.mock.calls).toEqual([[historyOid(1)]]);
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+
+    expect(details.mock.calls.at(-1)).toEqual([historyOid(2)]);
+  });
+  it("keeps the commits left of the diff in the new interface", async () => {
+    saveNewUi(true);
+    try {
+      const { screen, openHistory } = await fixture();
+      await openHistory("src/app.ts");
+      const left = (element: Element) => element.getBoundingClientRect().left;
+      const diff = screen.getByRole("region", { name: "Commit file diff" });
+      await expect.element(diff).toBeVisible();
+
+      expect(
+        left(screen.getByRole("listbox", { name: "Commits" }).element()),
+      ).toBeLessThan(left(diff.element()));
+    } finally {
+      saveNewUi(false);
+    }
   });
   it("starts on the commit it is opened from, however old, until another is picked", async () => {
     const { screen, skips, openHistory } = await fixture();
@@ -247,19 +304,17 @@ describe("file history", () => {
     await openHistory("src/long.ts");
     const list = screen.getByRole("listbox", { name: "Commits" });
     await expect
-      .element(screen.getByText("100+ commits in"))
+      .element(screen.getByText("Commits (100+)"))
       .toBeInTheDocument();
     expect(list.getByRole("option").elements().length).toBeLessThan(100);
     await list.getByRole("option", { name: /Change 0/ }).click();
     await userEvent.keyboard("{End}");
     await expect
-      .element(screen.getByText("200+ commits in"))
+      .element(screen.getByText("Commits (200+)"))
       .toBeInTheDocument();
     await userEvent.keyboard("{End}");
 
-    await expect
-      .element(screen.getByText("250 commits in"))
-      .toBeInTheDocument();
+    await expect.element(screen.getByText("Commits (250)")).toBeInTheDocument();
     await userEvent.keyboard("{End}");
     await expect
       .element(list.getByRole("option", { name: /Change 249/ }))
@@ -284,7 +339,7 @@ describe("file history", () => {
     await list.getByRole("option", { name: /Change 0/ }).click();
     await userEvent.keyboard("{End}");
     await expect
-      .element(screen.getByText("200+ commits in"))
+      .element(screen.getByText("Commits (200+)"))
       .toBeInTheDocument();
     await userEvent.keyboard("{End}");
     await userEvent.keyboard("{ArrowUp>49/}");
@@ -302,7 +357,7 @@ describe("file history", () => {
     expect(diffs.mock.calls.at(-1)?.[0].oid).toBe(pickedOid);
     release();
     await expect
-      .element(screen.getByText("200+ commits in"))
+      .element(screen.getByText("Commits (200+)"))
       .toBeInTheDocument();
     expect(skips.filter((skip) => skip.startsWith("moved"))).toEqual([
       "moved 0",

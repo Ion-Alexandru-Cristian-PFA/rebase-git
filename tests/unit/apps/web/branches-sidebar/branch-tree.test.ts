@@ -19,20 +19,22 @@ const refs = repositoryRefs({
 });
 
 function tree(query = "", folders: ReadonlyMap<string, boolean> = new Map()) {
-  return sidebarRows(refs, "/repo", defaultExpandedSections, query, "all", {
+  return sidebarRows(refs, "/repo", defaultExpandedSections, query, {
     view: "tree",
     folders,
   });
 }
 
 describe("branch prefix tree", () => {
-  it("sorts folders before individual branches at every level", () => {
+  it("sorts folders before branches and numbers by value at every level", () => {
     const rows = sidebarRows(
       {
         ...refs,
         branches: [
           { name: "alpha/zero" },
           { name: "main" },
+          { name: "team-10" },
+          { name: "team-2" },
           { name: "zeta/leaf" },
           { name: "alpha/nested/z" },
           { name: "alpha/beta" },
@@ -42,7 +44,6 @@ describe("branch prefix tree", () => {
       "/repo",
       defaultExpandedSections,
       "",
-      "all",
       {
         view: "tree",
         folders: new Map([
@@ -66,34 +67,37 @@ describe("branch prefix tree", () => {
       "zeta",
       "leaf",
       "main",
+      "team-2",
+      "team-10",
     ]);
   });
 
-  it("opens current ancestors and retains full checkout targets and stable ref IDs", () => {
+  it("pins the current branch above the closed folders under its full name", () => {
     const rows = tree();
     expect(rows.map((row) => row.id)).toEqual([
       "section:branches",
+      "ref:branches:feature/api/current",
       "folder:branches:bugfix",
       "folder:branches:feature",
-      "folder:branches:feature/api",
-      "ref:branches:feature/api/current",
-      "ref:branches:feature/api/other",
       "ref:branches:main",
       "section:remote:origin",
       "section:tags",
     ]);
-    expect(rows[4]).toMatchObject({
+    expect(rows[1]).toMatchObject({
       name: "feature/api/current",
-      label: "current",
-      level: 4,
-      parentId: "folder:branches:feature/api",
+      label: "feature/api/current",
+      level: 2,
+      position: 1,
+      setSize: 4,
+      parentId: "section:branches",
       target: { _tag: "LocalBranch", name: "feature/api/current" },
       checkout: { kind: "repository" },
     });
-    expect(rows[1]).toMatchObject({
+    expect(rows[2]).toMatchObject({
       expanded: false,
       label: "bugfix",
       level: 2,
+      position: 2,
     });
   });
 
@@ -101,7 +105,7 @@ describe("branch prefix tree", () => {
     const folders = new Map([["folder:branches:feature", false]]);
     expect(
       tree("", folders).some(
-        (row) => row.id === "ref:branches:feature/api/current",
+        (row) => row.id === "ref:branches:feature/api/other",
       ),
     ).toBe(false);
     const rows = tree("API/other", folders);
@@ -120,7 +124,6 @@ describe("branch prefix tree", () => {
       "/repo",
       new Set(["branches", "remote:origin", "tags"]),
       "",
-      "all",
       {
         view: "tree",
         folders: new Map([

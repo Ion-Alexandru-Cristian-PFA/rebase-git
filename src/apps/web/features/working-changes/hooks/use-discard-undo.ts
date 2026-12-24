@@ -1,6 +1,9 @@
 import { useEffect, useEffectEvent } from "react";
 import { z } from "zod";
-import { DiscardedChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
+import {
+  DiscardedChanges,
+  type RepositoryChanges,
+} from "#contracts/repository-changes/repository-changes.contract.ts";
 import { fileName } from "#web/features/file-diff/file-row-name.tsx";
 import {
   isInPopup,
@@ -27,25 +30,29 @@ type RestoreOutcome = "Restored" | "Changed" | "Gone" | "Failed";
 export interface DiscardNotice {
   readonly title: string;
   readonly undo: () => void;
+  readonly dismiss: () => void;
+  readonly last: boolean;
   readonly blocked: string | undefined;
 }
 
 interface DiscardHistory {
   readonly discards: Store<readonly Discard[]>;
   readonly restoring: Store<readonly Discard[]>;
+  readonly sinceOtherWrite: Store<ReadonlyMap<number, string | null>>;
 }
 
 const histories = new Map<string, DiscardHistory>();
 
 export function useDiscardUndo(
   worktreeKey: string,
-  checkout: string | undefined,
+  now: Pick<RepositoryChanges, "head" | "checkout"> | undefined,
   restore: (discarded: DiscardedChanges) => Promise<RestoreOutcome>,
   active: boolean,
   blocked: string | undefined,
 ) {
-  const { discards, restoring } = discardHistory(worktreeKey);
-  const here = (discard: Discard) => discard.discarded.checkout === checkout;
+  const { discards, restoring, sinceOtherWrite } = discardHistory(worktreeKey);
+  const here = (discard: Discard) =>
+    discard.discarded.checkout === now?.checkout;
   const offered = notRestoring(useStore(discards), useStore(restoring)).filter(
     here,
   );
@@ -70,7 +77,9 @@ export function useDiscardUndo(
     if (queue.length === 0) void drain();
   };
   const next = offered.at(-1);
-  useUndoKey(active && next !== undefined && blocked === undefined, undo);
+  const heads = useStore(sinceOtherWrite);
+  const last = next !== undefined && heads.get(next.at) === now?.head;
+  useUndoKey(active && last && blocked === undefined, undo);
   return {
     notice:
       next === undefined
@@ -78,12 +87,19 @@ export function useDiscardUndo(
         : ({
             title: discardTitle(next),
             undo,
+            dismiss: () =>
+              discards.set(
+                discards.getSnapshot().filter((discard) => !here(discard)),
+              ),
+            last,
             blocked,
           } satisfies DiscardNotice),
-    add: (discard: Omit<Discard, "at">) =>
-      discards.set(
-        recent([...discards.getSnapshot(), { ...discard, at: Date.now() }]),
-      ),
+    add: (discard: Omit<Discard, "at">, head: string | null) => {
+      const at = Date.now();
+      discards.set(recent([...discards.getSnapshot(), { ...discard, at }]));
+      sinceOtherWrite.set(new Map(sinceOtherWrite.getSnapshot()).set(at, head));
+    },
+    otherWrite: () => sinceOtherWrite.set(new Map()),
   };
 }
 
@@ -97,6 +113,7 @@ function discardHistory(worktreeKey: string) {
       { followOtherWindows: true },
     ),
     restoring: createStore<readonly Discard[]>([]),
+    sinceOtherWrite: createStore<ReadonlyMap<number, string | null>>(new Map()),
   };
   histories.set(worktreeKey, history);
   return history;

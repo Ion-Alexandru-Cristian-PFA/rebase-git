@@ -10,7 +10,6 @@ import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { PersistentNotification } from "#web/features/notifications/persistent-notification.tsx";
 import { OperationControls } from "#web/features/operation-recovery/operation-controls.tsx";
 import { operationHeading } from "#web/features/operation-recovery/operation-messages.ts";
-import { useUndoMove } from "#web/features/operation-recovery/use-operation.ts";
 import {
   type OperationRecoveryState,
   showsOperationHeader,
@@ -26,7 +25,6 @@ export function OperationRecoveryToast({
   execute,
   review,
   refresh,
-  dismiss,
 }: {
   readonly state: OperationRecoveryState;
   readonly repositoryName: string;
@@ -34,21 +32,13 @@ export function OperationRecoveryToast({
   readonly execute: (action: OperationAction, revision: string) => void;
   readonly review: () => void;
   readonly refresh: () => void;
-  readonly dismiss: () => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
-  const undoMove = useUndoMove();
   const operation = state.operation;
-  if (
-    operation?.kind === "idle" &&
-    state.completed === null &&
-    state.error === null
-  )
-    return null;
+  if (operation?.kind === "idle" && state.error === null) return null;
   if (operation === null && state.error === null) return null;
   const active = operation !== null && operation.kind !== "idle";
-  const moved = state.completed?.moved;
-  const branch = (state.completed?.operation ?? operation)?.branch;
+  const { title, status } = operationHeading(state);
   const conflicts = operation?.unresolvedPaths.length ?? 0;
   const ready = operation?.actions.find(
     (action) => action.action === "continue",
@@ -65,88 +55,64 @@ export function OperationRecoveryToast({
       <div className="flex items-center gap-3 px-3 py-2.5">
         <IconCircleFilled
           aria-hidden="true"
-          className={`size-2 shrink-0 ${state.completed ? "text-success" : "text-warning"}`}
+          className="size-2 shrink-0 text-warning"
         />
         <h2
           className="min-w-0 flex-1 cap-centered text-control font-medium"
           aria-live="polite"
           aria-atomic="true"
         >
-          {operationHeading(state)}
+          {title}
+          {status === undefined ? null : ` · ${status}`}
         </h2>
-        {state.completed ? (
-          <>
-            {moved === undefined ? null : (
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() => {
-                  dismiss();
-                  undoMove(moved, "hard");
-                }}
-              >
-                Undo
-              </Button>
-            )}
-            <Button size="xs" variant="ghost" onClick={dismiss}>
-              Dismiss
-            </Button>
-          </>
-        ) : (
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label={collapsed ? "Expand operation" : "Collapse operation"}
-            aria-expanded={!collapsed}
-            onClick={() => setCollapsed(!collapsed)}
-          >
-            {collapsed ? <IconChevronDown /> : <IconChevronUp />}
-          </Button>
-        )}
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          aria-label={collapsed ? "Expand operation" : "Collapse operation"}
+          aria-expanded={!collapsed}
+          onClick={() => setCollapsed(!collapsed)}
+        >
+          {collapsed ? <IconChevronDown /> : <IconChevronUp />}
+        </Button>
       </div>
       {!collapsed && (
         <>
           <p className="px-3 pb-2 wrap-anywhere text-body text-muted-foreground">
             {repositoryName}
-            {branch ? ` · ${branch}` : ""}
           </p>
-          {!state.completed && (
-            <>
-              {ready?.reason && (
-                <p className="px-3 pb-3 text-body text-muted-foreground">
-                  {ready.reason}
-                </p>
-              )}
-              {!writable && active && state.connected && (
-                <p className="px-3 pb-3 text-body text-muted-foreground">
-                  Repository write access is required to recover this operation.
-                </p>
-              )}
-              <OperationControls
-                state={state}
-                writable={writable}
-                execute={execute}
-                refresh={refresh}
-                className="border-t border-border px-3 py-2"
-              >
-                {conflicts > 0 ? (
-                  <Button
-                    size="xs"
-                    disabled={!state.connected || state.busy}
-                    onClick={openChanges}
-                  >
-                    Review conflicts
-                  </Button>
-                ) : null}
-                {operation?.phase === "edit" && (
-                  <Button size="xs" variant="ghost" onClick={openChanges}>
-                    Review commit
-                  </Button>
-                )}
-                <span className="flex-1" />
-              </OperationControls>
-            </>
+          {ready?.reason && (
+            <p className="px-3 pb-3 text-body text-muted-foreground">
+              {ready.reason}
+            </p>
           )}
+          {!writable && active && state.connected && (
+            <p className="px-3 pb-3 text-body text-muted-foreground">
+              Repository write access is required to recover this operation.
+            </p>
+          )}
+          <OperationControls
+            state={state}
+            writable={writable}
+            execute={execute}
+            refresh={refresh}
+            className="border-t border-border px-3 py-2"
+          >
+            {conflicts > 0 ? (
+              <Button
+                size="xs"
+                disabled={!state.connected || state.busy}
+                onClick={openChanges}
+              >
+                Review conflicts
+              </Button>
+            ) : null}
+            {operation?.phase === "edit" && (
+              <Button size="xs" variant="ghost" onClick={openChanges}>
+                Review commit
+              </Button>
+            )}
+            <span className="flex-1" />
+          </OperationControls>
         </>
       )}
     </section>

@@ -11,7 +11,10 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "#web/components/ui/popover.tsx";
-import { operationKindLabel } from "#web/features/operation-recovery/operation-messages.ts";
+import {
+  conflictedFiles,
+  operationKindLabel,
+} from "#web/features/operation-recovery/operation-messages.ts";
 import { useOpenWorktreePanel } from "#web/features/workspace-panel/api.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
@@ -110,9 +113,7 @@ export function ProjectOperations({
                 <span className="flex items-center gap-1.5 text-meta text-warning">
                   <span className="size-1.5 rounded-full bg-current" />
                   {operationKindLabel(kind)}
-                  {conflicts
-                    ? ` · ${conflicts} ${conflicts === 1 ? "conflict" : "conflicts"}`
-                    : " paused"}
+                  {conflicts ? ` · ${conflictedFiles(conflicts)}` : " paused"}
                 </span>
               </span>
               <IconChevronRight

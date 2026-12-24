@@ -16,6 +16,7 @@ import {
   type GitHostStatus,
   type GitStatus,
   SourceControlApi,
+  setupLinks,
 } from "#contracts/source-control/source-control.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { HiddenText } from "#web/components/ui/hidden-text.tsx";
@@ -23,6 +24,7 @@ import {
   SettingsPage,
   SettingsRow,
   SettingsSection,
+  WebLink,
 } from "#web/components/ui/settings-layout.tsx";
 import { Switch } from "#web/components/ui/switch.tsx";
 import { ServerIdentityRow } from "#web/features/git-identity/git-identity.tsx";
@@ -34,7 +36,7 @@ import {
 } from "#web/features/remote-sync/sync-settings.ts";
 import { CloneFolderRow } from "#web/features/repository-catalog/clone-folder-row.tsx";
 import { BitbucketTokenForm } from "#web/features/settings/bitbucket-token-form.tsx";
-import { ServerSettingSelect } from "#web/features/settings/setting-rows.tsx";
+import { ServerSettingRow } from "#web/features/settings/setting-rows.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
@@ -42,8 +44,12 @@ interface HostDescriptor {
   readonly label: string;
   readonly icon: TablerIcon;
   readonly color: string;
-  readonly install?: ReactNode;
-  readonly signIn?: ReactNode;
+  readonly tool?: {
+    readonly command: string;
+    readonly minimum?: string;
+    readonly url: string;
+    readonly signIn: string;
+  };
 }
 
 export const hostDescriptors: Record<GitHostKind, HostDescriptor> = {
@@ -51,55 +57,31 @@ export const hostDescriptors: Record<GitHostKind, HostDescriptor> = {
     label: "GitHub",
     icon: IconBrandGithub,
     color: "text-foreground/80",
-    install: (
-      <>
-        Install the GitHub command-line tool (<Code>gh</Code>) via
-        https://cli.github.com/ or your package manager (for example{" "}
-        <Code>brew install gh</Code>).
-      </>
-    ),
-    signIn: (
-      <>
-        Sign in with <Code>gh auth login</Code> on the server to show pull
-        requests.
-      </>
-    ),
+    tool: {
+      command: "gh",
+      url: setupLinks.gh,
+      signIn: "gh auth login",
+    },
   },
   gitlab: {
     label: "GitLab",
     icon: IconBrandGitlab,
     color: "text-[#fc6d26]",
-    install: (
-      <>
-        Install the GitLab command-line tool (<Code>glab</Code>) via
-        https://gitlab.com/gitlab-org/cli or your package manager (for example{" "}
-        <Code>brew install glab</Code>).
-      </>
-    ),
-    signIn: (
-      <>
-        Sign in with <Code>glab auth login</Code> on the server to show merge
-        requests.
-      </>
-    ),
+    tool: {
+      command: "glab",
+      url: setupLinks.glab,
+      signIn: "glab auth login",
+    },
   },
   "azure-devops": {
     label: "Azure DevOps",
     icon: IconBrandAzure,
     color: "text-[#3b8eea]",
-    install: (
-      <>
-        Install the Azure command-line tool (<Code>az</Code>) via
-        https://aka.ms/installazurecli or your package manager (for example{" "}
-        <Code>brew install azure-cli</Code>).
-      </>
-    ),
-    signIn: (
-      <>
-        Sign in with <Code>az login --allow-no-subscriptions</Code> on the
-        server to show pull requests.
-      </>
-    ),
+    tool: {
+      command: "az",
+      url: setupLinks.az,
+      signIn: "az login --allow-no-subscriptions",
+    },
   },
   bitbucket: {
     label: "Bitbucket",
@@ -110,19 +92,12 @@ export const hostDescriptors: Record<GitHostKind, HostDescriptor> = {
     label: "Forgejo / Gitea",
     icon: IconGitFork,
     color: "text-[#ff6600]",
-    install: (
-      <>
-        Install the Gitea command-line tool (<Code>tea</Code>) 0.12 or newer via
-        https://gitea.com/gitea/tea or your package manager (for example{" "}
-        <Code>brew install tea</Code>).
-      </>
-    ),
-    signIn: (
-      <>
-        Sign in with <Code>tea login add</Code> on the server to show pull
-        requests.
-      </>
-    ),
+    tool: {
+      command: "tea",
+      minimum: "0.12 or newer",
+      url: setupLinks.tea,
+      signIn: "tea login add",
+    },
   },
 };
 
@@ -133,7 +108,7 @@ export function SourceControlSettings() {
   });
   const rescan = (
     <Button
-      aria-label="Rescan this server"
+      aria-label="Rescan"
       disabled={discovery.isFetching}
       onClick={() => void discovery.refetch()}
       size="icon-xs"
@@ -145,7 +120,7 @@ export function SourceControlSettings() {
 
   return (
     <SettingsPage title="Source control">
-      <SettingsSection action={rescan} title="Version Control">
+      <SettingsSection action={rescan} title="Git">
         {discovery.data === undefined ? (
           <Checking failed={discovery.isError} />
         ) : (
@@ -155,13 +130,13 @@ export function SourceControlSettings() {
           </>
         )}
         <ServerSigningRow />
-        <ServerSettingSelect setting={pullStrategySetting} />
-        <ServerSettingSelect setting={fetchPruneSetting} />
+        <ServerSettingRow setting={pullStrategySetting} />
+        <ServerSettingRow setting={fetchPruneSetting} />
       </SettingsSection>
-      <SettingsSection title="Defaults">
+      <SettingsSection title="Cloning">
         <CloneFolderRow />
       </SettingsSection>
-      <SettingsSection title="Source Control Providers">
+      <SettingsSection title="Hosts">
         {discovery.data === undefined ? (
           <Checking failed={discovery.isError} />
         ) : (
@@ -183,7 +158,12 @@ function GitRow({ git }: { readonly git: GitStatus }) {
     <ServerIdentityRow icon={gitIcon} version={git.version} />
   ) : (
     <SettingsRow
-      description="Not available on this server: Install Git from https://git-scm.com/downloads or with your package manager."
+      badge="Not installed"
+      description={
+        <>
+          Get it from <WebLink url={setupLinks.git} />
+        </>
+      }
       icon={gitIcon}
       status="attention"
       title="Git"
@@ -207,13 +187,10 @@ function LfsRow({ lfs }: { readonly lfs: GitStatus }) {
     <SettingsRow
       description={
         <>
-          Not available on this server: Install Git LFS (<Code>git-lfs</Code>)
-          via https://git-lfs.com or your package manager (for example{" "}
-          <Code>brew install git-lfs</Code>).
+          Not installed. Get it from <WebLink url={setupLinks.lfs} />
         </>
       }
       icon={lfsIcon}
-      status="attention"
       title="Git LFS"
     />
   );
@@ -234,11 +211,11 @@ function HostRow({ host }: { readonly host: GitHostStatus }) {
   const enabled = setEnabled.running
     ? (setEnabled.input?.enabled ?? host.enabled)
     : host.enabled;
-  const toggle = (
+  const toggle = signedIn ? (
     <Switch
       aria-label={`Use ${descriptor.label}`}
-      checked={signedIn && enabled}
-      disabled={!signedIn || setEnabled.running}
+      checked={enabled}
+      disabled={setEnabled.running}
       onCheckedChange={async (checked) =>
         errorToast.failure(
           "saveSourceControl",
@@ -246,7 +223,7 @@ function HostRow({ host }: { readonly host: GitHostStatus }) {
         )
       }
     />
-  );
+  ) : undefined;
   if (host._tag === "Token")
     return (
       <TokenRow
@@ -258,12 +235,12 @@ function HostRow({ host }: { readonly host: GitHostStatus }) {
     );
   return (
     <SettingsRow
-      {...(host._tag === "SignedOut" ? { badge: "Not authenticated" } : {})}
+      {...(host._tag === "SignedOut" ? { badge: "Not signed in" } : {})}
       {...(host._tag === "Missing" ? {} : { value: host.version })}
       description={
         host._tag === "SignedIn" ? (
           <>
-            Authenticated as{" "}
+            Signed in as{" "}
             {host.accounts.map(({ host: server, account }, index) => (
               <Fragment key={`${account}@${server}`}>
                 {index === 0 ? null : ", "}
@@ -276,14 +253,25 @@ function HostRow({ host }: { readonly host: GitHostStatus }) {
               </Fragment>
             ))}
           </>
-        ) : host._tag === "SignedOut" ? (
-          descriptor.signIn
+        ) : descriptor.tool === undefined ? undefined : host._tag ===
+          "SignedOut" ? (
+          <>
+            Run <Code>{descriptor.tool.signIn}</Code> where Rebase runs
+          </>
         ) : (
-          <>Not available on this server: {descriptor.install}</>
+          <>
+            Not installed. Get <Code>{descriptor.tool.command}</Code>{" "}
+            {descriptor.tool.minimum === undefined
+              ? null
+              : `${descriptor.tool.minimum} `}
+            from <WebLink url={descriptor.tool.url} />
+          </>
         )
       }
       icon={icon}
-      status={signedIn ? "ready" : "attention"}
+      {...(host._tag === "Missing"
+        ? {}
+        : { status: signedIn ? "ready" : "attention" })}
       title={descriptor.label}
     >
       {toggle}
@@ -302,24 +290,20 @@ function TokenRow({
   readonly saved: BitbucketToken | null;
   readonly toggle: ReactNode;
 }) {
-  const [open, setOpen] = useState(saved === null);
+  const [open, setOpen] = useState(false);
   const missingScopes =
     saved?._tag === "ApiToken" && saved.missingScopes.length > 0;
   return (
     <SettingsRow
-      {...(saved === null
-        ? { badge: "Not authenticated" }
-        : missingScopes
-          ? { badge: "Missing scopes" }
-          : {})}
+      {...(missingScopes ? { badge: "Missing scopes" } : {})}
       description={
         saved === null ? (
-          "Save an access token or an API token to show pull requests."
+          "Not signed in. Add a token to show pull requests."
         ) : saved._tag === "AccessToken" ? (
-          "Authenticated with an access token"
+          "Signed in with an access token"
         ) : (
           <>
-            Authenticated as{" "}
+            Signed in as{" "}
             <HiddenText
               hideLabel={`Hide account ${saved.account} on bitbucket.org`}
               showLabel="Show account on bitbucket.org"
@@ -337,7 +321,9 @@ function TokenRow({
         ),
       }}
       icon={icon}
-      status={saved === null || missingScopes ? "attention" : "ready"}
+      {...(saved === null
+        ? {}
+        : { status: missingScopes ? "attention" : "ready" })}
       title={label}
     >
       {toggle}
@@ -348,7 +334,9 @@ function TokenRow({
 function Checking({ failed }: { readonly failed: boolean }) {
   return (
     <p className="px-3 py-3 text-meta text-muted-foreground sm:px-4">
-      {failed ? "Could not scan this server." : "Scanning this server…"}
+      {failed
+        ? "Couldn't look for Git and its tools."
+        : "Looking for Git and its tools…"}
     </p>
   );
 }

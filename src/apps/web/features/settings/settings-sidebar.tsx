@@ -3,8 +3,9 @@ import type { JSX } from "react";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   type SettingsSectionId,
-  settingsSections,
-} from "#web/features/settings/settings-sections.ts";
+  settingsParents,
+} from "#web/features/settings/settings-section-id.ts";
+import { settingsSections } from "#web/features/settings/settings-sections.ts";
 
 export function SettingsSidebar({
   closeSettings,
@@ -15,10 +16,9 @@ export function SettingsSidebar({
   readonly section: SettingsSectionId;
   readonly selectSection: (section: SettingsSectionId) => void;
 }): JSX.Element {
-  const current = settingsSections.find(({ id }) => id === section);
-  const highlighted = current?.parent ?? section;
+  const highlighted = settingsParents[section] ?? section;
   const listedSections = settingsSections.filter(
-    (item) => item.parent === undefined,
+    ({ id }) => settingsParents[id] === undefined,
   );
 
   return (

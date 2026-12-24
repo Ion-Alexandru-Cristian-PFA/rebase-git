@@ -19,6 +19,7 @@ import {
 } from "#web/features/notifications/notifications.tsx";
 import { refFailureMessages } from "#web/features/refs/ref-kinds.ts";
 import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
+import { useSwitchWorktree } from "#web/features/workspace-panel/api.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
@@ -96,6 +97,7 @@ export type Worktrees = ReturnType<typeof useWorktrees>;
 
 export function useWorktrees(wanted: boolean) {
   const scope = useRepositoryScope();
+  const switchWorktree = useSwitchWorktree();
   const { refs } = useScopedRepositoryRefs();
   const { status, counting, folder } = useWorktreeQueries(wanted);
   const activePath = scope?.worktreePath ?? "";
@@ -134,7 +136,7 @@ export function useWorktrees(wanted: boolean) {
       return;
     }
     if (result._tag === "Ok") {
-      if (row.active && anchor !== undefined) scope?.switchWorktree(anchor);
+      if (row.active && anchor !== undefined) switchWorktree(anchor);
       if (!missing)
         statusToast.success("removeWorktree", `Removed ${row.name}`);
     } else
@@ -152,7 +154,7 @@ export function useWorktrees(wanted: boolean) {
     create: async (path: string, start: WorktreeStart) => {
       const result = await create.run({ path, start });
       if (result._tag === "Ok") {
-        scope?.switchWorktree(result.value.worktreePath);
+        switchWorktree(result.value.worktreePath);
         return undefined;
       }
       if (result._tag === "Cancelled") return undefined;
@@ -168,9 +170,12 @@ export function useWorktrees(wanted: boolean) {
         "unlockWorktree",
         await unlock.run({ target: row.worktree.path }),
       ),
-    switchTo: (row: WorktreeRow) => scope?.switchWorktree(row.worktree.path),
+    switchTo: (row: WorktreeRow) => switchWorktree(row.worktree.path),
     confirmation: {
-      row: confirming?.row,
+      row:
+        rows.find(
+          ({ worktree }) => worktree.path === confirming?.row.worktree.path,
+        ) ?? confirming?.row,
       review: confirming?.review,
       changed: confirming?.changed,
       busy: confirming?.review !== undefined && remove.running,

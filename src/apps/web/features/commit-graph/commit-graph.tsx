@@ -45,7 +45,6 @@ import {
 import {
   GraphRefAppearance,
   graphRefLabels,
-  refLabelName,
 } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
 import { HistoryScopeStrip } from "#web/features/commit-graph/components/history-scope-strip.tsx";
 import {
@@ -98,6 +97,7 @@ export interface CommitGraphHandle {
     options?: NavigateOptions,
   ) => Promise<void>;
   readonly followOid: (oid: string) => void;
+  readonly activeOid: () => string | undefined;
 }
 
 const emptyRefLabels: readonly RepositoryHistoryRefTarget[] = [];
@@ -112,6 +112,7 @@ export interface CommitGraphScope {
   readonly removableRefKeys: ReadonlySet<string>;
   readonly selections: readonly HistorySelection[];
   readonly toggleRef: (target: HistorySelection) => void;
+  readonly reveal: (target: HistorySelection | undefined) => void;
   readonly reset: (() => void) | undefined;
 }
 
@@ -130,6 +131,7 @@ export function CommitGraph({
   compare,
   cherryPick,
   rewrite,
+  shownDetails,
   onOpenDetails,
   onOpenCodeMatch,
   onOpenChanges,
@@ -141,6 +143,7 @@ export function CommitGraph({
   readonly compare: CompareActions;
   readonly cherryPick: CherryPick;
   readonly rewrite: Pick<RewriteCommits, "actions" | "open">;
+  readonly shownDetails?: string | undefined;
   readonly onOpenDetails: (oid: string) => void;
   readonly onOpenCodeMatch: (oid: string, match: CodeMatchTarget) => void;
   readonly onOpenChanges: () => void;
@@ -186,7 +189,7 @@ export function CommitGraph({
     roots,
     scrollRef,
     viewportRef,
-    onRevealHistoryRef: historyScope.toggleRef,
+    onRevealHistoryRef: historyScope.reveal,
     onActiveCommitChange,
   });
   const colors = useGraphColors(history, laneRows, snapshot.refTargets);
@@ -205,6 +208,7 @@ export function CommitGraph({
         () => undefined,
       ),
     focusSelection,
+    activeOid: () => navigation.selection.activeOid,
   }));
   const newUi = useNewUi();
   const uncommittedChanges = useUncommittedChanges();
@@ -227,15 +231,14 @@ export function CommitGraph({
     rewrite,
     reset,
     compare,
+    shownDetails,
     onOpenDetails,
     onOpenChanges,
     refNames: (oid) =>
       (labelsByOid.get(oid) ?? [])
         .filter(({ type }) => type !== "head")
-        .map(refLabelName),
+        .map(({ name }) => name),
   });
-  const openDetails = (oid: string) =>
-    runAction(commands.actionsFor(oid).find(({ id }) => id === "openDetails"));
   const moving = new Set(
     previewing && menuOid !== undefined ? rebase.moving(menuOid) : [],
   );
@@ -276,7 +279,7 @@ export function CommitGraph({
       !event.nativeEvent.isComposing &&
       activeOid !== undefined
     )
-      openDetails(activeOid);
+      runAction(commands.openDetails(activeOid));
     if (
       activeOid !== undefined &&
       !event.altKey &&
@@ -317,7 +320,7 @@ export function CommitGraph({
   const handleRowDoubleClick = (event: MouseEvent<HTMLElement>) => {
     const oid = eventCommitOid(event);
     if (oid === undefined || eventTargetMatches(event, "button")) return;
-    openDetails(oid);
+    runAction(commands.openDetails(oid));
   };
   const handleRowContextMenu = (event: MouseEvent<HTMLElement>) => {
     const oid = eventCommitOid(event);
@@ -367,6 +370,7 @@ export function CommitGraph({
               history={history}
               snapshot={snapshot}
               onNavigate={navigateToOid}
+              onClear={() => historyScope.reveal(undefined)}
               code={{
                 open: async (oid, match, signal) => {
                   await navigateToOid(oid, signal, { keepFocus: true });
@@ -451,7 +455,7 @@ export function CommitGraph({
                   aria-multiselectable="true"
                   aria-colcount={5}
                   aria-rowcount={total + headerRows}
-                  className="@container/graph absolute inset-0 block h-full w-full overflow-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden focus-visible:outline-2 focus-visible:outline-primary/70 focus-visible:outline-offset-[-2px]"
+                  className="@container/graph absolute inset-0 block h-full w-full overflow-auto [scrollbar-width:thin] focus-visible:outline-2 focus-visible:outline-primary/70 focus-visible:outline-offset-[-2px]"
                   onKeyDown={handleKeyDown}
                   onMouseDown={(event) => {
                     if (event.shiftKey) event.preventDefault();
@@ -496,16 +500,16 @@ export function CommitGraph({
                         Graph / Commit
                       </th>
                       <th
-                        className={`${graphAuthorCellClassName} h-full bg-repository pl-3 font-normal leading-7`}
+                        className={`${graphAuthorCellClassName} bg-repository pl-3 font-normal`}
                       >
                         <span className={graphAuthorNameClassName}>Author</span>
                       </th>
                       <th
-                        className={`${graphShaCellClassName} h-full bg-repository font-normal leading-7`}
+                        className={`${graphShaCellClassName} bg-repository font-normal`}
                       >
                         SHA
                       </th>
-                      <th className="sticky right-0 h-full bg-repository font-normal leading-7">
+                      <th className="sticky right-0 bg-repository font-normal">
                         Date
                       </th>
                     </tr>
@@ -562,6 +566,11 @@ export function CommitGraph({
                             ) === true
                           }
                           merge={merge}
+                          foldedCommits={
+                            merge === "collapsed"
+                              ? row.foldedCommits
+                              : undefined
+                          }
                           busy={
                             merge !== undefined &&
                             merge !== shownMerges.get(commit.oid) &&
@@ -587,11 +596,11 @@ export function CommitGraph({
                 </table>
               </CommitActionMenu>
               <ScrollTopButton
-                className="absolute top-0.5 right-1 z-30"
+                className="absolute top-0.5 right-4 z-30"
                 region={scrollRef}
               />
               {loading && windowRows.length === 0 && failure === undefined ? (
-                <CommitGraphLoading />
+                <CommitGraphLoading top={headerHeight} />
               ) : null}
               {failure !== undefined && windowRows.length === 0 ? (
                 <CommitGraphFailure

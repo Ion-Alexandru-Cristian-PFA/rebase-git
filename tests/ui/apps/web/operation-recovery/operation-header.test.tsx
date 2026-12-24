@@ -45,11 +45,15 @@ const panelFeature = {
   input: undefined,
   expanded: false,
   expand: () => undefined,
+  showFile: () => undefined,
   dispatch: () => undefined,
 };
 
 function conflicted(): RepositoryOperation {
-  return conflictedRebase({ unresolvedPaths: [path] });
+  return conflictedRebase({
+    subject: "Add engine",
+    unresolvedPaths: [path],
+  });
 }
 
 function ready(): RepositoryOperation {
@@ -72,13 +76,14 @@ function showPanel(open: boolean) {
   });
 }
 
-async function fixture() {
+async function fixture({ headerVisible = true } = {}) {
   let operation = conflicted();
   const environmentChanges = testChanges();
   let staged: string[] = [];
   const execute = vi.fn(
     (_command: { readonly revision: string }): OperationExecuted => operation,
   );
+  const open = vi.fn();
   const commit = vi.fn((_command: CommitChanges) => undefined);
   const changes = () =>
     repositoryChanges({
@@ -102,7 +107,11 @@ async function fixture() {
       <TestWorkspacePanel scope={panelScope}>
         <OperationRecoveryNotice repositoryName="catalog-api" />
         <div data-testid="top-bar">
-          <OperationChip scope={scope} onOpen={() => undefined}>
+          <OperationChip
+            scope={scope}
+            headerVisible={headerVisible}
+            onOpen={open}
+          >
             {null}
           </OperationChip>
         </div>
@@ -132,6 +141,7 @@ async function fixture() {
   );
   return {
     execute,
+    open,
     commit,
     stage: (files: string[]) => {
       staged = files;
@@ -161,25 +171,25 @@ describe("operation header in the Changes tab", () => {
     const f = await fixture();
     await expect
       .element(
-        header().getByRole("heading", { name: "Rebase · 1 conflict · 3/8" }),
+        header().getByRole("heading", {
+          name: "Rebasing topic at “Add engine” 1 file with conflicts · 3/8",
+        }),
       )
       .toBeVisible();
     await expect
-      .element(header())
-      .toMatchTextContent(`topic · ${"a".repeat(8)}`);
-    await expect
-      .element(header().getByRole("button", { name: "Continue rebase" }))
+      .element(header().getByRole("button", { name: "Continue" }))
       .toBeDisabled();
     await expect
       .element(page.getByRole("region", { name: "Git operation" }))
       .not.toBeInTheDocument();
+    await expect.element(page.getByTestId("top-bar")).toBeEmptyDOMElement();
 
     f.set(ready());
     f.change("Index");
     await expect
-      .element(header().getByRole("button", { name: "Continue rebase" }))
+      .element(header().getByRole("button", { name: "Continue" }))
       .toBeEnabled();
-    await header().getByRole("button", { name: "Continue rebase" }).click();
+    await header().getByRole("button", { name: "Continue" }).click();
     expect(f.execute).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ action: "continue", revision: "two" }),
     );
@@ -191,7 +201,7 @@ describe("operation header in the Changes tab", () => {
     f.stage(["src/part.ts"]);
     f.change("Index");
     await expect
-      .element(page.getByText("Continue rebase uses the message Git prepared."))
+      .element(page.getByText("Continue uses the message Git prepared."))
       .toBeVisible();
     await expect
       .element(page.getByLabelText("Commit subject"))
@@ -200,7 +210,7 @@ describe("operation header in the Changes tab", () => {
     f.set(editStop());
     f.change("Index");
     await page.getByLabelText("Commit subject").fill("First part");
-    const commit = page.getByRole("button", { name: "Commit 1 file" });
+    const commit = page.getByRole("button", { name: "Commit 1 staged file" });
     await commit.click();
     expect(f.commit).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ amend: false, message: "First part" }),
@@ -225,7 +235,7 @@ describe("operation header in the Changes tab", () => {
     f.stage(["src/part.ts", "src/other.ts"]);
     f.change("Index");
     await expect
-      .element(page.getByRole("button", { name: "Commit 2 files" }))
+      .element(page.getByRole("button", { name: "Commit 2 staged files" }))
       .toBeVisible();
     await expect.element(amend).not.toBeChecked();
   });
@@ -243,24 +253,16 @@ describe("operation header in the Changes tab", () => {
       );
   });
 
-  it("offers Continue in the top bar once everything is resolved, and Abort before", async () => {
+  it("shows the operation in the top bar only while its header is out of sight, as a way to it", async () => {
     showPanel(true);
-    const f = await fixture();
-    const chip = page.getByTestId("top-bar");
-    await expect
-      .element(chip.getByRole("button", { name: "Abort" }))
-      .toBeVisible();
-
-    f.set(ready());
-    f.change("Index");
-    await chip.getByRole("button", { name: "Continue", exact: true }).click();
+    const f = await fixture({ headerVisible: false });
+    const chip = page.getByTestId("top-bar").getByRole("button");
 
     await expect
-      .element(chip.getByRole("button", { name: "Abort" }))
-      .not.toBeInTheDocument();
-    expect(f.execute).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ action: "continue", revision: "two" }),
-    );
+      .element(chip)
+      .toMatchTextContent("Rebasing topic· 1 file with conflicts · 3/8");
+    await chip.click();
+    expect(f.open).toHaveBeenCalledOnce();
   });
 
   it("keeps a way to the conflicts when set-aside edits don't fit after Continue", async () => {
@@ -273,7 +275,7 @@ describe("operation header in the Changes tab", () => {
       return { ...idle(), stashKept: true };
     });
 
-    await header().getByRole("button", { name: "Continue rebase" }).click();
+    await header().getByRole("button", { name: "Continue" }).click();
 
     await expect
       .element(page.getByText("Your uncommitted edits conflict"))
@@ -322,7 +324,9 @@ describe("operation header in the Changes tab", () => {
 
     await expect
       .element(header().getByRole("heading"))
-      .toHaveTextContent("Cherry-pick · Nothing to commit · 2/3");
+      .toHaveTextContent(
+        "Cherry-picking “Add engine” onto releaseNothing to commit · 2/3",
+      );
     await expect
       .element(page.getByRole("region", { name: "Conflict", exact: true }))
       .not.toBeInTheDocument();
@@ -342,7 +346,7 @@ describe("operation header in the Changes tab", () => {
       f.set({ ...ready(), revision: "three", staged: "another file" });
       throw rejected(stale);
     });
-    const proceed = header().getByRole("button", { name: "Continue rebase" });
+    const proceed = header().getByRole("button", { name: "Continue" });
 
     await proceed.click();
 
@@ -390,10 +394,10 @@ describe("operation header in the Changes tab", () => {
         return idle();
       });
 
-    await header().getByRole("button", { name: "Continue rebase" }).click();
+    await header().getByRole("button", { name: "Continue" }).click();
 
     await expect
-      .element(page.getByRole("heading", { name: "Rebase completed" }))
+      .element(page.getByRole("heading", { name: "Rebased topic" }))
       .toBeVisible();
     expect(f.execute.mock.calls.map(([command]) => command.revision)).toEqual([
       "two",
@@ -423,6 +427,7 @@ function nothingToCommit(): RepositoryOperation {
     phase: "empty",
     revision: "empty",
     branch: "release",
+    subject: "Add engine",
     progress: { current: 2, total: 3 },
     actions: [
       { action: "continue", enabled: false, reason: "Nothing to commit." },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import {
   type GitIdentity,
   GitIdentityApi,
@@ -21,7 +21,7 @@ import {
 const repositoryId = "00000000-0000-4000-8000-000000000042";
 
 describe("Git identity", () => {
-  it("opens the Git row when no name and email are set and saves them on the server", async () => {
+  it("opens the Git row when no name and email are set and saves each one on leaving it", async () => {
     let identity: GitIdentity = {};
     await renderServerIdentity(
       respond(GitIdentityApi.read, async () => identity),
@@ -34,21 +34,18 @@ describe("Git identity", () => {
 
     await page.getByRole("textbox", { name: "Name" }).fill("Ada Lovelace");
     await page.getByRole("textbox", { name: "Email" }).fill("ada@example.com");
-    await page.getByRole("button", { name: "Save" }).click();
+    await userEvent.keyboard("{Enter}");
 
     await expect
       .element(page.getByRole("button", { name: "Show identity" }))
       .toBeVisible();
-    await expect
-      .element(page.getByRole("textbox", { name: "Name" }))
-      .not.toBeInTheDocument();
     expect(identity).toEqual({
       name: "Ada Lovelace",
       email: "ada@example.com",
     });
   });
 
-  it("keeps the form open and says why the server could not save it", async () => {
+  it("keeps the typed name and says why it could not be saved", async () => {
     await renderServerIdentity(
       respond(GitIdentityApi.read, async () => ({})),
       respond(GitIdentityApi.save, async () => {
@@ -60,7 +57,7 @@ describe("Git identity", () => {
     );
 
     await page.getByRole("textbox", { name: "Name" }).fill("Ada Lovelace");
-    await page.getByRole("button", { name: "Save" }).click();
+    await userEvent.tab();
 
     await expect
       .element(
@@ -70,6 +67,33 @@ describe("Git identity", () => {
     await expect
       .element(page.getByRole("textbox", { name: "Name" }))
       .toHaveValue("Ada Lovelace");
+  });
+
+  it("refuses a wrong email and shows a wrong saved one unhidden", async () => {
+    const saved: unknown[] = [];
+    await renderServerIdentity(
+      respond(GitIdentityApi.read, async () => ({
+        name: "Ada Lovelace",
+        email: "ada.example.com",
+      })),
+      respond(GitIdentityApi.save, async ({ value }) => {
+        saved.push(value);
+        return value;
+      }),
+    );
+
+    await expect.element(page.getByText("Check the email")).toBeVisible();
+    await expect
+      .element(page.getByText("Ada Lovelace <ada.example.com>"))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Git identity" }).click();
+    await page.getByRole("textbox", { name: "Email" }).fill("ada");
+    await userEvent.keyboard("{Enter}");
+
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Enter an email address, like you@example.com.");
+    expect(saved).toEqual([]);
   });
 
   it("shows the inherited identity in a repository and removes its override", async () => {
@@ -96,17 +120,17 @@ describe("Git identity", () => {
       },
     );
     await expect
-      .element(page.getByText("· set for this repository"))
+      .element(page.getByText("· set for this project"))
       .toBeVisible();
 
-    await page.getByRole("button", { name: "Repository identity" }).click();
+    await page.getByRole("button", { name: "Project identity" }).click();
     await expect
       .element(page.getByRole("textbox", { name: "Name" }))
       .toHaveAttribute("placeholder", "Ada Lovelace");
     await page.getByRole("button", { name: "Remove override" }).click();
 
     await expect
-      .element(page.getByText("· set for this repository"))
+      .element(page.getByText("· set for this project"))
       .not.toBeInTheDocument();
     expect(saved).toEqual([{ repositoryId, value: {} }]);
   });
@@ -129,7 +153,7 @@ describe("Git identity", () => {
     );
 
     await expect
-      .element(page.getByText("This repository sets a blank name."))
+      .element(page.getByText("This project sets a blank name."))
       .toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Remove override" }))
@@ -139,7 +163,7 @@ describe("Git identity", () => {
 
 function renderServerIdentity(...routes: readonly FakeRoute[]) {
   return render(
-    <SettingsSection title="Version Control">
+    <SettingsSection title="Git">
       <ServerIdentityRow icon={null} version="git version 2.55.0" />
     </SettingsSection>,
     { environment: { requests: fakeRequests(...routes) } },

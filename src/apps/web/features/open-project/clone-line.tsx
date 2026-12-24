@@ -105,7 +105,7 @@ export function CloneLine({
       <div className="flex items-center gap-3 pb-3">
         <div className="min-w-0 flex-1">
           <div className="mb-1.5 flex items-baseline justify-between gap-3 text-meta">
-            <span className="min-w-0 truncate text-foreground/85">
+            <span className="min-w-0 wrap-anywhere text-foreground/85">
               Cloning into{" "}
               <span className="font-mono text-meta text-muted-foreground">
                 {clone.latest?.input?.path ?? destination}
@@ -192,7 +192,7 @@ export function CloneLine({
       {failure === undefined ? null : (
         <p
           aria-live="polite"
-          className="mt-1.5 text-meta whitespace-pre-line text-destructive"
+          className="mt-1.5 text-meta wrap-anywhere whitespace-pre-line text-destructive"
         >
           {failure}
         </p>

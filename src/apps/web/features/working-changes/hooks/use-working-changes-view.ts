@@ -9,6 +9,7 @@ import type {
   RepositoryChanges,
   RepositoryChangesApi,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
+import { comparePaths, fileFilter } from "#web/features/file-diff/file-tree.ts";
 import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
 import {
   useErrorToast,
@@ -19,6 +20,10 @@ import {
   useUndoMove,
 } from "#web/features/operation-recovery/use-operation.ts";
 import {
+  savedStashes,
+  useStashApplied,
+} from "#web/features/stashes/stashes.ts";
+import {
   splitConflicts,
   useConflicts,
 } from "#web/features/working-changes/conflicts/use-conflicts.ts";
@@ -27,7 +32,10 @@ import {
   useChangeSelection,
   viewedChange,
 } from "#web/features/working-changes/hooks/use-change-selection.ts";
-import { useCommitDraft } from "#web/features/working-changes/hooks/use-commit-draft.ts";
+import {
+  checkedOutBranch,
+  useCommitDraft,
+} from "#web/features/working-changes/hooks/use-commit-draft.ts";
 import { useDiscardUndo } from "#web/features/working-changes/hooks/use-discard-undo.ts";
 import {
   type Amend,
@@ -42,6 +50,7 @@ import {
 import { useIgnorePaths } from "#web/features/working-changes/ignore-paths.tsx";
 import type { ShowChangeInput } from "#web/features/working-changes/show-change.ts";
 import { useLostFocus } from "#web/lib/focus.ts";
+import { useListener } from "#web/lib/listener-bus.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import {
   describeFailure,
@@ -68,13 +77,16 @@ export type ChangeAction = (
   focusNext: readonly string[],
 ) => Promise<ChangesWritten | undefined>;
 
-export function useWorkingChangesView({
-  repositoryId,
-  worktreePath,
-  draftKey,
-  active,
-  requested,
-}: WorkingChangesTarget) {
+export function useWorkingChangesView(
+  {
+    repositoryId,
+    worktreePath,
+    draftKey,
+    active,
+    requested,
+  }: WorkingChangesTarget,
+  filter: string,
+) {
   const [amend, setAmend] = useState<Amend>(amendOff);
   const startAmend = useCallback(() => setAmend({ on: true }), []);
   const errorToast = useErrorToast();
@@ -83,11 +95,12 @@ export function useWorkingChangesView({
   const undoMove = useUndoMove();
   const scope: ChangesScope = { repositoryId, worktreePath, amend: amend.on };
   const read = useWorkingChanges(scope, active);
-  const shown = useMemo(() => splitConflicts(read.data), [read.data]);
+  const shown = useMemo(() => inPathOrder(read.data), [read.data]);
   const changes = read.isPlaceholderData ? undefined : shown.changes;
   const [selection, select] = useChangeSelection(
     shown.changes,
     shown.conflicted,
+    filter,
     changes === undefined ? undefined : requested,
   );
   const diff = useChangeDiff(scope, viewedChange(selection), changes, active);
@@ -115,7 +128,12 @@ export function useWorkingChangesView({
     draftKey,
     amend.on ? amend.at?.head : undefined,
     changes,
+    shown.changes?.checkout,
     settled,
+  );
+  const stageFirst = useStageFirst(
+    amend.on ? undefined : changes,
+    fileFilter(filter),
   );
   const endAmend = () => {
     setAmend(amendOff);
@@ -127,10 +145,8 @@ export function useWorkingChangesView({
         ...viewing(selection),
         revision: shown.changes.revision,
       });
-      if (result._tag !== "Ok") {
-        errorToast.failure("leaveAmend", result);
-        return;
-      }
+      errorToast.failure("leaveAmend", result);
+      if (result._tag !== "Ok") return;
     }
     endAmend();
   };
@@ -154,13 +170,9 @@ export function useWorkingChangesView({
   const moveLostFocus = (candidates: readonly string[]) =>
     focusAfter([...candidates, rootId]);
   const discardBlocked = useOperationInProgress();
-  const ignore = useIgnorePaths(actions.ignore, {
-    amend: scope.amend,
-    ...viewing(selection),
-  });
   const discardUndo = useDiscardUndo(
     draftKey,
-    shown.changes?.checkout,
+    shown.changes,
     async (discarded) => {
       const result = await actions.undoDiscard.run({
         amend: scope.amend,
@@ -168,6 +180,7 @@ export function useWorkingChangesView({
         discarded,
       });
       errorToast.failure("undoDiscard", result);
+      moveLostFocus([]);
       if (result._tag === "Ok") return "Restored";
       const failure = rejection(result);
       if (failure?._tag !== "ChangesFailed" || failure.reason === "Stale")
@@ -176,6 +189,15 @@ export function useWorkingChangesView({
     },
     active,
     discardBlocked,
+  );
+  useListener(savedStashes, () => {
+    if (active) discardUndo.otherWrite();
+  });
+  useStashApplied({ repositoryId, worktreePath }, discardUndo.otherWrite);
+  const ignore = useIgnorePaths(
+    actions.ignore,
+    { amend: scope.amend, ...viewing(selection) },
+    discardUndo.otherWrite,
   );
   const begin = (): RepositoryChanges | undefined => {
     if (changes === undefined || busy || loading) return undefined;
@@ -195,17 +217,15 @@ export function useWorkingChangesView({
       selection: selected,
     });
     moveLostFocus(focusNext);
-    if (result._tag !== "Ok") {
-      errorToast.failure(action, result);
-      return undefined;
-    }
-    const { discarded } = result.value;
-    if (discarded !== null)
-      discardUndo.add({
-        discarded,
-        paths,
-        lines: selected._tag === "Lines",
-      });
+    errorToast.failure(action, result);
+    if (result._tag !== "Ok") return undefined;
+    const { discarded, changes } = result.value;
+    if (discarded === null) discardUndo.otherWrite();
+    else
+      discardUndo.add(
+        { discarded, paths, lines: selected._tag === "Lines" },
+        changes.head,
+      );
     return result.value;
   };
 
@@ -231,8 +251,7 @@ export function useWorkingChangesView({
     head: string,
     message: string,
   ) => {
-    const restoreDraft =
-      draft.message() === message ? draft.clear() : undefined;
+    const restoreDraft = draft.clear(message);
     setAmend(amendOff);
     statusToast.success(
       "commit",
@@ -321,6 +340,14 @@ export function useWorkingChangesView({
       } else if (begin() !== undefined) startAmend();
     },
     draft: draft.text,
+    leftDraft: draft.left && {
+      on: draft.left.on,
+      use: () => {
+        draft.left?.use();
+        document.getElementById(commitSubjectId)?.focus();
+      },
+    },
+    stageFirst,
     busy,
     committing: actions.commit.running
       ? { output, cancel: actions.commit.cancel }
@@ -329,7 +356,13 @@ export function useWorkingChangesView({
     identityAsked,
     loading,
     discardBlocked,
-    discardNotice: discardUndo.notice,
+    discardNotice: discardUndo.notice && {
+      ...discardUndo.notice,
+      dismiss: () => {
+        discardUndo.notice?.dismiss();
+        moveLostFocus([]);
+      },
+    },
     amendNotice: draft.notice && {
       ...draft.notice,
       title: headMovedMessage,
@@ -355,6 +388,29 @@ export type WorkingChangesView = ReturnType<typeof useWorkingChangesView>;
 
 type CommitResult = CommandResult<typeof RepositoryChangesApi.commit>;
 
+function useStageFirst(
+  changes: RepositoryChanges | undefined,
+  shows: (path: string) => boolean,
+) {
+  const [seen, setSeen] = useState({ changes, emptied: false });
+  if (changes !== undefined && changes !== seen.changes) {
+    const { changes: before } = seen;
+    const emptied =
+      changes.staged.length === 0 &&
+      changes.unstaged.length > 0 &&
+      (seen.emptied ||
+        (before !== undefined &&
+          before.staged.length > 0 &&
+          before.head === changes.head));
+    setSeen({ changes, emptied });
+  }
+  return (
+    changes !== undefined &&
+    changes.staged.length === 0 &&
+    (seen.emptied || !changes.unstaged.every(({ path }) => shows(path)))
+  );
+}
+
 function rejectedBecause(result: CommitResult) {
   const failure = result._tag === "Ok" ? undefined : rejection(result);
   return failure?._tag === "RepositoryRejected" ? failure.reason : undefined;
@@ -362,6 +418,18 @@ function rejectedBecause(result: CommitResult) {
 
 function describeOutput(result: CommitResult) {
   return result._tag === "Rejected" ? result.failure.detail : "";
+}
+
+function inPathOrder(read: RepositoryChanges | undefined) {
+  const { changes, conflicted } = splitConflicts(read);
+  return {
+    changes: changes && {
+      ...changes,
+      unstaged: changes.unstaged.toSorted(comparePaths),
+      staged: changes.staged.toSorted(comparePaths),
+    },
+    conflicted,
+  };
 }
 
 function viewing(selection: SelectedChange | null) {
@@ -377,9 +445,4 @@ function selectedPaths(
   if (selection._tag === "All")
     return changes[section].map((file) => file.path);
   return selection._tag === "Files" ? selection.paths : [selection.path];
-}
-
-function checkedOutBranch(checkout: string) {
-  const prefix = "refs/heads/";
-  return checkout.startsWith(prefix) ? checkout.slice(prefix.length) : null;
 }

@@ -13,6 +13,7 @@ import type {
   HistoryOrder,
   HistoryParentEdge,
 } from "#web/features/repository-history/history-graph.ts";
+import { maximumFoldedCommits } from "#web/features/repository-history/history-worker-protocol.ts";
 
 export interface HistoryScopeQuery {
   readonly roots: readonly RepositoryHistoryRefTarget[];
@@ -30,6 +31,7 @@ export interface HistoryViewRow {
   readonly oid: string;
   readonly lane: CommitLaneRow;
   readonly merge?: "collapsed" | "expanded";
+  readonly foldedCommits?: number;
 }
 
 const checkpointRows = 256;
@@ -146,12 +148,15 @@ export class HistoryView {
       lanes.rows.forEach((lane, offset) => {
         const row = chunk + offset;
         if (row < start || row >= last) return;
-        const merge = this.merge(this.order[row] ?? -1);
-        result.push(
-          merge === undefined
-            ? { oid: lane.oid, lane }
-            : { oid: lane.oid, lane, merge },
-        );
+        const id = this.order[row] ?? -1;
+        const merge = this.merge(id);
+        const foldedCommits = merge === "collapsed" ? this.folded(id) : 0;
+        result.push({
+          oid: lane.oid,
+          lane,
+          ...(merge === undefined ? {} : { merge }),
+          ...(foldedCommits === 0 ? {} : { foldedCommits }),
+        });
       });
     }
     return result;
@@ -233,6 +238,21 @@ export class HistoryView {
       .some((parent) => parent < 0 || (this.rowOf[parent] ?? -1) < 0)
       ? ("collapsed" as const)
       : undefined;
+  }
+
+  private folded(id: number) {
+    const found = new Set<number>();
+    for (const parent of this.graph.parentIds(id).slice(1))
+      for (
+        let commit = parent;
+        commit >= 0 &&
+        (this.rowOf[commit] ?? -1) < 0 &&
+        !found.has(commit) &&
+        found.size < maximumFoldedCommits;
+        commit = this.graph.parentIds(commit)[0] ?? -1
+      )
+        found.add(commit);
+    return found.size;
   }
 
   private isLocal(oid: string) {

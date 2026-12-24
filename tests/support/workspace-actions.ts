@@ -27,6 +27,7 @@ export const noResetActions: Pick<ResetActions, "actionFor"> = {
 
 export const noCompareActions: CompareActions = {
   actionFor: ignored,
+  offerFor: ignored,
   pairFor: ignored,
 };
 

@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type {
   ConflictFile,
+  ConflictSides,
   WholeFileChoice,
 } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
@@ -13,26 +14,25 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "#web/components/ui/dropdown-menu.tsx";
-
-const choiceLabels: Record<WholeFileChoice, string> = {
-  current: "Use current",
-  incoming: "Use incoming",
-  delete: "Keep deletion",
-};
+import { sideName } from "#web/features/working-changes/conflicts/conflict-versions.tsx";
 
 const choiceOrder = ["current", "incoming", "delete"] as const;
 
 export function WholeFileMenu({
   file,
+  sides,
   disabled,
   onChoose,
 }: {
   readonly file: ConflictFile;
+  readonly sides: ConflictSides | undefined;
   readonly disabled: boolean;
   readonly onChoose: (choice: WholeFileChoice) => void;
 }) {
   const [pending, setPending] = useState<WholeFileChoice | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const choiceLabel = (choice: WholeFileChoice) =>
+    `Keep ${choice === "delete" ? "deletion" : sideName(sides, choice)}`;
   const offered = choiceOrder.filter((choice) => file.choices.includes(choice));
   if (offered.length === 0) return null;
   if (pending !== null)
@@ -44,7 +44,7 @@ export function WholeFileMenu({
             ? `Delete ${file.path} and stage the deletion?`
             : `Discard edits to ${file.path} and stage the file?`
         }
-        action={choiceLabels[pending]}
+        action={choiceLabel(pending)}
         disabled={disabled}
         onCancel={() => {
           flushSync(() => setPending(null));
@@ -69,7 +69,7 @@ export function WholeFileMenu({
       <DropdownMenuContent finalFocus={() => trigger.current ?? false}>
         {offered.map((choice) => (
           <DropdownMenuItem key={choice} onClick={() => setPending(choice)}>
-            {choiceLabels[choice]}
+            {choiceLabel(choice)}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

@@ -3,6 +3,10 @@ import type {
   PanelViewState,
   WorkspacePanelScope,
 } from "#web/features/workspace-panel/workspace-panel-session.ts";
+import {
+  screenOf,
+  showScreen,
+} from "#web/features/workspace-panel/workspace-panel-state.ts";
 import { createWorkspacePanelStore } from "#web/features/workspace-panel/workspace-panel-store.ts";
 import { createStore } from "#web/platform/store/store.ts";
 
@@ -11,6 +15,7 @@ function createPanelSession(key: string, scope: WorkspacePanelScope) {
     mounted: false,
     targets: {},
     contents: {},
+    files: {},
   });
   return {
     key,
@@ -46,6 +51,14 @@ export function createSessionCollection() {
       const session = acquire(scope);
       sessions.set(session.key, session);
       session.store.dispatch(action);
+    },
+    keepScreen: (scope: WorkspacePanelScope, nextWorktreePath: string) => {
+      const screen = screenOf(acquire(scope).store.getSnapshot());
+      const next = acquire({ ...scope, worktreePath: nextWorktreePath });
+      const state = next.store.getSnapshot();
+      if (screenOf(state) === screen) return;
+      sessions.set(next.key, next);
+      showScreen({ state, dispatch: next.store.dispatch }, screen);
     },
     attach: (session: PanelSession) => {
       sessions.set(session.key, session);

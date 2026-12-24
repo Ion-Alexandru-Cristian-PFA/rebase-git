@@ -96,7 +96,7 @@ export function SettingsRow({
                 )}
               </span>
             )}
-            <h3 className="truncate text-control font-medium text-foreground">
+            <h3 className="text-control wrap-anywhere font-medium text-foreground">
               {title}
             </h3>
             {value === undefined ? null : (
@@ -114,7 +114,7 @@ export function SettingsRow({
             <div
               aria-atomic={liveDescription || undefined}
               aria-live={liveDescription ? "polite" : undefined}
-              className="text-meta leading-normal text-muted-foreground/80"
+              className="text-meta leading-normal wrap-anywhere text-muted-foreground/80"
               id={descriptionId}
             >
               {description}
@@ -151,10 +151,12 @@ export function SettingsRow({
 export function SettingsField({
   id,
   label,
+  error,
   children,
 }: {
   readonly id: string;
   readonly label: string;
+  readonly error?: string | undefined;
   readonly children: ReactNode;
 }) {
   return (
@@ -163,6 +165,24 @@ export function SettingsField({
         {label}
       </label>
       {children}
+      {error === undefined ? null : (
+        <p className="text-meta text-destructive" role="alert">
+          {error}
+        </p>
+      )}
     </div>
+  );
+}
+
+export function WebLink({ url }: { readonly url: string }) {
+  return (
+    <a
+      className="rounded-control text-foreground/90 underline underline-offset-[3px] outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+      href={url}
+      rel="noreferrer noopener"
+      target="_blank"
+    >
+      {url.replace(/^https:\/\/|\/$/gu, "")}
+    </a>
   );
 }

@@ -32,9 +32,11 @@ describe("reflog panel", () => {
     const reflog = reflogFixture();
     const shown = vi.fn(async (_oid: string) => undefined);
     const screen = await renderPanel(reflog, shown);
+    const onNoBranch = screen.getByText("On no branch");
 
     const rebase = screen.getByRole("treeitem", { name: /Rebased onto main/ });
     await expect.element(rebase).toHaveAttribute("aria-expanded", "false");
+    await expect.element(onNoBranch).not.toBeInTheDocument();
     await rebase.click();
     await userEvent.keyboard("{ArrowRight}");
     await expect
@@ -44,6 +46,7 @@ describe("reflog panel", () => {
     await screen
       .getByRole("treeitem", { name: /Retry checkout on timeout/ })
       .click({ button: "right" });
+    await expect.element(onNoBranch).toBeVisible();
     await screen.getByRole("menuitem", { name: /Show in graph/ }).click();
     expect(shown).toHaveBeenCalledWith(beforeRebase);
 
@@ -70,6 +73,28 @@ describe("reflog panel", () => {
     );
   });
 
+  it("shows a clicked commit in the graph and opens its details with a double click or Enter", async () => {
+    const selected = vi.fn();
+    const opened = vi.fn();
+    const screen = await renderPanel(reflogFixture(), undefined, {
+      onSelectCommit: selected,
+      onOpenDetails: opened,
+    });
+    const retry = screen.getByRole("treeitem", {
+      name: /Retry checkout on timeout/,
+    });
+
+    await retry.click();
+    expect(selected.mock.calls).toEqual([[beforeRebase]]);
+    expect(opened).not.toHaveBeenCalled();
+    await retry.dblClick();
+    expect(opened.mock.calls).toEqual([[beforeRebase]]);
+    await userEvent.keyboard("{ArrowUp}{Enter}");
+
+    expect(selected.mock.calls.at(-1)).toEqual([head]);
+    expect(opened.mock.calls.at(-1)).toEqual([head]);
+  });
+
   it("acts on the commit a row moved away from", async () => {
     const shown = vi.fn(async (_oid: string) => undefined);
     const screen = await renderPanel(reflogFixture(), shown);
@@ -82,7 +107,8 @@ describe("reflog panel", () => {
       })
       .click();
     await screen
-      .getByRole("menuitem", { name: "Show in graph", exact: true })
+      .getByRole("menu", { name: /Previous commit/ })
+      .getByRole("menuitem", { name: "Show in graph" })
       .click();
 
     expect(shown).toHaveBeenCalledWith(beforeRebase);
@@ -204,26 +230,35 @@ function reflogFixture() {
 function renderPanel(
   reflog: ReturnType<typeof reflogFixture>,
   onShowInGraph: (oid: string) => Promise<void> = async () => undefined,
+  handlers: CommitHandlers = {},
 ) {
   return render(
     <RepositoryScopeProvider scope={repositoryScope()}>
       <div style={{ height: 480 }}>
-        <ResetReflogPanel onShowInGraph={onShowInGraph} />
+        <ResetReflogPanel onShowInGraph={onShowInGraph} {...handlers} />
       </div>
     </RepositoryScopeProvider>,
     { environment: { requests: reflog.requests } },
   );
 }
 
+interface CommitHandlers {
+  readonly onSelectCommit?: (oid: string) => void;
+  readonly onOpenDetails?: (oid: string) => void;
+}
+
 function ResetReflogPanel({
   onShowInGraph,
-}: {
+  onOpenDetails = () => undefined,
+  ...handlers
+}: CommitHandlers & {
   readonly onShowInGraph: (oid: string) => Promise<void>;
 }) {
   const reset = useResetActions();
   return (
     <ReflogPanel
-      onOpenDetails={() => undefined}
+      {...handlers}
+      onOpenDetails={onOpenDetails}
       onShowInGraph={onShowInGraph}
       reset={reset}
     />

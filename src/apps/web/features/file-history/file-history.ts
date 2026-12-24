@@ -23,12 +23,21 @@ export function isFileHistoryInput(input: unknown): input is FileHistoryInput {
 
 export function fileHistoryTab(input: unknown) {
   if (!isFileHistoryInput(input)) return undefined;
-  const parts = input.path.split("/");
   return {
     key: input.path,
-    title: parts.at(-1) ?? input.path,
-    context: parts.at(-2) ?? "",
+    names: pathNames(input.path, (name) => [`History: ${name}`]),
   };
+}
+
+export function pathNames(
+  path: string,
+  label: (name: string) => readonly [string, ...string[]],
+): readonly [string, ...string[]] {
+  const parts = path.split("/");
+  const [first, ...longer] = parts.map((_, index) =>
+    label(parts.slice(-index - 1).join("/")),
+  );
+  return [...(first ?? label(path)), ...longer.flat()];
 }
 
 export function useFileHistoryAction() {

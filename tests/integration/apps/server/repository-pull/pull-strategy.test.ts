@@ -65,8 +65,8 @@ async function fixture() {
   const linked = join(environment.home, "linked worktree");
   await createRepository(main);
   await git(main, "worktree", "add", linked, "-b", "feature");
-  const mainId = (await environment.remember(main)).id;
   const linkedId = (await environment.remember(linked)).id;
+  const mainId = (await environment.remember(main)).id;
   const pull = environment.routes(PullStrategyApi);
   return {
     environment,

@@ -26,14 +26,20 @@ import {
 } from "#web/features/working-changes/conflicts/use-conflict-edits.ts";
 import type { ConflictDraft } from "#web/features/working-changes/conflicts/use-merge-progress.ts";
 
-const conflictCSS = `${diffSurfaceCSS} [data-active-block] { box-shadow: inset 3px 0 var(--primary); }`;
+const conflictCSS = `${diffSurfaceCSS}
+  [data-active-block] { box-shadow: inset 3px 0 var(--primary); }
+  [data-merge-conflict="marker-start"]::after, [data-merge-conflict="marker-end"]::after { content: none; }
+  [data-file] [data-line] { padding-left: calc(1ch + 6px); }
+  [data-merge-conflict-action] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  [data-merge-conflict-action="both"], [data-merge-conflict-action-separator] { flex: none; }`;
 const actionsRow = "[data-merge-conflict-actions]";
 
 export function ExcerptBlocks({
   id,
   path,
   excerpt,
-  resolved,
+  current,
+  incoming,
   blocks: shown,
   editable,
   onEdit,
@@ -42,7 +48,8 @@ export function ExcerptBlocks({
   readonly id: string;
   readonly path: string;
   readonly excerpt: ConflictExcerpt;
-  readonly resolved: boolean;
+  readonly current: string;
+  readonly incoming: string;
   readonly blocks: ShownBlocks;
   readonly editable: boolean;
   readonly onEdit: () => void;
@@ -56,7 +63,11 @@ export function ExcerptBlocks({
       onResolve(resolutionEdit(excerpt, conflict, resolution)),
   );
   const mark = useEffectEvent(() => {
-    const active = markBlocks(container.current, shown);
+    const active = markBlocks(container.current, shown, {
+      current,
+      incoming,
+      both: "both",
+    });
     if (active !== undefined) shown.reached(active);
   });
   const choose = useEffectEvent((event: Event) => {
@@ -68,7 +79,14 @@ export function ExcerptBlocks({
       )?.dataset.block;
     if (block !== undefined) shown.choose(Number(block));
   });
-  const { text } = excerpt;
+  const resolved = shown.blocks.length === 0;
+  const text = resolved
+    ? excerpt.text.replace(/\r?\n$/, "")
+    : excerpt.text.replace(
+        /^(<{7}|>{7})(?=\s|$)[^\r\n]*/gm,
+        (_line, marker: string) =>
+          `${marker} ${marker.startsWith("<") ? current : incoming}`,
+      );
 
   useEffect(() => {
     const element = container.current;
@@ -111,12 +129,12 @@ export function ExcerptBlocks({
       file: {
         name: path,
         contents: text,
-        cacheKey: `${id}:${path}`,
+        cacheKey: `${id}:${current}:${incoming}:${path}`,
       },
       containerWrapper: element,
     });
     return () => file.cleanUp();
-  }, [id, text, path, resolved, pool, theme]);
+  }, [id, text, path, current, incoming, resolved, pool, theme]);
 
   const { active, request } = shown;
   const firstLine = excerpt.line;
@@ -217,6 +235,7 @@ export function ExcerptEditor({
 function markBlocks(
   container: HTMLElement | null,
   { blocks, active }: ShownBlocks,
+  names: Readonly<Record<string, string>>,
 ) {
   const rows = [
     ...(container
@@ -229,8 +248,10 @@ function markBlocks(
     if (block === undefined) continue;
     const isActive = block.position === active;
     if (isActive) found = row;
-    for (const button of row.querySelectorAll("button"))
+    for (const button of row.querySelectorAll("button")) {
+      button.textContent = `Keep ${names[button.dataset.mergeConflictAction ?? ""]}`;
       button.ariaLabel = `${button.textContent}, line ${block.line.toLocaleString()}`;
+    }
     for (
       let element: Element | null = row;
       element instanceof HTMLElement;

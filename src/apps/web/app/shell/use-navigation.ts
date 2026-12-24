@@ -6,7 +6,7 @@ import {
 } from "#contracts/git/git-values.contract.ts";
 import type { ProjectsNavigation } from "#web/features/project-navigation/projects-sidebar.tsx";
 import { useRepositoryCatalog } from "#web/features/repository-catalog/use-repository-catalog.ts";
-import type { SettingsSectionId } from "#web/features/settings/settings-sections.ts";
+import type { SettingsSectionId } from "#web/features/settings/settings-section-id.ts";
 import { distinctLabels } from "#web/lib/distinct-labels.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useStoredStore } from "#web/platform/store/stored-store.ts";
@@ -143,7 +143,9 @@ export function useNavigation() {
         type: "restore-repository",
         repositoryId,
         index: openRepositoryIds.indexOf(repositoryId),
-        selected: selectedRepositoryId === repositoryId,
+        selected:
+          navigation.workspaceView === "repository" &&
+          selectedRepositoryId === repositoryId,
       });
   };
   return { navigation, navigate, closeRepository };
@@ -220,27 +222,30 @@ function closeRepository(
   repositoryId: string,
 ): NavigationState {
   const { projects } = navigation;
-  const selectedRepositoryClosed =
-    projects.selectedRepositoryId === repositoryId;
+  const index = projects.openRepositoryIds.indexOf(repositoryId);
+  const openRepositoryIds = projects.openRepositoryIds.filter(
+    (id) => id !== repositoryId,
+  );
+  const selectedRepositoryId =
+    projects.selectedRepositoryId === repositoryId
+      ? neighborAt(openRepositoryIds, index)
+      : projects.selectedRepositoryId;
   return {
     ...navigation,
-    projects: {
-      ...projects,
-      openRepositoryIds: projects.openRepositoryIds.filter(
-        (id) => id !== repositoryId,
-      ),
-      selectedRepositoryId: selectedRepositoryClosed
-        ? undefined
-        : projects.selectedRepositoryId,
-    },
-    workspaceView: selectedRepositoryClosed
-      ? "open-project"
-      : navigation.workspaceView,
+    projects: { ...projects, openRepositoryIds, selectedRepositoryId },
+    workspaceView:
+      selectedRepositoryId === undefined
+        ? "open-project"
+        : navigation.workspaceView,
     repositorySettingsId:
       navigation.repositorySettingsId === repositoryId
         ? undefined
         : navigation.repositorySettingsId,
   };
+}
+
+function neighborAt(openRepositoryIds: readonly string[], index: number) {
+  return openRepositoryIds[index] ?? openRepositoryIds[index - 1];
 }
 
 function restoreRepository(
@@ -264,7 +269,8 @@ function restoreRepository(
       ),
     },
   };
-  return selected && projects.selectedRepositoryId === undefined
+  const neighbor = neighborAt(projects.openRepositoryIds, index);
+  return selected && projects.selectedRepositoryId === neighbor
     ? openRepository(restored, repositoryId)
     : restored;
 }

@@ -48,7 +48,7 @@ export function HistoryStorageSettings() {
       } catch {
         if (current.signal.aborted) return;
         if (query === inspect)
-          setError("Unable to read history storage. Try again.");
+          setError("Couldn't read the downloaded history.");
         else
           errorToast.show(
             query._tag === "ClearCache" ? "clearHistory" : "clearAllHistory",
@@ -83,7 +83,7 @@ export function HistoryStorageSettings() {
                 disabled={pending || storage.caches.length === 0}
                 onClick={() => setConfirming(true)}
               >
-                Clear all history
+                Clear all
               </Button>
             }
           />
@@ -101,9 +101,9 @@ export function HistoryStorageSettings() {
       </div>
       <ConfirmDialog
         open={confirming}
-        title="Clear all history?"
-        description="Repository files stay on disk. Reopen a repository to download its history again."
-        action="Clear all history"
+        title="Clear all downloaded history?"
+        description="Your repositories stay as they are. Each project downloads its history again when you open it."
+        action="Clear all"
         onConfirm={() => void run(clearAll)}
         onClose={() => setConfirming(false)}
       />

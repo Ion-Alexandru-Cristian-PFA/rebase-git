@@ -236,10 +236,10 @@ describe("commit graph layout", () => {
     const screen = await renderGraph(reader);
     const local = screen
       .getByRole("row", { name: /^Commit 0,/ })
-      .getByRole("button", { name: "Copy main", exact: true });
+      .getByText("main", { exact: true });
     const remote = screen
       .getByRole("row", { name: /^Commit 1,/ })
-      .getByRole("button", { name: "Copy main", exact: true });
+      .getByText("origin/main", { exact: true });
     await expect.element(local).toBeVisible();
     await expect.element(remote).toBeVisible();
     const filled = getComputedStyle(

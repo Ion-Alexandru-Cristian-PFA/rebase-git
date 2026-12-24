@@ -11,6 +11,10 @@ import {
   type RevisionTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryTagsApi } from "#contracts/repository-refs/repository-tags.contract.ts";
+import {
+  type RepositoryStash,
+  RepositoryStashesApi,
+} from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import { SignatureVerificationApi } from "#contracts/signature-verification/signature-verification.contract.ts";
 import { BranchesSidebarFixture } from "#tests-support/branches-sidebar-fixture.tsx";
 import {
@@ -30,18 +34,26 @@ import {
   repositoryOperation,
   repositoryRefs,
   repositoryScope,
+  repositoryStash,
   tagAnnotation,
   topicPath,
   upstream,
   verifiedSignature,
+  worktree,
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import { historyRefKey } from "#web/features/commit-graph/scope/history-scope.ts";
+import { useOffersThatStillApply } from "#web/features/notifications/notifications.tsx";
 import { refIntents } from "#web/features/refs/ref-intents.ts";
-import { revisionName } from "#web/features/refs/repository-refs.ts";
+import {
+  revisionName,
+  useScopedRepositoryRefs,
+} from "#web/features/refs/repository-refs.ts";
+import { useStashList } from "#web/features/stashes/stashes.ts";
 import {
   type RepositoryScope,
   RepositoryScopeProvider,
+  useRepositoryScope,
 } from "#web/platform/query/repository-scope.tsx";
 
 describe("branches sidebar", () => {
@@ -119,7 +131,7 @@ describe("branches sidebar", () => {
   it("switches views with arrow keys and remembers the choice after remounting", async () => {
     const { screen } = await renderSidebar();
     const treeView = screen.getByRole("radio", { name: "Tree view" });
-    const linearView = screen.getByRole("radio", { name: "Linear view" });
+    const linearView = screen.getByRole("radio", { name: "List view" });
     await expect.element(treeView).toBeChecked();
     treeView.element().focus();
     await userEvent.keyboard("{ArrowLeft}");
@@ -127,7 +139,7 @@ describe("branches sidebar", () => {
     await screen.unmount();
     const reopened = await renderSidebar();
     await expect
-      .element(reopened.screen.getByRole("radio", { name: "Linear view" }))
+      .element(reopened.screen.getByRole("radio", { name: "List view" }))
       .toBeChecked();
   });
 
@@ -175,7 +187,7 @@ describe("branches sidebar", () => {
     copied.mockResolvedValue();
     const tree = screen.getByRole("tree", { name: "Branches" });
     const row = (name: RegExp) => tree.getByRole("treeitem", { name });
-    await row(/^feature/).click();
+    await row(/^main/).click();
 
     await userEvent.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
     for (const name of [/^feature/, /^main/, /^topic/])
@@ -186,7 +198,7 @@ describe("branches sidebar", () => {
       .toHaveAttribute("aria-selected", "false");
 
     await userEvent.keyboard("{Control>}ac{/Control}");
-    expect(copied).toHaveBeenLastCalledWith("feature\nmain\ntopic");
+    expect(copied).toHaveBeenLastCalledWith("main\nfeature\ntopic");
 
     await userEvent.keyboard("rel");
     const filter = screen.getByRole("textbox", { name: "Filter branches" });
@@ -319,6 +331,30 @@ describe("branches sidebar", () => {
     await expect.element(api).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("keeps the folder of the current branch open after switching away from it", async () => {
+    const current = nestedRefs();
+    const on = (branch: string): RepositoryRefs => ({
+      ...current,
+      branches: current.branches.map(
+        ({ worktreePath: _, ...rest }): RepositoryRefs["branches"][number] =>
+          rest.name === branch ? { ...rest, worktreePath: mainPath } : rest,
+      ),
+      worktrees: [worktree(mainPath, branch)],
+    });
+    const { publish, screen } = await renderSidebar({
+      refs: on("feature/api/alpha"),
+    });
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    const alpha = tree.getByRole("treeitem", { name: /^feature\/api\/alpha/ });
+    await expect.element(alpha).toHaveTextContent("feature/api/alpha");
+    await expect.element(alpha).toHaveAttribute("aria-level", "2");
+
+    publish(on("main"));
+
+    await expect.element(alpha).toHaveAttribute("aria-level", "4");
+    await expect.element(alpha).toBeVisible();
+  });
+
   it("right-aligns compact sync counts and keeps exact counts in their labels", async () => {
     const current = refs();
     const withUpstream = (
@@ -363,13 +399,24 @@ describe("branches sidebar", () => {
       .toHaveTextContent("feature");
   });
 
-  it("keeps a single click as focus and checks out on double click", async () => {
-    const { checkouts, screen } = await renderSidebar();
+  it("shows the commit of a branch on a single click and checks out on double click", async () => {
+    const current = refs();
+    const { checkouts, onShowTip, screen } = await renderSidebar({
+      refs: {
+        ...current,
+        branches: current.branches.map((branch) =>
+          branch.name === "feature" ? { ...branch, target: commitId } : branch,
+        ),
+      },
+    });
     const tree = screen.getByRole("tree", { name: "Branches" });
     const feature = tree.getByRole("treeitem", { name: "feature" });
 
     await feature.click();
     await expect.element(feature).toHaveAttribute("aria-selected", "true");
+    await expect.element(feature).toHaveFocus();
+    expect(onShowTip).toHaveBeenCalledExactlyOnceWith(commitId);
+    expect(checkouts).not.toHaveBeenCalled();
 
     await feature.dblClick();
     await expect.poll(() => checkouts).toHaveBeenCalledOnce();
@@ -516,9 +563,7 @@ describe("branches sidebar", () => {
       .toHaveAttribute("aria-disabled", "true");
     await userEvent.keyboard("{Escape}");
     pulls.finish();
-    await expect
-      .element(screen.getByText("Fast-forwarded feature"))
-      .toBeVisible();
+    await expect.element(screen.getByText("Pulled feature")).toBeVisible();
 
     tree.element().focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
@@ -535,6 +580,7 @@ describe("branches sidebar", () => {
       selectedHistoryRefKeys: shown,
     });
 
+    await screen.getByRole("treeitem", { name: /^feature/ }).hover();
     await screen
       .getByRole("button", { name: "Add feature to history" })
       .click();
@@ -579,7 +625,7 @@ describe("branches sidebar", () => {
       .not.toBeInTheDocument();
   });
 
-  it("filters rows and switches ref scopes", async () => {
+  it("filters rows and says when nothing matches", async () => {
     const { screen } = await renderSidebar();
     const filter = screen.getByRole("textbox", { name: "Filter branches" });
 
@@ -602,22 +648,10 @@ describe("branches sidebar", () => {
     await expect.element(filter).toHaveFocus();
     await expect.element(clear).not.toBeInTheDocument();
 
-    await screen.getByRole("button", { name: "Branch scope, All" }).click();
-    await screen.getByRole("menuitemradio", { name: "Tags" }).click();
-    await expect
-      .element(screen.getByRole("button", { name: "Branch scope, Tags" }))
-      .toHaveTextContent("Tags");
-    await expect
-      .element(screen.getByRole("treeitem", { name: "v1.0.0" }))
-      .toBeVisible();
-    await expect
-      .element(screen.getByRole("treeitem", { name: /main/ }))
-      .not.toBeInTheDocument();
-
     await filter.fill("missing");
     await expect
       .element(screen.getByRole("status"))
-      .toHaveTextContent("No tags match.");
+      .toHaveTextContent("No matching branches");
   });
 
   it("connects tree focus, navigation, expansion, and activation", async () => {
@@ -637,7 +671,7 @@ describe("branches sidebar", () => {
       .element(tree)
       .toHaveAttribute("aria-activedescendant", main.element().id);
 
-    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
     expect(switchWorktree).toHaveBeenCalledWith(topicPath);
 
     await userEvent.keyboard("{End}{ArrowRight}");
@@ -830,7 +864,7 @@ describe("branches sidebar", () => {
 
     await expect
       .element(screen.getByRole("status"))
-      .toHaveTextContent("No repository selected.");
+      .toHaveTextContent("No project selected.");
 
     await screen.rerender(view(repositoryScope({ repositoryId })));
     await expect
@@ -841,7 +875,7 @@ describe("branches sidebar", () => {
     reads[0]?.reject(unanswered);
     await expect
       .element(screen.getByRole("alert"))
-      .toMatchTextContent("The server stopped responding.");
+      .toMatchTextContent("Rebase stopped responding.");
     await screen.getByRole("button", { name: "Retry" }).click();
     await expect.poll(() => reads.length).toBe(2);
   });
@@ -859,6 +893,80 @@ describe("branches sidebar", () => {
     await expect
       .element(screen.getByText(/Before checking out feature.*aaaaaaaa/))
       .toBeVisible();
+  });
+
+  it("brings changes that did not fit the new branch back on the branch they were made on", async () => {
+    const applied = vi.fn();
+    const checkedOut = vi.fn<(branch: string) => void>();
+    const { screen } = await renderSidebar({
+      routes: [
+        respond(RepositoryRefsApi.checkout, async (command) => {
+          const branch = revisionName(command.target);
+          checkedOut(branch);
+          return {
+            head: { branch, commit: commitId },
+            stash:
+              branch === "feature"
+                ? { oid: commitId, outcome: "IndexConflict" as const }
+                : ("none" as const),
+            worktreePath: command.worktreePath,
+          };
+        }),
+        respond(RepositoryStashesApi.apply, async (command) => {
+          applied(command);
+          return { conflicts: 0 };
+        }),
+      ],
+    });
+
+    await screen.getByRole("treeitem", { name: "feature" }).dblClick();
+    await expect
+      .element(screen.getByText("Checked out feature without your changes"))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Bring back on main" }).click();
+
+    await expect
+      .poll(() => applied)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          oid: commitId,
+          restoreIndex: true,
+          drop: true,
+          onlyOn: "main",
+        }),
+      );
+    expect(checkedOut).toHaveBeenLastCalledWith("main");
+    await expect
+      .element(screen.getByText("Your changes are back on main"))
+      .toBeVisible();
+  });
+
+  it("keeps offering changes left behind until a list that had their stash loses it", async () => {
+    const left = repositoryStash({ oid: commitId, name: "Left behind" });
+    let stashes = [] as readonly RepositoryStash[];
+    const { screen, publish } = await renderSidebar({
+      stash: { oid: commitId, outcome: "IndexConflict" },
+      routes: [
+        respond(RepositoryStashesApi.list, async () => ({
+          stashes,
+          truncated: false,
+        })),
+      ],
+    });
+    const offer = screen.getByText("Checked out feature without your changes");
+    await screen.getByRole("treeitem", { name: "feature" }).dblClick();
+    await expect.element(offer).toBeVisible();
+
+    stashes = [left];
+    publish(refs());
+    await expect
+      .element(screen.getByRole("treeitem", { name: "Stashes (1)" }))
+      .toBeVisible();
+    await expect.element(offer).toBeVisible();
+    stashes = [];
+    publish(refs());
+
+    await expect.element(offer).not.toBeInTheDocument();
   });
 
   it("reports conflicts and the retained stash even when checkout fails", async () => {
@@ -913,6 +1021,44 @@ describe("branches sidebar", () => {
     await expect.element(tree).toHaveAttribute("aria-busy", "true");
     await feature.dblClick();
     expect(checkouts).toHaveBeenCalledTimes(2);
+  });
+
+  it("says how far the local branch of a remote one is behind and pulls it on request", async () => {
+    const pulls = pullRequests();
+    const { screen } = await renderBehind(pulls.routes);
+    await screen.getByRole("treeitem", { name: "origin (1)" }).click();
+    await screen
+      .getByRole("treeitem", { name: "feature", exact: true })
+      .last()
+      .dblClick();
+
+    await expect
+      .element(screen.getByText("feature is 3 commits behind origin/feature"))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Pull" }).click();
+    await expect.poll(() => pulls.pulled).toHaveBeenCalledWith("feature");
+    pulls.finish();
+  });
+
+  it.each([
+    ["its upstream changes", { behind: 3, upstream: "fork/feature" }],
+    ["the count changes", { behind: 7 }],
+    ["it is left", { behind: 3, checkedOut: "main" }],
+  ])("stops offering to pull a branch once %s", async (_, next) => {
+    const { screen, change } = await renderBehind();
+    await screen.getByRole("treeitem", { name: "origin (1)" }).click();
+    await screen
+      .getByRole("treeitem", { name: "feature", exact: true })
+      .last()
+      .dblClick();
+    const offer = screen.getByText(
+      "feature is 3 commits behind origin/feature",
+    );
+    await expect.element(offer).toBeVisible();
+
+    change(next);
+
+    await expect.element(offer).not.toBeInTheDocument();
   });
 
   it("says why a double-clicked branch is not checked out during a merge", async () => {
@@ -989,6 +1135,62 @@ function pullRequests() {
   };
 }
 
+async function renderBehind(routes: readonly FakeRoute[] = []) {
+  const state = (next: {
+    readonly behind: number;
+    readonly upstream?: string;
+    readonly checkedOut?: string;
+  }): RepositoryRefs => {
+    const current = refs();
+    return {
+      ...current,
+      branches: current.branches.map((branch) =>
+        branch.name === "feature"
+          ? {
+              ...branch,
+              upstream: upstream(next.upstream ?? "origin/feature", {
+                behind: next.behind,
+              }),
+            }
+          : branch,
+      ),
+      remoteBranches: [{ name: "feature", remote: "origin" }],
+      worktrees: current.worktrees.map((shown) =>
+        shown.path === mainPath && next.checkedOut !== undefined
+          ? worktree(mainPath, next.checkedOut)
+          : shown,
+      ),
+    };
+  };
+  const rendered = await renderSidebar({
+    refs: state({ behind: 3 }),
+    routes: [
+      ...routes,
+      respond(RepositoryRefsApi.checkout, async ({ worktreePath }) => {
+        rendered.answerRefs(state({ behind: 3, checkedOut: "feature" }));
+        return {
+          head: { branch: "feature", commit: commitId },
+          stash: "none" as const,
+          behind: 3,
+          worktreePath,
+        };
+      }),
+    ],
+  });
+  return {
+    screen: rendered.screen,
+    change: (next: Parameters<typeof state>[0]) =>
+      rendered.publish(state({ checkedOut: "feature", ...next })),
+  };
+}
+
+function Offers() {
+  const { refs } = useScopedRepositoryRefs();
+  const stashes = useStashList(useRepositoryScope());
+  useOffersThatStillApply(refs && { refs, worktreePath: mainPath, stashes });
+  return null;
+}
+
 async function renderSidebar({
   environmentId = crypto.randomUUID(),
   refs: initial = refs(),
@@ -1010,6 +1212,7 @@ async function renderSidebar({
   const changes = testChanges();
   const checkouts = vi.fn<(target: RevisionTarget) => void>();
   const onToggleHistoryRef = vi.fn<(target: RepositoryRefTarget) => void>();
+  const onShowTip = vi.fn<(oid: string) => void>();
   const checkout = respond(
     RepositoryRefsApi.checkout,
     async (command: CheckoutRepositoryRef): Promise<RepositoryCheckedOut> => {
@@ -1029,8 +1232,10 @@ async function renderSidebar({
         ...(switchWorktree === undefined ? {} : { switchWorktree }),
       })}
     >
+      <Offers />
       <div style={{ height: 480, width: 320 }}>
         <BranchesSidebarFixture
+          onShowTip={onShowTip}
           onToggleHistoryRef={onToggleHistoryRef}
           removableHistoryRefKeys={removableHistoryRefKeys}
           selectedHistoryRefKeys={selectedHistoryRefKeys}
@@ -1054,7 +1259,11 @@ async function renderSidebar({
   return {
     screen,
     checkouts,
+    onShowTip,
     onToggleHistoryRef,
+    answerRefs: (next: RepositoryRefs) => {
+      current = next;
+    },
     publish: (next: RepositoryRefs) => {
       current = next;
       changes.publish([repositoryId], "Refs");

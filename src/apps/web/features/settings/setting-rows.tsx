@@ -1,8 +1,10 @@
+import { type ChangeEvent, type KeyboardEvent, useRef, useState } from "react";
 import type { z } from "zod";
 import type { EnvironmentRoute } from "#contracts/environment-connection/environment-route.contract.ts";
 import type { SettingApi } from "#contracts/settings/setting-routes.contract.ts";
 import { SettingsRow } from "#web/components/ui/settings-layout.tsx";
 import { SettingsSelect } from "#web/components/ui/settings-select.tsx";
+import { Switch } from "#web/components/ui/switch.tsx";
 import {
   type ErrorAction,
   useErrorToast,
@@ -44,7 +46,68 @@ export function useSetting<Input, Value, Choice>(
       command.failure === undefined
         ? undefined
         : describeFailure(command.failure),
-    reset: command.reset,
+  };
+}
+
+export function useSettingDraft({
+  value,
+  problem,
+  save,
+}: {
+  readonly value: string;
+  readonly problem?: (text: string) => string | undefined;
+  readonly save: (text: string) => Promise<{ readonly _tag: string }>;
+}) {
+  const [draft, setDraft] = useState<string>();
+  const [error, setError] = useState<string>();
+  const [failed, setFailed] = useState(false);
+  const saving = useRef<string>(undefined);
+  const reset = () => {
+    setDraft(undefined);
+    setError(undefined);
+    setFailed(false);
+  };
+  const commit = async () => {
+    const next = draft?.trim();
+    if (next === undefined || next === saving.current) return;
+    if (next === value && saving.current === undefined) {
+      reset();
+      return;
+    }
+    const found = problem?.(next);
+    setError(found);
+    if (found !== undefined) return;
+    saving.current = next;
+    const result = await save(next);
+    if (saving.current !== next) return;
+    saving.current = undefined;
+    setFailed(result._tag !== "Ok");
+    if (result._tag === "Ok")
+      setDraft((current) => (current?.trim() === next ? undefined : current));
+  };
+  return {
+    error,
+    reset,
+    inputProps: {
+      "aria-invalid": error !== undefined || failed,
+      value: draft ?? value,
+      onBlur: () => void commit(),
+      onChange: (event: ChangeEvent<HTMLInputElement>) => {
+        setDraft(event.target.value);
+        setFailed(false);
+      },
+      onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === "Enter") {
+          event.preventDefault();
+          void commit();
+        }
+        if (event.key === "Escape" && draft !== undefined) {
+          event.preventDefault();
+          reset();
+        }
+      },
+    },
   };
 }
 
@@ -62,20 +125,35 @@ export interface SelectSetting<Value extends string | boolean> {
   }[];
 }
 
-export function ServerSettingSelect<Value extends string | boolean>({
+export function ServerSettingRow<Value extends string | boolean>({
   setting,
 }: {
   readonly setting: SelectSetting<Value>;
 }) {
   const { api, title, action, choices } = setting;
   const state = useSetting(api.read, undefined, api.save);
+  const errorToast = useErrorToast();
+  const value = state.pending === undefined ? state.data : state.pending.value;
+  if (typeof value === "boolean")
+    return (
+      <SettingsRow description={state.error} title={title}>
+        <Switch
+          aria-label={title}
+          checked={value}
+          disabled={state.busy}
+          onCheckedChange={async (checked) =>
+            errorToast.failure(action, await state.save(checked as Value))
+          }
+        />
+      </SettingsRow>
+    );
   return (
     <SettingSelectRow
       action={action}
       choices={choices}
       state={state}
       title={title}
-      value={state.pending === undefined ? state.data : state.pending.value}
+      value={value}
     />
   );
 }

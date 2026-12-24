@@ -5,6 +5,7 @@ import { Button } from "#web/components/ui/button.tsx";
 import { IconSwitch } from "#web/components/ui/icon-switch.tsx";
 import { SettingsSection } from "#web/components/ui/settings-layout.tsx";
 import { RepositoryMark } from "#web/features/diagnostics/diagnostics-primitives.tsx";
+import { useRepositoryCatalog } from "#web/features/repository-catalog/use-repository-catalog.ts";
 import { ageLabel } from "#web/lib/age-label.ts";
 
 export function Errors({
@@ -16,6 +17,7 @@ export function Errors({
 }) {
   const [order, setOrder] = useState<"latest" | "frequent">("latest");
   const [open, setOpen] = useState<string>();
+  const { repositories } = useRepositoryCatalog();
   const shown =
     order === "latest"
       ? (errors ?? [])
@@ -43,12 +45,20 @@ export function Errors({
       {shown.map((error) => {
         const key = errorKey(error);
         const expanded = open === key;
+        const project = repositories.find(
+          ({ id }) => id === error.repositoryId,
+        )?.name;
+        const explained = error.kind === "Git" && error.detail !== "";
+        const title = explained ? error.where : error.title;
+        const place = [project, explained ? error.title : error.where]
+          .filter((part) => part !== undefined)
+          .join(" · ");
         return (
           <div className="space-y-3 px-4 py-3" key={key}>
             <div className="flex items-center gap-3">
               <Button
                 aria-expanded={expanded}
-                aria-label={`${expanded ? "Hide" : "Show"} details for ${error.title}`}
+                aria-label={`${expanded ? "Hide" : "Show"} details for ${title}, ${place}`}
                 className="text-muted-foreground"
                 onClick={() => setOpen(expanded ? undefined : key)}
                 size="icon-xs"
@@ -62,8 +72,8 @@ export function Errors({
               </Button>
               <div className="min-w-0 flex-1 space-y-0.5">
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="truncate text-control font-medium">
-                    {error.title}
+                  <span className="text-control font-medium wrap-anywhere">
+                    {title}
                   </span>
                   {error.count > 1 ? (
                     <span className="inline-flex h-4 shrink-0 items-center rounded-control bg-destructive/15 px-1 text-badge font-medium text-destructive tabular-nums">
@@ -73,8 +83,8 @@ export function Errors({
                 </div>
                 <div className="flex min-w-0 items-center gap-1.5 text-meta text-muted-foreground/80">
                   <RepositoryMark repositoryId={error.repositoryId} small />
-                  <span className="truncate">
-                    {error.where} · {ageLabel(error.lastSeen / 1_000, now)}
+                  <span className="wrap-anywhere">
+                    {place} · {ageLabel(error.lastSeen / 1_000, now)}
                   </span>
                 </div>
               </div>
@@ -95,5 +105,7 @@ export function Errors({
 }
 
 function errorKey(error: DiagnosticsError) {
-  return `${error.kind}\u0000${error.title}\u0000${error.where}`;
+  return [error.kind, error.title, error.where, error.repositoryId].join(
+    "\u0000",
+  );
 }

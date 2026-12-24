@@ -34,6 +34,7 @@ import {
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import { StashPanel } from "#web/features/stashes/stash-panel.tsx";
+import { useStashes } from "#web/features/stashes/stashes.ts";
 import { WorkingChanges } from "#web/features/working-changes/working-changes.tsx";
 import { PanelFeatureContext } from "#web/features/workspace-panel/api.ts";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
@@ -51,35 +52,38 @@ const reflog = repositoryStash({
 
 const savedOid = "3".repeat(40);
 
+const stashTab = (dispatch: () => void) => (
+  <PanelFeatureContext
+    value={{
+      scope: {
+        environmentId: "local",
+        repositoryId,
+        logicalRepositoryId: repositoryId,
+        worktreePath: mainPath,
+      },
+      environment: { environmentId: "local", connected: true, writable: true },
+      active: true,
+      input: { _tag: "Stash", oid: limits.oid },
+      expanded: false,
+      expand: () => undefined,
+      showFile: () => undefined,
+      dispatch,
+    }}
+  >
+    <StashPanel />
+  </PanelFeatureContext>
+);
+
+function StashCount() {
+  return <p>Stashes here: {useStashes().length}</p>;
+}
+
 describe("stashes", () => {
   beforeEach(() => localStorage.clear());
 
   it("restores or drops the open stash from its tab and closes the tab once it is gone", async () => {
     const dispatch = vi.fn();
-    const { screen, applied } = await renderStashes(
-      <PanelFeatureContext
-        value={{
-          scope: {
-            environmentId: "local",
-            repositoryId,
-            logicalRepositoryId: repositoryId,
-            worktreePath: mainPath,
-          },
-          environment: {
-            environmentId: "local",
-            connected: true,
-            writable: true,
-          },
-          active: true,
-          input: { _tag: "Stash", oid: limits.oid },
-          expanded: false,
-          expand: () => undefined,
-          dispatch,
-        }}
-      >
-        <StashPanel />
-      </PanelFeatureContext>,
-    );
+    const { screen, applied } = await renderStashes(stashTab(dispatch));
     const stash = screen.getByRole("region", { name: "Stash" });
     await stash.getByRole("button", { name: "Apply" }).click();
     await screen.getByRole("menuitem", { name: "Unstage everything" }).click();
@@ -99,6 +103,43 @@ describe("stashes", () => {
     await expect
       .element(screen.getByText("Dropped Try larger limits"))
       .toBeVisible();
+  });
+
+  it("keeps the stash tab of a project open while another project is shown", async () => {
+    const dispatch = vi.fn();
+    const requests = fakeRequests(
+      idleOperation,
+      respond(RepositoryRefsApi.read, async () => repositoryRefs()),
+      respond(RepositoryStashesApi.list, async (scope) => ({
+        stashes: scope.repositoryId === repositoryId ? [limits] : [],
+        truncated: false,
+      })),
+      respond(RepositoryStashesApi.contents, async () => ({
+        base: "4".repeat(40),
+        untracked: null,
+        files: [],
+        truncated: false,
+      })),
+    );
+    const shown = (current: string) => (
+      <RepositoryScopeProvider
+        scope={repositoryScope({ repositoryId: current })}
+      >
+        {stashTab(dispatch)}
+        <StashCount />
+      </RepositoryScopeProvider>
+    );
+    const screen = await render(shown(repositoryId), {
+      environment: { requests },
+    });
+    const stash = screen.getByRole("region", { name: "Stash" });
+    await expect.element(stash).toBeVisible();
+
+    await screen.rerender(shown("00000000-0000-4000-8000-000000000002"));
+
+    await expect.element(screen.getByText("Stashes here: 0")).toBeVisible();
+    await expect.element(stash).toBeVisible();
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it("applies with the staged state and drops after confirming from the sidebar", async () => {
@@ -193,17 +234,15 @@ describe("stashes", () => {
     await expect.element(name).toHaveValue("Split reads");
     await name.click();
     await userEvent.keyboard("{Enter}");
-    await expect
-      .element(screen.getByText("Couldn't stash the changes"))
-      .toBeVisible();
+    const problem = screen.getByRole("alert");
+    await expect.element(problem).toBeVisible();
     await expect.element(name).toHaveFocus();
     rejectSave({ _tag: "StashRejected", reason: "DoesNotFit" });
     await userEvent.keyboard("{Enter}");
     await expect
-      .element(screen.getByText(/The unstaged edits in a\.ts change lines/))
-      .toBeVisible();
+      .element(problem)
+      .toMatchTextContent(/The unstaged edits in a\.ts change lines/);
     rejectSave(undefined);
-    await screen.getByRole("button", { name: "Dismiss notification" }).click();
     await screen.getByRole("button", { name: "Stash", exact: true }).click();
     await expect.element(name).not.toBeInTheDocument();
     expect(saved.at(-1)).toEqual(
@@ -262,7 +301,9 @@ describe("stashes", () => {
     await userEvent.keyboard("{Escape}");
     release();
 
-    await expect.element(screen.getByText("Popped Reflog copy")).toBeVisible();
+    await expect
+      .element(screen.getByText("Popped Reflog copy to main"))
+      .toBeVisible();
     expect(applied).toHaveLength(1);
   });
 });

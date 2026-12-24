@@ -4,6 +4,7 @@ import { RepositoryPullApi } from "#contracts/repository-pull/repository-pull.co
 import {
   type PushBranch,
   type PushRejected,
+  type RemoteOnlyCommits,
   RepositoryPushApi,
 } from "#contracts/repository-push/repository-push.contract.ts";
 import {
@@ -44,6 +45,13 @@ const remoteAhead: PushRejected = {
   detail: "Updates were rejected because the remote contains work.",
 };
 
+const removedCommits: RemoteOnlyCommits = {
+  commits: [
+    { oid: remoteCommitId, subject: "Teammate fix", author: "Robin Vale" },
+  ],
+  leftByBranch: false,
+};
+
 async function reviewForcePush() {
   const diverged = page.getByRole("button", {
     name: /Diverged.*3 ahead.*2 behind/,
@@ -51,7 +59,9 @@ async function reviewForcePush() {
   await expect.element(diverged).toMatchTextContent("Diverged");
   await diverged.click();
   await page.getByRole("menuitem", { name: "Force push…" }).click();
-  return page.getByRole("alertdialog", { name: "Force push to origin/main?" });
+  return page.getByRole("alertdialog", {
+    name: "Force push feature/444-push to origin/main?",
+  });
 }
 
 function pendingPush(aborted: () => void = () => {}) {
@@ -71,6 +81,7 @@ async function fixture(
     options: RequestOptions,
   ) => Promise<PushRejected | null> = async () => null,
   verify: () => Promise<string | null> = async () => remoteCommitId,
+  removal: () => Promise<RemoteOnlyCommits> = async () => removedCommits,
 ) {
   const pushed = vi.fn<(command: PushBranch) => void>();
   const pulled = vi.fn<(branch: string) => void>();
@@ -90,6 +101,7 @@ async function fixture(
       return branchUpToDate;
     }),
     respond(RepositoryPushApi.verify, verify),
+    respond(RepositoryPushApi.remoteOnly, removal),
     respond(RepositoryPushApi.push, async (command, options) => {
       pushed(command);
       const failure = await respondTo(command, options);
@@ -143,7 +155,9 @@ describe("repository push", () => {
     await page.getByRole("button", { name: "Publish to origin/spike" }).click();
 
     await expect
-      .element(page.getByText("Pushed", { exact: true }))
+      .element(
+        page.getByText("Published spike to origin/spike", { exact: true }),
+      )
       .toBeVisible();
     expect(f.pushed).toHaveBeenCalledWith({
       ...scope,
@@ -180,7 +194,7 @@ describe("repository push", () => {
     await expect
       .element(confirmation)
       .toMatchTextContent(
-        "Pushing feature/444-push will remove 2 remote-only commits from the remote branch.",
+        /2 commits will be removed.*Teammate fix.*and 1 more/,
       );
     await expect
       .element(confirmation.getByRole("button", { name: "Cancel" }))
@@ -206,6 +220,33 @@ describe("repository push", () => {
         },
       }),
     );
+  });
+
+  it("force pushes only once the commits it removes are listed", async () => {
+    let listed = false;
+    const removal = async () => {
+      if (listed) return removedCommits;
+      throw rejected({
+        _tag: "RepositoryRejected",
+        reason: "GitFailed",
+        detail: "fatal: bad object",
+      });
+    };
+    await fixture(divergedRefs, undefined, undefined, removal);
+
+    const confirmation = await reviewForcePush();
+    const confirm = confirmation.getByRole("button", { name: "Force push" });
+    await expect
+      .element(confirmation.getByRole("alert"))
+      .toMatchTextContent("Couldn't list them.");
+    await expect.element(confirm).toBeDisabled();
+    listed = true;
+    await confirmation.getByRole("button", { name: "Retry" }).click();
+
+    await expect
+      .element(confirmation)
+      .toMatchTextContent(/Teammate fix.*and 1 more/);
+    await expect.element(confirm).toBeEnabled();
   });
 
   it.each([
@@ -360,7 +401,13 @@ describe("repository push", () => {
       .getByRole("dialog", { name: "Couldn't verify origin/spike" })
       .getByRole("button", { name: "Verify" })
       .click();
-    await expect.element(page.getByText("origin/spike updated")).toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "Published spike to origin/spike before it was cancelled",
+        ),
+      )
+      .toBeVisible();
     expect(verify).toHaveBeenCalledTimes(2);
     expect(f.pushed).toHaveBeenCalledOnce();
   });
@@ -389,7 +436,9 @@ describe("repository push", () => {
     await confirmation.getByRole("button", { name: "Cancel" }).click();
     await expect.element(confirmation).not.toBeInTheDocument();
     expect(aborted).toHaveBeenCalledOnce();
-    await expect.element(page.getByText("origin/main unchanged")).toBeVisible();
+    await expect
+      .element(page.getByText("Push cancelled, origin/main is unchanged"))
+      .toBeVisible();
   });
 
   it("keeps a running push when the graph toolbar closes", async () => {

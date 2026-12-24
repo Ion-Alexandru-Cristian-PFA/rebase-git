@@ -11,15 +11,18 @@ import {
 } from "#web/components/ui/popover.tsx";
 import { CommitRefLabels } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
 import { graphMetadataWidth } from "#web/features/commit-graph/layout/graph-geometry.ts";
+import { maximumFoldedCommits } from "#web/features/repository-history/history-worker-protocol.ts";
 
 export function CommitMessage({
   subject,
   labels,
   order,
+  foldedCommits,
 }: {
   readonly subject: string;
   readonly labels: readonly RepositoryHistoryRefTarget[];
   readonly order: number;
+  readonly foldedCommits: number | undefined;
 }) {
   const { viewport, content, edges, measure, scroll } = useHorizontalScroll();
   return (
@@ -34,17 +37,35 @@ export function CommitMessage({
           data-commit-message
           tabIndex={-1}
         >
-          <div
-            ref={content}
-            className="flex h-full w-max items-center gap-2 whitespace-nowrap pr-6"
-          >
+          <div className="flex h-full w-full items-center gap-2 whitespace-nowrap">
             {order > 0 ? (
               <span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-control bg-primary/25 px-1 font-mono text-badge font-semibold">
                 {order}
               </span>
             ) : null}
-            <span className="shrink-0">{subject}</span>
-            <CommitRefLabels labels={labels} tabIndex={-1} />
+            <span
+              className={
+                labels.length === 0 && foldedCommits === undefined
+                  ? "shrink-0"
+                  : "truncate"
+              }
+            >
+              {subject}
+            </span>
+            <div ref={content} className="flex max-w-3/5 shrink-0 gap-2">
+              {foldedCommits === undefined ? null : (
+                <span
+                  className="shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
+                  data-merge-toggle
+                >
+                  {foldedCommits === maximumFoldedCommits
+                    ? `${foldedCommits}+ commits`
+                    : `+${foldedCommits} ${foldedCommits === 1 ? "commit" : "commits"}`}
+                </span>
+              )}
+              <CommitRefLabels labels={labels} />
+              <span className="w-4 shrink-0" />
+            </div>
           </div>
         </section>
         {edges.room && edges.left ? (

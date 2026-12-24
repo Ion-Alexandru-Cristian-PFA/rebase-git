@@ -1,3 +1,4 @@
+import { IconChevronDown } from "@tabler/icons-react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import type { PlanAction } from "#contracts/repository-operations/repository-operations.contract.ts";
@@ -58,7 +59,7 @@ export function PlanList({
   readonly select: (index: number) => void;
   readonly move: (from: number, to: number) => void;
   readonly apply: (index: number, action: PlanAction) => void;
-  readonly openMessage: () => void;
+  readonly openMessage: (() => void) | undefined;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState<number>();
@@ -80,6 +81,7 @@ export function PlanList({
       return indexes.sort((left, right) => left - right);
     },
   });
+  useLayoutEffect(() => list.current?.focus({ preventScroll: true }), []);
   useLayoutEffect(() => {
     if (selected < rows.length)
       virtualizer.scrollToIndex(selected, { align: "auto" });
@@ -112,11 +114,14 @@ export function PlanList({
       },
     ];
   };
+  const openActions = () => {
+    if (activeId !== undefined)
+      openContextMenuAt(document.getElementById(activeId));
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (isContextMenuKey(event)) {
       event.preventDefault();
-      if (activeId !== undefined)
-        openContextMenuAt(document.getElementById(activeId));
+      openActions();
       return;
     }
     if (event.ctrlKey || event.metaKey) return;
@@ -129,7 +134,7 @@ export function PlanList({
           End: rows.length - 1,
         }[event.key];
     if (target !== undefined) select(target);
-    else if (event.key === "Enter") openMessage();
+    else if (event.key === "Enter") (openMessage ?? openActions)();
     else if (!runAction(keyAction(rowActions(selected), event))) return;
     event.preventDefault();
   };
@@ -219,14 +224,24 @@ export function PlanList({
                   index === invalid && "text-destructive",
                 )}
               >
-                <span
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-haspopup="menu"
+                  disabled={disabled || row.merge}
+                  onClick={({ currentTarget }) =>
+                    openContextMenuAt(currentTarget)
+                  }
                   className={cn(
-                    "w-12 shrink-0 font-mono text-badge",
+                    "-ml-1.5 flex h-6 w-17 shrink-0 items-center justify-between rounded-control px-1.5 font-mono text-badge enabled:hover:bg-accent",
                     actionColors[row.action],
                   )}
                 >
                   {row.action}
-                </span>
+                  {disabled || row.merge ? null : (
+                    <IconChevronDown aria-hidden="true" className="size-3" />
+                  )}
+                </button>
                 <span
                   className={cn(
                     "min-w-0 flex-1 truncate",

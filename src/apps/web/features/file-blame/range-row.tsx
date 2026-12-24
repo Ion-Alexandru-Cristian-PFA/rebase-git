@@ -53,9 +53,7 @@ export function RangeRow({
         <Button
           size="icon-xs"
           variant="ghost"
-          aria-label={
-            commit === undefined ? "Open in Changes" : "Open commit details"
-          }
+          aria-label={commit === undefined ? "Open in Changes" : "Open details"}
           className="-my-1 size-5"
           tabIndex={-1}
           onClick={(event) => {

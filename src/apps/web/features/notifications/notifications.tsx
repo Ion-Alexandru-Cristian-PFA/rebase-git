@@ -4,22 +4,24 @@ import {
   type ReactNode,
   useContext,
   useEffect,
-  useLayoutEffect,
-  useRef,
   useState,
 } from "react";
 import {
-  type BranchPlace,
+  type Notice,
+  type PlaceOfProgress,
+  PlacesOfProgress,
+  useActionToasts,
+} from "#web/features/notifications/action-toasts.ts";
+import {
   type NoticeChoice,
   type NoticeData,
   NotificationStack,
   type NotifiedRepository,
+  type OfferSituation,
+  type OpenNotified,
+  type StillApplies,
 } from "#web/features/notifications/notification-stack.tsx";
-import {
-  confirmsInPlace,
-  noticeId,
-  PersistentNotificationOutlet,
-} from "#web/features/notifications/persistent-notification.tsx";
+import { PersistentNotificationOutlet } from "#web/features/notifications/persistent-notification.tsx";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import {
   describeFailure,
@@ -50,6 +52,7 @@ const errorTitles = {
   cherryPick: "Couldn't cherry-pick",
   reset: "Couldn't reset the branch",
   undoMove: "Couldn't undo",
+  keptChanges: "Couldn't bring your changes back",
   revert: "Couldn't revert the commit",
   restore: "Couldn't restore the files",
   undoRestore: "Couldn't undo the restore",
@@ -77,25 +80,26 @@ const errorTitles = {
   continue: "Couldn't continue the operation",
   skip: "Couldn't skip the commit",
   abort: "Couldn't abort the operation",
-  openRepository: "Couldn't open the repository",
+  openRepository: "Couldn't open the project",
   closeProject: "Couldn't close the project",
   clone: "Couldn't clone the repository",
-  revealRepository: "Couldn't reveal the repository",
+  revealRepository: "Couldn't reveal the project",
   showInFolder: "Couldn't show the file in its folder",
-  removeRepository: "Couldn't remove the repository",
+  removeRepository: "Couldn't remove the project",
   saveHistoryOrder: "Couldn't save the history order",
   saveFetchSettings: "Couldn't save automatic fetch",
   saveBranchSettings: "Couldn't save the branch settings",
   savePullStrategy: "Couldn't save the pull setting",
-  saveFetchPrune: "Couldn't save the branch removal setting",
+  saveFetchPrune: "Couldn't save the setting for deleted branches",
+  saveIdentity: "Couldn't save the name and email",
+  saveWorktreeFolder: "Couldn't save the worktree folder",
   saveSigning: "Couldn't save the signing setting",
   saveCloneFolder: "Couldn't save the clone folder",
   saveDiffSettings: "Couldn't save the diff settings",
-  clearCache: "Couldn't clear the cache",
-  rebuildCache: "Couldn't rebuild the cache",
-  refreshRepository: "Couldn't refresh the repository view",
-  clearHistory: "Couldn't clear the repository history",
-  clearAllHistory: "Couldn't clear all history",
+  downloadHistory: "Couldn't download the history again",
+  refreshRepository: "Couldn't refresh the project",
+  clearHistory: "Couldn't clear the downloaded history",
+  clearAllHistory: "Couldn't clear the downloaded history",
   checkUpdates: "Couldn't check for updates",
   installUpdate: "Couldn't install the update",
   saveUpdateSettings: "Couldn't save the update settings",
@@ -106,27 +110,17 @@ const errorTitles = {
   downloadLargeFiles: "Couldn't pull the large files",
   lockFile: "Couldn't change the file lock",
   stopProcess: "Couldn't stop the process",
-  watchRepository: "Couldn't watch the repository again",
+  watchRepository: "Couldn't watch the project again",
 } as const;
 
 export type ErrorAction = keyof typeof errorTitles;
 
 export type ErrorToast = ReturnType<typeof useErrorToast>;
 
-const visibleToasts = 3;
-
-type Notice = {
-  readonly type: "error" | "success" | "loading";
-  readonly title: string;
-  readonly description?: string | undefined;
-  readonly percent?: number | undefined;
-  readonly action?: {
-    readonly label: string;
-    readonly run: () => void;
-    readonly onlyHere?: boolean;
-  };
-  readonly choices?: NoticeData["choices"];
-  readonly place?: BranchPlace | undefined;
+export type LastingUndo = {
+  readonly run: () => void;
+  readonly applies: StillApplies;
+  readonly inAnyWorktree?: boolean;
 };
 
 type ProgressOptions = {
@@ -134,90 +128,30 @@ type ProgressOptions = {
   readonly percent?: number;
 };
 
-function useActionToasts() {
-  const { add, close, update, toasts } = Toast.useToastManager<NoticeData>();
-  const shown = useRef(toasts);
-  useLayoutEffect(() => {
-    shown.current = toasts;
-  });
-  const outlet = useContext(PersistentNotificationOutlet);
-  const repositoryId = useRepositoryScope()?.repositoryId;
-  const idFor = (action: ErrorAction) => noticeId(repositoryId, action);
-  return {
-    put: (action: ErrorAction, notice: Notice) => {
-      const id = idFor(action);
-      const button = notice.action;
-      const previous = shown.current.find((toast) => toast.id === id);
-      const percent =
-        notice.type === "success" &&
-        previous?.type === "loading" &&
-        previous.data?.percent !== undefined
-          ? 100
-          : notice.percent;
-      if (
-        previous !== undefined &&
-        previous.type !== "loading" &&
-        previous.data?.choices === undefined
-      )
-        close(id);
-      add({
-        id,
-        type: notice.type,
-        timeout:
-          notice.choices !== undefined ||
-          (notice.type === "error" && button !== undefined)
-            ? 0
-            : undefined,
-        title: notice.title,
-        description: notice.description ?? "",
-        actionProps:
-          button === undefined
-            ? {}
-            : {
-                children: button.label,
-                onClick: () => {
-                  close(id);
-                  button.run();
-                },
-              },
-        data: {
-          repositoryId,
-          ...(percent === undefined ? {} : { percent }),
-          ...(notice.choices === undefined ? {} : { choices: notice.choices }),
-          ...(confirmsInPlace(outlet, id) ? { inPlace: true } : {}),
-          ...(notice.place === undefined ? {} : { place: notice.place }),
-          ...(button?.onlyHere === true ? { onlyHere: true } : {}),
-        },
-      });
-    },
-    advance: (action: ErrorAction, percent: number) =>
-      update(idFor(action), { data: { repositoryId, percent } }),
-    close: (action: ErrorAction) => close(idFor(action)),
+export function onceTrue(applies: StillApplies): StillApplies {
+  let seen = false;
+  return (situation) => {
+    const now = applies(situation);
+    seen ||= now;
+    return now || !seen;
   };
 }
 
-export function useOffersThatStillApply(
-  placeOf: ((branch: string) => BranchPlace) | undefined,
-) {
+export function useOffersThatStillApply(situation: OfferSituation | undefined) {
   const { close, toasts, update } = Toast.useToastManager<NoticeData>();
   const repositoryId = useRepositoryScope()?.repositoryId;
   useEffect(() => {
-    if (placeOf === undefined) return;
-    for (const { id, data, transitionStatus } of toasts) {
+    if (situation === undefined) return;
+    for (const { id, data, transitionStatus, type } of toasts) {
       if (
-        data?.place === undefined ||
+        data?.applies === undefined ||
         data.repositoryId !== repositoryId ||
-        transitionStatus === "ending"
+        transitionStatus === "ending" ||
+        data.applies(situation)
       )
         continue;
-      if (placeOf(data.place.branch).at === data.place.at) continue;
-      if (data.choices !== undefined) close(id);
-      else
-        update(id, {
-          actionProps: {},
-          timeout: undefined,
-          data: { repositoryId },
-        });
+      if (type !== "error" || data.choices !== undefined) close(id);
+      else update(id, { actionProps: {}, data: { repositoryId } });
     }
   });
 }
@@ -234,13 +168,15 @@ export function useErrorToast() {
     action: ErrorAction,
     description?: string,
     button?: Notice["action"],
-    place?: BranchPlace,
+    applies?: StillApplies,
+    inAnyWorktree?: boolean,
   ) =>
     toasts.put(action, {
       type: "error",
       title: errorTitles[action],
       description,
-      place,
+      applies,
+      inAnyWorktree,
       ...(button === undefined ? {} : { action: button }),
     });
   return {
@@ -249,10 +185,9 @@ export function useErrorToast() {
       action: ErrorAction,
       result: { readonly _tag: "Ok" } | RequestFailure<Failure>,
       messages?: FailureMessages<Failure>,
-      undo?: () => void,
+      undo?: LastingUndo,
     ) => {
-      if (result._tag === "Ok") return;
-      if (result._tag === "Cancelled") {
+      if (result._tag === "Ok" || result._tag === "Cancelled") {
         toasts.close(action);
         return;
       }
@@ -271,7 +206,9 @@ export function useErrorToast() {
             }
           : undo === undefined
             ? undefined
-            : { label: "Undo", run: undo },
+            : { label: "Undo", run: undo.run },
+        undo && onceTrue(undo.applies),
+        undo?.inAnyWorktree,
       );
     },
   };
@@ -309,6 +246,20 @@ export function useStatusToast() {
         title,
         ...(run === undefined ? {} : { action: { label, run } }),
       }),
+    undoable: (
+      action: ErrorAction,
+      title: string,
+      { run, applies, inAnyWorktree }: LastingUndo,
+    ) =>
+      toasts.put(action, {
+        type: "success",
+        title,
+        applies: onceTrue(applies),
+        inAnyWorktree,
+        action: { label: "Undo", run },
+      }),
+    done: (action: ErrorAction, title: string, brief: string) =>
+      toasts.put(action, { type: "success", title, brief }),
     warning: (
       action: ErrorAction,
       title: string,
@@ -325,8 +276,16 @@ export function useStatusToast() {
       action: ErrorAction,
       title: string,
       choices: readonly [NoticeChoice, ...NoticeChoice[]],
-      place?: BranchPlace,
-    ) => toasts.put(action, { type: "error", title, choices, place }),
+      applies?: StillApplies,
+      description?: string,
+    ) =>
+      toasts.put(action, {
+        type: "error",
+        title,
+        description,
+        choices,
+        applies,
+      }),
     close: toasts.close,
   };
 }
@@ -342,24 +301,30 @@ function askToNotifyFromTheBackground() {
 export function NotificationsProvider({
   repositories,
   currentRepositoryId,
+  currentWorktreePath,
   openRepository,
   openGitSettings,
   children,
 }: {
   readonly repositories: readonly NotifiedRepository[];
   readonly currentRepositoryId: string | undefined;
-  readonly openRepository: (repositoryId: string) => void;
+  readonly currentWorktreePath: string | undefined;
+  readonly openRepository: OpenNotified;
   readonly openGitSettings: (repositoryId?: string) => void;
   readonly children: ReactNode;
 }) {
   const [outlet, setOutlet] = useState<HTMLDivElement | null>(null);
+  const [places] = useState(() => new Map<string, PlaceOfProgress>());
   return (
-    <Toast.Provider timeout={8_000} limit={visibleToasts}>
+    <Toast.Provider timeout={8_000} limit={Number.POSITIVE_INFINITY}>
       <OpenGitSettings.Provider value={openGitSettings}>
         <PersistentNotificationOutlet.Provider value={outlet}>
-          {children}
+          <PlacesOfProgress.Provider value={places}>
+            {children}
+          </PlacesOfProgress.Provider>
           <NotificationStack
             currentRepositoryId={currentRepositoryId}
+            currentWorktreePath={currentWorktreePath}
             openRepository={openRepository}
             persistentOutlet={setOutlet}
             repositories={repositories}

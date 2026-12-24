@@ -1,5 +1,6 @@
 import {
   IconArrowUp,
+  IconBrandGit,
   IconFolderPlus,
   IconGitBranch,
   IconSearch,
@@ -7,7 +8,7 @@ import {
 } from "@tabler/icons-react";
 import { type JSX, type KeyboardEvent, type ReactNode, useRef } from "react";
 import type { EnvironmentDirectoryEntry } from "#contracts/environment-filesystem/environment-filesystem.contract.ts";
-import type { RepositoryCatalogEntry } from "#contracts/repository-catalog/repository-catalog.contract.ts";
+import type { RememberedRepository } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   Dialog,
@@ -36,14 +37,18 @@ import {
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 
 const actionLabels: Record<FolderAction, string> = {
-  Open: "Open repository",
+  Open: "Open project",
+  Enter: "Open folder",
   Initialize: "Initialize repository",
+  Create: "Create repository",
   Choose: "Choose folder",
 };
 
 const runningLabels: Record<FolderAction, string> = {
   Open: "Opening…",
+  Enter: "Open folder",
   Initialize: "Initializing…",
+  Create: "Creating…",
   Choose: "Choose folder",
 };
 
@@ -120,7 +125,7 @@ export function RepositoryFolderBrowser({
           {title}
         </DialogTitle>
         <DialogDescription className="sr-only">
-          Browse folders on an Environment.
+          Browse folders and choose one.
         </DialogDescription>
         <DialogClose
           aria-label="Close"
@@ -212,6 +217,12 @@ export function RepositoryFolderBrowser({
         truncated={directory?.truncated ?? false}
       />
 
+      <p
+        aria-live="polite"
+        className="shrink-0 px-4 text-meta whitespace-pre-line wrap-anywhere text-destructive not-empty:py-2"
+      >
+        {browser.selectionError}
+      </p>
       <footer className="flex h-14 shrink-0 items-center gap-2 border-t border-border px-3">
         {purpose._tag === "Open" ? (
           <Button
@@ -227,16 +238,29 @@ export function RepositoryFolderBrowser({
             variant="ghost"
           >
             <IconFolderPlus aria-hidden="true" />
-            New folder
+            New repository
           </Button>
         ) : null}
-        <p
-          aria-live="polite"
-          className="min-w-0 flex-1 text-meta whitespace-pre-line text-destructive"
-        >
-          {browser.selectionError}
-        </p>
-        {browser.action === "Initialize" ? (
+        {purpose._tag === "Open" ? (
+          <Button
+            className="text-control"
+            disabled={
+              directory === undefined ||
+              directory.repositoryPath !== undefined ||
+              browser.initializes ||
+              (selectedIndex >= 0 && browser.action !== "Enter")
+            }
+            onClick={browser.startInitializing}
+            size="sm"
+            type="button"
+            variant="ghost"
+          >
+            <IconBrandGit aria-hidden="true" />
+            Initialize repository
+          </Button>
+        ) : null}
+        <span className="flex-1" />
+        {browser.initializes ? (
           <div className="relative w-32 shrink-0">
             <IconGitBranch
               aria-hidden="true"
@@ -244,8 +268,15 @@ export function RepositoryFolderBrowser({
             />
             <Input
               aria-label="Initial branch"
+              autoFocus={browser.initializing}
               className="h-8 pl-8 text-control sm:h-8"
               onChange={(event) => browser.setBranch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing)
+                  return;
+                event.preventDefault();
+                void browser.run();
+              }}
               value={browser.branch}
             />
           </div>
@@ -259,15 +290,18 @@ export function RepositoryFolderBrowser({
             browser.targetPath === undefined ||
             browser.running ||
             loading ||
-            (browser.action === "Initialize" && browser.branch.trim() === "")
+            (browser.initializes && browser.branch.trim() === "")
           }
-          onClick={() => void browser.run()}
+          onClick={() => {
+            void browser.run();
+            if (browser.action === "Enter") filterRef.current?.focus();
+          }}
           type="button"
         >
           <span className="truncate">
             {browser.running
               ? runningLabels[browser.action]
-              : browser.targetPath === undefined
+              : browser.targetPath === undefined || browser.action === "Enter"
                 ? actionLabels[browser.action]
                 : `${browser.action} ${folderName(browser.targetPath)}`}
           </span>
@@ -289,7 +323,7 @@ export function RepositoryFolderPicker({
 }: {
   readonly start: FolderStart;
   readonly onOpenChange: (open: boolean) => void;
-  readonly onRepositoryOpened: (repository: RepositoryCatalogEntry) => void;
+  readonly onRepositoryOpened: (repository: RememberedRepository) => void;
   readonly open: boolean;
 }): JSX.Element | null {
   const { availability, connectionState, status } = useEnvironment().status;
@@ -306,7 +340,7 @@ export function RepositoryFolderPicker({
           },
         }}
         start={start}
-        title="Choose repository"
+        title="Choose project"
       />
     </FolderDialog>
   );

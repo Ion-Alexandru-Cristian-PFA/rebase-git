@@ -1,11 +1,13 @@
+import { IconX } from "@tabler/icons-react";
 import { useRef } from "react";
+import { Button } from "#web/components/ui/button.tsx";
 import {
   clearFilterOnEscape,
   FileListToolbar,
 } from "#web/features/file-diff/file-list-toolbar.tsx";
 import {
+  ShortcutKeys,
   shortcutAria,
-  shortcutLabel,
 } from "#web/features/shortcuts/shortcuts.tsx";
 import {
   ChangeFileSection,
@@ -21,21 +23,24 @@ import type {
   ChangeAction,
   WorkingChangesView,
 } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
+import { cn } from "#web/lib/utils.ts";
 
 type FileTreeView = ChangeFileSectionView &
   ConflictFileSectionView &
-  Pick<WorkingChangesView, "choosePreferences" | "discardNotice">;
+  Pick<WorkingChangesView, "active" | "choosePreferences" | "discardNotice">;
 
 export function ChangeFileTree({
   view,
   filter,
   onFilter,
+  onOpen,
   writable,
   act,
 }: {
   readonly view: FileTreeView;
   readonly filter: string;
   readonly onFilter: (filter: string) => void;
+  readonly onOpen: () => void;
   readonly writable: boolean;
   readonly act: ChangeAction;
 }) {
@@ -61,69 +66,75 @@ export function ChangeFileTree({
         region={list}
       />
       <div className="flex min-h-0 flex-1 flex-col gap-1 pb-1">
-        <div className="flex min-h-[40%] flex-1 basis-0 flex-col">
-          <ConflictFileSection
-            view={view}
-            filter={filter}
-            writable={writable}
-          />
-          <ChangeFileSection
-            view={view}
-            section="unstaged"
-            checkedFiles={checkedFiles}
-            filter={filter}
-            writable={writable}
-            act={act}
-          />
-        </div>
-        <div className="flex max-h-[55%] min-h-0 shrink-0 flex-col">
-          <ResolvedFileSection
-            view={view}
-            filter={filter}
-            writable={writable}
-          />
-          <ChangeFileSection
-            view={view}
-            section="staged"
-            checkedFiles={checkedFiles}
-            filter={filter}
-            writable={writable}
-            act={act}
-          />
-        </div>
+        <ConflictFileSection
+          view={view}
+          filter={filter}
+          writable={writable}
+          onOpen={onOpen}
+        />
+        <ChangeFileSection
+          view={view}
+          section="unstaged"
+          checkedFiles={checkedFiles}
+          filter={filter}
+          onOpen={onOpen}
+          writable={writable}
+          act={act}
+        />
+        <ResolvedFileSection view={view} filter={filter} writable={writable} />
+        <ChangeFileSection
+          view={view}
+          section="staged"
+          checkedFiles={checkedFiles}
+          filter={filter}
+          onOpen={onOpen}
+          writable={writable}
+          act={act}
+        />
       </div>
-      <DiscardUndo notice={view.discardNotice} />
+      <DiscardUndo view={view} />
     </section>
   );
 }
 
 export function DiscardUndo({
-  notice,
+  view: { active, discardNotice: notice },
 }: {
-  readonly notice: WorkingChangesView["discardNotice"];
+  readonly view: Pick<WorkingChangesView, "active" | "discardNotice">;
 }) {
   if (notice === null) return null;
   return (
-    <p
-      role="status"
-      className="mx-2 mb-2 shrink-0 rounded-control border border-border bg-muted/40 px-2 py-1.5 text-meta text-muted-foreground"
-    >
-      {notice.title}
-      {notice.blocked === undefined ? (
-        <>
-          ,{" "}
-          <button
-            type="button"
-            aria-keyshortcuts={shortcutAria("undo")}
-            className="rounded-control font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
-            onClick={notice.undo}
-          >
-            {shortcutLabel("undo")} to undo
-          </button>
-        </>
-      ) : (
-        `. ${notice.blocked}`
+    <div
+      className={cn(
+        "mx-2 mb-2 flex shrink-0 items-center gap-1 rounded-control border border-border bg-muted/40 py-0.5 pr-0.5 pl-2 text-meta text-muted-foreground",
+        active && "[anchor-name:--discard-undo]",
       )}
-    </p>
+    >
+      <p role="status" className="wrap-anywhere min-w-0 flex-1 py-1">
+        {notice.title}
+        {notice.blocked === undefined ? null : `. ${notice.blocked}`}
+      </p>
+      {notice.blocked === undefined ? (
+        <Button
+          aria-label="Undo discard"
+          aria-keyshortcuts={notice.last ? shortcutAria("undo") : undefined}
+          size="xs"
+          variant="ghost"
+          className="text-foreground"
+          onClick={notice.undo}
+        >
+          Undo
+          {notice.last ? <ShortcutKeys name="undo" /> : null}
+        </Button>
+      ) : null}
+      <Button
+        aria-label="Dismiss discard"
+        size="icon-xs"
+        variant="ghost"
+        onClick={notice.dismiss}
+      >
+        <IconX />
+      </Button>
+    </div>
   );
 }

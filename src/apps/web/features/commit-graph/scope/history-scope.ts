@@ -1,14 +1,17 @@
 import type { RepositoryHistoryRefTarget } from "#contracts/repository-history/repository-history.contract.ts";
 import type {
-  LocalBranch,
   RepositoryRefs,
-  RepositoryRefTarget,
   RevisionTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   resolveAutomaticHistoryRoots,
   resolveAutomaticHistorySelections,
 } from "#web/features/commit-graph/scope/automatic-history-scope.ts";
+import {
+  selectionExists,
+  selectionRoots,
+  selectionTargets,
+} from "#web/features/commit-graph/scope/selection-refs.ts";
 
 export const automaticHistoryScope = { _tag: "Automatic" } as const;
 
@@ -21,6 +24,7 @@ export type HistoryScope =
   | {
       readonly _tag: "Custom";
       readonly selections: readonly HistorySelection[];
+      readonly hiddenBranch?: string;
     };
 
 export interface ResolvedHistoryScope {
@@ -35,7 +39,72 @@ export function resolveHistoryScope(
   scope: HistoryScope,
   refs: RepositoryRefs,
   activeWorktreePath: string,
-  options: { readonly removeMissingSelections?: boolean } = {},
+  options: {
+    readonly removeMissingSelections?: boolean;
+    readonly revealed?: HistorySelection | undefined;
+  } = {},
+): ResolvedHistoryScope {
+  const saved = resolveSavedScope(scope, refs, activeWorktreePath, options);
+  const added = uniqueSelections(
+    [
+      hiddenCurrentBranch(saved, refs, activeWorktreePath),
+      options.revealed,
+    ].filter((selection) => selection !== undefined),
+  ).filter(
+    (selection) =>
+      selectionExists(selection, refs) &&
+      !saved.selectedRefKeys.has(historyRefKey(selection)),
+  );
+  return {
+    ...saved,
+    roots: uniqueRoots([
+      ...resolveAutomaticHistoryRoots(refs, activeWorktreePath).filter(
+        ({ type }) => type === "head",
+      ),
+      ...saved.roots,
+      ...added.flatMap((selection) =>
+        selectionRoots(selection, refs, activeWorktreePath),
+      ),
+    ]),
+    selections: [...saved.selections, ...added],
+    removableRefKeys: new Set([
+      ...saved.removableRefKeys,
+      ...added.map(historyRefKey),
+    ]),
+    selectedRefKeys: new Set([
+      ...saved.selectedRefKeys,
+      ...added.flatMap((selection) => selectionKeys(selection, refs)),
+    ]),
+  };
+}
+
+function hiddenCurrentBranch(
+  { scope, selectedRefKeys }: ResolvedHistoryScope,
+  refs: RepositoryRefs,
+  activeWorktreePath: string,
+): HistorySelection | undefined {
+  const branch = currentBranch(refs, activeWorktreePath);
+  return branch === undefined ||
+    scope._tag !== "Custom" ||
+    scope.hiddenBranch === branch.name ||
+    selectedRefKeys.has(historyRefKey(branch))
+    ? undefined
+    : branch;
+}
+
+function currentBranch(refs: RepositoryRefs, activeWorktreePath: string) {
+  const name = refs.worktrees.find(({ path }) => path === activeWorktreePath)
+    ?.head.branch;
+  return name === undefined
+    ? undefined
+    : ({ _tag: "LocalBranch", name } as const);
+}
+
+function resolveSavedScope(
+  scope: HistoryScope,
+  refs: RepositoryRefs,
+  activeWorktreePath: string,
+  options: { readonly removeMissingSelections?: boolean },
 ): ResolvedHistoryScope {
   if (scope._tag === "Automatic") {
     const selections = resolveAutomaticHistorySelections(
@@ -59,9 +128,14 @@ export function resolveHistoryScope(
     ),
   );
   if (selections.length === 0) {
-    return resolveHistoryScope(automaticHistoryScope, refs, activeWorktreePath);
+    return resolveSavedScope(
+      automaticHistoryScope,
+      refs,
+      activeWorktreePath,
+      {},
+    );
   }
-  const reconciled: HistoryScope = { _tag: "Custom", selections };
+  const reconciled: HistoryScope = { ...scope, selections };
   return resolved(
     reconciled,
     selections,
@@ -79,8 +153,17 @@ export function toggleHistoryRef(
   refs: RepositoryRefs,
   activeWorktreePath: string,
 ): HistoryScope {
-  const current = resolveHistoryScope(scope, refs, activeWorktreePath);
+  const current = resolveSavedScope(scope, refs, activeWorktreePath, {});
   const targetKey = historyRefKey(target);
+  const branch = currentBranch(refs, activeWorktreePath);
+  const added = hiddenCurrentBranch(current, refs, activeWorktreePath);
+  if (
+    scope._tag === "Custom" &&
+    branch !== undefined &&
+    added !== undefined &&
+    showsHistoryRef(added, target, refs)
+  )
+    return { ...scope, hiddenBranch: branch.name };
   const shown = current.selectedRefKeys.has(targetKey);
   if (shown && !current.removableRefKeys.has(targetKey)) return scope;
   const automatic = resolveAutomaticHistorySelections(refs, activeWorktreePath);
@@ -93,11 +176,34 @@ export function toggleHistoryRef(
     ? [...(target._tag === "AllBranches" ? automatic : []), ...kept]
     : [...kept, target];
   const keys = new Set(next.map(historyRefKey));
-  return next.length === 0 ||
+  if (
+    next.length === 0 ||
     (keys.size === automatic.length &&
       automatic.every((selection) => keys.has(historyRefKey(selection))))
-    ? automaticHistoryScope
-    : { _tag: "Custom", selections: next };
+  )
+    return automaticHistoryScope;
+  const removed =
+    branch !== undefined &&
+    current.selectedRefKeys.has(historyRefKey(branch)) &&
+    !next.some((selection) => showsHistoryRef(selection, branch, refs));
+  const hiddenBranch = removed
+    ? branch.name
+    : scope._tag === "Custom"
+      ? scope.hiddenBranch
+      : undefined;
+  return {
+    _tag: "Custom",
+    selections: next,
+    ...(hiddenBranch === undefined ? {} : { hiddenBranch }),
+  };
+}
+
+export function showsHistoryRef(
+  selection: HistorySelection,
+  target: HistorySelection,
+  refs: RepositoryRefs,
+) {
+  return selectionKeys(selection, refs).includes(historyRefKey(target));
 }
 
 export function renameHistoryBranch(
@@ -107,13 +213,22 @@ export function renameHistoryBranch(
 ): HistoryScope {
   if (scope._tag !== "Custom") return scope;
   return {
-    _tag: "Custom",
+    ...scope,
     selections: scope.selections.map((selection) =>
-      selection._tag === "LocalBranch" && selection.name === previousName
-        ? { ...selection, name }
-        : selection,
+      renameSelection(selection, previousName, name),
     ),
+    ...(scope.hiddenBranch === previousName ? { hiddenBranch: name } : {}),
   };
+}
+
+export function renameSelection(
+  selection: HistorySelection,
+  previousName: string,
+  name: string,
+): HistorySelection {
+  return selection._tag === "LocalBranch" && selection.name === previousName
+    ? { ...selection, name }
+    : selection;
 }
 
 export function historyRefKey(target: HistorySelection): string {
@@ -158,169 +273,8 @@ function resolved(
   };
 }
 
-function selectionExists(selection: HistorySelection, refs: RepositoryRefs) {
-  switch (selection._tag) {
-    case "AllBranches":
-    case "Commit":
-      return true;
-    case "LocalBranch":
-      return refs.branches.some((branch) => branch.name === selection.name);
-    case "RemoteBranch":
-      return refs.remoteBranches.some(
-        (branch) =>
-          branch.remote === selection.remote && branch.name === selection.name,
-      );
-    case "Tag":
-      return refs.tags.some((tag) => tag.name === selection.name);
-  }
-}
-
 function selectionKeys(selection: HistorySelection, refs: RepositoryRefs) {
   return selectionTargets(selection, refs).map(historyRefKey);
-}
-
-function selectionTargets(
-  selection: HistorySelection,
-  refs: RepositoryRefs,
-): readonly HistorySelection[] {
-  switch (selection._tag) {
-    case "AllBranches":
-      return [
-        selection,
-        ...refs.branches.map(
-          ({ name }) => ({ _tag: "LocalBranch", name }) as const,
-        ),
-        ...refs.remoteBranches.map(
-          ({ name, remote }) =>
-            ({ _tag: "RemoteBranch", name, remote }) as const,
-        ),
-      ];
-    case "Commit":
-      return [selection];
-    case "LocalBranch": {
-      const branch = refs.branches.find(
-        (candidate) => candidate.name === selection.name,
-      );
-      const upstream = findUpstream(branch, refs);
-      return upstream === undefined
-        ? [selection]
-        : [selection, upstream.target];
-    }
-    case "RemoteBranch":
-      return [
-        selection,
-        ...trackingBranches(selection, refs).map(
-          (branch): RepositoryRefTarget => ({
-            _tag: "LocalBranch",
-            name: branch.name,
-          }),
-        ),
-      ];
-    case "Tag":
-      return [selection];
-  }
-}
-
-function selectionRoots(
-  selection: HistorySelection,
-  refs: RepositoryRefs,
-  activeWorktreePath: string,
-): readonly RepositoryHistoryRefTarget[] {
-  switch (selection._tag) {
-    case "AllBranches":
-      return [
-        ...resolveAutomaticHistoryRoots(refs, activeWorktreePath),
-        ...refs.branches.map(branchRoot),
-        ...refs.remoteBranches.map(remoteBranchRoot),
-      ].filter(isDefined);
-    case "Commit":
-      return [
-        { name: selection.oid.slice(0, 7), oid: selection.oid, type: "commit" },
-      ];
-    case "LocalBranch": {
-      const branch = refs.branches.find(
-        (candidate) => candidate.name === selection.name,
-      );
-      if (branch === undefined) return [];
-      return [branchRoot(branch), findUpstream(branch, refs)?.root].filter(
-        isDefined,
-      );
-    }
-    case "RemoteBranch": {
-      const remoteBranch = refs.remoteBranches.find(
-        (branch) =>
-          branch.remote === selection.remote && branch.name === selection.name,
-      );
-      return [
-        remoteBranch === undefined ? undefined : remoteBranchRoot(remoteBranch),
-        ...trackingBranches(selection, refs).map(branchRoot),
-      ].filter(isDefined);
-    }
-    case "Tag": {
-      const tag = refs.tags.find(
-        (candidate) => candidate.name === selection.name,
-      );
-      return tag?.target === undefined
-        ? []
-        : [{ name: tag.name, oid: tag.target, type: "tag" }];
-    }
-  }
-}
-
-function trackingBranches(
-  selection: Extract<RepositoryRefTarget, { readonly _tag: "RemoteBranch" }>,
-  refs: RepositoryRefs,
-) {
-  const upstreamName = `${selection.remote}/${selection.name}`;
-  return refs.branches.filter(
-    (branch) => branch.upstream?.name === upstreamName,
-  );
-}
-
-function findUpstream(branch: LocalBranch | undefined, refs: RepositoryRefs) {
-  if (branch?.upstream === undefined) return undefined;
-  const separator = branch.upstream.name.indexOf("/");
-  if (separator <= 0 || separator === branch.upstream.name.length - 1) {
-    return undefined;
-  }
-  const remote = branch.upstream.name.slice(0, separator);
-  const name = branch.upstream.name.slice(separator + 1);
-  const upstream = refs.remoteBranches.find(
-    (candidate) => candidate.remote === remote && candidate.name === name,
-  );
-  if (upstream?.target === undefined) return undefined;
-  return {
-    root: {
-      name: `${remote}/${name}`,
-      oid: upstream.target,
-      type: "remote-branch" as const,
-    },
-    target: {
-      _tag: "RemoteBranch" as const,
-      name,
-      remote,
-    },
-  };
-}
-
-function branchRoot(branch: LocalBranch) {
-  return branch.target === undefined
-    ? undefined
-    : { name: branch.name, oid: branch.target, type: "branch" as const };
-}
-
-function remoteBranchRoot({
-  name,
-  remote,
-  target,
-}: RepositoryRefs["remoteBranches"][number]) {
-  return target === undefined
-    ? undefined
-    : {
-        name: `${remote}/${name}`,
-        oid: target,
-        type: "remote-branch" as const,
-      };
 }
 
 function uniqueSelections(selections: readonly HistorySelection[]) {
@@ -341,8 +295,4 @@ function uniqueRoots(roots: readonly RepositoryHistoryRefTarget[]) {
     seen.add(key);
     return true;
   });
-}
-
-function isDefined<T>(value: T | undefined): value is T {
-  return value !== undefined;
 }

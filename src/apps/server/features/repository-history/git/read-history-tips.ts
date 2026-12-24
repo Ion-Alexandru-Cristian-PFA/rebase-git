@@ -81,7 +81,7 @@ export async function readHistoryTips(
         "--no-walk",
         `--max-count=${maximumReflogRoots}`,
       ],
-      { maxOutputBytes: maximumReflogRootsBytes },
+      { exitCodes: [0, 129], maxOutputBytes: maximumReflogRootsBytes },
     ).catch(() => ""),
   ]);
   const refTargets = parseSnapshotRefs(refFields, objectFormat);

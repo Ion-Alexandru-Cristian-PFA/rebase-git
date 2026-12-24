@@ -61,7 +61,7 @@ export function RepositorySettingsPage({
   const path = repository.path;
   return (
     <main
-      aria-label="Repository settings"
+      aria-label="Project settings"
       className="flex h-full flex-col overflow-y-auto bg-repository"
     >
       <header className="flex h-12 shrink-0 items-center border-b border-border/60 px-3">
@@ -81,15 +81,15 @@ export function RepositorySettingsPage({
           headingRef={heading}
         >
           {identity === undefined ? null : (
-            <SettingsSection title="Graph · This client">
+            <SettingsSection title="Commits">
               <RepositoryOrderSettings identity={identity} />
             </SettingsSection>
           )}
           {history === undefined || identity === undefined ? (
             <p role="status" className="text-body text-muted-foreground">
               {environmentId === undefined
-                ? "Reconnect to load repository settings."
-                : "Loading repository settings…"}
+                ? "Reconnect to load the project settings."
+                : "Loading project settings…"}
             </p>
           ) : (
             <RepositoryHistorySettings
@@ -101,7 +101,7 @@ export function RepositorySettingsPage({
               canConfigure={writable}
             />
           )}
-          <SettingsSection title="Repository">
+          <SettingsSection title="Project">
             <RepositoryDetailsSettings
               path={path}
               connected={connected}
@@ -161,7 +161,7 @@ function RepositoryHistorySettings({
         path={path}
         canConfigure={canConfigure}
       />
-      <SettingsSection title="History storage · This browser">
+      <SettingsSection title="This browser">
         <RepositoryCacheSettings
           history={history}
           identity={identity}
@@ -190,12 +190,12 @@ function RepositoryOrderSettings({
   );
   const errorToast = useErrorToast();
   return (
-    <SettingsRow title="History ordering">
+    <SettingsRow title="Order commits by">
       <SettingsSelect
-        label="History ordering"
+        label="Order commits by"
         options={[
-          { label: "Topological", value: "topological" },
-          { label: "Chronological", value: "chronological" },
+          { label: "Branch", value: "topological" },
+          { label: "Date", value: "chronological" },
         ]}
         value={order}
         onValueChange={(next) => {

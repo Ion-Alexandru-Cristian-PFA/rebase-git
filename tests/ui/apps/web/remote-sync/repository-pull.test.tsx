@@ -171,7 +171,7 @@ describe("repository pull", () => {
     pulled.resolve(pulledCleanly);
 
     await expect
-      .element(page.getByText("Pulled", { exact: true }))
+      .element(page.getByText("Pulled main", { exact: true }))
       .toBeVisible();
     await expect.element(page.getByRole("progressbar")).not.toBeInTheDocument();
   });
@@ -212,7 +212,7 @@ describe("repository pull", () => {
       .toHaveAttribute("aria-valuenow", "20");
     pulled.resolve(pulledCleanly);
     await expect
-      .element(page.getByText("Pulled", { exact: true }))
+      .element(page.getByText("Pulled main", { exact: true }))
       .toBeVisible();
   });
 
@@ -223,7 +223,7 @@ describe("repository pull", () => {
     const requests = fakeRequests(
       idleOperation,
       respond(RepositoryRefsApi.read, async () =>
-        remoteSyncRefs("main", { ahead: 1, behind: 1 }),
+        remoteSyncRefs("main", { behind: 1 }),
       ),
       respond(RepositoryPullApi.fetchStatus, async () => status),
       respond(RepositoryPullApi.fetch, async () => status),
@@ -248,8 +248,7 @@ describe("repository pull", () => {
       },
     );
 
-    await page.getByRole("button", { name: /Diverged/ }).click();
-    await page.getByRole("menuitem", { name: "Pull from origin/main" }).click();
+    await page.getByRole("button", { name: "Pull 1 incoming commit" }).click();
     await expect.element(page.getByText("main has diverged")).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Rebase" }))
@@ -269,7 +268,9 @@ describe("repository pull", () => {
       .element(page.getByRole("progressbar", { name: "Merging" }))
       .toBeVisible();
     merged.resolve({ outcome: "Merged", stashKept: false });
-    await expect.element(page.getByText("Pulled and merged")).toBeVisible();
+    await expect
+      .element(page.getByText("Pulled and merged main"))
+      .toBeVisible();
     await expect
       .element(page.getByText("main has diverged"))
       .not.toBeInTheDocument();
@@ -300,7 +301,7 @@ describe("repository pull", () => {
     await page.getByRole("button", { name: "Rebase" }).click();
 
     await expect
-      .element(page.getByText("Pulled", { exact: true }))
+      .element(page.getByText("Pulled main", { exact: true }))
       .toBeVisible();
     expect(f.requested).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -349,7 +350,7 @@ describe("repository pull", () => {
     });
     await page.getByRole("button", { name: "Update topic" }).click();
     await expect
-      .element(page.getByText("Pulled, but your changes conflict"))
+      .element(page.getByText("Pulled topic, but your changes conflict"))
       .toBeVisible();
     await expect
       .element(page.getByText("A copy is saved in Stashes."))
@@ -373,6 +374,9 @@ describe("repository pull", () => {
       )
       .toBeVisible();
 
+    await expect
+      .element(page.getByRole("button", { name: "Open linked" }))
+      .toBeVisible();
     await f.switchWorktree("/elsewhere");
     await page.getByRole("button", { name: "Apply" }).click();
 
@@ -383,6 +387,7 @@ describe("repository pull", () => {
         ...stash,
         restoreIndex: true,
         drop: true,
+        onlyOn: "main",
       });
     await expect
       .element(page.getByText("Your changes are back in linked"))
@@ -399,7 +404,7 @@ describe("repository pull", () => {
     });
     await f.pull();
     await expect
-      .element(page.getByText("Pulled", { exact: true }))
+      .element(page.getByText("Pulled main", { exact: true }))
       .toBeVisible();
     await expect
       .element(page.getByText("Your changes from linked are in Stashes."))
@@ -534,7 +539,11 @@ async function fixture({
   const view = await render(tree("/repo"), {
     environment: { requests },
     queryClient,
-    notifications: { currentRepositoryId: repositoryId },
+    notifications: {
+      currentRepositoryId: repositoryId,
+      currentWorktreePath: "/repo",
+      repositories: [{ id: repositoryId, name: "rebase" }],
+    },
   });
   return {
     fetch,

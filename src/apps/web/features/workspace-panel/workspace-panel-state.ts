@@ -1,3 +1,4 @@
+import { isStashInput } from "#web/features/stashes/stashes.ts";
 import {
   isSingleKind,
   type WorkspacePanelKind,
@@ -12,7 +13,7 @@ import type {
 } from "#web/features/workspace-panel/workspace-panel-model.ts";
 
 export const widthLimits = {
-  sidebar: { initial: 16, min: 12, max: 26 },
+  sidebar: { initial: 16, min: 12, max: 40 },
   panel: { initial: 36, min: 20, max: Number.POSITIVE_INFINITY },
   graph: { min: 26 },
 };
@@ -143,6 +144,29 @@ export function commitTabs({ tabs }: WorkspacePanelState) {
   return tabs.filter((tab) => tab !== "changes");
 }
 
+export type ScreenName = "changes" | "commits";
+
+export function screenOf({ active, open }: WorkspacePanelState): ScreenName {
+  return open && active === "changes" ? "changes" : "commits";
+}
+
+export function showScreen(
+  {
+    state,
+    dispatch,
+  }: {
+    readonly state: WorkspacePanelState;
+    readonly dispatch: (action: WorkspacePanelAction) => void;
+  },
+  screen: ScreenName,
+) {
+  const tab = commitTabs(state).at(-1);
+  if (screen === "changes")
+    dispatch({ type: "open", kind: "changes", focus: false });
+  else if (tab === undefined) dispatch({ type: "visibility", open: false });
+  else dispatch({ type: "select", tab });
+}
+
 export function stayOnScreen(
   previous: WorkspacePanelState,
   next: WorkspacePanelState,
@@ -162,6 +186,12 @@ function setInput(
   return state.inputs?.[tab] === input
     ? state
     : { ...state, inputs: { ...state.inputs, [tab]: input } };
+}
+
+function withoutStash(state: WorkspacePanelState, kind: WorkspacePanelKind) {
+  return kind === "changes" && isStashInput(state.inputs?.changes)
+    ? setInput(state, kind, undefined)
+    : state;
 }
 
 function replaceTab(
@@ -196,7 +226,7 @@ export function reduceWorkspacePanel(
       if (isSingleKind(action.kind))
         return openTab(
           action.input === undefined
-            ? state
+            ? withoutStash(state, action.kind)
             : setInput(state, action.kind, action.input),
           action.kind,
         );

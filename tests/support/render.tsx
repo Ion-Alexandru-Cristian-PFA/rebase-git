@@ -62,6 +62,7 @@ export function render(
         <EnvironmentProvider environment={value}>
           <NotificationsProvider
             currentRepositoryId={notifications.currentRepositoryId}
+            currentWorktreePath={notifications.currentWorktreePath}
             openRepository={notifications.openRepository ?? (() => {})}
             openGitSettings={notifications.openGitSettings ?? (() => {})}
             repositories={notifications.repositories ?? []}

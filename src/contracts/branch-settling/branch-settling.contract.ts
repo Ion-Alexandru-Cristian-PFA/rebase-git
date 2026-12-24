@@ -15,7 +15,7 @@ export const SettleBranches = z.object({
 });
 export type SettleBranches = z.infer<typeof SettleBranches>;
 
-export const defaultDeleteSettledAfter = 3;
+export const defaultDeleteSettledAfter = 0;
 
 export const BranchSettings = z.object({
   autoSettle: z.boolean(),

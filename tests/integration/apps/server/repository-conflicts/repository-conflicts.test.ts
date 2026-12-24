@@ -46,16 +46,11 @@ async function fixture(
 }
 
 describe("repository conflicts", () => {
-  it("lists every conflict of a paused rebase with the sides Git recorded", async () => {
+  it("lists every conflict of a paused rebase", async () => {
     const f = await fixture();
 
     const list = await f.list();
 
-    expect(list.sides).toMatchObject({
-      current: { ref: null, subject: "current change" },
-      incoming: { ref: "topic", subject: "incoming change" },
-      base: { ref: null, subject: "base" },
-    });
     expect(
       list.files.map(({ path, kind, choices, openRegions }) => ({
         path,
@@ -128,21 +123,122 @@ describe("repository conflicts", () => {
     ]);
   });
 
-  it("labels a merge with the branch Git recorded and the merge base", async () => {
-    const f = await fixture(async (parent) => {
-      const { directory, git } = await createDivergedRepository(parent);
-      await startConflict(git, "merge");
-      return directory;
-    });
-
-    const list = await f.list();
-
-    expect(list.sides).toMatchObject({
-      current: { ref: "main", subject: "main" },
-      incoming: { ref: "topic", subject: "topic" },
-      base: { ref: null, subject: "base" },
-    });
+  const branch = (name: string, replayed = 0) => ({
+    _tag: "Branch",
+    name,
+    replayed,
   });
+  const commit = (subject: string) => ({ _tag: "Commit", subject });
+
+  it.each([
+    {
+      operation: "a merge",
+      steps: [["merge", "topic"]],
+      current: { side: branch("main"), text: "main\n" },
+      incoming: { side: branch("topic"), text: "topic\n" },
+    },
+    {
+      operation: "a merge of the branch with the same name on a remote",
+      steps: [
+        ["update-ref", "refs/remotes/origin/main", "topic"],
+        ["branch", "-D", "topic"],
+        ["merge", "-m", "Merge branch 'main' of ../shop", "origin/main"],
+      ],
+      current: { side: branch("main"), text: "main\n" },
+      incoming: { side: branch("origin/main"), text: "topic\n" },
+    },
+    {
+      operation: "a squash",
+      steps: [["merge", "--squash", "topic"]],
+      current: { side: branch("main"), text: "main\n" },
+      incoming: { side: branch("topic"), text: "topic\n" },
+    },
+    {
+      operation: "a rebase",
+      steps: [
+        ["switch", "topic"],
+        ["rebase", "main"],
+      ],
+      current: { side: branch("main"), text: "main\n" },
+      incoming: { side: commit("topic"), text: "topic\n" },
+    },
+    {
+      operation: "a rebase that already replayed a commit",
+      steps: [
+        ["switch", "-c", "work", "topic~1"],
+        ["commit", "--allow-empty", "-m", "first"],
+        ["cherry-pick", "topic"],
+        ["rebase", "main"],
+      ],
+      current: { side: branch("main", 1), text: "main\n" },
+      incoming: { side: commit("topic"), text: "topic\n" },
+    },
+    {
+      operation: "a commit dropped from its own branch",
+      steps: [
+        ["cherry-pick", "-Xtheirs", "topic"],
+        ["rebase", "--onto", "HEAD~2", "HEAD~1"],
+      ],
+      current: { side: commit("base"), text: "base\n" },
+      incoming: { side: commit("topic"), text: "topic\n" },
+    },
+    {
+      operation: "a cherry-pick",
+      steps: [["cherry-pick", "topic"]],
+      current: { side: branch("main"), text: "main\n" },
+      incoming: { side: commit("topic"), text: "topic\n" },
+    },
+    {
+      operation: "a revert",
+      steps: [
+        ["cherry-pick", "-Xtheirs", "topic"],
+        ["revert", "--no-edit", "HEAD~1"],
+      ],
+      current: { side: branch("main"), text: "topic\n" },
+      incoming: { side: { _tag: "Revert", subject: "main" }, text: "base\n" },
+    },
+    {
+      operation: "an applied stash",
+      steps: [
+        ["checkout", "topic", "--", "file.txt"],
+        ["stash", "push"],
+        ["revert", "--no-edit", "HEAD"],
+        ["stash", "apply"],
+      ],
+      current: { side: branch("main"), text: "base\n" },
+      incoming: { side: { _tag: "Stash" }, text: "topic\n" },
+    },
+    {
+      operation: "changes Git keeps no source of",
+      steps: [["cherry-pick", "--no-commit", "topic"]],
+      current: { side: branch("main"), text: "main\n" },
+      incoming: { side: { _tag: "Unknown" }, text: "topic\n" },
+    },
+  ])(
+    "names both sides of $operation by the text they hold",
+    async ({ steps, current, incoming }) => {
+      const f = await fixture(async (parent) => {
+        const { directory, git: run } = await createDivergedRepository(parent);
+        for (const step of steps.slice(0, -1)) await run(...step);
+        await expect(run(...(steps.at(-1) ?? []))).rejects.toThrow();
+        return directory;
+      });
+
+      const { sides, files } = await f.list();
+
+      expect(files.map(({ path }) => path)).toEqual(["file.txt"]);
+      expect(sides).toMatchObject({
+        current: current.side,
+        incoming: incoming.side,
+      });
+      const text = (stage: number) =>
+        git(f.directory, "show", `:${stage}:file.txt`);
+      expect([`${await text(2)}\n`, `${await text(3)}\n`]).toEqual([
+        current.text,
+        incoming.text,
+      ]);
+    },
+  );
 
   it("reads only the conflict blocks of a working file, however large", async () => {
     const f = await fixture();

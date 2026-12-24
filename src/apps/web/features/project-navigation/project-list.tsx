@@ -35,6 +35,7 @@ export interface ProjectListProps {
   readonly currentId: string | undefined;
   readonly disabled: boolean;
   readonly focusWhenEmpty: () => void;
+  readonly initials: ReadonlyMap<string, string>;
   readonly projects: readonly OpenRepository[];
 }
 
@@ -44,6 +45,7 @@ export function ProjectList({
   currentId,
   disabled,
   focusWhenEmpty,
+  initials,
   projects,
 }: ProjectListProps & { readonly collapsed?: boolean }) {
   const list = useRef<HTMLUListElement>(null);
@@ -105,6 +107,7 @@ export function ProjectList({
                 ? "above"
                 : "below"
           }
+          initials={initials.get(project.label)}
           next={projects[index + 1]}
           previous={projects[index - 1]}
           project={project}
@@ -126,6 +129,7 @@ function ProjectItem({
   disabled,
   drag,
   drop,
+  initials,
   next,
   previous,
   project,
@@ -136,6 +140,7 @@ function ProjectItem({
   readonly disabled: boolean;
   readonly drag: DragHandlers;
   readonly drop: "above" | "below" | undefined;
+  readonly initials: string | undefined;
   readonly next: OpenRepository | undefined;
   readonly previous: OpenRepository | undefined;
   readonly project: OpenRepository;
@@ -192,7 +197,7 @@ function ProjectItem({
               "relative after:pointer-events-none after:absolute after:inset-x-0 after:h-0.5 data-drop:after:bg-primary data-[drop=above]:after:-top-px data-[drop=below]:after:-bottom-px",
               collapsed
                 ? "grid size-10 shrink-0"
-                : "group grid h-11 w-full min-w-0 grid-cols-[minmax(0,1fr)_1.875rem_1.875rem] items-center rounded-control pr-1.5 pl-2.5 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                : "group flex h-11 w-full min-w-0 items-center rounded-control pr-1.5 pl-2.5 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
               !collapsed &&
                 current &&
                 "bg-sidebar-accent text-sidebar-accent-foreground",
@@ -209,7 +214,7 @@ function ProjectItem({
             "rounded-control outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 disabled:pointer-events-none disabled:opacity-40",
             collapsed
               ? "scroll-my-3 hover:brightness-125"
-              : "grid h-full min-w-0 grid-cols-[1.875rem_minmax(0,1fr)] items-center gap-2.5 text-left text-body",
+              : "grid h-full min-w-0 flex-1 grid-cols-[1.875rem_minmax(0,1fr)] items-center gap-2.5 text-left text-body",
             collapsed &&
               current &&
               "ring-[1.5px] ring-sidebar-accent-foreground ring-offset-2 ring-offset-sidebar",
@@ -231,6 +236,7 @@ function ProjectItem({
                 : "size-7.5 rounded-control text-meta"
             }
             color={project.color}
+            initials={initials}
             name={label}
           />
           {collapsed ? null : <RepositoryLabel label={label} />}
@@ -241,7 +247,7 @@ function ProjectItem({
           repository={{ ...project, name: label }}
         />
         {collapsed ? null : (
-          <>
+          <span className="absolute right-1.5 flex opacity-0 group-hover:static group-hover:opacity-100 group-has-focus-visible:static group-has-focus-visible:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:opacity-100">
             <RepositorySettingsButton
               name={label}
               onOpen={() => actions.openSettings(project)}
@@ -256,7 +262,7 @@ function ProjectItem({
             >
               <IconX aria-hidden="true" className="size-4" />
             </button>
-          </>
+          </span>
         )}
       </ContextMenuTrigger>
       <ContextMenuContent finalFocus={button}>

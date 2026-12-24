@@ -195,7 +195,6 @@ export function UnlockConfirmation({
   if (lock === undefined) return null;
   return (
     <ConfirmNotice
-      notice="lockFile"
       action="Force unlock"
       busy={busy ? "Unlocking" : undefined}
       onCancel={cancel}
@@ -217,7 +216,7 @@ export function LargeFilesNotice() {
         aria-hidden="true"
         className="size-2 shrink-0 rounded-full bg-status-connecting"
       />
-      Git LFS isn't installed on this server.
+      Git LFS isn't installed.
     </div>
   );
 }

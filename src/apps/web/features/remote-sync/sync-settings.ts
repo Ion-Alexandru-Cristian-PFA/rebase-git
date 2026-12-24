@@ -12,7 +12,7 @@ const strategyLabels: Record<PullStrategy, string> = {
 };
 
 export const pullStrategySetting: SelectSetting<PullStrategy> = {
-  title: "Diverged pull",
+  title: "When a pull can't fast-forward",
   action: "savePullStrategy",
   api: PullStrategyApi,
   choices: PullStrategy.options.map((value) => ({
@@ -22,7 +22,7 @@ export const pullStrategySetting: SelectSetting<PullStrategy> = {
 };
 
 export const fetchPruneSetting: SelectSetting<boolean> = {
-  title: "Remove deleted remote branches",
+  title: "Forget branches deleted on the remote",
   action: "saveFetchPrune",
   api: FetchPruneApi,
   choices: [

@@ -7,10 +7,11 @@ import type {
 } from "#contracts/repository-operations/repository-operations.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { Confirmation } from "#web/components/ui/confirmation.tsx";
-import { OperationActionsMenu } from "#web/features/operation-recovery/operation-actions-menu.tsx";
 import {
+  operationCommit,
   operationHeading,
-  operationLabel,
+  operationKindLabel,
+  operationTitle,
 } from "#web/features/operation-recovery/operation-messages.ts";
 import {
   type OperationRecoveryState,
@@ -42,12 +43,17 @@ export function OperationControls({
   const root = useRef<HTMLDivElement>(null);
   const { operation } = state;
   const active = operation !== null && operation.kind !== "idle";
-  const label = operationLabel(state);
+  const label = operationKindLabel(operation?.kind ?? "unknown");
   const unavailable =
     !state.connected || state.checking || state.busy || !writable;
   const primary: OperationAction =
     operation?.phase === "empty" ? "skip" : "continue";
-  const ready = operation?.actions.find((action) => action.action === primary);
+  const actions = [
+    ...(["abort", "skip"] as const).filter((action) => action !== primary),
+    primary,
+  ].flatMap(
+    (name) => operation?.actions.find(({ action }) => action === name) ?? [],
+  );
   const pending =
     confirmation !== null && confirmation.revision === operation?.revision
       ? confirmation
@@ -60,7 +66,7 @@ export function OperationControls({
     <div ref={root} tabIndex={-1} className="outline-none">
       {pending && operation ? (
         <Confirmation
-          title={confirmationTitle(pending.action, operation, label)}
+          title={confirmationTitle(pending.action, operation)}
           action={pending.action === "abort" ? "Abort" : "Skip"}
           busy={state.busy}
           disabled={unavailable}
@@ -92,29 +98,27 @@ export function OperationControls({
                 Check again
               </Button>
             ) : null}
-            {active && ready ? (
-              <Button
-                size="xs"
-                disabled={unavailable || !ready.enabled}
-                onClick={() => execute(primary, operation.revision)}
-              >
-                {primary === "continue"
-                  ? `Continue ${label.toLowerCase()}`
-                  : operation.kind === "am"
-                    ? "Skip patch"
-                    : "Skip commit"}
-              </Button>
-            ) : null}
-            {active ? (
-              <OperationActionsMenu
-                operation={operation}
-                primary={primary}
-                disabled={unavailable}
-                choose={(action) =>
-                  setConfirmation({ action, revision: operation.revision })
-                }
-              />
-            ) : null}
+            {active
+              ? actions.map(({ action, enabled, reason }) => (
+                  <Button
+                    key={action}
+                    size="xs"
+                    variant={action === primary ? "default" : "ghost"}
+                    aria-description={reason ?? undefined}
+                    disabled={unavailable || !enabled}
+                    onClick={() =>
+                      action === primary
+                        ? execute(action, operation.revision)
+                        : setConfirmation({
+                            action,
+                            revision: operation.revision,
+                          })
+                    }
+                  >
+                    {actionLabel(action, operation)}
+                  </Button>
+                ))
+              : null}
           </div>
         </>
       )}
@@ -135,16 +139,31 @@ export function OperationControls({
   );
 }
 
+function actionLabel(action: OperationAction, { kind }: RepositoryOperation) {
+  if (action === "abort") return "Abort";
+  if (action === "continue") return "Continue";
+  return kind === "am" ? "Skip patch" : "Skip commit";
+}
+
 function confirmationTitle(
   action: OperationAction,
   operation: RepositoryOperation,
-  label: string,
 ) {
-  if (action === "abort")
-    return `Abort ${label.toLowerCase()}? Conflict-resolution edits may be lost.`;
-  return operation.kind === "am"
-    ? "Skip this patch? Its changes will not be included."
-    : "Skip this commit? Its changes will not be included.";
+  if (action === "abort") {
+    const title = operationTitle(operation);
+    const lost =
+      operation.phase === "edit"
+        ? "Everything done since it started"
+        : "Conflicts you resolved";
+    return `Abort ${title.charAt(0).toLowerCase()}${title.slice(1)}? ${lost} will be lost.`;
+  }
+  const { kind, branch } = operation;
+  const commit =
+    operationCommit(operation) ??
+    (kind === "am" ? "this patch" : "this commit");
+  return kind === "revert"
+    ? `Skip reverting ${commit}? It stays in ${branch ?? "HEAD"}.`
+    : `Skip ${commit}? ${branch ?? "HEAD"} won't include it.`;
 }
 
 export function OperationHeader({ scope }: { readonly scope: WorktreeScope }) {
@@ -155,9 +174,9 @@ export function OperationHeader({ scope }: { readonly scope: WorktreeScope }) {
   const section = useRef<HTMLElement>(null);
   useFocusSurroundings(shown, section);
   if (!shown) return null;
-  const meta = [operation.branch, operation.commit?.slice(0, 8)]
-    .filter((part) => part)
-    .join(" · ");
+  const { title, status } = operationHeading(state);
+  const stoppedAt =
+    operation.kind === "rebase" ? operationCommit(operation) : undefined;
   const reason =
     operation.phase === "ready" || operation.phase === "edit"
       ? operation.actions.find(({ action }) => action === "continue")?.reason
@@ -174,15 +193,20 @@ export function OperationHeader({ scope }: { readonly scope: WorktreeScope }) {
           className="size-2 shrink-0 text-warning"
         />
         <h2
-          className="text-meta font-semibold"
+          className="flex min-w-48 flex-1 flex-wrap items-baseline gap-x-2 text-meta"
           aria-live="polite"
           aria-atomic="true"
         >
-          {operationHeading(state)}
+          <span className="min-w-0 truncate font-semibold">{title}</span>
+          {stoppedAt === undefined ? null : (
+            <span className="min-w-0 truncate text-muted-foreground">
+              at {stoppedAt}
+            </span>
+          )}
+          {status === undefined ? null : (
+            <span className="shrink-0 text-muted-foreground">{status}</span>
+          )}
         </h2>
-        <span className="min-w-0 flex-1 truncate font-mono text-badge text-muted-foreground">
-          {meta}
-        </span>
       </OperationControls>
       {reason ? (
         <p className="px-3 pb-2 text-meta text-muted-foreground">{reason}</p>

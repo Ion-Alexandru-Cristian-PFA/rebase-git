@@ -56,7 +56,6 @@ export function FileListSection<File extends { readonly path: string }>({
   files,
   tree,
   filter,
-  grow,
   headerId,
   headerMenu,
   headerActions,
@@ -78,7 +77,6 @@ export function FileListSection<File extends { readonly path: string }>({
   readonly files: readonly File[];
   readonly tree: boolean;
   readonly filter: string;
-  readonly grow: boolean;
   readonly headerId?: string | undefined;
   readonly headerMenu?: readonly Action[];
   readonly headerActions?: ReactNode;
@@ -196,7 +194,6 @@ export function FileListSection<File extends { readonly path: string }>({
     if (target === "toggle") toggle(row.key);
     else moveTo(target, event);
   };
-  const filled = grow && open && files.length > 0;
   const header = (
     <button
       type="button"
@@ -235,7 +232,7 @@ export function FileListSection<File extends { readonly path: string }>({
         if (key !== undefined) setFocusedKey(key);
       }}
       onKeyDown={handleKeyDown}
-      className={cn("flex min-h-0 flex-col", filled ? "flex-1" : "shrink")}
+      className="flex max-h-max min-h-8 flex-1 flex-col"
     >
       <div
         className={cn(
@@ -256,10 +253,7 @@ export function FileListSection<File extends { readonly path: string }>({
         {headerActions}
       </div>
       {notice?.(open)}
-      <div
-        ref={scrollRef}
-        className={cn("min-h-0 overflow-auto px-1", filled && "flex-1")}
-      >
+      <div ref={scrollRef} className="min-h-0 overflow-auto px-1">
         <div style={{ height: totalSize, position: "relative" }}>
           {items.map((item) => {
             const row = rows[item.index];
@@ -381,9 +375,9 @@ export function RowLead<File extends { readonly path: string }>({
   const Folder = closed ? IconFolder : IconFolderOpen;
   return (
     <>
-      <IconChevronDown
+      <span
         aria-hidden="true"
-        className={`size-3.5 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${closed ? "-rotate-90" : ""}`}
+        className="-mr-2 -ml-1.5 flex shrink-0 self-stretch items-center pr-2 pl-1.5"
         onClick={
           onToggle === undefined
             ? undefined
@@ -392,7 +386,11 @@ export function RowLead<File extends { readonly path: string }>({
                 onToggle();
               }
         }
-      />
+      >
+        <IconChevronDown
+          className={`size-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none ${closed ? "-rotate-90" : ""}`}
+        />
+      </span>
       <Folder aria-hidden="true" className="size-3.5 shrink-0" />
     </>
   );

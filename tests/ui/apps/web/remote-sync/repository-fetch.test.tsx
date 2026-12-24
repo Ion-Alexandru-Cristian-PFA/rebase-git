@@ -1,6 +1,6 @@
 import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import {
   type RepositoryFetchSetting,
   type RepositoryFetchStatus,
@@ -31,19 +31,14 @@ async function choose(name: string) {
 }
 
 describe("repository fetch controls", () => {
-  it("updates clean settings from other clients while preserving an edited interval", async () => {
+  it("follows changes from elsewhere while keeping an interval being typed", async () => {
     const f = await fixture({
       ...fresh,
       setting: { _tag: "Interval", seconds: 120 },
     });
     await f.publish({ ...fresh, defaultIntervalSeconds: 600 });
     const mode = page.getByRole("combobox", { name: "Automatic fetch" });
-    await expect
-      .element(mode)
-      .toHaveAccessibleDescription(
-        "Shared by clients connected to this repository.",
-      );
-    await expect.element(mode).toHaveTextContent("Server default · 10 minutes");
+    await expect.element(mode).toHaveTextContent("Default (10 minutes)");
     await choose("Custom interval");
     const interval = page.getByRole("spinbutton", {
       name: "Interval in seconds",
@@ -52,12 +47,12 @@ describe("repository fetch controls", () => {
     await interval.fill("90");
     await f.publish({
       ...fresh,
-      setting: { _tag: "Disabled" },
+      setting: { _tag: "Interval", seconds: 600 },
       defaultIntervalSeconds: 900,
     });
     await expect.element(mode).toHaveTextContent("Custom interval");
     await expect.element(interval).toHaveValue(90);
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await userEvent.keyboard("{Enter}");
     await expect
       .poll(() => f.configure)
       .toHaveBeenLastCalledWith({ _tag: "Interval", seconds: 90 });
@@ -74,21 +69,28 @@ describe("repository fetch controls", () => {
     await expect.element(page.getByRole("status")).not.toBeInTheDocument();
   });
 
-  it("saves custom intervals with Save and other choices as soon as they change", async () => {
+  it("saves a choice at once and the interval on Enter or on leaving the field", async () => {
     const f = await fixture(fresh);
     await choose("Custom interval");
     await page
       .getByRole("spinbutton", { name: "Interval in seconds" })
       .fill("120");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await userEvent.keyboard("{Enter}");
     await expect
       .poll(() => f.configure)
       .toHaveBeenLastCalledWith({ _tag: "Interval", seconds: 120 });
+    await page
+      .getByRole("spinbutton", { name: "Interval in seconds" })
+      .fill("240");
+    await userEvent.tab();
+    await expect
+      .poll(() => f.configure)
+      .toHaveBeenLastCalledWith({ _tag: "Interval", seconds: 240 });
     await choose("Off");
     await expect
       .poll(() => f.configure)
       .toHaveBeenLastCalledWith({ _tag: "Disabled" });
-    await choose("Server default · 5 minutes");
+    await choose("Default (5 minutes)");
     await expect
       .poll(() => f.configure)
       .toHaveBeenLastCalledWith({ _tag: "Inherit" });
@@ -96,21 +98,24 @@ describe("repository fetch controls", () => {
 
   it("keeps the edited interval available after a failed save", async () => {
     const f = await fixture(fresh);
-    f.configure.mockRejectedValueOnce(unanswered);
     await choose("Custom interval");
+    await expect.poll(() => f.configure).toHaveBeenCalledOnce();
+    f.configure.mockRejectedValueOnce(unanswered);
     await page
       .getByRole("spinbutton", { name: "Interval in seconds" })
       .fill("90");
-    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await userEvent.keyboard("{Enter}");
     await expect
       .element(page.getByText("Couldn't save automatic fetch"))
       .toBeVisible();
     await expect
       .element(page.getByRole("spinbutton", { name: "Interval in seconds" }))
       .toHaveValue(90);
-    await page.getByRole("button", { name: "Dismiss notification" }).click();
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-    await expect.poll(() => f.configure).toHaveBeenCalledTimes(2);
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .poll(() => f.configure)
+      .toHaveBeenLastCalledWith({ _tag: "Interval", seconds: 90 });
+    expect(f.configure).toHaveBeenCalledTimes(3);
   });
 
   it("shows offline and disables the fetch configuration", async () => {

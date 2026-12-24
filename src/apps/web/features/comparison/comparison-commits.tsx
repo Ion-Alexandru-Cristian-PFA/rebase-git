@@ -21,11 +21,15 @@ export function ComparisonCommits({
   complete,
   run,
   onRun,
+  onSelectCommit,
+  onOpenDetails,
 }: {
   readonly commits: readonly ComparisonCommit[];
   readonly complete: boolean;
   readonly run: CommitRun | undefined;
   readonly onRun: (run: CommitRun | undefined) => void;
+  readonly onSelectCommit?: ((oid: string) => void) | undefined;
+  readonly onOpenDetails?: ((oid: string) => void) | undefined;
 }) {
   const [open, setOpen] = useState(true);
   const anchor = useRef(0);
@@ -65,12 +69,25 @@ export function ComparisonCommits({
       !extend && run?.first === index && run.last === index ? undefined : next,
     );
   };
-  const click = (event: MouseEvent, index: number) =>
+  const click = (event: MouseEvent, index: number) => {
+    if (event.detail > 1) return;
     pick(index, event.shiftKey && run !== undefined);
+    const commit = commits[index];
+    if (commit !== undefined) onSelectCommit?.(commit.oid);
+  };
+  const openDetails = (index: number) => {
+    const commit = commits[index];
+    if (commit !== undefined) onOpenDetails?.(commit.oid);
+  };
   const keyDown = (event: KeyboardEvent, index: number) => {
     if (event.key === "Escape" && run !== undefined) {
       event.preventDefault();
       onRun(undefined);
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      openDetails(index);
       return;
     }
     const step =
@@ -130,6 +147,7 @@ export function ComparisonCommits({
                     type="button"
                     aria-pressed={picked(index)}
                     onClick={(event) => click(event, index)}
+                    onDoubleClick={() => openDetails(index)}
                     onFocus={() => setFocused(index)}
                     onKeyDown={(event) => keyDown(event, index)}
                     className={`flex h-8 w-full cursor-default items-center gap-2 px-2.5 text-left text-body text-sidebar-foreground outline-none focus-visible:ring-1 focus-visible:ring-sidebar-ring focus-visible:ring-inset ${

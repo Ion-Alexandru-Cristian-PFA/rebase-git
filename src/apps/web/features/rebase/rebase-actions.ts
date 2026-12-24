@@ -62,7 +62,7 @@ export function useRebaseStart() {
     if (result.value.stashKept)
       statusToast.warning(
         "rebase",
-        "Rebase completed",
+        `Rebased ${head.branch ?? "HEAD"}`,
         "Git couldn't fully restore your local changes. A copy is saved in Stashes.",
         openChanges(),
       );
@@ -84,6 +84,7 @@ export function useRebaseActions(
   const { refs } = useScopedRepositoryRefs();
   const command = useRebaseStart();
   const { head } = command;
+  const branch = head?.branch ?? "HEAD";
   const [inspected, setInspected] = useState(false);
   const [range, setRange] = useState<{
     readonly key: string;
@@ -134,6 +135,7 @@ export function useRebaseActions(
     )
       return undefined;
     const planned = known(source);
+    if (planned?.based && typeof target === "string") return undefined;
     const reason =
       head.branch === undefined
         ? "Detached HEAD"
@@ -144,7 +146,7 @@ export function useRebaseActions(
               ? "Checking changes…"
               : undefined));
     return {
-      alone: "Rebase onto here",
+      alone: `Rebase ${branch} onto here`,
       action: {
         id: "rebase.onto",
         label: "Onto here",
@@ -174,10 +176,7 @@ export function useRebaseActions(
     )
       return undefined;
     const planned = known(source);
-    const from =
-      typeof target === "string" &&
-      (source.ref === null || source.ref === head.branch) &&
-      planned?.based === true;
+    const from = typeof target === "string" && planned?.based === true;
     if (planned?.count === 0 && !from) return undefined;
     const reason =
       head.branch === undefined ? "Detached HEAD" : command.blocked;
@@ -188,8 +187,8 @@ export function useRebaseActions(
     };
     return {
       alone: from
-        ? "Interactive rebase from here"
-        : "Interactive rebase onto here",
+        ? `Rebase ${branch} interactively from here`
+        : `Rebase ${branch} interactively onto here`,
       action: {
         id: "rebase.interactive",
         label: from ? "Interactive from here" : "Interactive onto here",
@@ -211,7 +210,11 @@ export function useRebaseActions(
     if (choices.length === 1)
       return { ...only.action, label: only.alone, group: "operation" };
     return submenu(
-      { id: "rebase", label: "Rebase", group: "operation" },
+      {
+        id: "rebase",
+        label: `Rebase ${branch}`,
+        group: "operation",
+      },
       choices.map(({ action }) => action),
     );
   };

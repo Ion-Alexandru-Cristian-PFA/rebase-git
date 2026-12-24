@@ -25,8 +25,10 @@ import {
   ExcerptBlocks,
   ExcerptEditor,
 } from "#web/features/working-changes/conflicts/conflict-excerpt.tsx";
+import { sideName } from "#web/features/working-changes/conflicts/conflict-versions.tsx";
 import { useConflictBlocks } from "#web/features/working-changes/conflicts/use-conflict-blocks.ts";
 import {
+  editExcerpts,
   type TextEdit,
   useConflictEdits,
 } from "#web/features/working-changes/conflicts/use-conflict-edits.ts";
@@ -50,7 +52,7 @@ export function ConflictMerge({
 }: {
   readonly conflicts: Pick<
     WorkingChangesView["conflicts"],
-    "progress" | "showNext"
+    "progress" | "showNext" | "sides"
   >;
   readonly input: ConflictPath;
   readonly document: ConflictDocument;
@@ -58,7 +60,11 @@ export function ConflictMerge({
 }) {
   const revision = document.file.revision;
   const progress = conflicts.progress.of(input.path);
+  const excerpts =
+    (progress?.revision === revision ? progress.excerpts : undefined) ??
+    document.excerpts;
   const [failures, setFailures] = useState(0);
+  const [reached, setReached] = useState(0);
   const edits = useConflictEdits(input);
   const actions = useConflictActions(input, {
     revision: () => revision,
@@ -67,27 +73,24 @@ export function ConflictMerge({
   const total = Math.max(progress?.total ?? 0, document.file.openRegions);
   const root = useRef<HTMLElement>(null);
   const pane = useRef<HTMLElement>(null);
-  const keys = useMemo(
-    () => excerptKeys(document.excerpts),
-    [document.excerpts],
-  );
+  const keys = useMemo(() => excerptKeys(excerpts), [excerpts]);
   const excerptKey = useCallback(
     (index: number) => keys[index] ?? String(index),
     [keys],
   );
   const rows = useVirtualizer({
-    count: document.excerpts.length,
+    count: excerpts.length,
     getScrollElement: () => pane.current,
     getItemKey: excerptKey,
-    estimateSize: (index) => excerptHeight(document.excerpts[index]),
+    estimateSize: (index) => excerptHeight(excerpts[index]),
     overscan: 2,
   });
-  const blocks = useConflictBlocks(document.excerpts, pane, rows);
+  const blocks = useConflictBlocks(excerpts, pane, rows);
   const draft = conflicts.progress.draft(input.path);
   const editing =
     draft === undefined
       ? undefined
-      : nearestExcerpt(document.excerpts, draft.original, draft.line);
+      : nearestExcerpt(excerpts, draft.original, draft.line);
   const locked = !writable || actions.busy || edits.running;
   const disabled = locked || draft !== undefined;
   const undoable = stepsAt(progress, revision);
@@ -96,24 +99,31 @@ export function ConflictMerge({
     if (previous === undefined || disabled) return;
     const restored = await edits.apply(revision, previous);
     if (restored)
-      conflicts.progress.record(input.path, restored, () =>
-        undoable.slice(0, -1),
+      conflicts.progress.record(
+        input.path,
+        restored,
+        editExcerpts(excerpts, previous),
+        () => undoable.slice(0, -1),
       );
   };
   const change = async (from: string, { edit, undo }: TextEdit) => {
     if (!writable || actions.busy) return false;
     actions.cancel();
+    const { scrollTop = 0, clientHeight = 0 } = pane.current ?? {};
+    setReached(scrollTop === 0 ? 0 : scrollTop + clientHeight);
     const applied = await edits.apply(from, edit);
     if (applied === null) return false;
     if (applied === undefined) {
       setFailures((count) => count + 1);
       return false;
     }
-    conflicts.progress.record(input.path, applied, (past) => [
-      ...stepsAt(past, from),
-      undo,
-    ]);
-    blocks.keepInView();
+    conflicts.progress.record(
+      input.path,
+      applied,
+      editExcerpts(excerpts, edit),
+      (past) => [...stepsAt(past, from), undo],
+    );
+    blocks.resolved();
     return true;
   };
   const closeEditor = () => conflicts.progress.setDraft(input.path, undefined);
@@ -191,6 +201,7 @@ export function ConflictMerge({
         <WholeFileMenu
           key={revision}
           file={document.file}
+          sides={conflicts.sides}
           disabled={disabled}
           onChoose={(choice) => actions.choose(input.path, choice)}
         />
@@ -232,9 +243,12 @@ export function ConflictMerge({
             onSave={save}
           />
         ) : null}
-        <div className="relative" style={{ height: rows.getTotalSize() }}>
+        <div
+          className="relative"
+          style={{ height: rows.getTotalSize(), minHeight: reached }}
+        >
           {rows.getVirtualItems().map((item) => {
-            const excerpt = document.excerpts[item.index];
+            const excerpt = excerpts[item.index];
             if (excerpt === undefined) return null;
             return (
               <div
@@ -263,7 +277,8 @@ export function ConflictMerge({
                     id={excerptKey(item.index)}
                     path={input.path}
                     excerpt={excerpt}
-                    resolved={document.file.openRegions === 0}
+                    current={sideName(conflicts.sides, "current")}
+                    incoming={sideName(conflicts.sides, "incoming")}
                     blocks={blocks.within(item.index)}
                     editable={!disabled}
                     onEdit={() =>

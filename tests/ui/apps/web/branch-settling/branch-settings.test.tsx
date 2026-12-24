@@ -20,12 +20,12 @@ describe("branch settings", () => {
 
     await expect.element(settle).toBeChecked();
     expect(saved).toEqual([
-      { ...target, autoSettle: false, deleteSettledAfter: 3 },
-      { ...target, autoSettle: true, deleteSettledAfter: 3 },
+      { ...target, autoSettle: false, deleteSettledAfter: 0 },
+      { ...target, autoSettle: true, deleteSettledAfter: 0 },
     ]);
   });
 
-  it("changes after how many days settled branches are deleted and turns deleting off", async () => {
+  it("deletes settled branches only once turned on, after the chosen days", async () => {
     const saved = await renderSettings();
     const days = page.getByRole("spinbutton", {
       name: "Days before deleting settled branches",
@@ -34,6 +34,10 @@ describe("branch settings", () => {
       name: "Delete settled branches",
     });
 
+    await expect.element(deleting).not.toBeChecked();
+    await expect.element(days).toBeDisabled();
+    await deleting.click();
+    await expect.element(deleting).toBeChecked();
     await days.fill("0");
     await userEvent.keyboard("{Enter}");
     await expect
@@ -48,6 +52,7 @@ describe("branch settings", () => {
     await expect.element(deleting).not.toBeChecked();
     await expect.element(days).toBeDisabled();
     expect(saved).toEqual([
+      { ...target, autoSettle: true, deleteSettledAfter: 3 },
       { ...target, autoSettle: true, deleteSettledAfter: 7 },
       { ...target, autoSettle: true, deleteSettledAfter: 0 },
     ]);

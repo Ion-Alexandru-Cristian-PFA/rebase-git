@@ -4,6 +4,7 @@ import {
   filterDirectoryEntries,
   folderName,
   modifiedDateLabel,
+  pathFromHome,
   repositorySelectionError,
 } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 
@@ -18,6 +19,20 @@ const entries = [
 ] satisfies readonly EnvironmentDirectoryEntry[];
 
 describe("repository folder picker state", () => {
+  it("shortens only paths inside the home folder", () => {
+    expect(pathFromHome("/home/alex/code/shop", "/home/alex")).toBe(
+      "~/code/shop",
+    );
+    expect(pathFromHome("C:\\Users\\Alex\\shop", "C:\\Users\\Alex")).toBe(
+      "~\\shop",
+    );
+    expect(pathFromHome("/home/alexandra/shop", "/home/alex")).toBe(
+      "/home/alexandra/shop",
+    );
+    expect(pathFromHome("/root/shop", "/")).toBe("/root/shop");
+    expect(pathFromHome("/srv/shop", undefined)).toBe("/srv/shop");
+  });
+
   it("filters the current directory without changing its ordering", () => {
     expect(filterDirectoryEntries(entries, "BASE")).toEqual([entries[0]]);
     expect(filterDirectoryEntries(entries, " ")).toBe(entries);

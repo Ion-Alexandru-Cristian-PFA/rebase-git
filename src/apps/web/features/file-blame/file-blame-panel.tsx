@@ -14,7 +14,10 @@ import {
 } from "#web/features/file-blame/file-blame.ts";
 import { DiffWorkerPool } from "#web/features/file-diff/diff-worker-pool.tsx";
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
-import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
+import {
+  usePanelFeature,
+  useShownFile,
+} from "#web/features/workspace-panel/api.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import {
   type RepositoryScope,
@@ -51,6 +54,7 @@ function FileBlame({
   readonly stepped: boolean;
 }) {
   const feature = usePanelFeature();
+  useShownFile(input);
   const head = useActiveHead();
   const blame = useEnvironmentQuery(
     FileBlameApi.read,
@@ -67,7 +71,6 @@ function FileBlame({
     },
   );
   const { from } = input;
-  const folder = input.path.slice(0, Math.max(0, input.path.lastIndexOf("/")));
   const revision =
     input.revision === null
       ? head === undefined
@@ -93,7 +96,7 @@ function FileBlame({
           </Button>
         )}
         <span className="min-w-0 flex-1 truncate text-left text-meta text-muted-foreground [direction:rtl]">
-          <bdi>{folder}</bdi>
+          <bdi>{input.path}</bdi>
         </span>
         {revision === undefined ? null : <CommitRefPill label={revision} />}
       </header>

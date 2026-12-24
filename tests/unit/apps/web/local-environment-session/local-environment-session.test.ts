@@ -142,7 +142,7 @@ describe("local Environment session", () => {
     session.start();
     await expectState(session.getSnapshot, "ProtocolMismatch");
     expect(session.getSnapshot()).toMatchObject({
-      message: expect.stringContaining("server is older"),
+      message: expect.stringContaining("Rebase is older"),
     });
     expect(vi.getTimerCount()).toBe(0);
     session.stop();

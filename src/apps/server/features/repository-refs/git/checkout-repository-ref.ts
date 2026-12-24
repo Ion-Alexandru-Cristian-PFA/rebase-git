@@ -45,8 +45,17 @@ export async function checkoutRepositoryRef(
   const worktree = requireWorktree(worktrees, command.worktreePath);
   const target = await resolveTarget(git, worktree.path, command.target);
   rejectBranchCheckedOutElsewhere(worktrees, worktree, target);
+  const behind = () =>
+    target._tag === "LocalBranch" && command.target._tag === "RemoteBranch"
+      ? commitsBehind(git, worktree.path, command.target)
+      : undefined;
   if (target._tag === "LocalBranch" && worktree.head.branch === target.name)
-    return { head: worktree.head, stash: "none", worktreePath: worktree.path };
+    return {
+      head: worktree.head,
+      stash: "none",
+      worktreePath: worktree.path,
+      ...(await behind()),
+    };
   await fetchLargeFiles(
     lfs,
     git,
@@ -67,7 +76,21 @@ export async function checkoutRepositoryRef(
     stash,
     worktreePath: worktree.path,
     ...(left === undefined ? {} : { left }),
+    ...(await behind()),
   };
+}
+
+async function commitsBehind(
+  git: GitCommandRunner,
+  directory: string,
+  { name, remote }: Extract<RevisionTarget, { _tag: "RemoteBranch" }>,
+): Promise<Pick<RepositoryCheckedOut, "behind">> {
+  const behind = await countCommits(git, directory, [
+    `refs/remotes/${remote}/${name}`,
+    "--not",
+    `refs/heads/${name}`,
+  ]);
+  return behind > 0 ? { behind } : {};
 }
 
 async function commitsLeft(
@@ -75,26 +98,32 @@ async function commitsLeft(
   directory: string,
   oid: string,
 ): Promise<RepositoryCheckedOut["left"]> {
+  const commits = await countCommits(git, directory, [
+    oid,
+    "--not",
+    "HEAD",
+    "--branches",
+    "--tags",
+    "--remotes",
+  ]);
+  return commits > 0 ? { oid, commits } : undefined;
+}
+
+async function countCommits(
+  git: GitCommandRunner,
+  directory: string,
+  revisions: readonly string[],
+) {
   try {
     const output = await runRepositoryGit(
       git,
       directory,
-      [
-        "rev-list",
-        "--count",
-        oid,
-        "--not",
-        "HEAD",
-        "--branches",
-        "--tags",
-        "--remotes",
-      ],
+      ["rev-list", "--count", ...revisions],
       checkoutCommand,
     );
-    const commits = Number.parseInt(output.trim(), 10);
-    return commits > 0 ? { oid, commits } : undefined;
+    return Number.parseInt(output.trim(), 10);
   } catch (error) {
-    if (isGitFailed(error)) return undefined;
+    if (isGitFailed(error)) return 0;
     throw error;
   }
 }

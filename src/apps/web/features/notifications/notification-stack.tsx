@@ -1,6 +1,8 @@
 import { Toast } from "@base-ui/react/toast";
 import { IconChevronDown, IconX } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
+import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
+import type { RepositoryStash } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   DropdownMenu,
@@ -12,109 +14,143 @@ import {
   NoticeCard,
   NoticeIcon,
 } from "#web/features/notifications/notice-card.tsx";
+import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 
 export type NoticeChoice = {
   readonly label: string;
   readonly run: () => void;
 };
 
-export type BranchPlace = {
-  readonly branch: string;
-  readonly at: string;
+export type OfferSituation = {
+  readonly refs: RepositoryRefs;
+  readonly worktreePath: string | undefined;
+  readonly stashes: readonly RepositoryStash[] | undefined;
 };
+
+export type StillApplies = (situation: OfferSituation) => boolean;
 
 export type NoticeData = {
   readonly repositoryId: string | undefined;
+  readonly worktreePath?: string;
   readonly percent?: number;
   readonly choices?: readonly [NoticeChoice, ...NoticeChoice[]];
-  readonly inPlace?: boolean;
-  readonly place?: BranchPlace;
-  readonly onlyHere?: boolean;
+  readonly applies?: StillApplies;
+  readonly onlyHere?: "repository" | "worktree";
 };
+
+export type OpenNotified = (
+  repositoryId: string,
+  worktreePath?: string,
+) => void;
 
 export type NotifiedRepository = {
   readonly id: string;
   readonly name: string;
 };
 
+type NotifiedElsewhere = {
+  readonly name: string;
+  readonly open: () => void;
+};
+
 type NoticeObject = Toast.Root.ToastObject<NoticeData>;
 
+const shownNotices = 3;
+
 const noticeClass = [
-  "[--gap:0.5rem] [--peek:0.625rem] [--scale:calc(max(0,1-var(--toast-index)*0.06))] [--shrink:calc(1-var(--scale))] [--height:var(--toast-frontmost-height,var(--toast-height))]",
-  "[--offset-y:calc(var(--toast-offset-y)+var(--toast-index)*var(--gap)+var(--toast-swipe-movement-y))]",
-  "[--stacked-y:calc(var(--toast-swipe-movement-y)+var(--toast-index)*var(--peek)+var(--shrink)*var(--height))]",
-  "[--slide-out:calc(var(--toast-swipe-movement-x)+100%+1rem)]",
-  "pointer-events-auto absolute top-0 right-0 z-[calc(1000-var(--toast-index))] h-(--height) w-full origin-top select-none elevation-menu outline-none",
-  "after:absolute after:top-full after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full after:content-['']",
-  "[transform:translateX(var(--toast-swipe-movement-x))_translateY(var(--stacked-y))_scale(var(--scale))]",
-  "data-expanded:h-(--toast-height) data-expanded:[transform:translateX(var(--toast-swipe-movement-x))_translateY(var(--offset-y))]",
+  "pointer-events-auto select-none elevation-menu outline-none",
+  "[transform:translateX(var(--toast-swipe-movement-x))]",
   "data-starting-style:[transform:translateX(calc(100%+1rem))]",
-  "data-in-place:data-starting-style:opacity-0 data-in-place:data-starting-style:[transform:translateY(var(--stacked-y))_scale(var(--scale))]",
-  "data-ending-style:opacity-0 data-ending-style:[transform:translateX(var(--slide-out))_translateY(var(--stacked-y))_scale(var(--scale))]",
-  "data-expanded:data-ending-style:[transform:translateX(var(--slide-out))_translateY(var(--offset-y))]",
-  "data-limited:pointer-events-none data-limited:opacity-0",
-  "[transition:transform_0.4s_cubic-bezier(0.22,1,0.36,1),opacity_0.4s,height_0.15s] motion-reduce:[transition:opacity_0.2s]",
+  "data-ending-style:opacity-0 data-ending-style:[transform:translateX(calc(var(--toast-swipe-movement-x)+100%+1rem))]",
+  "[transition:transform_0.4s_cubic-bezier(0.22,1,0.36,1),opacity_0.4s] motion-reduce:[transition:opacity_0.2s]",
 ].join(" ");
 
 export function NotificationStack({
   repositories,
   currentRepositoryId,
+  currentWorktreePath,
   openRepository,
   persistentOutlet,
 }: {
   readonly repositories: readonly NotifiedRepository[];
   readonly currentRepositoryId: string | undefined;
-  readonly openRepository: (repositoryId: string) => void;
+  readonly currentWorktreePath: string | undefined;
+  readonly openRepository: OpenNotified;
   readonly persistentOutlet: (element: HTMLDivElement | null) => void;
 }) {
-  const { toasts } = Toast.useToastManager<NoticeData>();
+  const { close, toasts } = Toast.useToastManager<NoticeData>();
   const repositoryOf = (toast: NoticeObject) =>
     repositories.find(({ id }) => id === toast.data?.repositoryId);
+  const elsewhere = (toast: NoticeObject): NotifiedElsewhere | undefined => {
+    const repository = repositoryOf(toast);
+    const worktreePath = toast.data?.worktreePath;
+    if (repository === undefined) return undefined;
+    const open = () => openRepository(repository.id, worktreePath);
+    if (repository.id !== currentRepositoryId)
+      return { name: repository.name, open };
+    return worktreePath === undefined ||
+      currentWorktreePath === undefined ||
+      worktreePath === currentWorktreePath
+      ? undefined
+      : { name: worktreeName(worktreePath), open };
+  };
   useBackgroundNotifications(toasts, repositoryOf, openRepository);
+  useOffersOfClosedRepositories(toasts, repositories, close);
   return (
     <Toast.Portal>
-      <Toast.Viewport className="pointer-events-none fixed top-14 right-4 z-100 flex w-[calc(100%-2rem)] max-w-90 flex-col gap-2 outline-none">
-        <div
-          ref={persistentOutlet}
-          className="flex flex-col gap-2 empty:hidden"
-        />
-        <div className="relative">
-          {toasts.map((toast) => {
-            const repository = repositoryOf(toast);
-            return (
-              <Notice
-                key={toast.id}
-                toast={toast}
-                elsewhere={
-                  repository?.id === currentRepositoryId
-                    ? undefined
-                    : repository
-                }
-                offers={
-                  (toast.data?.place === undefined &&
-                    toast.data?.onlyHere !== true) ||
-                  toast.data.repositoryId === currentRepositoryId
-                }
-                openRepository={openRepository}
-              />
-            );
-          })}
-        </div>
+      <div
+        ref={persistentOutlet}
+        className="pointer-events-none fixed top-14 right-4 z-100 flex w-[calc(100%-2rem)] max-w-90 flex-col gap-2 empty:hidden"
+      />
+      <Toast.Viewport className="notices-above-inputs pointer-events-none fixed right-4 z-100 flex w-[calc(100%-2rem)] max-w-90 flex-col-reverse gap-2 outline-none">
+        {byImportance(toasts).map(({ toast, waiting }) => {
+          const place = elsewhere(toast);
+          return (
+            <Notice
+              key={toast.id}
+              toast={toast}
+              waiting={waiting}
+              elsewhere={place}
+              offers={
+                toast.data?.onlyHere === undefined ||
+                (toast.data.repositoryId === currentRepositoryId &&
+                  (toast.data.onlyHere === "repository" || place === undefined))
+              }
+            />
+          );
+        })}
       </Toast.Viewport>
     </Toast.Portal>
   );
 }
 
+function byImportance(toasts: readonly NoticeObject[]) {
+  const sorted = toasts.toSorted(
+    (left, right) => importance(left) - importance(right),
+  );
+  const open = sorted.filter(
+    ({ transitionStatus }) => transitionStatus !== "ending",
+  );
+  const waiting = new Set(open.slice(shownNotices));
+  return sorted.map((toast) => ({ toast, waiting: waiting.has(toast) }));
+}
+
+function importance({ type, data }: NoticeObject) {
+  if (type === "error") return 0;
+  if (type === "loading") return 1;
+  return data?.applies === undefined ? 3 : 2;
+}
+
 function Notice({
   toast,
+  waiting,
   elsewhere,
   offers,
-  openRepository,
 }: {
   readonly toast: NoticeObject;
-  readonly elsewhere: NotifiedRepository | undefined;
+  readonly waiting: boolean;
+  readonly elsewhere: NotifiedElsewhere | undefined;
   readonly offers: boolean;
-  readonly openRepository: (repositoryId: string) => void;
 }) {
   const { notice, filled } = usePacedNotice(toast);
   return (
@@ -122,9 +158,9 @@ function Notice({
       toast={toast}
       swipeDirection="right"
       className={noticeClass}
-      data-in-place={toast.data?.inPlace === true ? "" : undefined}
+      hidden={waiting}
     >
-      <Toast.Content className="overflow-hidden px-3 py-2.5 transition-opacity duration-200 data-behind:opacity-0 data-expanded:opacity-100">
+      <Toast.Content className="overflow-hidden px-3 py-2.5">
         <NoticeCard
           icon={
             <NoticeIcon
@@ -155,7 +191,7 @@ function Notice({
             </div>
           }
           body={
-            <Toast.Description className="mt-1 max-h-[min(240px,40vh)] overflow-y-auto whitespace-pre-line wrap-anywhere text-body text-muted-foreground">
+            <Toast.Description className="mt-1 max-h-[min(240px,25vh)] overflow-y-auto whitespace-pre-line wrap-anywhere text-body text-muted-foreground">
               {notice.description}
             </Toast.Description>
           }
@@ -184,7 +220,7 @@ function Notice({
                 {elsewhere === undefined ? null : (
                   <Button
                     aria-label={`Open ${elsewhere.name}`}
-                    onClick={() => openRepository(elsewhere.id)}
+                    onClick={elsewhere.open}
                     size="xs"
                     variant="ghost"
                   >
@@ -230,6 +266,12 @@ function SplitChoice({
   readonly choices: readonly [NoticeChoice, ...NoticeChoice[]];
 }) {
   const [primary] = choices;
+  if (choices.length === 1)
+    return (
+      <Button onClick={primary.run} size="xs" variant="outline">
+        {primary.label}
+      </Button>
+    );
   return (
     <div className="flex">
       <Button
@@ -268,10 +310,33 @@ function SplitChoice({
   );
 }
 
+function useOffersOfClosedRepositories(
+  toasts: readonly NoticeObject[],
+  repositories: readonly NotifiedRepository[],
+  close: (id: string) => void,
+) {
+  const opened = useRef(new Set<string>());
+  useEffect(() => {
+    const open = new Set(repositories.map(({ id }) => id));
+    for (const id of open) opened.current.add(id);
+    for (const { id, data, actionProps, transitionStatus } of toasts) {
+      const repositoryId = data?.repositoryId;
+      if (
+        repositoryId !== undefined &&
+        opened.current.has(repositoryId) &&
+        !open.has(repositoryId) &&
+        transitionStatus !== "ending" &&
+        (actionProps?.children ?? data?.choices) !== undefined
+      )
+        close(id);
+    }
+  });
+}
+
 function useBackgroundNotifications(
   toasts: readonly NoticeObject[],
   repositoryOf: (toast: NoticeObject) => NotifiedRepository | undefined,
-  openRepository: (repositoryId: string) => void,
+  openRepository: OpenNotified,
 ) {
   const announced = useRef(new Map<string, number>());
   useEffect(() => {
@@ -291,7 +356,8 @@ function useBackgroundNotifications(
       notification.onclick = () => {
         notification.close();
         window.focus();
-        if (repository !== undefined) openRepository(repository.id);
+        if (repository !== undefined)
+          openRepository(repository.id, toast.data?.worktreePath);
       };
     }
     announced.current = versions;

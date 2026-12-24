@@ -8,6 +8,7 @@ import type {
   RepositoryRefs,
   RepositoryRefTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
+import { refNameFrom } from "#web/features/refs/ref-kinds.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 
 export const shownBranches = 100;
@@ -55,6 +56,51 @@ export function branchChoices(
   ];
 }
 
+export function searchBranches(
+  refs: RepositoryRefs,
+  worktreePath: string,
+  active: string | undefined,
+  query: string,
+): readonly BranchChoice[] {
+  const matches = refMatcher(query);
+  const exact = refNameFrom(query);
+  const choices = branchChoices(refs, worktreePath, active);
+  const remote = remoteBranchNamed(refs, exact);
+  const opened = choices.some(({ id }) => id === exact)
+    ? exact
+    : (remote?.name ?? exact);
+  const isExact = ({ id, target }: BranchChoice) =>
+    id === opened && (id === exact || target._tag === "LocalBranch");
+  return choices
+    .filter((choice) => matches(choice.id) || isExact(choice))
+    .sort((left, right) => Number(isExact(right)) - Number(isExact(left)));
+}
+
+export function checkoutTarget(
+  refs: RepositoryRefs,
+  { target }: BranchChoice,
+  query: string,
+): BranchChoice["target"] {
+  const remote = remoteBranchNamed(refs, refNameFrom(query));
+  return target._tag === "LocalBranch" && target.name === remote?.name
+    ? { _tag: "RemoteBranch", name: remote.name, remote: remote.remote }
+    : target;
+}
+
+function remoteBranchNamed({ remoteBranches }: RepositoryRefs, name: string) {
+  return remoteBranches.find(
+    (branch) => `${branch.remote}/${branch.name}` === name,
+  );
+}
+
+export function refMatcher(query: string) {
+  const words = query.trim().toLowerCase().split(/\s+/);
+  return (name: string) => {
+    const lowered = name.toLowerCase();
+    return words.every((word) => lowered.includes(word));
+  };
+}
+
 export function remoteChoices({
   remoteBranches,
 }: Pick<RepositoryRefs, "remoteBranches">): readonly BranchChoice[] {
@@ -65,7 +111,7 @@ export function remoteChoices({
 }
 
 export function branchOptionClass(highlighted: boolean) {
-  return `flex h-8 w-full shrink-0 cursor-default items-center gap-2 rounded-control px-2 text-left text-body outline-none disabled:opacity-50 ${highlighted ? "bg-accent text-foreground" : "text-foreground/80 hover:bg-accent/60"}`;
+  return `flex min-h-8 w-full shrink-0 cursor-default items-center gap-2 rounded-control px-2 py-1 text-left text-body outline-none disabled:opacity-50 ${highlighted ? "bg-accent text-foreground" : "text-foreground/80 hover:bg-accent/60"}`;
 }
 
 export function BranchChoiceLabel({
@@ -86,7 +132,7 @@ export function BranchChoiceLabel({
         aria-hidden="true"
         className={`size-3.5 shrink-0 ${current ? "" : "text-muted-foreground"}`}
       />
-      <span className="min-w-0 flex-1 truncate">{choice.id}</span>
+      <span className="min-w-0 flex-1 wrap-anywhere">{choice.id}</span>
       {choice.worktree === undefined ? null : (
         <span className="flex min-w-0 max-w-2/5 items-center gap-1 text-meta text-muted-foreground">
           <IconFolder aria-hidden="true" className="size-3.5 shrink-0" />

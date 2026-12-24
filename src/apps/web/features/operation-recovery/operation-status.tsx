@@ -1,64 +1,21 @@
 import { IconGitBranch } from "@tabler/icons-react";
 import {
   type OperationStarted,
-  type PlanStep,
   RepositoryOperationsApi,
   type StartOperation,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
 import type {
   ErrorAction,
+  LastingUndo,
   StatusToast,
 } from "#web/features/notifications/notifications.tsx";
+import {
+  quotedSubject,
+  rewrite,
+} from "#web/features/operation-recovery/operation-messages.ts";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
 type Operation = StartOperation["operation"];
-
-function rewrite(plan: readonly PlanStep[], subject: string | undefined) {
-  const changes = plan.filter((step) => step.action !== "pick");
-  const first = changes[0];
-  if (first && changes.every((step) => step.action === "drop")) {
-    const target =
-      changes.length === 1
-        ? (subject ?? first.commit.slice(0, 8))
-        : `${changes.length} commits`;
-    return {
-      verb: "Dropping",
-      target,
-      completed: (branch: string) => `Dropped ${target} from ${branch}`,
-    };
-  }
-  if (first?.action === "reword" && changes.length === 1) {
-    const target = subject ?? first.commit.slice(0, 8);
-    return {
-      verb: "Rewording",
-      target,
-      completed: (branch: string) => `Reworded ${target} on ${branch}`,
-    };
-  }
-  const base = plan[0];
-  if (
-    base &&
-    first &&
-    changes.every(
-      (step, index) => step.action === "squash" && step === plan[index + 1],
-    )
-  ) {
-    const target = subject ?? base.commit.slice(0, 8);
-    return {
-      verb: "Squashing into",
-      target,
-      completed: (branch: string) => `Squashed into ${target} on ${branch}`,
-    };
-  }
-  return {
-    verb: "Rewriting",
-    target:
-      plan.length === 1
-        ? `commit ${base?.commit.slice(0, 8)}`
-        : `${plan.length} commits`,
-    completed: (branch: string) => `Rewrote history on ${branch}`,
-  };
-}
 
 function describe(
   operation: Operation,
@@ -124,18 +81,20 @@ export function reportCompletion(
   branch: string,
   { outcome, stashKept }: OperationStarted,
   subject?: string,
-  undo?: () => void,
+  undo?: LastingUndo,
 ) {
   if (outcome === "Stopped" || stashKept) return;
   const { action, target, completed } = describe(
     operation,
     subject === undefined ? undefined : quotedSubject(subject),
   );
+  const rewritten = (title: string) =>
+    undo === undefined
+      ? toast.success(action, title)
+      : toast.undoable(action, title, undo);
   if (completed)
-    return toast.success(
-      action,
+    return rewritten(
       outcome === "UpToDate" ? `No changes to ${branch}` : completed(branch),
-      undo,
     );
   switch (outcome) {
     case "UpToDate":
@@ -147,7 +106,7 @@ export function reportCompletion(
       return toast.success(
         action,
         `Fast-forwarded ${branch} to ${target}`,
-        undo,
+        undo?.run,
       );
     case "Staged":
       return toast.success(
@@ -157,25 +116,24 @@ export function reportCompletion(
           : `Staged changes from ${target} on ${branch}`,
       );
     case "Rebased":
-      return toast.success(action, `Rebased ${branch} onto ${target}`, undo);
+      return rewritten(`Rebased ${branch} onto ${target}`);
     case "Committed":
       if (action === "cherryPick")
         return toast.success(
           action,
           `Cherry-picked ${target} onto ${branch}`,
-          undo,
+          undo?.run,
         );
       if (action === "revert")
-        return toast.success(action, `Reverted ${target} on ${branch}`, undo);
-      return toast.success(action, `Merged ${target} into ${branch}`, undo);
+        return toast.success(
+          action,
+          `Reverted ${target} on ${branch}`,
+          undo?.run,
+        );
+      return toast.success(
+        action,
+        `Merged ${target} into ${branch}`,
+        undo?.run,
+      );
   }
-}
-
-const longestSubject = 72;
-
-function quotedSubject(subject: string) {
-  const letters = [...subject];
-  return letters.length > longestSubject
-    ? `“${letters.slice(0, longestSubject).join("").trimEnd()}…”`
-    : `“${subject}”`;
 }

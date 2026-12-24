@@ -13,6 +13,7 @@ import {
 } from "#contracts/repository-pull/repository-pull.contract.ts";
 import {
   type PushBranch,
+  type RemoteBranchUpdated,
   RepositoryPushApi,
 } from "#contracts/repository-push/repository-push.contract.ts";
 import {
@@ -37,6 +38,7 @@ import {
 import { reconnecting, render } from "#tests-support/render.tsx";
 import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { RemoteSync } from "#web/features/remote-sync/remote-sync.tsx";
+import type { RequestOptions } from "#web/platform/query/environment-context.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 const syncKeys = navigator.platform.startsWith("Mac")
@@ -72,12 +74,6 @@ describe("sync button", () => {
       name: "Publish to fork/topic",
       runs: "push",
     },
-    {
-      state: "tracking a deleted remote branch",
-      refs: remoteSyncRefs("topic", { gone: true }),
-      name: "Publish to origin/main",
-      runs: "push",
-    },
   ])("offers $name when the branch is $state", async ({ refs, name, runs }) => {
     const ran = await fixture(refs);
 
@@ -108,8 +104,58 @@ describe("sync button", () => {
       );
   });
 
+  it("asks before publishing a branch again whose remote branch was deleted", async () => {
+    const ran = await fixture(remoteSyncRefs("topic", { gone: true }));
+
+    await page
+      .getByRole("button", { name: "Remote branch of topic deleted" })
+      .click();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Publish to origin/main" }))
+      .toBeVisible();
+
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it("offers Force push first when the branch dropped the commits it is behind", async () => {
+    await fixture(remoteSyncRefs("topic", { behind: 1 }), { rewritten: true });
+
+    await page.getByRole("button", { name: "1 behind origin/main" }).click();
+
+    await expect
+      .poll(() =>
+        page
+          .getByRole("menuitem")
+          .elements()
+          .map(({ textContent }) => textContent),
+      )
+      .toEqual(["Fetch", "Force push…", "Pull from origin/main"]);
+  });
+
+  it("shows a push in the button, where it can be cancelled", async () => {
+    await fixture(remoteSyncRefs("topic", { ahead: 1 }), {
+      push: (_command, { signal }) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(signal.reason));
+        }),
+    });
+    const push = page.getByRole("button", { name: /^Push 1 commit/ });
+
+    await push.click();
+    await expect
+      .element(page.getByRole("button", { name: "Pushing" }))
+      .toBeVisible();
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Cancel push" }).click();
+
+    await expect
+      .element(page.getByText("Push cancelled, origin/main is unchanged"))
+      .toBeVisible();
+    await expect.element(push).toBeVisible();
+  });
+
   it("says a fetch found nothing new and when it ran", async () => {
-    await fixture(remoteSyncRefs("topic", {}), true, undefined, Date.now());
+    await fixture(remoteSyncRefs("topic", {}), { fetchedAt: Date.now() });
     await page.getByRole("button", { name: "Fetch", exact: true }).click();
 
     await expect
@@ -204,11 +250,11 @@ describe("sync button", () => {
       })
       .click();
     await expect
-      .element(page.getByRole("menuitem", { name: "Push to origin/main" }))
-      .toHaveAttribute("aria-disabled", "true");
+      .element(page.getByRole("menuitem", { name: "Pull and rebase" }))
+      .toBeVisible();
     await page.getByRole("menuitem", { name: "Force push…" }).click();
     await page
-      .getByRole("alertdialog", { name: "Force push to origin/main?" })
+      .getByRole("alertdialog", { name: "Force push topic to origin/main?" })
       .getByRole("button", { name: "Force push" })
       .click();
 
@@ -238,10 +284,8 @@ describe("sync button", () => {
       menu: "Diverged",
     },
   ])("marks $name and offers to try again", async ({ refs, name, menu }) => {
-    await fixture(refs, true, {
-      _tag: "FetchFailed",
-      reason: "Failed",
-      detail: "",
+    await fixture(refs, {
+      failure: { _tag: "FetchFailed", reason: "Failed", detail: "" },
     });
 
     await expect
@@ -294,7 +338,7 @@ describe("sync button", () => {
   });
 
   it("says the server is unreachable instead of offering a step", async () => {
-    await fixture(remoteSyncRefs("topic", { ahead: 1 }), false);
+    await fixture(remoteSyncRefs("topic", { ahead: 1 }), { connected: false });
 
     await expect
       .element(page.getByRole("button", { name: "Reconnecting" }))
@@ -304,9 +348,22 @@ describe("sync button", () => {
 
 async function fixture(
   refs: RepositoryRefs,
-  connected = true,
-  failure?: FetchFailed,
-  fetchedAt?: number,
+  {
+    connected = true,
+    failure,
+    fetchedAt,
+    rewritten = false,
+    push = async (command) => remoteBranchUpdated(command.destination),
+  }: {
+    readonly connected?: boolean;
+    readonly failure?: FetchFailed;
+    readonly fetchedAt?: number;
+    readonly rewritten?: boolean;
+    readonly push?: (
+      command: PushBranch,
+      options: RequestOptions,
+    ) => Promise<RemoteBranchUpdated>;
+  } = {},
 ) {
   const ran = vi.fn<(step: string, command?: PushBranch) => void>();
   const requests = fakeRequests(
@@ -327,10 +384,14 @@ async function fixture(
       return branchUpToDate;
     }),
     respond(RepositoryPushApi.verify, async () => remoteCommitId),
-    respond(RepositoryPushApi.push, async (command) => {
+    respond(RepositoryPushApi.push, async (command, options) => {
       ran("push", command);
-      return remoteBranchUpdated(command.destination);
+      return push(command, options);
     }),
+    respond(RepositoryPushApi.remoteOnly, async () => ({
+      commits: [],
+      leftByBranch: rewritten,
+    })),
   );
   await render(
     <RepositoryScopeProvider scope={repositoryScope({ connected })}>

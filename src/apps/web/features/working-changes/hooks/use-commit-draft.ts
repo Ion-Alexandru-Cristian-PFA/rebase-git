@@ -3,6 +3,7 @@ import type { RepositoryChanges } from "#contracts/repository-changes/repository
 import type { Store } from "#web/platform/store/store.ts";
 import {
   createStoredStore,
+  type StoredStore,
   useStoredStore,
 } from "#web/platform/store/stored-store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
@@ -17,20 +18,61 @@ export interface CommitDraftText {
   readonly fallback: CommitDraft;
 }
 
+interface BranchDrafts {
+  readonly latest: string | null;
+  readonly drafts: Readonly<Record<string, CommitDraft>>;
+}
+
 const emptyCommitDraft: CommitDraft = { subject: "", description: "" };
+const detached = "HEAD";
+const unclaimed = "";
 
 function draftStorageKey(key: string, amendHead: string | null | undefined) {
   const suffix = amendHead ? `:amend:${amendHead}` : "";
   return `rebase:commit-draft:v1:${key}${suffix}`;
 }
 
+const openedDrafts = new Map<string, StoredStore<BranchDrafts>>();
+
+function branchDraftsOf(key: string) {
+  const opened = openedDrafts.get(key);
+  if (opened !== undefined) return opened;
+  const drafts = createStoredStore(
+    draftStorageKey(key, undefined),
+    decodeDrafts,
+    { followOtherWindows: true },
+  );
+  openedDrafts.set(key, drafts);
+  return drafts;
+}
+
 export function useCommitDraft(
   key: string,
   amendHead: string | null | undefined,
   changes: RepositoryChanges | undefined,
+  checkedOut: string | undefined,
   settled: boolean,
 ) {
-  const store = useStoredStore(draftStorageKey(key, amendHead), decodeDraft);
+  const branchDrafts = branchDraftsOf(key);
+  const checkout =
+    checkedOut !== undefined && checkedOutBranch(checkedOut) === null
+      ? detached
+      : checkedOut;
+  const claims = useStore(
+    branchDrafts,
+    ({ drafts }) => drafts[unclaimed] !== undefined,
+  );
+  useEffect(() => {
+    if (claims && checkout !== undefined)
+      moveDraft(branchDrafts, unclaimed, checkout);
+  }, [branchDrafts, checkout, claims]);
+  const store = useMemo(
+    () =>
+      amendHead
+        ? createStoredStore(draftStorageKey(key, amendHead), decodeDraft)
+        : draftOf(branchDrafts, checkout ?? unclaimed),
+    [amendHead, branchDrafts, checkout, key],
+  );
   const amendEdited = useStore(
     store,
     (draft) => Boolean(amendHead) && isEdited(draft),
@@ -74,20 +116,39 @@ export function useCommitDraft(
   const stopAmend = () => {
     if (amendHead) forget(amendHead);
   };
+  const message = () => commitMessage(store.getSnapshot() ?? fallback);
+  const left = useStore(branchDrafts, ({ latest, drafts }) =>
+    checkout !== undefined &&
+    drafts[checkout] === undefined &&
+    latest !== null &&
+    isEdited(drafts[latest] ?? null)
+      ? latest
+      : null,
+  );
   return {
     edited: () => isEdited(store.getSnapshot()),
     stopAmend,
+    left:
+      left === null || checkout === undefined || amendHead || prepared
+        ? undefined
+        : {
+            on: checkedOutBranch(left) ?? "detached HEAD",
+            use: () => moveDraft(branchDrafts, left, checkout),
+          },
     notice: interrupted && {
       ...interrupted,
       dismiss: () => forget(interrupted.head),
     },
     text: { store, fallback },
-    message: () => commitMessage(store.getSnapshot() ?? fallback),
-    clear: () => {
+    message,
+    clear: (committed: string) => {
+      branchDrafts.catchUp();
+      if (message() !== committed) return undefined;
       const cleared = store.getSnapshot();
       store.set(null);
       stopAmend();
       return () => {
+        branchDrafts.catchUp();
         if (!isEdited(store.getSnapshot())) store.set(cleared);
       };
     },
@@ -107,6 +168,52 @@ function isEdited(draft: CommitDraft | null) {
 
 function isEmpty({ subject, description }: CommitDraft) {
   return subject === "" && description === "";
+}
+
+export function checkedOutBranch(checkout: string) {
+  const prefix = "refs/heads/";
+  return checkout.startsWith(prefix) ? checkout.slice(prefix.length) : null;
+}
+
+function draftOf(
+  store: StoredStore<BranchDrafts>,
+  checkout: string,
+): Store<CommitDraft | null> {
+  return {
+    getSnapshot: () => store.getSnapshot().drafts[checkout] ?? null,
+    subscribe: store.subscribe,
+    set: (draft) => {
+      store.catchUp();
+      const { [checkout]: _, ...others } = store.getSnapshot().drafts;
+      store.set({
+        latest: checkout,
+        drafts: draft === null ? others : { ...others, [checkout]: draft },
+      });
+    },
+  };
+}
+
+function moveDraft(store: StoredStore<BranchDrafts>, from: string, to: string) {
+  const source = draftOf(store, from);
+  const draft = source.getSnapshot();
+  source.set(null);
+  draftOf(store, to).set(draft);
+}
+
+function decodeDrafts(saved: unknown): BranchDrafts {
+  const written = decodeDraft(saved);
+  if (written !== null)
+    return { latest: null, drafts: { [unclaimed]: written } };
+  const { latest, drafts } = Object(saved);
+  return {
+    latest: typeof latest === "string" ? latest : null,
+    drafts: Object.fromEntries(
+      Object.entries(Object(drafts)).flatMap(([checkout, draft]) => {
+        const decoded = decodeDraft(draft);
+        return decoded === null ? [] : [[checkout, decoded]];
+      }),
+    ),
+  };
 }
 
 function decodeHeads(saved: unknown): string[] {

@@ -26,6 +26,7 @@ interface HistorySearchProps {
   readonly scope: RepositoryScope;
   readonly screens: Screens;
   readonly onOpenCodeMatch: (oid: string, match: CodeMatchTarget) => void;
+  readonly onClearSearch: () => void;
 }
 
 export function TopBar({
@@ -56,7 +57,15 @@ export function TopBar({
         repositoryName={repositoryName}
       />
       <WorktreeSwitcher />
+      <CurrentPullRequest pullRequests={pullRequests} />
+      <OperationBadge />
+      <div className="flex min-w-32 flex-1 justify-end">
+        {history === undefined ? null : (
+          <HistorySearch {...search} history={history} />
+        )}
+      </div>
       <OperationChip
+        headerVisible={screens.screen === "changes" || screens.tab === "rebase"}
         onOpen={screens.showChanges}
         scope={{
           repositoryId: scope.repositoryId,
@@ -65,13 +74,6 @@ export function TopBar({
       >
         {sync}
       </OperationChip>
-      <CurrentPullRequest pullRequests={pullRequests} />
-      <OperationBadge />
-      <div className="flex min-w-32 flex-1 justify-end">
-        {history === undefined ? null : (
-          <HistorySearch {...search} history={history} />
-        )}
-      </div>
       <TerminalToggle terminals={terminals} />
     </header>
   );
@@ -83,6 +85,7 @@ function HistorySearch({
   scope,
   screens,
   onOpenCodeMatch,
+  onClearSearch,
 }: HistorySearchProps & { readonly history: RepositoryHistory }) {
   const snapshot = useStore(history);
   return (
@@ -93,6 +96,7 @@ function HistorySearch({
         screens.showCommits();
         await graphRef.current?.navigateToOid(oid, signal, options);
       }}
+      onClear={onClearSearch}
       code={{
         open: async (oid, match, signal) => {
           screens.showCommits();

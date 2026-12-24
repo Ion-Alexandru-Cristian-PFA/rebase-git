@@ -1,0 +1,181 @@
+import { Toast } from "@base-ui/react/toast";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+} from "react";
+import type {
+  NoticeData,
+  StillApplies,
+} from "#web/features/notifications/notification-stack.tsx";
+import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
+
+export type Notice = {
+  readonly type: "error" | "success" | "loading";
+  readonly title: string;
+  readonly description?: string | undefined;
+  readonly percent?: number | undefined;
+  readonly action?: {
+    readonly label: string;
+    readonly run: () => void;
+    readonly onlyHere?: boolean;
+    readonly worktreePath?: string | undefined;
+  };
+  readonly choices?: NoticeData["choices"];
+  readonly applies?: StillApplies | undefined;
+  readonly inAnyWorktree?: boolean | undefined;
+  readonly brief?: string;
+};
+
+export type ProgressInPlace = {
+  readonly percent?: number | undefined;
+  readonly cancel?: (() => void) | undefined;
+  readonly done?: string | undefined;
+};
+
+export type PlaceOfProgress = {
+  readonly show: (progress: ProgressInPlace | undefined) => void;
+  running: Notice | undefined;
+};
+
+export const PlacesOfProgress = createContext(
+  new Map<string, PlaceOfProgress>(),
+);
+
+const aboutTheApplication: ReadonlySet<string> = new Set([
+  "clone",
+  "closeProject",
+]);
+
+export function useActionToasts() {
+  const { add, close, update, toasts } = Toast.useToastManager<NoticeData>();
+  const shown = useRef(toasts);
+  useLayoutEffect(() => {
+    shown.current = toasts;
+  });
+  const places = useContext(PlacesOfProgress);
+  const scope = useRepositoryScope();
+  const repositoryId = scope?.repositoryId;
+  const worktreePath = scope?.worktreePath;
+  const idFor = (action: string) => `${repositoryId ?? ""}/${action}`;
+  const placeKey = (action: string) =>
+    JSON.stringify([repositoryId, worktreePath, action]);
+  const addToast = (action: string, notice: Notice) => {
+    const id = idFor(action);
+    const button = notice.action;
+    const actsIn = button?.worktreePath ?? worktreePath;
+    const onlyHere =
+      button?.onlyHere !== true && notice.choices === undefined
+        ? undefined
+        : button?.worktreePath === undefined
+          ? "worktree"
+          : "repository";
+    const ofWorktree =
+      notice.type !== "loading" &&
+      !aboutTheApplication.has(action) &&
+      notice.inAnyWorktree !== true &&
+      (button ?? notice.choices ?? notice.applies) !== undefined;
+    const previous = shown.current.find((toast) => toast.id === id);
+    const percent =
+      notice.type === "success" &&
+      previous?.type === "loading" &&
+      previous.data?.percent !== undefined
+        ? 100
+        : notice.percent;
+    if (
+      previous !== undefined &&
+      previous.type !== "loading" &&
+      previous.data?.choices === undefined
+    )
+      close(id);
+    add({
+      id,
+      type: notice.type,
+      timeout:
+        notice.type === "error" || notice.applies !== undefined ? 0 : undefined,
+      title: notice.title,
+      description: notice.description ?? "",
+      actionProps:
+        button === undefined
+          ? {}
+          : {
+              children: button.label,
+              onClick: () => {
+                close(id);
+                button.run();
+              },
+            },
+      data: {
+        repositoryId: aboutTheApplication.has(action)
+          ? undefined
+          : repositoryId,
+        ...(percent === undefined ? {} : { percent }),
+        ...(notice.choices === undefined ? {} : { choices: notice.choices }),
+        ...(notice.applies === undefined ? {} : { applies: notice.applies }),
+        ...(onlyHere === undefined ? {} : { onlyHere }),
+        ...(ofWorktree && actsIn !== undefined ? { worktreePath: actsIn } : {}),
+      },
+    });
+  };
+  const showInPlace = (place: PlaceOfProgress, notice: Notice) => {
+    if (notice.type === "loading") {
+      place.running = notice;
+      place.show({ percent: notice.percent, cancel: notice.action?.run });
+      return true;
+    }
+    place.running = undefined;
+    const brief = document.hasFocus() ? notice.brief : undefined;
+    place.show(brief === undefined ? undefined : { done: brief });
+    return brief !== undefined;
+  };
+  return {
+    put: (action: string, notice: Notice) => {
+      const place = places.get(placeKey(action));
+      if (place !== undefined && showInPlace(place, notice))
+        close(idFor(action));
+      else addToast(action, notice);
+    },
+    advance: (action: string, percent: number) => {
+      const place = places.get(placeKey(action));
+      if (place?.running === undefined)
+        update(idFor(action), { data: { repositoryId, percent } });
+      else showInPlace(place, { ...place.running, percent });
+    },
+    close: (action: string) => {
+      const place = places.get(placeKey(action));
+      if (place?.running !== undefined) {
+        place.running = undefined;
+        place.show(undefined);
+      }
+      close(idFor(action));
+    },
+    placeKey,
+    takeProgress: (
+      key: string,
+      action: string,
+      show: PlaceOfProgress["show"],
+    ) => {
+      const place: PlaceOfProgress = { show, running: undefined };
+      places.set(key, place);
+      const earlier = shown.current.find(({ id }) => id === idFor(action));
+      if (earlier?.type === "loading") close(earlier.id);
+      return () => {
+        if (places.get(key) === place) places.delete(key);
+        if (place.running !== undefined) addToast(action, place.running);
+      };
+    },
+  };
+}
+
+export function useProgressInPlace(
+  action: string,
+  show: (progress: ProgressInPlace | undefined) => void,
+) {
+  const { placeKey, takeProgress } = useActionToasts();
+  const take = useEffectEvent((key: string) => takeProgress(key, action, show));
+  const key = placeKey(action);
+  useEffect(() => take(key), [key]);
+}

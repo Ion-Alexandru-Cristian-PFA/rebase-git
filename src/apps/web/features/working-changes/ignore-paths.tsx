@@ -36,12 +36,14 @@ const targets: readonly {
 
 export function useIgnorePaths(
   command: IgnoreCommand,
-  written: Pick<IgnorePaths, "amend" | "viewed">,
+  scope: Pick<IgnorePaths, "amend" | "viewed">,
+  onWritten: () => void,
 ) {
   const errorToast = useErrorToast();
   const [pending, setPending] = useState<PendingIgnore>();
   const run = async (request: IgnoreRequest, untrack: boolean) => {
-    const result = await command.run({ ...written, ...request, untrack });
+    const result = await command.run({ ...scope, ...request, untrack });
+    if (result._tag === "Ok") onWritten();
     const failure = result._tag === "Rejected" ? result.failure : undefined;
     setPending(
       failure?._tag === "IgnoreTracked"
@@ -127,7 +129,6 @@ export function IgnoreConfirmation({
   const action = untrackOnly ? "Untrack" : "Ignore and untrack";
   return (
     <ConfirmNotice
-      notice="ignore"
       action={action}
       busy={busy ? (untrackOnly ? "Untracking" : "Ignoring") : undefined}
       onCancel={ignore.cancel}

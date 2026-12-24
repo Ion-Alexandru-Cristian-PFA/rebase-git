@@ -2,6 +2,7 @@ import type {
   ChangedFile,
   ChangedLines,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
+import { MiddleCutName } from "#web/components/ui/middle-cut-name.tsx";
 import type { ChangeTreeRow } from "#web/features/file-diff/file-tree.ts";
 import { compactCount } from "#web/lib/compact-count.ts";
 import { cn } from "#web/lib/utils.ts";
@@ -47,7 +48,7 @@ export function FileRowName<File extends NamedFile>({
     <>
       {tree ? (
         <>
-          <span className={cn("min-w-0 truncate", tone)}>{row.name}</span>
+          <MiddleCutName name={row.name} className={tone} />
           {previousPath ? (
             <span className="min-w-0 shrink-[100] truncate text-meta text-muted-foreground">
               ← {renameHint(previousPath, row.key)}
@@ -56,7 +57,7 @@ export function FileRowName<File extends NamedFile>({
         </>
       ) : (
         <span className="flex min-w-0 flex-col leading-tight">
-          <span className={cn("truncate", tone)}>{fileName(row.key)}</span>
+          <MiddleCutName name={fileName(row.key)} className={tone} />
           <span
             className="truncate text-meta text-muted-foreground"
             style={{ direction: "rtl", textAlign: "left" }}

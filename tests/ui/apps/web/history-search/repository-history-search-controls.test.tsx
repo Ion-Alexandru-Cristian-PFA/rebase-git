@@ -58,6 +58,7 @@ describe("history search controls", () => {
         history={reader}
         snapshot={snapshot}
         onNavigate={onNavigate}
+        onClear={vi.fn()}
         code={noCode}
       />,
     );
@@ -101,6 +102,7 @@ describe("history search controls", () => {
         history={reader}
         snapshot={snapshot}
         onNavigate={onNavigate}
+        onClear={vi.fn()}
         code={noCode}
       />,
     );
@@ -115,6 +117,7 @@ describe("history search controls", () => {
         history={reader}
         snapshot={{ ...snapshot, revision: 2 }}
         onNavigate={onNavigate}
+        onClear={vi.fn()}
         code={noCode}
       />,
     );
@@ -122,6 +125,7 @@ describe("history search controls", () => {
     expect(signals.map((signal) => signal.aborted)).toEqual([false]);
     expect(reader.search).toHaveBeenCalledOnce();
     await act(async () => finish());
+    await page.getByRole("searchbox").click();
     await expect.poll(() => reader.search).toHaveBeenCalledTimes(2);
   });
 
@@ -140,6 +144,7 @@ describe("history search controls", () => {
           history={first}
           snapshot={snapshot}
           onNavigate={onNavigate}
+          onClear={vi.fn()}
           code={noCode}
         />
       </StrictMode>,
@@ -152,6 +157,7 @@ describe("history search controls", () => {
           history={second}
           snapshot={snapshot}
           onNavigate={onNavigate}
+          onClear={vi.fn()}
           code={noCode}
         />
       </StrictMode>,
@@ -179,6 +185,7 @@ describe("history search controls", () => {
         history={reader}
         snapshot={snapshot}
         onNavigate={vi.fn()}
+        onClear={vi.fn()}
         code={noCode}
         offline
       />,
@@ -195,14 +202,44 @@ describe("history search controls", () => {
       expect.any(AbortSignal),
     );
     await expect
-      .element(page.getByText("Alex I. · alex@example.test"))
-      .toBeVisible();
-    await expect
       .element(page.getByText("Offline · Partial results"))
       .toBeVisible();
     await expect
       .element(page.getByRole("searchbox"))
       .toHaveAttribute("maxlength", "256");
+  });
+
+  it("shows when a match was made and marks what matched, also outside the message", async () => {
+    await render(
+      <RepositoryHistorySearchControls
+        history={searchable(
+          vi.fn<Search>().mockResolvedValue(result([commit(0), commit(1)])),
+        )}
+        snapshot={snapshot}
+        onNavigate={vi.fn()}
+        onClear={vi.fn()}
+        code={noCode}
+      />,
+    );
+    const input = page.getByRole("searchbox", { name: "Search history" });
+    const match = (index: number) =>
+      page.getByRole("button", {
+        name: new RegExp(`Repair shallow history ${index}`),
+      });
+    const marked = (index: number) =>
+      [...match(index).element().querySelectorAll("mark")].map(
+        (mark) => mark.textContent,
+      );
+
+    await input.fill("SHALLOW v1");
+    await expect.element(match(0)).toMatchTextContent(/Alex I\. · .+ · v1/);
+    expect(marked(0)).toEqual(["shallow", "v1"]);
+    await expect.element(match(1)).not.toMatchTextContent("alex@example.test");
+    expect(marked(1)).toEqual(["shallow"]);
+
+    await input.fill("example.test");
+    await expect.element(match(1)).toMatchTextContent("alex@example.test");
+    await expect.poll(() => marked(1)).toEqual(["example.test"]);
   });
 
   it("reports no matches only once the whole history was searched", async () => {
@@ -214,6 +251,7 @@ describe("history search controls", () => {
         history={reader}
         snapshot={{ ...snapshot, synchronization }}
         onNavigate={vi.fn()}
+        onClear={vi.fn()}
         code={noCode}
       />
     );
@@ -251,6 +289,7 @@ describe("history search controls", () => {
         history={reader}
         snapshot={snapshot}
         onNavigate={onNavigate}
+        onClear={vi.fn()}
         code={noCode}
       />,
     );
@@ -265,6 +304,13 @@ describe("history search controls", () => {
       .toHaveBeenLastCalledWith(commit(1).oid, expect.any(AbortSignal), {
         keepFocus: true,
       });
+    const results = page.getByRole("dialog", {
+      name: "History search results",
+    });
+    await expect.element(results).not.toBeInTheDocument();
+    await expect.element(input).toHaveFocus();
+    await expect.element(page.getByText("1/2+")).toBeVisible();
+    await input.click();
     await page
       .getByRole("button", { name: /Repair shallow history 2/ })
       .click();
@@ -273,6 +319,7 @@ describe("history search controls", () => {
       .toHaveBeenLastCalledWith(commit(2).oid, expect.any(AbortSignal), {
         keepFocus: false,
       });
+    await expect.element(results).not.toBeInTheDocument();
     await input.click();
     await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
     await expect
@@ -297,15 +344,8 @@ describe("history search controls", () => {
       expect.any(AbortSignal),
     );
     await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
-    await userEvent.keyboard("{Escape}");
-    await expect
-      .element(page.getByRole("dialog", { name: "History search results" }))
-      .not.toBeInTheDocument();
-    await expect.element(input).toHaveFocus();
     await input.click();
-    await expect
-      .element(page.getByRole("dialog", { name: "History search results" }))
-      .toBeVisible();
+    await expect.element(results).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect.element(input).toHaveValue("history");
     await userEvent.keyboard("{Escape}");
@@ -325,6 +365,7 @@ describe("history search controls", () => {
           )}
           snapshot={snapshot}
           onNavigate={onNavigate}
+          onClear={vi.fn()}
           code={noCode}
         />
       </>,
@@ -381,6 +422,7 @@ describe("history search controls", () => {
         history={reader}
         snapshot={snapshot}
         onNavigate={onNavigate}
+        onClear={vi.fn()}
         code={noCode}
       />,
     );
@@ -408,6 +450,7 @@ describe("history search controls", () => {
         history={reader}
         snapshot={{ ...snapshot, revision: 2 }}
         onNavigate={onNavigate}
+        onClear={vi.fn()}
         code={noCode}
       />,
     );
@@ -424,6 +467,7 @@ describe("history search controls", () => {
         history={reader}
         snapshot={snapshot}
         onNavigate={onNavigate}
+        onClear={vi.fn()}
         code={noCode}
       />,
     );
@@ -441,6 +485,7 @@ describe("history search controls", () => {
         history={reader}
         snapshot={{ ...snapshot, revision: 2 }}
         onNavigate={onNavigate}
+        onClear={vi.fn()}
         code={noCode}
       />,
     );
@@ -470,6 +515,7 @@ describe("history search controls", () => {
         history={reader}
         snapshot={snapshot}
         onNavigate={onNavigate}
+        onClear={vi.fn()}
         code={noCode}
       />,
     );
@@ -486,6 +532,7 @@ describe("history search controls", () => {
         history={reader}
         snapshot={{ ...snapshot, revision: 2 }}
         onNavigate={onNavigate}
+        onClear={vi.fn()}
         code={noCode}
       />,
     );
@@ -508,6 +555,7 @@ describe("history search controls", () => {
         history={reader}
         snapshot={snapshot}
         onNavigate={async () => {}}
+        onClear={vi.fn()}
         code={noCode}
       />,
     );
@@ -522,6 +570,7 @@ describe("history search controls", () => {
         history={reader}
         snapshot={{ ...snapshot, revision: 2 }}
         onNavigate={async () => {}}
+        onClear={vi.fn()}
         code={noCode}
       />,
     );
@@ -545,6 +594,7 @@ describe("history search controls", () => {
         history={reader}
         snapshot={snapshot}
         onNavigate={onNavigate}
+        onClear={vi.fn()}
         code={noCode}
       />,
     );
@@ -558,9 +608,11 @@ describe("history search controls", () => {
         history={reader}
         snapshot={{ ...snapshot, revision: 2 }}
         onNavigate={onNavigate}
+        onClear={vi.fn()}
         code={noCode}
       />,
     );
+    await page.getByRole("searchbox").click();
     await expect
       .element(page.getByRole("button", { name: /Repair shallow history 2/ }))
       .toHaveAttribute("aria-current", "true");
@@ -583,6 +635,7 @@ describe("history search controls", () => {
           history={reader}
           snapshot={snapshot}
           onNavigate={onNavigate}
+          onClear={vi.fn()}
           code={noCode}
         />,
       );
@@ -609,9 +662,11 @@ describe("history search controls", () => {
           history={reader}
           snapshot={{ ...snapshot, revision: 2 }}
           onNavigate={onNavigate}
+          onClear={vi.fn()}
           code={noCode}
         />,
       );
+      await page.getByRole("searchbox").click();
       await expect.poll(() => reader.search).toHaveBeenCalledTimes(requests);
       if (restored) {
         await expect
@@ -647,6 +702,7 @@ describe("history search controls", () => {
           history={reader}
           snapshot={snapshot}
           onNavigate={onNavigate}
+          onClear={vi.fn()}
           code={{ open }}
         />
       </RepositoryScopeProvider>,
@@ -654,13 +710,13 @@ describe("history search controls", () => {
     );
 
     await page.getByRole("button", { name: "Search mode, Commits" }).click();
-    await page.getByRole("menuitemradio", { name: "Code" }).click();
+    await page.getByRole("menuitemradio", { name: "Changed lines" }).click();
     await expect
-      .element(page.getByRole("searchbox", { name: "Search code" }))
+      .element(page.getByRole("searchbox", { name: "Search changed lines" }))
       .toHaveFocus();
     await userEvent.keyboard("needle");
     await expect
-      .element(page.getByRole("searchbox", { name: "Search code" }))
+      .element(page.getByRole("searchbox", { name: "Search changed lines" }))
       .toHaveValue("needle");
     await page.getByRole("textbox", { name: "Path" }).fill("src");
 
@@ -678,7 +734,7 @@ describe("history search controls", () => {
     act(() => {
       latest?.accept({
         _tag: "CodeMatches",
-        matches: [{ oid: commit(1).oid, paths: ["src/a.ts", "src/b.ts"] }],
+        matches: [{ oid: commit(1).oid, paths: ["src/a.ts", "lib/a.ts"] }],
       });
     });
     await expect.poll(() => ask.mock.calls.length).toBe(1);
@@ -696,7 +752,7 @@ describe("history search controls", () => {
     lookup.resolve([commit(1)]);
     await expect
       .element(page.getByRole("button", { name: /Repair shallow history 1/ }))
-      .toMatchTextContent("a.ts, b.ts");
+      .toMatchTextContent("a.ts (src), a.ts (lib)");
     await expect
       .element(page.getByRole("progressbar", { name: "Code search progress" }))
       .toHaveAttribute("value", "40");
@@ -712,7 +768,7 @@ describe("history search controls", () => {
     expect(latest?.signal.aborted).toBe(true);
     await expect.element(page.getByRole("progressbar")).not.toBeInTheDocument();
     await userEvent.type(
-      page.getByRole("searchbox", { name: "Search code" }),
+      page.getByRole("searchbox", { name: "Search changed lines" }),
       "{Enter}",
     );
 
@@ -720,7 +776,7 @@ describe("history search controls", () => {
       .poll(() => open)
       .toHaveBeenCalledWith(
         commit(1).oid,
-        { text: "needle", paths: ["src/a.ts", "src/b.ts"] },
+        { text: "needle", paths: ["src/a.ts", "lib/a.ts"] },
         expect.any(AbortSignal),
       );
     expect(onNavigate).not.toHaveBeenCalled();
@@ -736,14 +792,17 @@ describe("history search controls", () => {
           history={searchable(vi.fn<Search>())}
           snapshot={snapshot}
           onNavigate={async () => {}}
+          onClear={vi.fn()}
           code={{ open }}
         />
       </RepositoryScopeProvider>,
       { environment: { subscribe } },
     );
     await page.getByRole("button", { name: "Search mode, Commits" }).click();
-    await page.getByRole("menuitemradio", { name: "Code" }).click();
-    await page.getByRole("searchbox", { name: "Search code" }).fill("needle");
+    await page.getByRole("menuitemradio", { name: "Changed lines" }).click();
+    await page
+      .getByRole("searchbox", { name: "Search changed lines" })
+      .fill("needle");
     await expect
       .poll(() => runs.at(-1)?.input)
       .toMatchObject({ text: "needle" });
@@ -757,6 +816,7 @@ describe("history search controls", () => {
       name: /Repair shallow history 1/,
     });
     await match.click();
+    await page.getByRole("searchbox").click();
     await expect.element(match).toBeDisabled();
 
     await page.getByRole("button", { name: "Stop" }).click();
@@ -773,14 +833,17 @@ describe("history search controls", () => {
           history={searchable(vi.fn<Search>())}
           snapshot={snapshot}
           onNavigate={async () => {}}
+          onClear={vi.fn()}
           code={{ open: async () => {} }}
         />
       </RepositoryScopeProvider>,
       { environment: { subscribe } },
     );
     await page.getByRole("button", { name: "Search mode, Commits" }).click();
-    await page.getByRole("menuitemradio", { name: "Code" }).click();
-    await page.getByRole("searchbox", { name: "Search code" }).fill("needle");
+    await page.getByRole("menuitemradio", { name: "Changed lines" }).click();
+    await page
+      .getByRole("searchbox", { name: "Search changed lines" })
+      .fill("needle");
     await page.getByRole("button", { name: "Stop" }).click();
 
     await expect.element(page.getByText("Search stopped")).toBeVisible();
@@ -813,14 +876,15 @@ describe("history search controls", () => {
           history={reader}
           snapshot={snapshot}
           onNavigate={async () => {}}
+          onClear={vi.fn()}
           code={{ open: async () => {} }}
         />
       </RepositoryScopeProvider>,
       { environment: { subscribe } },
     );
     await page.getByRole("button", { name: "Search mode, Commits" }).click();
-    await page.getByRole("menuitemradio", { name: "Code" }).click();
-    const input = page.getByRole("searchbox", { name: "Search code" });
+    await page.getByRole("menuitemradio", { name: "Changed lines" }).click();
+    const input = page.getByRole("searchbox", { name: "Search changed lines" });
     await input.fill("Needle");
     await expect
       .poll(() => runs.at(-1)?.input)
@@ -859,14 +923,17 @@ describe("history search controls", () => {
           history={searchable(vi.fn<Search>())}
           snapshot={snapshot}
           onNavigate={async () => {}}
+          onClear={vi.fn()}
           code={{ open }}
         />
       </RepositoryScopeProvider>,
       { environment: { subscribe } },
     );
     await page.getByRole("button", { name: "Search mode, Commits" }).click();
-    await page.getByRole("menuitemradio", { name: "Code" }).click();
-    await page.getByRole("searchbox", { name: "Search code" }).fill("needle");
+    await page.getByRole("menuitemradio", { name: "Changed lines" }).click();
+    await page
+      .getByRole("searchbox", { name: "Search changed lines" })
+      .fill("needle");
     const path = page.getByRole("textbox", { name: "Path" });
     await path.fill("src");
     await expect.poll(() => runs.at(-1)?.input).toMatchObject({ path: "src" });
@@ -887,7 +954,7 @@ describe("history search controls", () => {
 
     await expect.element(path).toHaveValue("");
     await expect
-      .element(page.getByRole("searchbox", { name: "Search code" }))
+      .element(page.getByRole("searchbox", { name: "Search changed lines" }))
       .toHaveValue("");
   });
 
@@ -901,6 +968,7 @@ describe("history search controls", () => {
           history={reader}
           snapshot={snapshot}
           onNavigate={async () => {}}
+          onClear={vi.fn()}
           code={{ open: async () => {} }}
         />
       </RepositoryScopeProvider>,
@@ -908,8 +976,10 @@ describe("history search controls", () => {
     );
 
     await page.getByRole("button", { name: "Search mode, Commits" }).click();
-    await page.getByRole("menuitemradio", { name: "Code" }).click();
-    await page.getByRole("searchbox", { name: "Search code" }).fill("needle");
+    await page.getByRole("menuitemradio", { name: "Changed lines" }).click();
+    await page
+      .getByRole("searchbox", { name: "Search changed lines" })
+      .fill("needle");
     await expect
       .poll(() => runs.at(-1)?.input)
       .toMatchObject({ text: "needle" });
@@ -946,6 +1016,7 @@ describe("history search controls", () => {
         history={reader}
         snapshot={snapshot}
         onNavigate={onNavigate}
+        onClear={vi.fn()}
         code={noCode}
       />,
     );
@@ -960,6 +1031,7 @@ describe("history search controls", () => {
     await expect
       .element(page.getByRole("status"))
       .toHaveTextContent("Opening result");
+    await page.getByRole("searchbox").click();
     await expect
       .element(page.getByRole("button", { name: /Repair shallow history 1/ }))
       .toBeDisabled();

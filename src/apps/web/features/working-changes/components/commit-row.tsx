@@ -10,25 +10,27 @@ import {
 import { PublishMenu } from "#web/features/remote-sync/publish-menu.tsx";
 import { usePush } from "#web/features/remote-sync/push.tsx";
 import {
+  asksToPublish,
   type PushTarget,
   publishChoices,
   resolvePushTarget,
   sameDestination,
 } from "#web/features/remote-sync/push-target.ts";
 import { usePull } from "#web/features/remote-sync/use-pull.ts";
-import {
-  ShortcutKeys,
-  shortcutAria,
-} from "#web/features/shortcuts/shortcuts.tsx";
+import { ShortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import {
   AmendCheckbox,
-  type CommitEditorView,
   CommitSubject,
+  LeftDraft,
   maximumDescription,
   PreparedMessage,
-  useCommitForm,
+  SubmitButton,
 } from "#web/features/working-changes/components/commit-editor.tsx";
 import { CommitProgress } from "#web/features/working-changes/components/commit-output.tsx";
+import {
+  type CommitEditorView,
+  useCommitForm,
+} from "#web/features/working-changes/hooks/use-commit-form.ts";
 import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
 import {
   RepositoryScopeProvider,
@@ -73,21 +75,19 @@ export function CommitRow({
           setDescribing(false);
       }}
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-48 flex-1 @max-[34rem]/commit:basis-full">
-          <CommitSubject
-            form={form}
-            onFocus={() => setDescribing(true)}
-            placeholder={
-              branch === undefined ? "Commit message" : `Commit to ${branch}`
-            }
-          />
-        </div>
+      <div className="flex flex-col gap-2">
+        <CommitSubject
+          form={form}
+          onFocus={() => setDescribing(true)}
+          placeholder={
+            branch === undefined ? "Commit message" : `Commit to ${branch}`
+          }
+        />
         {describing || draft.description !== "" ? (
           <textarea
             aria-label="Commit description"
             placeholder="Description"
-            className="field-sizing-content max-h-[min(12rem,20cqh)] order-last min-h-14 w-full resize-none rounded-control border border-input bg-field px-[calc(--spacing(3)-1px)] py-1.5 text-control text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="field-sizing-content max-h-[min(12rem,20cqh)] min-h-14 w-full resize-none rounded-control border border-input bg-field px-[calc(--spacing(3)-1px)] py-1.5 text-control text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
             value={draft.description}
             readOnly={form.fieldsReadOnly}
             maxLength={maximumDescription}
@@ -97,34 +97,30 @@ export function CommitRow({
             }
           />
         ) : null}
-        {view.committing === undefined ? (
-          <AmendCheckbox form={form} view={view} label="Amend" />
-        ) : (
-          <CommitProgress {...view.committing} />
-        )}
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          <RepositoryScopeProvider
-            scope={scope && { ...scope, repositoryId, worktreePath }}
-          >
-            <CommitAndPush
-              commit={view.commit}
-              disabled={!form.canCommit || view.amend}
-            />
-          </RepositoryScopeProvider>
-          <Button
-            aria-keyshortcuts={shortcutAria("submit")}
-            className="disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
-            disabled={!form.canCommit}
-            onClick={view.commit}
-          >
-            {form.count === 0 && !view.amend && !view.committing
-              ? "Commit"
-              : form.label}
-            <ShortcutKeys
-              className="hidden @min-[44rem]/commit:inline"
-              name="submit"
-            />
-          </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {view.committing === undefined ? (
+            <AmendCheckbox form={form} view={view} label="Amend" />
+          ) : (
+            <CommitProgress {...view.committing} />
+          )}
+          <LeftDraft left={view.leftDraft} />
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            <RepositoryScopeProvider
+              scope={scope && { ...scope, repositoryId, worktreePath }}
+            >
+              <CommitAndPush
+                commit={view.commit}
+                disabled={!form.canCommit}
+                label={form.pushLabel}
+              />
+            </RepositoryScopeProvider>
+            <SubmitButton form={form}>
+              <ShortcutKeys
+                className="hidden @min-[44rem]/commit:inline"
+                name="submit"
+              />
+            </SubmitButton>
+          </div>
         </div>
       </div>
     </section>
@@ -134,9 +130,11 @@ export function CommitRow({
 function CommitAndPush({
   commit,
   disabled,
+  label,
 }: {
   readonly commit: WorkingChangesView["commit"];
   readonly disabled: boolean;
+  readonly label: string | undefined;
 }) {
   const worktreePath = useRepositoryScope()?.worktreePath ?? "";
   const { refs, read } = useScopedRepositoryRefs();
@@ -145,12 +143,11 @@ function CommitAndPush({
   const push = usePush(pull);
   const branch = useActiveHead()?.branch;
   const target = resolvePushTarget(refs, branch);
-  if (target === undefined) return null;
+  if (target === undefined || label === undefined) return null;
   const behind =
     target.upstream !== undefined &&
     !target.upstream.gone &&
     target.upstream.behind > 0;
-  const choices = publishChoices(target);
   const run = async (chosen: PushTarget) => {
     const committed = await commit();
     if (committed === undefined) return;
@@ -175,14 +172,14 @@ function CommitAndPush({
       );
   };
   const unavailable = disabled || behind || !push.canRun || push.running;
-  if (choices.length > 1)
+  if (asksToPublish(target))
     return (
       <PublishMenu
-        choices={choices}
+        choices={publishChoices(target)}
         onPublish={run}
         trigger={
           <Button variant="outline" disabled={unavailable}>
-            Commit and push
+            {label}
             <IconChevronDown aria-hidden="true" className="size-3.5" />
           </Button>
         }
@@ -194,7 +191,7 @@ function CommitAndPush({
       disabled={unavailable}
       onClick={() => run(target)}
     >
-      {behind ? "Pull before pushing" : "Commit and push"}
+      {behind ? "Remote is ahead" : label}
     </Button>
   );
 }

@@ -46,6 +46,11 @@ export async function undoMove(
   { worktreePath: directory, branch, from, to, mode }: UndoMove,
 ) {
   const head = await readCheckedOut(git, directory);
+  if (branch !== null && head.branch !== branch)
+    throw operationError(
+      "Incompatible",
+      `Switch to ${branch} first. Nothing changed.`,
+    );
   if (head.commit !== to || head.branch !== branch)
     throw operationError(
       "Stale",

@@ -30,11 +30,10 @@ export function isCompareInput(input: unknown): input is CompareInput {
 
 export function compareTab(input: unknown) {
   if (!isCompareInput(input)) return undefined;
-  return {
-    key: `${sideKey(input.from)}...${sideKey(input.to)}`,
-    title: sideName(input.to),
-    context: sideName(input.from),
-  };
+  const names: readonly [string] = [
+    `Compare: ${sideName(input.from)} → ${sideName(input.to)}`,
+  ];
+  return { key: `${sideKey(input.from)}...${sideKey(input.to)}`, names };
 }
 
 function sideKey(side: ComparisonSide) {
@@ -70,6 +69,7 @@ export interface CompareActions {
   readonly actionFor: (
     target: ComparisonSide | string,
   ) => Action<"compare"> | undefined;
+  readonly offerFor: (oid: string) => Action<"compare"> | undefined;
   readonly pairFor: (
     oids: readonly string[],
   ) => Action<"compareTwo"> | undefined;
@@ -83,14 +83,15 @@ export function useCompareActions(
   const head = useActiveHead();
   const compare = (from: ComparisonSide, to: ComparisonSide) =>
     open({ _tag: "Compare", from, to });
-  return {
+  const label = `Compare with ${head?.branch ?? "HEAD"}`;
+  const actions: Pick<CompareActions, "actionFor"> = {
     actionFor: (target) => {
       const to: ComparisonSide =
         typeof target === "string" ? { _tag: "Commit", oid: target } : target;
       if (head === undefined || isCurrent(to, head)) return undefined;
       return {
         id: "compare",
-        label: "Compare with current",
+        label,
         enabled: true,
         run: () => {
           const current: ComparisonSide =
@@ -113,6 +114,19 @@ export function useCompareActions(
         },
       };
     },
+  };
+  return {
+    ...actions,
+    offerFor: (oid) =>
+      head === undefined
+        ? undefined
+        : (actions.actionFor(oid) ?? {
+            id: "compare",
+            label,
+            enabled: false,
+            reason: "Select another commit",
+            run: () => undefined,
+          }),
     pairFor: (oids) => {
       const [first, second] = oids;
       if (

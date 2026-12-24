@@ -28,7 +28,10 @@ import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-prefe
 import { useDiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
 import { useFileHistoryAction } from "#web/features/file-history/file-history.ts";
 import { useSignatureCheck } from "#web/features/signature-verification/signature-status.tsx";
-import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
+import {
+  usePanelFeature,
+  useShownFile,
+} from "#web/features/workspace-panel/api.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 
 const loadCommitDiff = () =>
@@ -75,6 +78,15 @@ export function CommitInspection({
   const [selected, setSelected] = useState<SelectedFile>();
   const path =
     details === undefined ? null : selectedPath(details, selected, focus);
+  const shownFile = details?.files.find((file) => file.path === path);
+  useShownFile(
+    details &&
+      shownFile && {
+        path: shownFile.path,
+        revision: details.oid,
+        deleted: shownFile.status === "D",
+      },
+  );
   const restore = useRestoreFiles(scope, details, connected && writable);
   const fileHistory = useFileHistoryAction();
   const blame = useBlameAction();
@@ -162,7 +174,7 @@ export function CommitInspection({
                 >
                   <CommitDiff
                     key={`${details.oid}:${details.parentOid}`}
-                    file={details.files.find((file) => file.path === path)}
+                    file={shownFile}
                     diff={shown}
                     preview={restore.preview !== undefined}
                     focus={

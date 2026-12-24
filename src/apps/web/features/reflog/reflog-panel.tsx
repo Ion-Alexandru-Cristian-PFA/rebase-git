@@ -25,6 +25,7 @@ import {
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
 import type { ResetActions } from "#web/features/reset/reset-actions.tsx";
+import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import {
@@ -38,10 +39,12 @@ const head: ReflogRef = { _tag: "Head" };
 
 export function ReflogPanel({
   reset,
+  onSelectCommit,
   onShowInGraph,
   onOpenDetails,
 }: {
   readonly reset?: ResetActions | undefined;
+  readonly onSelectCommit?: (oid: string) => void;
   readonly onShowInGraph?: (oid: string) => Promise<void>;
   readonly onOpenDetails?: (oid: string) => void;
 }) {
@@ -103,7 +106,7 @@ export function ReflogPanel({
       <ReflogList
         actionsFor={actionsFor}
         entries={reflog.data?.entries}
-        onShowInGraph={showInGraph}
+        onSelect={(oid) => onSelectCommit?.(oid)}
         status={reflog.status}
         truncated={reflog.data?.truncated ?? false}
       />
@@ -188,7 +191,7 @@ function reflogActions(
   context: CommitActionContext,
 ): readonly Action[] {
   const { previousOid } = row;
-  const actions = commitActions(row, context, ["Enter"]);
+  const actions = commitActions(row, context, shortcutKeys("openDetails"));
   const [first, ...rest] =
     previousOid === undefined
       ? []
@@ -207,7 +210,7 @@ function reflogActions(
 function commitActions(
   commit: { readonly oid: string; readonly subject?: string },
   context: CommitActionContext,
-  showKeys?: readonly string[],
+  detailKeys?: readonly string[],
 ): readonly Action[] {
   const { scope, blocked, showInGraph, openDetails, errorToast } = context;
   const { oid } = commit;
@@ -215,17 +218,17 @@ function commitActions(
   const reset = context.reset?.actionFor(oid);
   return [
     {
-      id: "showInGraph",
-      label: "Show in graph",
-      ...(showKeys === undefined ? {} : { keys: showKeys }),
-      enabled: showInGraph !== undefined && readable,
-      run: () => showInGraph?.(oid),
-    },
-    {
       id: "openDetails",
       label: "Open details",
+      ...(detailKeys === undefined ? {} : { keys: detailKeys }),
       enabled: openDetails !== undefined && readable,
       run: () => openDetails?.(oid),
+    },
+    {
+      id: "showInGraph",
+      label: "Show in graph",
+      enabled: showInGraph !== undefined && readable,
+      run: () => showInGraph?.(oid),
     },
     ...(reset === undefined
       ? []

@@ -10,7 +10,7 @@ import { render } from "#tests-support/render.tsx";
 import { pullStrategySetting } from "#web/features/remote-sync/sync-settings.ts";
 import {
   RepositorySettingSelect,
-  ServerSettingSelect,
+  ServerSettingRow,
 } from "#web/features/settings/setting-rows.tsx";
 
 const repositoryId = "00000000-0000-4000-8000-000000000042";
@@ -19,7 +19,7 @@ describe("diverged pull settings", () => {
   it("saves the server value chosen in the select", async () => {
     let strategy: PullStrategy = "ask";
     const saved: unknown[] = [];
-    await render(<ServerSettingSelect setting={pullStrategySetting} />, {
+    await render(<ServerSettingRow setting={pullStrategySetting} />, {
       environment: {
         requests: fakeRequests(
           respond(PullStrategyApi.read, async () => strategy),
@@ -31,7 +31,9 @@ describe("diverged pull settings", () => {
         ),
       },
     });
-    const select = page.getByRole("combobox", { name: "Diverged pull" });
+    const select = page.getByRole("combobox", {
+      name: "When a pull can't fast-forward",
+    });
     await expect.element(select).toHaveTextContent("Ask");
 
     await select.click();
@@ -65,7 +67,9 @@ describe("diverged pull settings", () => {
         },
       },
     );
-    const select = page.getByRole("combobox", { name: "Diverged pull" });
+    const select = page.getByRole("combobox", {
+      name: "When a pull can't fast-forward",
+    });
     await expect.element(select).toHaveTextContent("Default (Merge)");
 
     await select.click();

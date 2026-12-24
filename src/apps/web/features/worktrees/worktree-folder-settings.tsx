@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useState } from "react";
+import { useId, useState } from "react";
 import { RepositoryWorktreesApi } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
@@ -6,6 +6,8 @@ import {
   SettingsField,
   SettingsRow,
 } from "#web/components/ui/settings-layout.tsx";
+import { useErrorToast } from "#web/features/notifications/notifications.tsx";
+import { useSettingDraft } from "#web/features/settings/setting-rows.tsx";
 import { worktreeFailureMessages } from "#web/features/worktrees/worktrees.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { describeFailure } from "#web/platform/query/request-failure.ts";
@@ -25,6 +27,7 @@ export function WorktreeFolderSettings({
     changes: "refs",
   });
   const save = useCommand(RepositoryWorktreesApi.setFolder, { target });
+  const errorToast = useErrorToast();
   const [open, setOpen] = useState(false);
   const data = query.data;
   return (
@@ -43,23 +46,20 @@ export function WorktreeFolderSettings({
             details: {
               label: "Worktree folder",
               open,
-              onOpenChange: (next: boolean) => {
-                save.reset();
-                setOpen(next);
-              },
+              onOpenChange: setOpen,
               content: (
-                <FolderForm
-                  busy={save.running || !save.canRun}
+                <FolderField
                   configured={data.configured}
-                  error={
-                    save.failure === undefined
-                      ? undefined
-                      : describeFailure(save.failure, worktreeFailureMessages)
-                  }
+                  disabled={!save.canRun}
                   folder={data.folder}
                   onSave={async (folder) => {
                     const result = await save.run({ folder });
-                    if (result._tag === "Ok") setOpen(false);
+                    errorToast.failure(
+                      "saveWorktreeFolder",
+                      result,
+                      worktreeFailureMessages,
+                    );
+                    return result;
                   }}
                 />
               ),
@@ -69,59 +69,50 @@ export function WorktreeFolderSettings({
   );
 }
 
-function FolderForm({
+function FolderField({
   folder,
   configured,
-  busy,
-  error,
+  disabled,
   onSave,
 }: {
   readonly folder: string;
   readonly configured: boolean;
-  readonly busy: boolean;
-  readonly error: string | undefined;
-  readonly onSave: (folder: string | null) => Promise<void>;
+  readonly disabled: boolean;
+  readonly onSave: (
+    folder: string | null,
+  ) => Promise<{ readonly _tag: string }>;
 }) {
   const id = useId();
-  const [value, setValue] = useState(folder);
-  const next = value.trim();
-  const changed = next.length > 0 && next !== folder;
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (changed && !busy) void onSave(next);
-  };
+  const field = useSettingDraft({
+    value: folder,
+    problem: (text) =>
+      text === "" ? "Enter the full path of a folder." : undefined,
+    save: onSave,
+  });
   return (
-    <form className="grid gap-4" onSubmit={submit}>
-      <SettingsField id={`${id}-folder`} label="Folder">
+    <SettingsField error={field.error} id={id} label="Folder">
+      <div className="flex items-center gap-2">
         <Input
+          {...field.inputProps}
           autoComplete="off"
-          id={`${id}-folder`}
-          onChange={(event) => setValue(event.target.value)}
+          disabled={disabled}
+          id={id}
           spellCheck={false}
-          value={value}
         />
-      </SettingsField>
-      <div className="flex items-center justify-between gap-3">
-        <p aria-live="polite" className="text-meta text-destructive">
-          {error}
-        </p>
-        <div className="flex shrink-0 gap-2">
-          {configured ? (
-            <Button
-              disabled={busy}
-              onClick={() => void onSave(null)}
-              size="xs"
-              type="button"
-              variant="outline"
-            >
-              Use default
-            </Button>
-          ) : null}
-          <Button disabled={!changed || busy} size="xs" type="submit">
-            Save
+        {configured ? (
+          <Button
+            disabled={disabled}
+            onClick={() => {
+              field.reset();
+              void onSave(null);
+            }}
+            size="sm"
+            variant="outline"
+          >
+            Use default
           </Button>
-        </div>
+        ) : null}
       </div>
-    </form>
+    </SettingsField>
   );
 }

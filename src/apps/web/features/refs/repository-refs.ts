@@ -1,22 +1,12 @@
 import { type Query, type QueryClient, skipToken } from "@tanstack/react-query";
-import { useRef } from "react";
 import {
   type BranchUpstream,
-  type KeptCheckoutStash,
-  type RepositoryCheckedOut,
   type RepositoryRefs,
   RepositoryRefsApi,
   type RepositoryRefTarget,
   type RevisionTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
-import {
-  useErrorToast,
-  useStatusToast,
-} from "#web/features/notifications/notifications.tsx";
-import { refIntents } from "#web/features/refs/ref-intents.ts";
 import type { StartPoint } from "#web/features/refs/ref-kinds.ts";
-import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
-import { useShowPanel } from "#web/features/workspace-panel/api.ts";
 import {
   isRouteQuery,
   type QueryFailure,
@@ -27,7 +17,6 @@ import {
   describeFailure,
   rejection,
 } from "#web/platform/query/request-failure.ts";
-import { useCommand } from "#web/platform/query/use-command.ts";
 
 export interface RepositoryRefsRead {
   readonly refs: RepositoryRefs | undefined;
@@ -43,12 +32,6 @@ export type RepositoryRefActivation =
   | { readonly _tag: "AlreadyCurrent" }
   | { readonly _tag: "Checkout"; readonly target: RevisionTarget }
   | { readonly _tag: "SwitchWorktree"; readonly worktreePath: string };
-
-export interface RefActivation {
-  readonly select: (target: RevisionTarget) => void;
-  readonly offline: (target: RevisionTarget) => boolean;
-  readonly checkingOut: RevisionTarget | undefined;
-}
 
 export function useRepositoryRefs(
   repositoryId: string | undefined,
@@ -133,150 +116,6 @@ function forget(
 ) {
   queryClient.removeQueries({ predicate, type: "inactive" });
   void queryClient.resetQueries({ predicate });
-}
-
-function checkoutStashMessage(stash: KeptCheckoutStash, target: string) {
-  const saved = `in Stashes → “Before checking out ${target}” (${stash.oid.slice(0, 8)}).`;
-  switch (stash.outcome) {
-    case "Backup":
-      return `Local changes restored. Backup ${saved}`;
-    case "IndexConflict":
-      return `Staged changes conflict. Your changes are ${saved}`;
-    case "Conflicts":
-      return `${stash.conflicts === 1 ? "1 file has" : `${stash.conflicts} files have`} conflicts. A copy is ${saved}`;
-    case "NotRestored":
-      return `Couldn't fully restore local changes. Your changes are ${saved}`;
-    case "SaveFailed":
-      return `Stashing failed. Check the copy ${saved}`;
-  }
-}
-
-export function useRefActivation({
-  refs,
-  restored,
-}: RepositoryRefsRead): RefActivation {
-  const scope = useRepositoryScope();
-  const statusToast = useStatusToast();
-  const checkout = useCommand(RepositoryRefsApi.checkout, {
-    progress: ({ percent, largeFiles }) => {
-      if (largeFiles)
-        statusToast.progress("checkout", "Pulling large files", {
-          percent,
-          cancel: () => checkout.cancel(),
-        });
-    },
-  });
-  const errorToast = useErrorToast();
-  const openChanges = useOpenChanges();
-  const showPanel = useShowPanel();
-  const reviewKept = ({ oid, outcome }: KeptCheckoutStash) =>
-    outcome === "Backup"
-      ? undefined
-      : outcome === "Conflicts"
-        ? openChanges()
-        : {
-            label: "Show stash",
-            onlyHere: true,
-            run: () =>
-              showPanel({
-                type: "open",
-                kind: "stash",
-                input: { _tag: "Stash", oid },
-              }),
-          };
-  const { run } = checkout;
-  const checkingOutIn = useRef<string>(undefined);
-  const offerBranch = ({
-    commits,
-    oid,
-  }: NonNullable<RepositoryCheckedOut["left"]>) =>
-    statusToast.warning(
-      "createBranch",
-      commits === 1
-        ? "You left 1 commit on no branch"
-        : `You left ${commits.toLocaleString()} commits on no branch`,
-      `The last one is ${oid.slice(0, 8)}.`,
-      {
-        label: "Create branch",
-        run: () =>
-          void refIntents.emit({ _tag: "DraftRef", kind: "branch", oid }),
-        onlyHere: true,
-      },
-    );
-  const offline = (target: RevisionTarget) =>
-    !checkout.canRun &&
-    scope !== undefined &&
-    refs !== undefined &&
-    resolveRefActivation(refs, scope.worktreePath, target)._tag === "Checkout";
-  const select = (target: RevisionTarget) => {
-    if (
-      scope === undefined ||
-      refs === undefined ||
-      checkout.running ||
-      checkingOutIn.current === scope.worktreePath ||
-      offline(target)
-    )
-      return;
-    const activation = resolveRefActivation(refs, scope.worktreePath, target);
-    if (activation._tag === "SwitchWorktree")
-      scope.switchWorktree(activation.worktreePath);
-    else if (activation._tag === "Checkout" && !restored) {
-      const { worktreePath } = scope;
-      const name = revisionName(target);
-      checkingOutIn.current = worktreePath;
-      void run({ target: activation.target })
-        .then((result) => {
-          if (result._tag === "Ok") {
-            const { head, left, stash } = result.value;
-            const detached = head.branch === undefined;
-            if (typeof stash === "object")
-              statusToast.warning(
-                "checkout",
-                detached ? `HEAD detached at ${name}` : `Checked out ${name}`,
-                checkoutStashMessage(stash, name),
-                reviewKept(stash),
-              );
-            else if (detached)
-              statusToast.success("checkout", `HEAD detached at ${name}`);
-            else statusToast.close("checkout");
-            if (left !== undefined) offerBranch(left);
-            return;
-          }
-          const failure = rejection(result);
-          if (failure?._tag === "CheckoutStashKept")
-            errorToast.show(
-              "checkout",
-              checkoutStashMessage(failure.stash, name),
-              reviewKept(failure.stash),
-            );
-          else if (
-            failure?._tag === "CheckoutRejected" &&
-            failure.reason === "Conflicts"
-          )
-            errorToast.show(
-              "checkout",
-              "Resolve the conflicts first.",
-              openChanges(),
-            );
-          else
-            errorToast.failure("checkout", result, {
-              CheckoutRejected: ({ reason }) =>
-                reason === "StashFailed"
-                  ? "Local changes could not be stashed."
-                  : "Local changes would be overwritten.",
-            });
-        })
-        .finally(() => {
-          if (checkingOutIn.current === worktreePath)
-            checkingOutIn.current = undefined;
-        });
-    }
-  };
-  return {
-    select,
-    offline,
-    checkingOut: checkout.running ? checkout.latest?.input?.target : undefined,
-  };
 }
 
 export function revisionName(target: RevisionTarget) {

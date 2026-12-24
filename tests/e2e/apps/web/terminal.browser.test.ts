@@ -26,7 +26,9 @@ test("keeps the shell across reload and reconnects after restarting the server w
     await openRepository(page, "rebase-test");
 
     await page.getByRole("button", { name: "Show terminal" }).click();
-    await expect(page.getByRole("tab", { name: "Terminal 1" })).toBeVisible();
+    await expect(
+      page.getByRole("textbox", { name: "Terminal input" }),
+    ).toBeFocused();
     await page.keyboard.type(
       'test "$(git rev-parse --is-inside-work-tree)" = true && echo $((40 + 2))',
     );

@@ -23,16 +23,14 @@ import {
   ShortcutKeys,
   shortcutAria,
 } from "#web/features/shortcuts/shortcuts.tsx";
-import {
-  changeSectionLabels,
-  focusAfterFiles,
-} from "#web/features/working-changes/components/change-file-row.tsx";
+import { changeSectionLabels } from "#web/features/working-changes/components/change-file-row.tsx";
 import {
   selectedDiffLines,
   stepLineSelection,
 } from "#web/features/working-changes/components/diff-lines.ts";
 import {
   changeActionId,
+  DiscardButton,
   hunkAnnotations,
   type SectionAction,
   sectionActions,
@@ -60,6 +58,8 @@ type DiffView = Pick<
   | "discardBlocked"
 >;
 
+const regionId = "change-file-diff";
+
 export interface HunkChoice {
   readonly revision: string;
   readonly index: number;
@@ -73,9 +73,11 @@ export default function ChangeDiffViewer({
   hunk,
   onHunk,
   ignoreRule,
+  filtered,
 }: {
   readonly view: DiffView;
   readonly ignoreRule: IgnoreRule | null;
+  readonly filtered: boolean;
   readonly writable: boolean;
   readonly act: ChangeAction;
   readonly hunk: HunkChoice | null;
@@ -170,15 +172,7 @@ export default function ChangeDiffViewer({
         revision: diff.revision,
         lines: ids,
       },
-      [
-        ...focusNext,
-        ...focusAfterFiles(
-          section,
-          files.map((entry) => entry.path),
-          [diff.path],
-          diff.path,
-        ),
-      ],
+      [...focusNext, regionId],
     );
     if (hunk !== null && current !== null && written?.diff)
       onHunk(
@@ -242,6 +236,7 @@ export default function ChangeDiffViewer({
   return (
     <section
       className="flex h-full min-h-0 min-w-0 flex-col bg-background outline-none"
+      id={regionId}
       aria-label="File diff"
       tabIndex={-1}
       onKeyDown={(event) => {
@@ -252,48 +247,54 @@ export default function ChangeDiffViewer({
       }}
       ref={region}
     >
-      <DiffDisplayControls
-        expanded={view.diff.expanded}
-        onExpand={!empty && hasHiddenContext ? view.diff.expand : undefined}
-        preferences={preferences}
-        onPreferences={view.choosePreferences}
-        region={region}
-      >
-        {hunks.length > 0 && !empty ? (
-          <fieldset aria-label="Hunks" className="flex items-center">
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-keyshortcuts={shortcutAria("previous")}
-              aria-label="Previous hunk"
-              disabled={current === 0}
-              onClick={() => stepHunk(-1)}
-            >
-              <IconChevronUp />
-            </Button>
-            <span className="min-w-[4ch] px-0.5 text-center text-meta tabular-nums whitespace-nowrap text-muted-foreground">
-              <span aria-hidden="true">
-                {`${current === null ? "–" : current + 1}/${hunks.length}`}
+      {empty ? null : (
+        <DiffDisplayControls
+          expanded={view.diff.expanded}
+          onExpand={hasHiddenContext ? view.diff.expand : undefined}
+          preferences={preferences}
+          onPreferences={view.choosePreferences}
+          region={region}
+        >
+          {hunks.length > 0 ? (
+            <fieldset aria-label="Hunks" className="flex items-center">
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-keyshortcuts={shortcutAria("previous")}
+                aria-label="Previous hunk"
+                disabled={current === 0}
+                onClick={() => stepHunk(-1)}
+              >
+                <IconChevronUp />
+              </Button>
+              <span className="min-w-[4ch] px-0.5 text-center text-meta tabular-nums whitespace-nowrap text-muted-foreground">
+                {current === null ? (
+                  `${hunks.length} ${hunks.length === 1 ? "hunk" : "hunks"}`
+                ) : (
+                  <>
+                    <span aria-hidden="true">
+                      {`${current + 1}/${hunks.length}`}
+                    </span>
+                    <span className="sr-only">
+                      {`Hunk ${current + 1} of ${hunks.length}`}
+                    </span>
+                  </>
+                )}
               </span>
-              <span className="sr-only">
-                {current === null
-                  ? `${hunks.length} ${hunks.length === 1 ? "hunk" : "hunks"}`
-                  : `Hunk ${current + 1} of ${hunks.length}`}
-              </span>
-            </span>
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-keyshortcuts={shortcutAria("next")}
-              aria-label="Next hunk"
-              disabled={current === hunks.length - 1}
-              onClick={() => stepHunk(1)}
-            >
-              <IconChevronDown />
-            </Button>
-          </fieldset>
-        ) : null}
-      </DiffDisplayControls>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-keyshortcuts={shortcutAria("next")}
+                aria-label="Next hunk"
+                disabled={current === hunks.length - 1}
+                onClick={() => stepHunk(1)}
+              >
+                <IconChevronDown />
+              </Button>
+            </fieldset>
+          ) : null}
+        </DiffDisplayControls>
+      )}
       {ignoreRule === null ||
       !ignoreRule.inWorktree ||
       empty ||
@@ -310,9 +311,9 @@ export default function ChangeDiffViewer({
       )}
       {empty ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 text-muted-foreground">
-          <IconCheck className="size-8" />
+          {filtered ? null : <IconCheck className="size-8" />}
           <span className="text-body">
-            No {section} changes{selection ? " in this file" : ""}
+            {filtered ? "No matching files" : "No changes"}
           </span>
         </div>
       ) : diff === null ? (
@@ -332,6 +333,7 @@ export default function ChangeDiffViewer({
               ? hunkAnnotations(diffHunks, {
                   section,
                   path: diff.path,
+                  marked: current,
                   disabled,
                   discardDisabled,
                   run: (chosen, ids, focusNext) =>
@@ -373,19 +375,18 @@ export default function ChangeDiffViewer({
             Show whitespace
           </Button>
         </DiffBar>
-      ) : lines.length > 0 ? (
+      ) : lines.length > 0 && !(newUi && current !== null) ? (
         <DiffBar
           text={`${lines.length} ${lines.length === 1 ? "line" : "lines"} selected`}
         >
-          <Button
+          <DiscardButton
             size="xs"
-            variant="destructive"
             disabled={discardDisabled}
-            onClick={() => actOnLines("discard", lines, [selectionId])}
+            onDiscard={() => actOnLines("discard", lines, [selectionId])}
           >
             Discard {scope}
             <ShortcutKeys name="discard" />
-          </Button>
+          </DiscardButton>
           <Button
             size="xs"
             variant="outline"

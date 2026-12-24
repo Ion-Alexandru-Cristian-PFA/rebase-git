@@ -160,6 +160,7 @@ function StorageGraph({
         <NotificationsProvider
           repositories={[]}
           currentRepositoryId={undefined}
+          currentWorktreePath={undefined}
           openRepository={() => {}}
           openGitSettings={() => {}}
         >
@@ -177,6 +178,7 @@ function StorageGraph({
               removableRefKeys: new Set(),
               selections: [],
               toggleRef: () => {},
+              reveal: () => {},
               reset: undefined,
             }}
           />

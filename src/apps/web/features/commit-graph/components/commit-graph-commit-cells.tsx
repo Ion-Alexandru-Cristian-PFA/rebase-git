@@ -18,12 +18,14 @@ export const CommitGraphCommitCells = memo(
     graph,
     order,
     copied,
+    foldedCommits,
   }: {
     readonly labels: readonly RepositoryHistoryRefTarget[];
     readonly commit: RepositoryCommit;
     readonly graph?: ReactNode;
     readonly order: number;
     readonly copied: boolean;
+    readonly foldedCommits: number | undefined;
   }) {
     const date = new Date(commit.committer.timestampSeconds * 1_000);
     const formattedDate = dateFormatter.format(date);
@@ -45,6 +47,7 @@ export const CommitGraphCommitCells = memo(
             subject={commit.subject}
             labels={labels}
             order={order}
+            foldedCommits={foldedCommits}
           />
         </td>
         <td
@@ -90,7 +93,8 @@ export const CommitGraphCommitCells = memo(
     previous.labels === next.labels &&
     previous.graph === next.graph &&
     previous.order === next.order &&
-    previous.copied === next.copied,
+    previous.copied === next.copied &&
+    previous.foldedCommits === next.foldedCommits,
 );
 
 const currentYear = new Date().getFullYear();

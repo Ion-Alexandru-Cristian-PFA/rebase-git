@@ -32,7 +32,6 @@ export function ResolvedFileSection({
       name="Resolved files"
       title="Resolved"
       look={{ Icon: IconCircleCheck, className: "text-success" }}
-      grow={false}
       files={conflicts.resolved}
       tree={false}
       filter={filter}

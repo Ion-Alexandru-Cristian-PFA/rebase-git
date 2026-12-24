@@ -43,7 +43,7 @@ export function RepositoryDetailsSettings({
   return (
     <>
       <SettingsRow
-        title="Checkout path"
+        title="Folder"
         description={<span className="break-all font-mono">{path}</span>}
       >
         <Button
@@ -69,15 +69,15 @@ export function RepositoryDetailsSettings({
         title="Remove from Rebase"
         description={
           connected
-            ? "The repository and its files stay on disk."
-            : "Connect with repository catalog access to remove this repository."
+            ? "Its files stay on disk."
+            : "Reconnect to remove this project."
         }
       >
         <RemoveRepositoryButton
           onRemoved={onRemoved}
           repositoryId={repositoryId}
         >
-          Remove repository
+          Remove project
         </RemoveRepositoryButton>
       </SettingsRow>
       {message === undefined ? null : (

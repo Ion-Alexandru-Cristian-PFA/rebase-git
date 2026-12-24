@@ -1,14 +1,17 @@
 import { useEffect, useRef } from "react";
 import { commitInputOid } from "#web/features/commit-inspection/commit-input.ts";
 import { usesNewUi } from "#web/features/new-ui/new-ui.tsx";
+import { isUnborn } from "#web/features/refs/repository-refs.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import type {
   WorkspacePanelState,
   WorkspacePanelTab,
 } from "#web/features/workspace-panel/workspace-panel-model.ts";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
-import type { WorktreePanel } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
-import { commitTabs } from "#web/features/workspace-panel/workspace-panel-state.ts";
+import {
+  commitTabs,
+  screenOf,
+} from "#web/features/workspace-panel/workspace-panel-state.ts";
 import { useWorktreeState } from "#web/platform/query/repository-scope.tsx";
 import { createStoredStore } from "#web/platform/store/stored-store.ts";
 
@@ -25,7 +28,7 @@ export function useScreens(history: RepositoryHistory | undefined) {
   const selectedIn = useRef<typeof store>(undefined);
   const followed = useRef<string | undefined>(undefined);
   const [lastTab, setLastTab] = useWorktreeState<WorkspacePanelTab>();
-  const changes = showsChanges(state);
+  const changes = screenOf(state) === "changes";
   useEffect(() => {
     let had = hasDetails(store.getSnapshot());
     return store.subscribe(() => {
@@ -71,7 +74,7 @@ export function useScreens(history: RepositoryHistory | undefined) {
     tab: changes || state.open ? tab : null,
     showChanges: () => dispatch({ type: "open", kind: "changes" }),
     showCommits: () => {
-      if (!showsChanges(store.getSnapshot())) return;
+      if (screenOf(store.getSnapshot()) !== "changes") return;
       if (tab !== null && tab !== "commit")
         store.dispatch({ type: "select", tab });
       else if (selection.current !== undefined && !keepsClosed())
@@ -91,7 +94,7 @@ export function useScreens(history: RepositoryHistory | undefined) {
       followed.current = undefined;
       if (keepsClosed()) return;
       const elsewhere =
-        showsChanges(snapshot) ||
+        screenOf(snapshot) === "changes" ||
         following ||
         (first && snapshot.open && snapshot.active !== null);
       if (!elsewhere || snapshot.active === "commit") openCommit(oid);
@@ -101,27 +104,15 @@ export function useScreens(history: RepositoryHistory | undefined) {
   };
 }
 
-export type ScreenName = "changes" | "commits";
-
-export function screenOf(state: WorkspacePanelState): ScreenName {
-  return showsChanges(state) ? "changes" : "commits";
-}
-
-export function showScreen(
-  { state, dispatch }: WorktreePanel,
-  screen: ScreenName,
-) {
-  const tab = commitTabs(state).at(-1);
-  if (screen === "changes")
-    dispatch({ type: "open", kind: "changes", focus: false });
-  else if (tab === undefined) dispatch({ type: "visibility", open: false });
-  else dispatch({ type: "select", tab });
+export function useFirstCommitScreen(head: string | undefined) {
+  const { store } = useWorkspacePanel();
+  const unborn = isUnborn(head);
+  useEffect(() => {
+    if (unborn && store.getSnapshot().tabs.length === 0)
+      store.dispatch({ type: "open", kind: "changes" });
+  }, [store, unborn]);
 }
 
 function hasDetails(state: WorkspacePanelState) {
   return commitTabs(state).length > 0;
-}
-
-function showsChanges(state: WorkspacePanelState) {
-  return state.open && state.active === "changes";
 }

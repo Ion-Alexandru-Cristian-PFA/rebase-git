@@ -170,36 +170,20 @@ describe("commit graph states", () => {
       .element(firstCommit.getByText("main", { exact: true }))
       .toBeVisible();
     expect(
-      firstCommit.getByRole("button", { name: "Copy main", exact: true }).all(),
-    ).toHaveLength(1);
+      firstCommit.getByText("origin/main", { exact: true }).all(),
+    ).toHaveLength(0);
     await expect.element(screen.getByText("hidden")).not.toBeInTheDocument();
 
     const removePill = screen.getByRole("button", {
       name: "Remove main from history",
     });
-    const copyPill = screen
+    const name = screen
       .getByRole("group", { name: "Custom history scope" })
-      .getByRole("button", { name: "Copy main", exact: true });
-    expect(getComputedStyle(removePill.element()).opacity).toBe("0");
-    const pill = copyPill.element().parentElement;
-    if (pill === null) throw new Error("Missing pill");
-    const bounds = pill.getBoundingClientRect();
-    await copyPill.hover();
-    expect(getComputedStyle(removePill.element()).opacity).toBe("1");
+      .getByText("main", { exact: true });
     expect(
-      removePill.element().getBoundingClientRect().right,
-    ).toBeLessThanOrEqual(pill.getBoundingClientRect().right);
-    expect(pill.getBoundingClientRect().width).toBe(bounds.width);
-    await removePill.hover();
-    expect(pill.getBoundingClientRect().width).toBe(bounds.width);
-    expect(getComputedStyle(removePill.element()).opacity).toBe("1");
-    await firstCommit.hover();
-    expect(pill.getBoundingClientRect().width).toBe(bounds.width);
-    expect(getComputedStyle(removePill.element()).opacity).toBe("0");
-    copyPill.element().focus();
-    await userEvent.keyboard("{Tab}");
-    expect(document.activeElement).toBe(removePill.element());
-    expect(getComputedStyle(removePill.element()).opacity).toBe("1");
+      removePill.element().getBoundingClientRect().left,
+    ).toBeGreaterThanOrEqual(name.element().getBoundingClientRect().right);
+    removePill.element().focus();
     await userEvent.keyboard("{Enter}");
     expect(remove).toHaveBeenCalledWith(selection);
     const grid = screen.getByRole("grid");
@@ -233,7 +217,7 @@ describe("commit graph states", () => {
     });
 
     await expect
-      .element(strip.getByRole("button", { name: "Copy main", exact: true }))
+      .element(strip.getByText("main", { exact: true }))
       .toBeVisible();
     await expect
       .element(strip.getByRole("button", { name: "Remove main from history" }))
@@ -265,7 +249,7 @@ describe("commit graph states", () => {
     const strip = screen.getByRole("group", { name: "Custom history scope" });
     const filters = strip.getByRole("region", { name: "Shown in history" });
     const last = strip
-      .getByRole("button", { name: "Copy feature/branch-39", exact: true })
+      .getByText("feature/branch-39", { exact: true })
       .element();
     const reset = screen.getByRole("button", { name: "Reset", exact: true });
     await expect.element(reset).toBeVisible();
@@ -369,18 +353,18 @@ describe("commit graph states", () => {
       .toHaveTextContent("No cached commits in this history scope.");
   });
 
-  it("offers to rebuild a cleared cache instead of calling the history empty", async () => {
+  it("offers to download a cleared history again instead of calling the history empty", async () => {
     const reader = historyReader({ commits: [], status: "empty" });
     await renderGraph(reader);
     await act(() => reader.publish({ synchronization: "paused" }));
 
     await expect
-      .element(page.getByText("History sync is paused."))
+      .element(page.getByText("This project's history was cleared."))
       .toBeVisible();
     await expect
       .element(page.getByRole("status", { name: "Empty commit history" }))
       .not.toBeInTheDocument();
-    await page.getByRole("button", { name: "Rebuild cache" }).click();
+    await page.getByRole("button", { name: "Download again" }).click();
 
     expect(reader.asked).toContainEqual({ _tag: "Storage", action: "rebuild" });
   });

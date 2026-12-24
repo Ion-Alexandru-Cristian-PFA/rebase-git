@@ -1,5 +1,6 @@
 import { IconAlertTriangle, IconCopy, IconX } from "@tabler/icons-react";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button, buttonVariants } from "#web/components/ui/button.tsx";
 import { IconSwitch } from "#web/components/ui/icon-switch.tsx";
 import {
@@ -18,6 +19,7 @@ import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { NoticeCard } from "#web/features/notifications/notice-card.tsx";
 import { PersistentNotification } from "#web/features/notifications/persistent-notification.tsx";
 import { OperationHeader } from "#web/features/operation-recovery/operation-controls.tsx";
+import { isStashInput } from "#web/features/stashes/stashes.ts";
 import type { HunkChoice } from "#web/features/working-changes/components/change-diff-viewer.tsx";
 import {
   ChangeFileTree,
@@ -38,9 +40,16 @@ import {
   IgnoreConfirmation,
   useChangeIgnoreRule,
 } from "#web/features/working-changes/ignore-paths.tsx";
-import { isShowChangeInput } from "#web/features/working-changes/show-change.ts";
-import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
-import { focusWasLost } from "#web/lib/focus.ts";
+import {
+  committedFile,
+  isShowChangeInput,
+} from "#web/features/working-changes/show-change.ts";
+import {
+  usePanelFeature,
+  useShownFile,
+} from "#web/features/workspace-panel/api.ts";
+import { LazyPanel } from "#web/features/workspace-panel/components/lazy-panel.tsx";
+import { focusWasLost, useRefocus } from "#web/lib/focus.ts";
 import { cn } from "#web/lib/utils.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 
@@ -60,9 +69,12 @@ export function WorkingChanges({
   readonly writable: boolean;
 }) {
   const newUi = useNewUi();
-  const view = useWorkingChangesView(target);
+  const { requested } = target;
+  const [typed, setTyped] = useState({ filter: "", requested });
+  const filter = typed.requested === requested ? typed.filter : "";
+  const setFilter = (filter: string) => setTyped({ filter, requested });
+  const view = useWorkingChangesView(target, filter);
   const [area, setArea] = useState<"diff" | "files">("diff");
-  const [filter, setFilter] = useState("");
   const changed = useMemo(
     () => [...(view.changes?.unstaged ?? []), ...(view.changes?.staged ?? [])],
     [view.changes],
@@ -78,6 +90,7 @@ export function WorkingChanges({
     if (!resolving && focusWasLost()) root.current?.focus();
   }, [resolving]);
   const viewed = viewedChange(selection);
+  useShownFile(viewed ? committedFile(view.changes, viewed.path) : undefined);
   const file = `${viewed?.section}:${viewed?.path}`;
   const ignoreRule = useChangeIgnoreRule(view, viewed);
   const diff =
@@ -118,6 +131,7 @@ export function WorkingChanges({
             }
             act={view.act}
             ignoreRule={ignoreRule}
+            filtered={filter !== ""}
             hunk={hunk?.file === file ? hunk : null}
             onHunk={(next, instead) =>
               setHunk((chosen) =>
@@ -135,10 +149,15 @@ export function WorkingChanges({
       view={view}
       filter={filter}
       onFilter={setFilter}
+      onOpen={() => {
+        flushSync(() => setArea("diff"));
+        if (focusWasLost()) root.current?.focus();
+      }}
       writable={writable}
       act={view.act}
     />
   );
+  const commitBox = view.active ? "[anchor-name:--commit-box]" : undefined;
   const failure =
     view.failedCommit === undefined ? null : (
       <CommitFailure {...view.failedCommit} />
@@ -200,7 +219,7 @@ export function WorkingChanges({
             "min-h-0 flex-1",
             area === "diff"
               ? "@max-[35rem]/changes:[&>#change-files]:hidden!"
-              : "@max-[35rem]/changes:[&>#change-diff]:hidden!",
+              : "@max-[35rem]/changes:grid! @max-[35rem]/changes:grid-rows-[minmax(0,1fr)_auto]",
           )}
         >
           <ResizablePanel
@@ -218,9 +237,18 @@ export function WorkingChanges({
           />
           <ResizablePanel id="change-diff" minSize="16rem">
             <div className="flex h-full min-h-0 flex-col">
-              <div className="min-h-0 flex-1 overflow-hidden">{diff}</div>
+              <div
+                className={cn(
+                  "min-h-0 flex-1 overflow-hidden",
+                  area === "files" && "@max-[35rem]/changes:hidden",
+                )}
+              >
+                {diff}
+              </div>
               {failure}
-              <CommitRow view={view} writable={writable} />
+              <div className={commitBox}>
+                <CommitRow view={view} writable={writable} />
+              </div>
             </div>
           </ResizablePanel>
         </ResizablePanelGroup>
@@ -267,6 +295,7 @@ export function WorkingChanges({
               />
               <ResizablePanel
                 id="change-composer"
+                className={commitBox}
                 defaultSize="12.25rem"
                 groupResizeBehavior="preserve-pixel-size"
                 minSize="12.25rem"
@@ -280,7 +309,7 @@ export function WorkingChanges({
       )}
       {area === "diff" && view.discardNotice !== null ? (
         <div className="shrink-0 pt-2 @min-[35rem]/changes:hidden">
-          <DiscardUndo notice={view.discardNotice} />
+          <DiscardUndo view={view} />
         </div>
       ) : null}
     </section>
@@ -334,8 +363,17 @@ function AmendNotice({
   );
 }
 
+const StashPanel = lazy(() =>
+  import("#web/features/stashes/stash-panel.tsx").then((module) => ({
+    default: module.StashPanel,
+  })),
+);
+
 export function WorkingChangesPanel() {
   const feature = usePanelFeature();
+  const panel = useRef<HTMLDivElement>(null);
+  const previewing = isStashInput(feature?.input);
+  useRefocus(previewing, () => panel.current?.focus());
   if (feature?.scope === undefined || feature.environment === undefined)
     return null;
   const { active, environment, scope } = feature;
@@ -345,23 +383,50 @@ export function WorkingChangesPanel() {
     <DiffWorkerPool>
       <div className="flex h-full min-h-0 flex-col">
         {connected ? null : <ConnectionStatus />}
-        <div className="min-h-0 flex-1">
-          <WorkingChanges
-            target={{
-              repositoryId,
-              worktreePath,
-              draftKey: JSON.stringify([
-                environmentId,
+        <div
+          className="relative min-h-0 flex-1 outline-none"
+          ref={panel}
+          tabIndex={-1}
+        >
+          {previewing ? (
+            <div className="absolute inset-0 flex flex-col">
+              <OperationHeader scope={scope} />
+              <div className="min-h-0 flex-1">
+                <LazyPanel>
+                  <StashPanel
+                    onClose={() =>
+                      feature.dispatch({
+                        type: "input",
+                        kind: "changes",
+                        input: undefined,
+                      })
+                    }
+                  />
+                </LazyPanel>
+              </div>
+            </div>
+          ) : null}
+          <div
+            className={cn("absolute inset-0", previewing && "invisible")}
+            inert={previewing}
+          >
+            <WorkingChanges
+              target={{
                 repositoryId,
                 worktreePath,
-              ]),
-              active: connected && active,
-              requested: isShowChangeInput(feature.input)
-                ? feature.input
-                : undefined,
-            }}
-            writable={connected && writable}
-          />
+                draftKey: JSON.stringify([
+                  environmentId,
+                  repositoryId,
+                  worktreePath,
+                ]),
+                active: connected && active && !previewing,
+                requested: isShowChangeInput(feature.input)
+                  ? feature.input
+                  : undefined,
+              }}
+              writable={connected && writable}
+            />
+          </div>
         </div>
       </div>
     </DiffWorkerPool>

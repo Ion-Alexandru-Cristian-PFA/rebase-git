@@ -8,6 +8,7 @@ import {
   ContextMenuContent,
   ContextMenuTrigger,
 } from "#web/components/ui/context-menu.tsx";
+import { MiddleCutName } from "#web/components/ui/middle-cut-name.tsx";
 import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
 import type { StashCommands } from "#web/features/stashes/stashes.ts";
 import { ageLabel, useNow } from "#web/lib/age-label.ts";
@@ -56,11 +57,10 @@ export function StashRow({
               tabIndex={-1}
               type="button"
             >
-              <span
-                className={`min-w-0 truncate ${stash.named ? "" : "text-muted-foreground"}`}
-              >
-                {stash.name}
-              </span>
+              <MiddleCutName
+                className={stash.named ? undefined : "text-muted-foreground"}
+                name={stash.name}
+              />
               {stash.auto ? (
                 <span className="shrink-0 rounded-control bg-muted px-1 text-badge text-muted-foreground">
                   auto
@@ -89,7 +89,6 @@ export function StashDropConfirmation({
   if (stash === undefined) return null;
   return (
     <ConfirmNotice
-      notice="dropStash"
       action="Drop"
       busy={busy ? "Dropping" : undefined}
       onCancel={cancel}

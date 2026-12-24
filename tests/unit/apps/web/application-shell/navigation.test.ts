@@ -95,8 +95,35 @@ describe("shell navigation", () => {
     });
   });
 
-  it("puts a closed repository back in its place and selects it if nothing else is", () => {
-    const state = openAll(payments, worker, docs);
+  it("shows the neighbor of the closed project and Open project only after the last one", () => {
+    const closing = (id: string) =>
+      ({ type: "close-repository", repositoryId: id }) as const;
+    const state = reduceNavigation(openAll(payments, worker, docs), {
+      type: "open-repository",
+      repository: worker,
+    });
+
+    const next = reduceNavigation(state, closing(worker.id));
+    expect(next).toMatchObject({
+      projects: { selectedRepositoryId: docs.id },
+      workspaceView: "repository",
+    });
+    const previous = reduceNavigation(next, closing(docs.id));
+    expect(previous).toMatchObject({
+      projects: { selectedRepositoryId: payments.id },
+      workspaceView: "repository",
+    });
+    expect(reduceNavigation(previous, closing(payments.id))).toMatchObject({
+      projects: { selectedRepositoryId: undefined },
+      workspaceView: "open-project",
+    });
+  });
+
+  it("puts a closed project back in its place and shows it unless another was chosen since", () => {
+    const state = reduceNavigation(openAll(payments, worker, docs), {
+      type: "open-repository",
+      repository: worker,
+    });
     const closed = reduceNavigation(state, {
       type: "close-repository",
       repositoryId: worker.id,
@@ -110,15 +137,15 @@ describe("shell navigation", () => {
 
     expect(reduceNavigation(closed, undo).projects).toMatchObject({
       openRepositoryIds: [payments.id, worker.id, docs.id],
-      selectedRepositoryId: docs.id,
+      selectedRepositoryId: worker.id,
     });
-    const nothingSelected = reduceNavigation(closed, {
-      type: "close-repository",
-      repositoryId: docs.id,
+    const elsewhere = reduceNavigation(closed, {
+      type: "open-repository",
+      repository: payments,
     });
-    expect(reduceNavigation(nothingSelected, undo)).toMatchObject({
-      projects: { selectedRepositoryId: worker.id },
-      workspaceView: "repository",
+    expect(reduceNavigation(elsewhere, undo).projects).toMatchObject({
+      openRepositoryIds: [payments.id, worker.id, docs.id],
+      selectedRepositoryId: payments.id,
     });
   });
 

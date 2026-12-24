@@ -23,6 +23,7 @@ import {
   type StartPoint,
 } from "#web/features/refs/ref-kinds.ts";
 import {
+  activeHead,
   refSource,
   refTargetName,
   resolveRefActivation,
@@ -149,7 +150,9 @@ export function refActions(
             id: "checkout",
             label:
               activation._tag === "Checkout"
-                ? "Checkout"
+                ? activation.target._tag === target._tag
+                  ? "Checkout"
+                  : "Checkout local branch"
                 : `Switch to ${worktreeName(activation.worktreePath)}`,
             reason:
               activation._tag === "Checkout"
@@ -246,7 +249,7 @@ export function refActions(
             run: () => editing.startUpstream(branch, row.id),
           }),
         ]),
-    ...settleActions([branch], readOnly, settle),
+    ...settleActions([branch], refs, activeWorktreePath, readOnly, settle),
     ...branchDeleteMenu([branch], refs, { checkedOut, readOnly }, request),
   ];
 }
@@ -254,7 +257,13 @@ export function refActions(
 export function selectedRefActions(
   targets: readonly RepositoryRefTarget[],
   refs: RepositoryRefs,
-  { writable }: Pick<RefActionAccess, "writable">,
+  {
+    activeWorktreePath,
+    ask = false,
+    writable,
+  }: Pick<RefActionAccess, "activeWorktreePath" | "writable"> & {
+    readonly ask?: boolean;
+  },
   {
     copyNames,
     editing,
@@ -286,6 +295,7 @@ export function selectedRefActions(
         refs,
         readOnly,
         request,
+        ask,
       ),
     ];
   const selected = new Set(targets.map(({ name }) => name));
@@ -297,8 +307,8 @@ export function selectedRefActions(
       : undefined);
   return [
     copy,
-    ...settleActions(branches, readOnly, settle),
-    ...branchDeleteMenu(branches, refs, { checkedOut, readOnly }, request),
+    ...settleActions(branches, refs, activeWorktreePath, readOnly, settle),
+    ...branchDeleteMenu(branches, refs, { ask, checkedOut, readOnly }, request),
   ];
 }
 
@@ -320,23 +330,38 @@ function copyNameAction(
 
 function settleActions(
   branches: readonly LocalBranch[],
+  refs: RepositoryRefs,
+  activeWorktreePath: string,
   readOnly: string | undefined,
   settle: RefActionHandlers["settle"],
 ): readonly RefAction[] {
-  if (branches.length === 0) return [];
-  const active = branches.filter((branch) => branch.settled === undefined);
-  const settled = active.length === 0;
+  const current = activeHead(refs, activeWorktreePath)?.branch;
+  const kept = new Set([
+    current,
+    ...(refs.remoteDefaultBranches ?? []).map(({ name }) => name),
+  ]);
+  const settled = branches.filter((branch) => branch.settled !== undefined);
+  const active = branches.filter(
+    ({ name, settled }) => settled === undefined && !kept.has(name),
+  );
+  const moved = active.length > 0 ? active : settled;
+  if (moved.length === 0) return [];
+  const settling = moved === active;
   return [
     action({
       id: "settle",
-      label: settled ? "Unsettle" : "Settle",
-      detail: settled ? undefined : settleDetail,
+      label: settling
+        ? "Move to Settled"
+        : moved.every(({ name }) => name === current)
+          ? "Keep in Local"
+          : "Move to Local",
+      detail: settling ? settleDetail : undefined,
       group: "delete",
       reason: readOnly,
       run: () =>
         settle(
-          (settled ? branches : active).map(({ name }) => name),
-          !settled,
+          moved.map(({ name }) => name),
+          settling,
         ),
     }),
   ];

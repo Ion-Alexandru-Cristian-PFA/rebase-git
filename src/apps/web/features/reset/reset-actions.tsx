@@ -11,6 +11,7 @@ import {
 import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
 import { operationKindLabel } from "#web/features/operation-recovery/operation-messages.ts";
 import {
+  movedHeadStays,
   useOperation,
   useUndoMove,
 } from "#web/features/operation-recovery/use-operation.ts";
@@ -96,10 +97,12 @@ export function useResetActions(): ResetActions {
       HeadMoved: () => `${name} moved before the reset ran. Nothing changed.`,
       RefMissing: () => "That commit no longer exists.",
     });
-    if (result._tag === "Ok")
-      statusToast.success("reset", `Reset ${name} to ${label}`, () =>
-        undoMove({ branch, from: expectedHead, to: result.value.head }, mode),
-      );
+    if (result._tag !== "Ok") return;
+    const moved = { branch, from: expectedHead, to: result.value.head };
+    statusToast.undoable("reset", `Reset ${name} to ${label}`, {
+      run: () => undoMove(moved, mode),
+      applies: movedHeadStays(moved),
+    });
   };
 
   const actionFor = (
@@ -130,7 +133,7 @@ export function useResetActions(): ResetActions {
     };
     return {
       id: "reset",
-      label: "Reset",
+      label: `Reset ${branch ?? "HEAD"} to here`,
       group: "operation",
       enabled: reason === undefined,
       ...(reason === undefined ? {} : { reason }),
@@ -164,7 +167,6 @@ export function ResetConfirmation({ reset }: { readonly reset: ResetActions }) {
   const name = pending.branch ?? "HEAD";
   return (
     <ConfirmNotice
-      notice="reset"
       action={count === 0 ? "Reset" : "Discard and reset"}
       busy={reset.running ? "Resetting" : undefined}
       key={fingerprint}

@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs";
 import { lstat, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { and, asc, countDistinct, eq, ne, notExists, sql } from "drizzle-orm";
 import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import {
   type LocateRepository,
+  type RememberedRepository,
   RepositoryCatalogApi,
   type RepositoryCatalogEntry,
   RepositoryColor,
@@ -207,8 +209,15 @@ async function rememberRepository(
   git: GitCommandRunner,
   requestedPath: string,
   repositoryId: string = randomUUID(),
-) {
+): Promise<RememberedRepository> {
   const repository = await resolveRepository(git, requestedPath);
+  const project = await projectOfLinkedWorktree(context, git, repository);
+  const reopened =
+    project === undefined
+      ? undefined
+      : await saveRepositoryOpened(context, project.id);
+  if (reopened !== undefined)
+    return { ...catalogEntry(reopened), worktreePath: repository.path };
   const openedAt = new Date().toISOString();
   return context.write("Could not remember repository", async (database) => {
     const linkedRepository = await database
@@ -267,6 +276,43 @@ async function rememberRepository(
   });
 }
 
+async function projectOfLinkedWorktree(
+  context: EnvironmentContext,
+  git: GitCommandRunner,
+  worktree: ResolvedRepository,
+) {
+  if (worktree.main) return undefined;
+  const entries = await context.read(
+    "Could not read linked repositories",
+    (database) =>
+      database
+        .select({
+          id: repositoryCatalogTable.id,
+          path: repositoryCatalogTable.path,
+        })
+        .from(repositoryCatalogTable)
+        .where(
+          eq(
+            repositoryCatalogTable.gitCommonDirectory,
+            worktree.gitCommonDirectory,
+          ),
+        ),
+  );
+  if (entries.some(({ path }) => path === worktree.path)) return undefined;
+  for (const entry of entries) {
+    const found = await resolveRepository(git, entry.path).catch(
+      () => undefined,
+    );
+    if (
+      found?.main &&
+      found.path === entry.path &&
+      found.gitCommonDirectory === worktree.gitCommonDirectory
+    )
+      return entry;
+  }
+  return undefined;
+}
+
 function leastUsedColor(
   usage: readonly {
     readonly color: RepositoryColor;
@@ -280,21 +326,25 @@ function leastUsedColor(
   );
 }
 
+function saveRepositoryOpened(
+  context: EnvironmentContext,
+  repositoryId: string,
+) {
+  return context.write("Could not record repository open", async (database) =>
+    database
+      .update(repositoryCatalogTable)
+      .set({ lastOpenedAt: new Date().toISOString() })
+      .where(eq(repositoryCatalogTable.id, repositoryId))
+      .returning()
+      .get(),
+  );
+}
+
 async function recordRepositoryOpened(
   context: EnvironmentContext,
   repositoryId: string,
 ) {
-  const repository = await context.write(
-    "Could not record repository open",
-    async (database) => {
-      return database
-        .update(repositoryCatalogTable)
-        .set({ lastOpenedAt: new Date().toISOString() })
-        .where(eq(repositoryCatalogTable.id, repositoryId))
-        .returning()
-        .get();
-    },
-  );
+  const repository = await saveRepositoryOpened(context, repositoryId);
   if (repository === undefined) throw repositoryMissing();
   return catalogEntry(repository);
 }
@@ -339,6 +389,8 @@ async function removeRepository(
   return removed;
 }
 
+type ResolvedRepository = Awaited<ReturnType<typeof resolveRepository>>;
+
 async function resolveRepository(git: GitCommandRunner, requestedPath: string) {
   if (
     requestedPath.length === 0 ||
@@ -353,11 +405,16 @@ async function resolveRepository(git: GitCommandRunner, requestedPath: string) {
   });
   if (!metadata.isDirectory()) throw repositoryPathRejected("NotDirectory");
   const resolved = await resolveGitPaths(git, selectedPath);
-  const [path, gitCommonDirectory] = await Promise.all([
+  const [path, gitCommonDirectory, gitDirectory] = await Promise.all([
     canonicalizePath(resolved.worktreeRoot),
     canonicalizePath(resolved.commonDirectory),
+    canonicalizePath(resolved.gitDirectory),
   ]);
-  return { gitCommonDirectory, path };
+  return {
+    gitCommonDirectory,
+    main: gitDirectory === gitCommonDirectory,
+    path,
+  };
 }
 
 function canonicalizePath(path: string) {
@@ -375,6 +432,7 @@ async function resolveGitPaths(git: GitCommandRunner, path: string) {
       "--path-format=absolute",
       "--show-toplevel",
       "--git-common-dir",
+      "--git-dir",
     ],
     { maxOutputBytes: 8_192, timeoutMilliseconds: 5_000 },
   ).catch((cause: unknown) => {
@@ -382,16 +440,19 @@ async function resolveGitPaths(git: GitCommandRunner, path: string) {
       ? repositoryPathRejected("NotRepository")
       : repositoryPathRejected("InspectionFailed");
   });
-  const [worktreeRoot, commonDirectory, ...extra] = output.trim().split("\n");
+  const [worktreeRoot, commonDirectory, gitDirectory, ...extra] = output
+    .trim()
+    .split("\n");
   if (
     worktreeRoot === undefined ||
     commonDirectory === undefined ||
+    gitDirectory === undefined ||
     extra.length > 0 ||
     !isAbsolute(worktreeRoot) ||
     !isAbsolute(commonDirectory)
   )
     throw repositoryPathRejected("NotRepository");
-  return { commonDirectory, worktreeRoot };
+  return { commonDirectory, gitDirectory, worktreeRoot };
 }
 
 function fileSystemRejectionReason(cause: unknown) {
@@ -452,7 +513,13 @@ export function repositoryCatalogFeature(
   const api = RepositoryCatalogApi;
   return {
     routes: [
-      route(api.list, async () => ({ repositories: await catalog.list() })),
+      route(api.list, async () => {
+        const [repositories, homeFolder] = await Promise.all([
+          catalog.list(),
+          realpathNative(homedir()).catch(() => homedir()),
+        ]);
+        return { homeFolder, repositories };
+      }),
       route(api.remember, (input) => catalog.remember(input.path)),
       route(api.locate, async (input) => {
         const located = await catalog.locate(input);

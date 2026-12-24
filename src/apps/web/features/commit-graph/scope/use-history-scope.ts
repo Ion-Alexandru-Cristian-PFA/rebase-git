@@ -2,12 +2,18 @@ import {
   automaticHistoryScope,
   type HistoryScope,
   type HistorySelection,
+  historyRefKey,
   renameHistoryBranch,
+  renameSelection,
   resolveHistoryScope,
+  showsHistoryRef,
   toggleHistoryRef,
 } from "#web/features/commit-graph/scope/history-scope.ts";
 import type { RepositoryRefsRead } from "#web/features/refs/repository-refs.ts";
-import type { RepositoryScope } from "#web/platform/query/repository-scope.tsx";
+import {
+  type RepositoryScope,
+  useWorktreeState,
+} from "#web/platform/query/repository-scope.tsx";
 import { useStoredStore } from "#web/platform/store/stored-store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
 
@@ -21,21 +27,42 @@ export function useHistoryScope(
     decodeScope,
   );
   const historyScope = useStore(store);
+  const [revealed, reveal] = useWorktreeState<HistorySelection>();
   const resolvedScope =
     refs === undefined
       ? undefined
       : resolveHistoryScope(historyScope, refs, activeWorktreePath, {
           removeMissingSelections: !refsRestored,
+          revealed,
         });
   const renameBranch = (branch: {
     readonly name: string;
     readonly newName: string;
-  }) =>
+  }) => {
     store.set(
       renameHistoryBranch(store.getSnapshot(), branch.name, branch.newName),
     );
+    if (revealed !== undefined)
+      reveal(renameSelection(revealed, branch.name, branch.newName));
+  };
   const toggleRef = (target: HistorySelection) => {
     if (refs === undefined) return;
+    if (
+      revealed !== undefined &&
+      (target._tag === "AllBranches" || showsHistoryRef(revealed, target, refs))
+    ) {
+      reveal(undefined);
+      const { selectedRefKeys } = resolveHistoryScope(
+        historyScope,
+        refs,
+        activeWorktreePath,
+      );
+      if (
+        target._tag !== "AllBranches" &&
+        !selectedRefKeys.has(historyRefKey(target))
+      )
+        return;
+    }
     store.set(
       resolveHistoryScope(
         toggleHistoryRef(historyScope, target, refs, activeWorktreePath),
@@ -44,11 +71,15 @@ export function useHistoryScope(
       ).scope,
     );
   };
-  const reset = () => store.set(automaticHistoryScope);
+  const reset = () => {
+    reveal(undefined);
+    store.set(automaticHistoryScope);
+  };
   return {
     renameBranch,
     resolvedScope,
     toggleRef,
+    reveal,
     reset: resolvedScope?.scope._tag === "Custom" ? reset : undefined,
   };
 }
@@ -65,7 +96,13 @@ function decodeScope(saved: unknown): HistoryScope {
   ) {
     return automaticHistoryScope;
   }
-  return { _tag: "Custom", selections: saved.selections };
+  return {
+    _tag: "Custom",
+    selections: saved.selections,
+    ...(isNonEmptyString(saved.hiddenBranch)
+      ? { hiddenBranch: saved.hiddenBranch }
+      : {}),
+  };
 }
 
 function isHistorySelection(value: unknown): value is HistorySelection {

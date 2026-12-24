@@ -31,7 +31,10 @@ function sortRepositories(repositories: readonly RepositoryCatalogEntry[]) {
 }
 
 function sortCatalog(catalog: RepositoryCatalog): RepositoryCatalog {
-  return { repositories: sortRepositories(catalog.repositories) };
+  return {
+    ...catalog,
+    repositories: sortRepositories(catalog.repositories),
+  };
 }
 
 export function useRepositoryCatalog() {
@@ -50,6 +53,7 @@ export function useRepositoryCatalog() {
       ?.repositories.find(({ id }) => id === repositoryId);
   return {
     repositories: catalog.data?.repositories ?? noRepositories,
+    homeFolder: catalog.data?.homeFolder,
     loaded: catalog.data !== undefined,
     findRepository,
   };
@@ -61,6 +65,7 @@ export function catalogWith(entry: RepositoryCatalogEntry) {
       RepositoryCatalogApi.list,
       undefined,
       (catalog): RepositoryCatalog => ({
+        ...catalog,
         repositories: [...without(catalog, entry.id), entry],
       }),
     ),
@@ -77,6 +82,7 @@ export function catalogWithout({
       RepositoryCatalogApi.list,
       undefined,
       (catalog): RepositoryCatalog => ({
+        ...catalog,
         repositories: without(catalog, repositoryId),
       }),
     ),
