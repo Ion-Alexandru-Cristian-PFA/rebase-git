@@ -94,7 +94,10 @@ export function WorkingChanges({
           <ChangeDiffViewer
             key={file}
             view={view}
-            writable={writable}
+            writable={
+              writable &&
+              !(viewed !== null && largeFiles.blocked([viewed.path]))
+            }
             act={view.act}
             ignoreRule={ignoreRule}
             hunk={hunk?.file === file ? hunk : null}

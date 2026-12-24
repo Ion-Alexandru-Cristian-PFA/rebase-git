@@ -1,12 +1,15 @@
 import { IconCheck } from "@tabler/icons-react";
 import { type KeyboardEvent, useId } from "react";
+import type { RepositoryChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
+import { useLargeFiles } from "#web/features/large-files/large-files.tsx";
 import { useWorktreeOperation } from "#web/features/operation-recovery/use-operation.ts";
 import { useDraftText } from "#web/features/working-changes/hooks/use-commit-draft.ts";
 import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 
+const noFiles: RepositoryChanges["unstaged"] = [];
 const subjectSoftLimit = 50;
 const subjectHardLimit = 72;
 
@@ -35,6 +38,7 @@ export function useCommitForm(view: CommitEditorView, writable: boolean) {
       recovery.busy ||
       (operation?.kind !== "idle" && !editStop));
   const disabled = !writable || busy || loading;
+  const largeFiles = useLargeFiles(changes?.unstaged ?? noFiles);
   const staged = changes?.staged.length ?? 0;
   const all = staged === 0;
   const count = all
@@ -42,11 +46,13 @@ export function useCommitForm(view: CommitEditorView, writable: boolean) {
       ? 0
       : (changes?.unstaged.length ?? 0)
     : staged;
+  const needsLfs =
+    all && largeFiles.missing && changes?.unstaged.some(({ lfs }) => lfs);
   const canCommit =
     !disabled &&
     !blocked &&
     Boolean(draft.subject.trim()) &&
-    (amend || count > 0);
+    (amend || (count > 0 && !needsLfs));
   return {
     draft,
     editDraft,
