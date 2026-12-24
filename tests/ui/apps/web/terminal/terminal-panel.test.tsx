@@ -79,13 +79,13 @@ async function renderTerminals(
 }
 
 describe("terminal panel", () => {
-  it("opens a shell from the bottom panel glyph and sends keystrokes in order, one write at a time", async () => {
+  it("opens a shell from the terminal button and sends keystrokes in order, one write at a time", async () => {
     const { screen, server } = await renderTerminals();
 
     await screen.getByRole("button", { name: "Show terminal" }).click();
     await expect
-      .element(screen.getByRole("tab", { name: "Terminal 1" }))
-      .toHaveAttribute("aria-selected", "true");
+      .element(screen.getByRole("textbox", { name: "Terminal input" }))
+      .toHaveFocus();
     const id = server.terminals[0]?.id ?? "";
     await expect.poll(() => server.attached(id)).toBe(true);
     server.emit(id, "repo \ue0a0 main \u{f02a2} ");
@@ -160,8 +160,8 @@ describe("terminal panel", () => {
     failing = false;
     await show.click();
     await expect
-      .element(screen.getByRole("tab", { name: "Terminal 1" }))
-      .toBeInTheDocument();
+      .element(screen.getByRole("textbox", { name: "Terminal input" }))
+      .toHaveFocus();
     expect(server.terminals).toEqual([restored]);
   });
 
@@ -263,17 +263,22 @@ describe("terminal panel", () => {
     await expect
       .element(screen.getByLabelText("Shells"))
       .toHaveTextContent("1");
-    expect(screen.container.querySelector('[role="tab"]')).toBeNull();
+    expect(screen.container.querySelector(".xterm")).toBeNull();
     await screen.getByRole("button", { name: "Show terminal" }).click();
 
     await expect.poll(() => server.attached(restored.id)).toBe(true);
     expect(server.terminals).toEqual([restored]);
   });
 
-  it("creates, switches, collapses to the rail and closes terminals", async () => {
+  it("lists terminals from the second one on, switches, collapses to the rail and closes them", async () => {
     const { screen } = await renderTerminals();
+    const list = screen.getByRole("tablist", { name: "Terminals" });
 
     await screen.getByRole("button", { name: "Show terminal" }).click();
+    await expect
+      .element(screen.getByRole("button", { name: "Close Terminal 1" }))
+      .toBeVisible();
+    await expect.element(list).not.toBeInTheDocument();
     await screen.getByRole("button", { name: "New terminal" }).click();
     await expect
       .element(screen.getByRole("tab", { name: "Terminal 2" }))
@@ -292,9 +297,7 @@ describe("terminal panel", () => {
 
     await screen.getByRole("button", { name: "Expand terminal list" }).click();
     await screen.getByRole("button", { name: "Close Terminal 2" }).click();
-    await expect
-      .element(screen.getByRole("tab", { name: "Terminal 2" }))
-      .not.toBeInTheDocument();
+    await expect.element(list).not.toBeInTheDocument();
     await expect
       .element(screen.getByRole("textbox", { name: "Terminal input" }))
       .toHaveFocus();
@@ -320,6 +323,20 @@ describe("terminal panel", () => {
     await expect.element(input).toHaveFocus();
     await userEvent.keyboard("x");
     await expect.poll(() => server.writes).toEqual([{ id, data: "x" }]);
+  });
+
+  it("returns focus to where it was when its key hides the terminal", async () => {
+    const { screen } = await renderTerminals([restored]);
+    const graph = screen.getByRole("button", { name: "Graph" });
+    await graph.click();
+
+    await userEvent.keyboard("{Control>}`{/Control}");
+    await expect
+      .element(screen.getByRole("textbox", { name: "Terminal input" }))
+      .toHaveFocus();
+    await userEvent.keyboard("{Control>}`{/Control}");
+
+    await expect.element(graph).toHaveFocus();
   });
 
   it("returns focus to the toggle when the separator collapses the terminal", async () => {
@@ -383,8 +400,8 @@ describe("terminal panel", () => {
 
     await screen.getByRole("button", { name: "Show terminal" }).click();
     await expect
-      .element(screen.getByRole("tab", { name: "Terminal 1" }))
-      .toBeInTheDocument();
+      .element(screen.getByRole("textbox", { name: "Terminal input" }))
+      .toHaveFocus();
     server.exit(server.terminals[0]?.id ?? "");
     changes.publish([scope.repositoryId], "Terminals");
 

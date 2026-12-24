@@ -133,8 +133,8 @@ test("shares live history and a running terminal between Electron and the CLI br
     }
     await desktop.getByRole("button", { name: "Show terminal" }).click();
     await expect(
-      desktop.getByRole("tab", { name: "Terminal 1" }),
-    ).toBeVisible();
+      desktop.getByRole("textbox", { name: "Terminal input" }),
+    ).toBeFocused();
     await desktop.keyboard.type(
       "echo $((30+7)) && read answer && echo $((answer+1))",
     );
