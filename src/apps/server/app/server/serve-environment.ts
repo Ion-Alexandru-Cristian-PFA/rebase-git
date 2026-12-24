@@ -310,6 +310,7 @@ export function environmentFeatures(
     repositoryCatalogFeature(
       dependencies.catalog,
       createRepositoryCreation(dependencies),
+      dependencies.events,
     ),
     commitInspectionFeature(dependencies),
     fileHistoryFeature(dependencies),

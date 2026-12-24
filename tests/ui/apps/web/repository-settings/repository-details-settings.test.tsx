@@ -18,12 +18,12 @@ describe("repository details settings", () => {
       <RepositoryDetailsSettings
         path="/repo"
         connected
-        canRemove
+        repositoryId={catalogEntry().id}
         copyPath={async () => {
           throw new Error("Clipboard unavailable");
         }}
         reveal={undefined}
-        remove={async () => {}}
+        onRemoved={() => {}}
       />,
     );
 

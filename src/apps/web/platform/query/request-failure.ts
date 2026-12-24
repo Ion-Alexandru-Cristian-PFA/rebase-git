@@ -79,6 +79,8 @@ function sharedWording(failure: TaggedFailure): string {
       return repositoryMissing;
     case "RepositoryRejected":
       if (shared.reason === "Missing") return repositoryMissing;
+      if (shared.reason === "FolderMissing")
+        return "The repository's folder is missing.";
       if (shared.reason === "Busy") return "Another Git operation is running.";
       return detailOf(shared);
     case "RefMissing":

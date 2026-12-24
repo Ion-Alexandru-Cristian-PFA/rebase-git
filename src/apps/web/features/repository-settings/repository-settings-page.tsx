@@ -1,7 +1,6 @@
 import { IconArrowLeft } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   SettingsPage,
@@ -20,10 +19,8 @@ import {
   fetchPruneSetting,
   pullStrategySetting,
 } from "#web/features/remote-sync/sync-settings.ts";
-import {
-  catalogWithout,
-  useCatalogRepository,
-} from "#web/features/repository-catalog/use-repository-catalog.ts";
+import { RepositoryFolder } from "#web/features/repository-catalog/repository-folder.tsx";
+import { useCatalogRepository } from "#web/features/repository-catalog/use-repository-catalog.ts";
 import {
   type RepositoryHistoryIdentity,
   saveRepositoryHistoryOrder,
@@ -35,7 +32,6 @@ import { RepositoryDetailsSettings } from "#web/features/repository-settings/rep
 import { RepositorySettingSelect } from "#web/features/settings/setting-rows.tsx";
 import { WorktreeFolderSettings } from "#web/features/worktrees/worktree-folder-settings.tsx";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
-import { useCommand } from "#web/platform/query/use-command.ts";
 
 export function RepositorySettingsPage({
   repositoryId,
@@ -52,11 +48,6 @@ export function RepositorySettingsPage({
 }) {
   const repository = useCatalogRepository(repositoryId);
   const { environmentId, connected, writable } = useEnvironment();
-  const removal = useCommand(RepositoryCatalogApi.remove, {
-    answers: catalogWithout,
-  });
-  const queryClient = useQueryClient();
-  const errorToast = useErrorToast();
   const logicalRepositoryId = repository?.logicalRepositoryId ?? repositoryId;
   const heading = useRef<HTMLHeadingElement>(null);
   const identity =
@@ -84,48 +75,44 @@ export function RepositorySettingsPage({
           Back
         </Button>
       </header>
-      <SettingsPage title={`${repository.name} settings`} headingRef={heading}>
-        {identity === undefined ? null : (
-          <SettingsSection title="Graph · This client">
-            <RepositoryOrderSettings identity={identity} />
+      <RepositoryFolder repositoryId={repositoryId} onRemoved={onRemoved}>
+        <SettingsPage
+          title={`${repository.name} settings`}
+          headingRef={heading}
+        >
+          {identity === undefined ? null : (
+            <SettingsSection title="Graph · This client">
+              <RepositoryOrderSettings identity={identity} />
+            </SettingsSection>
+          )}
+          {history === undefined || identity === undefined ? (
+            <p role="status" className="text-body text-muted-foreground">
+              {environmentId === undefined
+                ? "Reconnect to load repository settings."
+                : "Loading repository settings…"}
+            </p>
+          ) : (
+            <RepositoryHistorySettings
+              history={history}
+              path={path}
+              repositoryId={repositoryId}
+              identity={identity}
+              connected={connected}
+              canConfigure={writable}
+            />
+          )}
+          <SettingsSection title="Repository">
+            <RepositoryDetailsSettings
+              path={path}
+              connected={connected}
+              repositoryId={repositoryId}
+              copyPath={() => writeClipboardText(path)}
+              reveal={reveal === undefined ? undefined : () => reveal(path)}
+              onRemoved={onRemoved}
+            />
           </SettingsSection>
-        )}
-        {history === undefined || identity === undefined ? (
-          <p role="status" className="text-body text-muted-foreground">
-            {environmentId === undefined
-              ? "Reconnect to load repository settings."
-              : "Loading repository settings…"}
-          </p>
-        ) : (
-          <RepositoryHistorySettings
-            history={history}
-            path={path}
-            repositoryId={repositoryId}
-            identity={identity}
-            connected={connected}
-            canConfigure={writable}
-          />
-        )}
-        <SettingsSection title="Repository">
-          <RepositoryDetailsSettings
-            path={path}
-            connected={connected}
-            canRemove={removal.canRun}
-            copyPath={() => writeClipboardText(path)}
-            reveal={reveal === undefined ? undefined : () => reveal(path)}
-            remove={async () => {
-              const result = await removal.run({ repositoryId });
-              if (result._tag !== "Ok") {
-                errorToast.failure("removeRepository", result);
-                return;
-              }
-              onRemoved();
-              if (environmentId !== undefined)
-                forgetRepositoryRefs(queryClient, environmentId, repositoryId);
-            }}
-          />
-        </SettingsSection>
-      </SettingsPage>
+        </SettingsPage>
+      </RepositoryFolder>
     </main>
   );
 }

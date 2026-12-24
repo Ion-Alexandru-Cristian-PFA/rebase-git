@@ -76,6 +76,34 @@ it("publishes a change without waiting and coalesces changes that arrive during 
   );
 });
 
+it("watches a repository's new folder after it moved", async () => {
+  const root = await realpath(
+    await mkdtemp(join(tmpdir(), "rebase change publisher ")),
+  );
+  directories.push(root);
+  const before = repository("00000000-0000-4000-8000-000000000001", root);
+  const after = { ...before, path: join(root, "moved") };
+  await createRepository(before.path);
+  await createRepository(after.path);
+  const watched = new Set<string>();
+  const changes = await acquireRepositoryChangePublisher(
+    createLocalGitCommandRunner(),
+    {
+      watch: (directory) => {
+        watched.add(directory);
+        return { close: () => watched.delete(directory) };
+      },
+    },
+    createEnvironmentEventPublisher(),
+  );
+  onTestFinished(changes.close);
+
+  await changes.watch(before);
+  await changes.watch(after);
+
+  expect([...watched]).toEqual([join(after.path, ".git")]);
+});
+
 interface Published {
   readonly sequence: number;
   readonly repositoryIds: readonly string[] | undefined;

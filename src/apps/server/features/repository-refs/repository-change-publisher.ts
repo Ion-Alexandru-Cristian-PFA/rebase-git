@@ -80,11 +80,13 @@ export async function acquireRepositoryChangePublisher(
   };
 
   const watch = async (repository: RepositoryCatalogEntry) => {
-    if (closed || watches.has(repository.id)) return;
+    const current = watches.get(repository.id)?.repository.path;
+    if (closed || current === repository.path) return;
     const directory = await readGitCommonDirectory(git, repository.path, {
       timeoutMilliseconds: 5_000,
     }).catch(() => undefined);
     if (closed || directory === undefined) return;
+    unwatch(repository.id);
     register(repository, directory);
   };
 

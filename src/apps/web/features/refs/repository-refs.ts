@@ -15,6 +15,7 @@ import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
 import { useShowPanel } from "#web/features/workspace-panel/api.ts";
 import {
   isRouteQuery,
+  type QueryFailure,
   useEnvironmentQuery,
 } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
@@ -29,6 +30,7 @@ export interface RepositoryRefsRead {
   readonly restored: boolean;
   readonly loading: boolean;
   readonly error: string | null;
+  readonly folderMissing: boolean | undefined;
   readonly retry: () => void;
   readonly read: () => Promise<RepositoryRefs | undefined>;
 }
@@ -46,11 +48,19 @@ export interface RefActivation {
 
 export function useRepositoryRefs(
   repositoryId: string | undefined,
+  {
+    refetchOnWindowFocus = false,
+  }: { readonly refetchOnWindowFocus?: false | "always" } = {},
 ): RepositoryRefsRead {
   const query = useEnvironmentQuery(
     RepositoryRefsApi.read,
     repositoryId === undefined ? skipToken : { repositoryId },
-    { changes: "refs", persist: "snapshot", gcTime: Number.POSITIVE_INFINITY },
+    {
+      changes: "refs",
+      persist: "snapshot",
+      gcTime: Number.POSITIVE_INFINITY,
+      ...(refetchOnWindowFocus && { refetchOnWindowFocus }),
+    },
   );
   const { refetch } = query;
   const retry = () => void refetch();
@@ -60,12 +70,25 @@ export function useRepositoryRefs(
     loading:
       query.data === undefined && !query.isError && repositoryId !== undefined,
     error: query.isError ? describeFailure(query.error) : null,
+    folderMissing: query.isError
+      ? isFolderMissing(query.error)
+      : query.isSuccess
+        ? false
+        : undefined,
     retry,
     read: async () => {
       const { data, isSuccess } = await refetch();
       return isSuccess ? data : undefined;
     },
   };
+}
+
+function isFolderMissing(failure: QueryFailure<typeof RepositoryRefsApi.read>) {
+  const rejected = rejection(failure);
+  return (
+    rejected?._tag === "RepositoryRejected" &&
+    rejected.reason === "FolderMissing"
+  );
 }
 
 export function useScopedRepositoryRefs() {

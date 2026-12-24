@@ -34,6 +34,7 @@ import {
 } from "#web/features/rebase/rewrite-commits.tsx";
 import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
 import { RemoteSync } from "#web/features/remote-sync/remote-sync.tsx";
+import { RepositoryFolder } from "#web/features/repository-catalog/repository-folder.tsx";
 import { useRepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import {
   ResetConfirmation,
@@ -65,24 +66,31 @@ import {
 const noRefKeys: ReadonlySet<string> = new Set();
 
 export function RepositoryWorkspace({
+  onRemoved,
   repositoryName,
 }: {
+  readonly onRemoved: (repositoryId: string) => void;
   readonly repositoryName: string;
 }): JSX.Element | null {
   const scope = useRepositoryScope();
   const { environmentId } = useEnvironment();
   if (scope === undefined || environmentId === undefined) return null;
   return (
-    <RepositoryPanel
+    <RepositoryFolder
       key={JSON.stringify([
         environmentId,
         scope.repositoryId,
         scope.logicalRepositoryId,
       ])}
-      environmentId={environmentId}
-      repositoryName={repositoryName}
-      scope={scope}
-    />
+      onRemoved={() => onRemoved(scope.repositoryId)}
+      repositoryId={scope.repositoryId}
+    >
+      <RepositoryPanel
+        environmentId={environmentId}
+        repositoryName={repositoryName}
+        scope={scope}
+      />
+    </RepositoryFolder>
   );
 }
 

@@ -1,4 +1,11 @@
-import { access, mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  realpath,
+  rename,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
@@ -161,10 +168,6 @@ describe("repository catalog", () => {
     await mkdir(plainDirectory);
     await writeFile(plainFile, "plain", "utf8");
     const { catalog } = await catalogEnvironment();
-    const rejected = (reason: string) => ({
-      _tag: "RepositoryPathRejected",
-      reason,
-    });
 
     await expect(catalog.remember("relative")).rejects.toEqual(
       rejected("MalformedPath"),
@@ -180,6 +183,47 @@ describe("repository catalog", () => {
     );
   });
 
+  it("points a moved repository at its new folder and keeps its identity", async () => {
+    const root = await createTemporaryDirectory();
+    const [before, after, other] = ["photos", "archive", "other"].map((name) =>
+      join(root, name),
+    ) as [string, string, string];
+    await createRepository(before);
+    await createRepository(other, { commits: ["unrelated"] });
+    const { catalog } = await catalogEnvironment();
+    const added = await catalog.remember(before);
+    const knownCommits = [await git(before, "rev-parse", "HEAD")];
+    await rename(before, after);
+    const locate = (path: string) =>
+      catalog.locate({ repositoryId: added.id, path, knownCommits });
+
+    await expect(catalog.find(added.id)).rejects.toMatchObject({
+      _tag: "RepositoryRejected",
+      reason: "FolderMissing",
+    });
+    await expect(locate(other)).rejects.toEqual(
+      rejected("DifferentRepository"),
+    );
+    const located = await locate(after);
+
+    expect(located).toEqual({ ...added, name: "archive", path: after });
+    expect(await catalog.find(added.id)).toEqual(located);
+  });
+
+  it("refuses to point a repository at another project's folder", async () => {
+    const root = await createTemporaryDirectory();
+    const [first, second] = [join(root, "first"), join(root, "second")];
+    await createRepository(first);
+    await createRepository(second);
+    const { catalog } = await catalogEnvironment();
+    const { id } = await catalog.remember(first);
+    await catalog.remember(second);
+
+    await expect(
+      catalog.locate({ repositoryId: id, path: second, knownCommits: [] }),
+    ).rejects.toEqual(rejected("AlreadyAdded"));
+  });
+
   it("reports missing repository ids for open and remove", async () => {
     const missingId = "00000000-0000-4000-8000-000000000099";
     const { catalog } = await catalogEnvironment();
@@ -191,6 +235,10 @@ describe("repository catalog", () => {
     await expect(catalog.remove(missingId)).rejects.toMatchObject(missing);
   });
 });
+
+function rejected(reason: string) {
+  return { _tag: "RepositoryPathRejected", reason };
+}
 
 async function catalogEnvironment(git?: GitCommandRunner) {
   const environment = await openTestEnvironment();

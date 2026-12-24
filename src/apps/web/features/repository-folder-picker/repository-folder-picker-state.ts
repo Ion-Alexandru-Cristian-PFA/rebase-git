@@ -81,6 +81,8 @@ const pathProblems: Record<RepositoryPathRejected["reason"], string> = {
   NotDirectory: "The selected path is not a folder.",
   InspectionFailed: "Rebase could not inspect this folder.",
   MalformedPath: "The selected folder path is invalid.",
+  DifferentRepository: "This folder holds a different repository.",
+  AlreadyAdded: "This folder is already another project.",
 };
 
 const directoryProblems: Record<
@@ -95,7 +97,9 @@ const directoryProblems: Record<
 };
 
 export function repositorySelectionError(
-  failure: CommandFailure<typeof RepositoryCatalogApi.remember>,
+  failure: CommandFailure<
+    typeof RepositoryCatalogApi.remember | typeof RepositoryCatalogApi.locate
+  >,
 ) {
   const rejected = rejection(failure);
   return rejected?._tag === "RepositoryPathRejected"

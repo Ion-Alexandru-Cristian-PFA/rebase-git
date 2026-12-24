@@ -1,28 +1,27 @@
 import { useState } from "react";
-import { ConfirmDialog } from "#web/components/ui/alert-dialog.tsx";
 import { Button } from "#web/components/ui/button.tsx";
 import { SettingsRow } from "#web/components/ui/settings-layout.tsx";
 import {
   type ErrorAction,
   useErrorToast,
 } from "#web/features/notifications/notifications.tsx";
+import { RemoveRepositoryButton } from "#web/features/repository-catalog/remove-repository.tsx";
 
 export function RepositoryDetailsSettings({
   path,
   connected,
-  canRemove,
+  repositoryId,
   copyPath,
   reveal,
-  remove,
+  onRemoved,
 }: {
   readonly path: string;
   readonly connected: boolean;
-  readonly canRemove: boolean;
+  readonly repositoryId: string;
   readonly copyPath: () => Promise<void>;
   readonly reveal: (() => Promise<void>) | undefined;
-  readonly remove: () => Promise<void>;
+  readonly onRemoved: () => void;
 }) {
-  const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string>();
   const errorToast = useErrorToast();
@@ -69,20 +68,17 @@ export function RepositoryDetailsSettings({
       <SettingsRow
         title="Remove from Rebase"
         description={
-          canRemove
+          connected
             ? "The repository and its files stay on disk."
             : "Connect with repository catalog access to remove this repository."
         }
       >
-        <Button
-          size="sm"
-          variant="outline"
-          className="text-destructive"
-          disabled={pending || !canRemove}
-          onClick={() => setConfirming(true)}
+        <RemoveRepositoryButton
+          onRemoved={onRemoved}
+          repositoryId={repositoryId}
         >
           Remove repository
-        </Button>
+        </RemoveRepositoryButton>
       </SettingsRow>
       {message === undefined ? null : (
         <p
@@ -92,14 +88,6 @@ export function RepositoryDetailsSettings({
           {message}
         </p>
       )}
-      <ConfirmDialog
-        open={confirming}
-        title="Remove repository?"
-        description="The repository and its files stay on disk."
-        action="Remove repository"
-        onConfirm={() => void run(remove, "removeRepository")}
-        onClose={() => setConfirming(false)}
-      />
     </>
   );
 }

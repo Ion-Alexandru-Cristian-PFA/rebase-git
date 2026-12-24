@@ -296,7 +296,7 @@ async function renderWorkspace(settings: ReactNode = null, width = 1280) {
             visible: true,
           }}
         >
-          <RepositoryWorkspace repositoryName="rebase-test" />
+<RepositoryWorkspace onRemoved={() => {}} repositoryName="rebase-test" />
         </WorkspacePanel.Sessions>
       </RepositoryScopeProvider>
       {settings}

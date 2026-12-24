@@ -192,12 +192,7 @@ function Shell({
                       ? undefined
                       : (path) => repositoryFilesystem.revealRepository(path)
                   }
-                  onRemoved={() =>
-                    navigate({
-                      type: "close-repository",
-                      repositoryId: repositorySettingsId,
-                    })
-                  }
+                  onRemoved={() => closeRepository(repositorySettingsId)}
                 />
               )
             }
@@ -242,6 +237,7 @@ function Shell({
               </ClosableScreen>
             ) : (
               <RepositoryWorkspace
+                onRemoved={closeRepository}
                 repositoryName={
                   navigation.openRepositories.find(
                     ({ id }) => id === navigation.selectedRepositoryId,
