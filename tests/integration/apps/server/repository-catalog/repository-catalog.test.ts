@@ -56,7 +56,24 @@ describe("repository catalog", () => {
     expect(await catalog.list()).toEqual([second]);
   });
 
-  it("keeps linked worktrees as distinct repository entries", async () => {
+  it("opens a linked worktree inside the project of its main worktree", async () => {
+    const root = await createTemporaryDirectory();
+    const repositoryPath = join(root, "main");
+    const worktreePath = join(root, "feature worktree");
+    await createRepository(repositoryPath);
+    await git(repositoryPath, "worktree", "add", worktreePath, "-b", "feature");
+    const { catalog } = await catalogEnvironment();
+    const main = await catalog.remember(repositoryPath);
+
+    const opened = await catalog.remember(worktreePath);
+
+    expect(opened).toMatchObject({ id: main.id, worktreePath });
+    expect((await catalog.list()).map(({ path }) => path)).toEqual([
+      repositoryPath,
+    ]);
+  });
+
+  it("keeps a linked worktree that already is its own project", async () => {
     const root = await createTemporaryDirectory();
     const repositoryPath = join(root, "main");
     const worktreePath = join(root, "feature worktree");
@@ -64,9 +81,12 @@ describe("repository catalog", () => {
     await git(repositoryPath, "worktree", "add", worktreePath, "-b", "feature");
     const { catalog } = await catalogEnvironment();
 
+    const linked = await catalog.remember(worktreePath);
     await catalog.remember(repositoryPath);
-    await catalog.remember(worktreePath);
+    const reopened = await catalog.remember(worktreePath);
     const repositories = await catalog.list();
+
+    expect(reopened.id).toBe(linked.id);
 
     expect(repositories.map(({ name, path }) => ({ name, path }))).toEqual([
       { name: "feature worktree", path: worktreePath },
@@ -121,8 +141,8 @@ describe("repository catalog", () => {
     await createRepository(repositoryPath);
     await git(repositoryPath, "worktree", "add", worktreePath, "-b", "feature");
     const { catalog, context } = await catalogEnvironment();
-    const main = await catalog.remember(repositoryPath);
     const feature = await catalog.remember(worktreePath);
+    const main = await catalog.remember(repositoryPath);
     await context.write("Could not simulate legacy catalog", (database) =>
       database
         .update(repositoryCatalogTable)

@@ -9,7 +9,10 @@ import {
 } from "react";
 import type { RepositoryFilesystemHost } from "#contracts/desktop-host/desktop-host.contract.ts";
 import type { DesktopUpdates } from "#contracts/desktop-updates/desktop-updates.contract.ts";
-import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
+import {
+  type RememberedRepository,
+  RepositoryCatalogApi,
+} from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import type {
   LocalEnvironmentSession,
   LocalEnvironmentSessionState,
@@ -114,7 +117,8 @@ function Shell({
   readonly initialRepositoryPath: string | undefined;
 }): JSX.Element {
   const { navigation, navigate, closeRepository } = useNavigation();
-  const { openRepository, showRepository } = useRepositoryOpening(navigate);
+  const { openRepository, showRemembered, showRepository } =
+    useRepositoryOpening(navigate);
   const repositorySettingsId = useCatalogRepository(
     navigation.repositorySettingsId,
   )?.id;
@@ -147,7 +151,7 @@ function Shell({
         name: label,
       }))}
     >
-      <InitialRepository path={initialRepositoryPath} show={showRepository} />
+      <InitialRepository path={initialRepositoryPath} show={showRemembered} />
       <RepositorySelectionProvider navigation={navigation} navigate={navigate}>
         <PanelSessions
           navigation={navigation}
@@ -230,7 +234,7 @@ function Shell({
                 {() => (
                   <OpenProjectScreen
                     onOpenRepository={openRepository}
-                    onRepositoryRemembered={showRepository}
+                    onRepositoryRemembered={showRemembered}
                     onOpenSettings={showRepositorySettings}
                   />
                 )}
@@ -257,7 +261,7 @@ function InitialRepository({
   show,
 }: {
   readonly path: string | undefined;
-  readonly show: (repository: OpenedRepository) => void;
+  readonly show: (repository: RememberedRepository) => void;
 }) {
   const toast = useErrorToast();
   const opened = useRef(false);
@@ -288,9 +292,7 @@ function useRepositoryOpening(navigate: Navigate) {
     rereads: false,
   });
   const available = status.availability === "available";
-  const showRepository = (repository: OpenedRepository) =>
-    navigate({ type: "open-repository", repository });
-  const openRepository = (
+  const showRepository = (
     repository: OpenedRepository,
     worktreePath?: string,
   ) => {
@@ -300,10 +302,18 @@ function useRepositoryOpening(navigate: Navigate) {
         repositoryId: repository.id,
         worktreePath,
       });
-    showRepository(repository);
+    navigate({ type: "open-repository", repository });
+  };
+  const showRemembered = (repository: RememberedRepository) =>
+    showRepository(repository, repository.worktreePath ?? repository.path);
+  const openRepository = (
+    repository: OpenedRepository,
+    worktreePath?: string,
+  ) => {
+    showRepository(repository, worktreePath);
     if (available) void recordOpened({ repositoryId: repository.id });
   };
-  return { openRepository, showRepository };
+  return { openRepository, showRemembered, showRepository };
 }
 
 function PanelSessions({

@@ -46,6 +46,11 @@ export const RememberRepository = z.object({
 });
 export type RememberRepository = z.infer<typeof RememberRepository>;
 
+export const RememberedRepository = RepositoryCatalogEntry.extend({
+  worktreePath: RepositoryPath.exactOptional(),
+});
+export type RememberedRepository = z.infer<typeof RememberedRepository>;
+
 export const LocateRepository = z.object({
   repositoryId: RepositoryId,
   path: RepositoryPath,
@@ -126,7 +131,7 @@ export const RepositoryCatalogApi = {
   }),
   remember: route("repositories/remember", {
     request: RememberRepository,
-    success: RepositoryCatalogEntry,
+    success: RememberedRepository,
     failure: RepositoryPathRejected,
   }),
   locate: route("repositories/locate", {

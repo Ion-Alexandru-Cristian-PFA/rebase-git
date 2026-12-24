@@ -13,6 +13,7 @@ import {
 } from "react";
 import type { EnvironmentDirectory } from "#contracts/environment-filesystem/environment-filesystem.contract.ts";
 import {
+  type RememberedRepository,
   RepositoryCatalogApi,
   type RepositoryCatalogEntry,
 } from "#contracts/repository-catalog/repository-catalog.contract.ts";
@@ -50,7 +51,7 @@ export function OpenProjectScreen({
     repository: RepositoryCatalogEntry,
     worktreePath?: string,
   ) => void;
-  readonly onRepositoryRemembered: (repository: RepositoryCatalogEntry) => void;
+  readonly onRepositoryRemembered: (repository: RememberedRepository) => void;
   readonly onOpenSettings: (repositoryId: string) => void;
 }): JSX.Element {
   const environmentStatus = useEnvironment().status;

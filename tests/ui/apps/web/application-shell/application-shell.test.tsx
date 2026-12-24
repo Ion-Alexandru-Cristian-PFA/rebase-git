@@ -5,6 +5,7 @@ import {
   EnvironmentFilesystemApi,
 } from "#contracts/environment-filesystem/environment-filesystem.contract.ts";
 import {
+  type RememberedRepository,
   RepositoryCatalogApi,
   type RepositoryCatalogEntry,
 } from "#contracts/repository-catalog/repository-catalog.contract.ts";
@@ -196,6 +197,21 @@ describe("application shell", () => {
           .getByRole("row", { name: /^cached commit,/ }),
       )
       .toBeVisible();
+  });
+
+  it("opens a linked worktree in the project it belongs to", async () => {
+    const connected = await connectedSession((repository) => ({
+      ...repository,
+      worktreePath: "/repo-hotfix",
+    }));
+    await renderShell(connected.session);
+
+    await chooseFolder("repo");
+
+    await expect.poll(() => document.title).toBe("rebase-test, hotfix");
+    await expect
+      .poll(() => new URL(window.location.href).searchParams.get("worktree"))
+      .toBe("/repo-hotfix");
   });
 
   it("opens a newly remembered repository even when later catalog reads fail", async () => {
@@ -571,7 +587,7 @@ async function renderRepositoryWorkspace() {
 }
 
 async function connectedSession(
-  remember: (repository: RepositoryCatalogEntry) => RepositoryCatalogEntry = (
+  remember: (repository: RepositoryCatalogEntry) => RememberedRepository = (
     repository,
   ) => repository,
 ) {
@@ -595,6 +611,11 @@ async function connectedSession(
     repositoryId,
     worktrees: [
       { head: { branch: "main", commit: oid }, main: true, path: "/repo" },
+      {
+        head: { branch: "hotfix", commit: oid },
+        main: false,
+        path: "/repo-hotfix",
+      },
     ],
   });
   const catalogReads = vi.fn(() => ({ repositories: [repository] }));
