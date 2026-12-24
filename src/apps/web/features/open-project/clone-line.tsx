@@ -40,10 +40,11 @@ export function CloneLine({
     },
   );
   const [path, setPath] = useState<string>();
-  const [percent, setPercent] = useState(0);
+  const [percent, setPercent] = useState<number>();
   const [repositoryId] = useState(() => crypto.randomUUID());
   const [choosing, setChoosing] = useState(false);
   const clone = useCommand(RepositoryCatalogApi.clone, {
+    subject: source.url,
     progress: ({ percent }) => setPercent(percent),
     answers: catalogWith,
   });
@@ -104,12 +105,14 @@ export function CloneLine({
             <span className="min-w-0 truncate text-foreground/85">
               Cloning into{" "}
               <span className="font-mono text-meta text-muted-foreground">
-                {destination}
+                {clone.latest?.input?.path ?? destination}
               </span>
             </span>
-            <span className="text-muted-foreground tabular-nums">
-              {percent}%
-            </span>
+            {percent === undefined ? null : (
+              <span className="text-muted-foreground tabular-nums">
+                {percent}%
+              </span>
+            )}
           </div>
           <div
             aria-label={`Cloning ${source.name}`}
@@ -121,7 +124,7 @@ export function CloneLine({
           >
             <div
               className="h-full rounded-full bg-primary transition-transform"
-              style={{ transform: `translateX(${percent - 100}%)` }}
+              style={{ transform: `translateX(${(percent ?? 0) - 100}%)` }}
             />
           </div>
         </div>
