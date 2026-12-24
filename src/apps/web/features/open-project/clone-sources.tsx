@@ -143,7 +143,7 @@ function CloneSourceRow({
         type="button"
       >
         <span className="flex min-w-0 items-baseline gap-[.65rem]">
-          <strong className="shrink-0 truncate text-body font-medium text-foreground">
+          <strong className="max-w-full shrink-0 truncate text-body font-medium text-foreground">
             <span className="font-normal text-muted-foreground">
               {source.label.slice(0, slash + 1)}
             </span>
