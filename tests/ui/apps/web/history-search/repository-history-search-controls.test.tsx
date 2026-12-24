@@ -301,6 +301,56 @@ describe("history search controls", () => {
       .toBeVisible();
   });
 
+  it("reaches the search with Ctrl+F, opens an arrowed result and clears with Escape", async () => {
+    const onNavigate = vi.fn(async () => undefined);
+    await render(
+      <>
+        <button type="button">Elsewhere</button>
+        <RepositoryHistorySearchControls
+          history={searchable(
+            vi
+              .fn<Search>()
+              .mockResolvedValue(result([commit(1), commit(2), commit(3)])),
+          )}
+          snapshot={snapshot}
+          onNavigate={onNavigate}
+          code={noCode}
+        />
+      </>,
+    );
+    const input = page.getByRole("searchbox");
+    const second = page.getByRole("button", {
+      name: /Repair shallow history 2/,
+    });
+    await page.getByRole("button", { name: "Elsewhere" }).click();
+    await userEvent.keyboard("{Control>}f{/Control}");
+    await expect.element(input).toHaveFocus();
+    await userEvent.keyboard("history");
+    await expect.element(second).toBeVisible();
+
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowUp}");
+    await expect.element(second).toHaveAttribute("aria-current", "true");
+    await expect
+      .element(input)
+      .toHaveAttribute("aria-activedescendant", second.element().id);
+    await userEvent.keyboard("{Enter}");
+    await expect
+      .poll(() => onNavigate)
+      .toHaveBeenCalledExactlyOnceWith(commit(2).oid, expect.any(AbortSignal), {
+        keepFocus: false,
+      });
+    await expect.element(second).not.toBeInTheDocument();
+
+    await userEvent.keyboard("{Control>}f{/Control}");
+    await expect.element(second).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(second).not.toBeInTheDocument();
+    await expect.element(input).toHaveValue("history");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(input).toHaveValue("");
+    await expect.element(input).toHaveFocus();
+  });
+
   it("cancels pending text and content revisions without showing stale results", async () => {
     let finish: ((value: HistorySearchPage) => void) | undefined;
     const reader = searchable(

@@ -6,7 +6,14 @@ import {
   IconSearch,
   IconX,
 } from "@tabler/icons-react";
-import { type KeyboardEvent, useId, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   DropdownMenu,
@@ -16,7 +23,10 @@ import {
   DropdownMenuTrigger,
 } from "#web/components/ui/dropdown-menu.tsx";
 import { Input } from "#web/components/ui/input.tsx";
-import { HistorySearchResults } from "#web/features/history-search/history-search-results.tsx";
+import {
+  HistorySearchResults,
+  searchResultId,
+} from "#web/features/history-search/history-search-results.tsx";
 import {
   type CodeSearchScope,
   type OpenCommitResult,
@@ -48,6 +58,12 @@ export function RepositoryHistorySearchControls({
   const resultsId = useId();
   const [opened, setOpened] = useState(false);
   const search = useHistorySearch(history, snapshot, opened, onNavigate, code);
+  const query = `${search.mode}\0${search.text}\0${search.path}`;
+  const [highlight, setHighlight] = useState<{ query: string; oid: string }>();
+  const highlighted =
+    highlight?.query === query
+      ? search.commits.findIndex(({ oid }) => oid === highlight.oid)
+      : -1;
   const codeMode = search.mode === "Code";
   const running = codeMode && search.loading;
   const open = () => {
@@ -58,12 +74,56 @@ export function RepositoryHistorySearchControls({
     setOpened(false);
     input.current?.focus();
   };
+  const focusSearch = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    const field = input.current;
+    if (
+      field === null ||
+      event.defaultPrevented ||
+      !(event.ctrlKey || event.metaKey) ||
+      event.shiftKey ||
+      event.altKey ||
+      event.key.toLowerCase() !== "f" ||
+      document.activeElement?.closest("[data-terminal-pane]") ||
+      field.closest("[inert], [aria-hidden=true]")
+    )
+      return;
+    field.focus();
+    if (document.activeElement !== field) return;
+    event.preventDefault();
+    field.select();
+    setOpened(true);
+  });
+  useEffect(() => {
+    const onShortcut = (event: globalThis.KeyboardEvent) => focusSearch(event);
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, []);
+  const moveHighlight = (step: 1 | -1) => {
+    const from = highlighted < 0 ? search.selected : highlighted;
+    const index = Math.min(
+      Math.max(from < 0 && step < 0 ? 0 : from + step, 0),
+      search.commits.length - 1,
+    );
+    const oid = search.commits[index]?.oid;
+    if (oid !== undefined) setHighlight({ query, oid });
+    if (index >= search.commits.length - 3) search.loadMore();
+  };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
+      if (!opened) search.clear();
       close();
+    }
+    if (
+      (event.key === "ArrowDown" || event.key === "ArrowUp") &&
+      event.target instanceof HTMLInputElement &&
+      search.commits.length > 0
+    ) {
+      event.preventDefault();
+      setOpened(true);
+      moveHighlight(event.key === "ArrowDown" ? 1 : -1);
     }
     if (
       event.key === "Enter" &&
@@ -74,6 +134,14 @@ export function RepositoryHistorySearchControls({
     ) {
       event.preventDefault();
       event.stopPropagation();
+      if (showPopup && highlighted >= 0 && !event.shiftKey) {
+        if (busy) return;
+        search.navigate(highlighted);
+        setHighlight(undefined);
+        setOpened(false);
+        return;
+      }
+      setHighlight(undefined);
       if (event.shiftKey) search.previous();
       else search.next();
       if (codeMode) setOpened(false);
@@ -127,6 +195,11 @@ export function RepositoryHistorySearchControls({
           </DropdownMenuContent>
         </DropdownMenu>
         <Input
+          aria-activedescendant={
+            showPopup && highlight !== undefined && highlighted >= 0
+              ? searchResultId(resultsId, highlight.oid)
+              : undefined
+          }
           aria-controls={showPopup ? resultsId : undefined}
           aria-expanded={showPopup}
           aria-busy={busy || running}
@@ -209,10 +282,11 @@ export function RepositoryHistorySearchControls({
                   </div>
                 ) : null}
                 <HistorySearchResults
-                  key={`${search.mode}\0${search.text}\0${search.path}`}
+                  key={query}
                   commits={search.commits}
                   files={search.files}
-                  selected={search.selected}
+                  id={resultsId}
+                  selected={highlighted < 0 ? search.selected : highlighted}
                   busy={busy}
                   onNavigate={search.navigate}
                   onLoadMore={search.loadMore}
