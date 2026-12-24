@@ -87,39 +87,49 @@ describe("screens", () => {
     await expect.element(details).toMatchTextContent("Inspected 1");
   });
 
-  it("stays on Commits when the last details tab closes and reopens the same commit", async () => {
+  it("keeps the details closed until a commit is opened on purpose", async () => {
     saveNewUi(true);
     await renderWorkspace();
-    await screens.getByRole("button", { name: /^Changes/ }).click();
-    await screens.getByRole("button", { name: "Commits" }).click();
     await graph.getByRole("row", { name: /^Commit 0,/ }).click();
 
     await details.getByRole("button", { name: /^Close/ }).click();
 
     await expect.element(details).not.toBeInTheDocument();
     await expect.element(graph).toHaveFocus();
-    await expect
-      .element(page.getByRole("button", { name: "Open tab" }))
-      .toBeVisible();
+    await userEvent.keyboard("{ArrowDown}");
+    await screens.getByRole("button", { name: /^Changes/ }).click();
+    await expect.element(editor).toBeVisible();
+    await screens.getByRole("button", { name: "Commits" }).click();
+    const second = graph.getByRole("row", { name: /^Commit 1,/ });
+    await expect.element(second).toHaveAttribute("aria-selected", "true");
+    await expect.element(details).not.toBeInTheDocument();
 
-    await graph.getByRole("row", { name: /^Commit 0,/ }).click();
+    await second.dblClick();
 
-    await expect.element(details).toMatchTextContent("Inspected 0");
+    await expect.element(details).toMatchTextContent("Inspected 1");
+    await graph.getByRole("row", { name: /^Commit 2,/ }).click();
+    await expect.element(details).toMatchTextContent("Inspected 2");
   });
 
-  it("keeps moving through the graph when a selection reopens the details", async () => {
+  it("expands the details over the graph and brings the graph back", async () => {
     saveNewUi(true);
     await renderWorkspace();
     await graph.getByRole("row", { name: /^Commit 0,/ }).click();
-    await details.getByRole("button", { name: /^Close/ }).click();
-    await expect.element(details).not.toBeInTheDocument();
-    await expect.element(graph).toHaveFocus();
+    const height = () => details.element().getBoundingClientRect().height;
+    await expect.element(details).toBeVisible();
+    const before = height();
 
-    await userEvent.keyboard("{ArrowDown}");
-    await expect.element(details).toMatchTextContent("Inspected 1");
-    await userEvent.keyboard("{ArrowDown}");
+    await page.getByRole("separator", { name: "Resize details" }).dblClick();
 
-    await expect.element(details).toMatchTextContent("Inspected 2");
+    await expect.element(graph).not.toBeInTheDocument();
+    expect(height()).toBeGreaterThan(before * 1.5);
+    await details.getByRole("button", { name: "Restore details" }).click();
+    await expect.element(graph).toBeVisible();
+    expect(height()).toBeCloseTo(before, 0);
+
+    await details.getByRole("button", { name: "Expand details" }).click();
+    await expect.element(graph).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
     await expect.element(graph).toHaveFocus();
   });
 
@@ -137,11 +147,10 @@ describe("screens", () => {
     await expect.element(file).toBeInViewport({ ratio: 1 });
   });
 
-  it("keeps focus in the search box when Enter leaves Changes and reopens the details", async () => {
+  it("keeps focus in the search box when Enter leaves Changes and shows the details", async () => {
     saveNewUi(true);
     await renderWorkspace();
     await graph.getByRole("row", { name: /^Commit 0,/ }).click();
-    await details.getByRole("button", { name: /^Close/ }).click();
     await screens.getByRole("button", { name: /^Changes/ }).click();
     const search = page.getByRole("searchbox", { name: "Search history" });
     await search.fill("Commit 1");

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { commitInputOid } from "#web/features/commit-inspection/commit-input.ts";
 import { usesNewUi } from "#web/features/new-ui/new-ui.tsx";
 import type {
@@ -9,31 +9,29 @@ import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel
 import type { WorktreePanel } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
 import { commitTabs } from "#web/features/workspace-panel/workspace-panel-state.ts";
 import { useWorktreeState } from "#web/platform/query/repository-scope.tsx";
+import { createStoredStore } from "#web/platform/store/stored-store.ts";
+
+const detailsClosed = createStoredStore(
+  "rebase:commit-details-closed:v1",
+  (saved) => saved === true,
+);
 
 export type Screens = ReturnType<typeof useScreens>;
 
 export function useScreens() {
   const { state, dispatch, store } = useWorkspacePanel();
   const selection = useRef<string | undefined>(undefined);
+  const selectedIn = useRef<typeof store>(undefined);
   const followed = useRef<string | undefined>(undefined);
   const [lastTab, setLastTab] = useWorktreeState<WorkspacePanelTab>();
   const changes = showsChanges(state);
-  const showSelection = useEffectEvent((shown: typeof store) => {
-    const { tabs, inputs } = shown.getSnapshot();
-    if (
-      usesNewUi() &&
-      selection.current !== undefined &&
-      tabs.includes("commit") &&
-      commitInputOid(inputs?.commit) !== selection.current
-    )
-      shown.dispatch({
-        type: "input",
-        kind: "commit",
-        input: selection.current,
-      });
-  });
   useEffect(() => {
-    showSelection(store);
+    let had = hasDetails(store.getSnapshot());
+    return store.subscribe(() => {
+      const has = hasDetails(store.getSnapshot());
+      if (has !== had && usesNewUi()) detailsClosed.set(!has);
+      had = has;
+    });
   }, [store]);
   const active = state.open && !changes ? state.active : null;
   if (active !== null && active !== lastTab) setLastTab(active);
@@ -44,6 +42,8 @@ export function useScreens() {
       ? lastTab
       : (tabs.at(-1) ?? null));
 
+  const keepsClosed = () =>
+    detailsClosed.getSnapshot() && !hasDetails(store.getSnapshot());
   const openCommit = (oid: string) =>
     store.dispatch({
       type: "open",
@@ -61,7 +61,8 @@ export function useScreens() {
       if (!showsChanges(store.getSnapshot())) return;
       if (tab !== null && tab !== "commit")
         store.dispatch({ type: "select", tab });
-      else if (selection.current !== undefined) openCommit(selection.current);
+      else if (selection.current !== undefined && !keepsClosed())
+        openCommit(selection.current);
       else store.dispatch({ type: "visibility", open: false });
     },
     keepTab: (oid: string) => {
@@ -70,10 +71,12 @@ export function useScreens() {
     select: (oid: string | undefined) => {
       if (oid === undefined) return;
       const snapshot = store.getSnapshot();
-      const first = selection.current === undefined;
+      const first = selectedIn.current !== store;
       const following = followed.current === oid;
       selection.current = oid;
+      selectedIn.current = store;
       followed.current = undefined;
+      if (keepsClosed()) return;
       const elsewhere =
         showsChanges(snapshot) ||
         following ||
@@ -100,6 +103,10 @@ export function showScreen(
     dispatch({ type: "open", kind: "changes", focus: false });
   else if (tab === undefined) dispatch({ type: "visibility", open: false });
   else dispatch({ type: "select", tab });
+}
+
+function hasDetails(state: WorkspacePanelState) {
+  return commitTabs(state).length > 0;
 }
 
 function showsChanges(state: WorkspacePanelState) {
