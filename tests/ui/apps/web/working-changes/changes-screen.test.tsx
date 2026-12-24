@@ -366,6 +366,8 @@ describe("changes screen", () => {
     await expect.poll(() => f.committed).toHaveBeenCalled();
     await f.openRepository("other-repository");
     commit.resolve();
+    await expect.poll(() => f.pushed).toHaveBeenCalled();
+    await f.openRepository(repositoryId);
     await page.getByRole("button", { name: "Pull", exact: true }).click();
 
     await expect
@@ -597,6 +599,7 @@ async function fixture({
   const view = await render(screen(opened ? repositoryId : undefined), {
     environment: { requests },
     queryClient,
+    notifications: { currentRepositoryId: repositoryId },
   });
   return {
     undone,
