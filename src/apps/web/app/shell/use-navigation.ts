@@ -46,7 +46,7 @@ function decodeProjects(value: unknown): OpenProjects {
 interface NavigationView {
   readonly workspaceView: ProjectsNavigation["workspaceView"];
   readonly settingsSection: SettingsSectionId | undefined;
-  readonly repositorySettingsId: string | undefined;
+  readonly repositorySettingsId: ProjectsNavigation["repositorySettingsId"];
   readonly openProjectRequest: number;
 }
 

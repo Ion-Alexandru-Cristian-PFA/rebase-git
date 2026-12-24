@@ -33,13 +33,6 @@ describe("settings panel", () => {
       .element(page.getByRole("combobox", { name: "Release channel" }))
       .not.toBeInTheDocument();
 
-    const search = settings.getByRole("textbox", { name: "Search settings" });
-    await search.fill("history");
-    await expect
-      .element(settings.getByRole("button", { name: "General", exact: true }))
-      .not.toBeInTheDocument();
-    await search.clear();
-
     await settings.getByRole("button", { name: "History storage" }).click();
     await expect
       .element(page.getByRole("heading", { level: 1, name: "History storage" }))

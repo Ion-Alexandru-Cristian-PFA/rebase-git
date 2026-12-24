@@ -42,12 +42,10 @@ import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
 export function OpenProjectScreen({
-  onClose,
   onOpenRepository,
   onOpenSettings,
   onRepositoryRemembered,
 }: {
-  readonly onClose?: (() => void) | undefined;
   readonly onOpenRepository: (
     repository: RepositoryCatalogEntry,
     worktreePath?: string,
@@ -181,21 +179,7 @@ export function OpenProjectScreen({
   return (
     <main
       aria-label="Open project"
-      className="h-full overflow-x-hidden overflow-y-auto bg-repository outline-none"
-      tabIndex={-1}
-      onKeyDown={(event) => {
-        if (
-          onClose === undefined ||
-          event.key !== "Escape" ||
-          event.defaultPrevented ||
-          event.nativeEvent.isComposing ||
-          !(event.target instanceof Element) ||
-          !event.currentTarget.contains(event.target)
-        )
-          return;
-        event.preventDefault();
-        onClose();
-      }}
+      className="h-full overflow-x-hidden overflow-y-auto bg-repository"
     >
       <div className="mx-auto w-[min(56rem,calc(100%-3rem))] pt-16 pb-20 max-[900px]:w-[calc(100%-2rem)] max-[650px]:pt-10">
         <OpenProjectToolbar

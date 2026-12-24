@@ -224,6 +224,7 @@ function Projects({
         navigation={{
           openRepositories: projects,
           selectedRepositoryId,
+          repositorySettingsId: undefined,
           workspaceView: "repository",
         }}
         moveRepository={({ id }, target) => onMove(id, target.id)}

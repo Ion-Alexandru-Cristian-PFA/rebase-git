@@ -1,4 +1,5 @@
 import { Component, lazy, type ReactNode, Suspense } from "react";
+import { ClosableScreen } from "#web/app/shell/closable-screen.tsx";
 import { Button } from "#web/components/ui/button.tsx";
 import { useCatalogRepository } from "#web/features/repository-catalog/use-repository-catalog.ts";
 import { useRepositoryHistory } from "#web/features/repository-history/repository-history.ts";
@@ -10,13 +11,31 @@ const RepositorySettingsPage = lazy(() =>
   ),
 );
 
-interface SettingsScreenProps {
+interface SettingsBoundaryProps {
   readonly close: () => void;
   readonly children: ReactNode;
 }
 
-export class SettingsScreen extends Component<
-  SettingsScreenProps,
+export function SettingsScreen({
+  close,
+  children,
+}: {
+  readonly close: () => void;
+  readonly children: (close: () => void) => ReactNode;
+}) {
+  return (
+    <ClosableScreen close={close}>
+      {(closeToOpener) => (
+        <SettingsBoundary close={closeToOpener}>
+          {children(closeToOpener)}
+        </SettingsBoundary>
+      )}
+    </ClosableScreen>
+  );
+}
+
+class SettingsBoundary extends Component<
+  SettingsBoundaryProps,
   { readonly failed: boolean }
 > {
   override state = { failed: false };
@@ -84,13 +103,15 @@ export function RepositorySettingsView({
       key={JSON.stringify([environmentId, repositoryId])}
       close={onClose}
     >
-      <RepositorySettingsPage
-        repositoryId={repositoryId}
-        history={history}
-        reveal={reveal}
-        onClose={onClose}
-        onRemoved={onRemoved}
-      />
+      {(close) => (
+        <RepositorySettingsPage
+          repositoryId={repositoryId}
+          history={history}
+          reveal={reveal}
+          onClose={close}
+          onRemoved={onRemoved}
+        />
+      )}
     </SettingsScreen>
   );
 }

@@ -1,6 +1,8 @@
+import { IconArrowLeft } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
+import { Button } from "#web/components/ui/button.tsx";
 import {
   SettingsPage,
   SettingsRow,
@@ -57,13 +59,11 @@ export function RepositorySettingsPage({
   const errorToast = useErrorToast();
   const logicalRepositoryId = repository?.logicalRepositoryId ?? repositoryId;
   const heading = useRef<HTMLHeadingElement>(null);
-  const opener = useRef<Element | null>(null);
   const identity =
     environmentId === undefined
       ? undefined
       : { environmentId, repositoryId: logicalRepositoryId };
   useEffect(() => {
-    opener.current ??= document.activeElement;
     heading.current?.focus();
   }, []);
   if (repository === undefined) return null;
@@ -72,27 +72,19 @@ export function RepositorySettingsPage({
     <main
       aria-label="Repository settings"
       className="h-full overflow-y-auto bg-repository"
-      onKeyDown={(event) => {
-        if (
-          event.key !== "Escape" ||
-          event.defaultPrevented ||
-          !(event.target instanceof HTMLElement) ||
-          !event.currentTarget.contains(event.target) ||
-          event.target instanceof HTMLInputElement
-        )
-          return;
-        event.preventDefault();
-        onClose();
-        if (opener.current instanceof HTMLElement) opener.current.focus();
-      }}
     >
-      <header className="flex h-12 items-center border-b border-border/60 px-6 text-meta">
-        <span>
-          {repository.name}
-          <span className="text-muted-foreground"> / Settings</span>
-        </span>
+      <header className="flex h-12 items-center border-b border-border/60 px-3">
+        <Button
+          className="text-muted-foreground"
+          onClick={onClose}
+          size="sm"
+          variant="ghost"
+        >
+          <IconArrowLeft aria-hidden="true" data-icon="inline-start" />
+          Back
+        </Button>
       </header>
-      <SettingsPage title="Repository settings" headingRef={heading}>
+      <SettingsPage title={`${repository.name} settings`} headingRef={heading}>
         {identity === undefined ? null : (
           <SettingsSection title="Graph · This client">
             <RepositoryOrderSettings identity={identity} />

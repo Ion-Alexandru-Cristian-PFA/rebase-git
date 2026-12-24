@@ -16,6 +16,7 @@ import type {
 } from "#web/app/environment/local-environment-session.ts";
 import { AddressBar } from "#web/app/shell/address.tsx";
 import { ApplicationLayout } from "#web/app/shell/application-layout.tsx";
+import { ClosableScreen } from "#web/app/shell/closable-screen.tsx";
 import { environmentSessionPresentation } from "#web/app/shell/environment-session-presentation.ts";
 import { RepositorySelectionProvider } from "#web/app/shell/repository-selection-provider.tsx";
 import {
@@ -117,6 +118,9 @@ function Shell({
   const repositorySettingsId = useCatalogRepository(
     navigation.repositorySettingsId,
   )?.id;
+  const selectedRepository = useCatalogRepository(
+    navigation.selectedRepositoryId,
+  );
   const showRepositorySettings = (repositoryId: string | undefined) =>
     navigate({ type: "show-repository-settings", repositoryId });
   const openGitSettings = (repositoryId?: string) =>
@@ -166,7 +170,7 @@ function Shell({
                       targetId: target.id,
                     })
                   }
-                  navigation={navigation}
+                  navigation={{ ...navigation, repositorySettingsId }}
                   openProject={() => navigate({ type: "show-open-project" })}
                   openSettings={() =>
                     navigate({ type: "show-settings", section: "general" })
@@ -204,28 +208,38 @@ function Shell({
                     navigate({ type: "show-settings", section: undefined })
                   }
                 >
-                  <SettingsPanel
-                    closeSettings={() =>
-                      navigate({ type: "show-settings", section: undefined })
-                    }
-                    section={navigation.settingsSection}
-                    selectSection={(section) =>
-                      navigate({ type: "show-settings", section })
-                    }
-                    desktopUpdates={desktopUpdates}
-                    productVersion={productVersion}
-                  />
+                  {(close) => (
+                    <SettingsPanel
+                      closeSettings={close}
+                      section={navigation.settingsSection ?? "general"}
+                      selectSection={(section) =>
+                        navigate({ type: "show-settings", section })
+                      }
+                      desktopUpdates={desktopUpdates}
+                      productVersion={productVersion}
+                    />
+                  )}
                 </SettingsScreen>
               )
             }
           >
             {navigation.workspaceView === "open-project" ? (
-              <OpenProjectScreen
+              <ClosableScreen
+                close={
+                  selectedRepository === undefined
+                    ? undefined
+                    : () => showRepository(selectedRepository)
+                }
                 key={navigation.openProjectRequest}
-                onOpenRepository={openRepository}
-                onRepositoryRemembered={showRepository}
-                onOpenSettings={showRepositorySettings}
-              />
+              >
+                {() => (
+                  <OpenProjectScreen
+                    onOpenRepository={openRepository}
+                    onRepositoryRemembered={showRepository}
+                    onOpenSettings={showRepositorySettings}
+                  />
+                )}
+              </ClosableScreen>
             ) : (
               <RepositoryWorkspace
                 repositoryName={

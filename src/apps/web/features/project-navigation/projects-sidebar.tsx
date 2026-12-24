@@ -14,7 +14,7 @@ import {
 } from "react";
 import type { RepositoryCatalogEntry } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
-import { Input } from "#web/components/ui/input.tsx";
+import { FilterInput } from "#web/components/ui/input.tsx";
 import { useStatusToast } from "#web/features/notifications/notifications.tsx";
 import {
   type ProjectActions,
@@ -35,6 +35,7 @@ export type OpenRepository = Pick<
 export interface ProjectsNavigation {
   readonly openRepositories: readonly OpenRepository[];
   readonly selectedRepositoryId: string | undefined;
+  readonly repositorySettingsId: string | undefined;
   readonly workspaceView: "open-project" | "repository";
 }
 
@@ -86,16 +87,19 @@ export function ProjectsSidebar({
           ),
       },
       currentId:
-        navigation.workspaceView === "repository"
+        navigation.repositorySettingsId ??
+        (navigation.workspaceView === "repository"
           ? navigation.selectedRepositoryId
-          : undefined,
+          : undefined),
       disabled: environmentStatus.availability === "unavailable",
       focusWhenEmpty: () => openProjectRef.current?.focus(),
       projects,
     },
     openProject,
     openProjectRef,
-    openingProject: navigation.workspaceView === "open-project",
+    openingProject:
+      navigation.workspaceView === "open-project" &&
+      navigation.repositorySettingsId === undefined,
     openSettings,
     toggleRef,
   };
@@ -149,11 +153,9 @@ function ExpandedProjectsSidebar({
   const onFilterKey = (event: KeyboardEvent) => {
     const [first] = projects;
     if (event.nativeEvent.isComposing || filterQuery === "") return;
-    if (event.key === "Escape") setFilterQuery("");
-    else if (event.key === "Enter" && first !== undefined && !list.disabled)
-      list.actions.select(first);
-    else return;
+    if (event.key !== "Enter" || first === undefined || list.disabled) return;
     event.preventDefault();
+    list.actions.select(first);
   };
   return (
     <>
@@ -164,10 +166,11 @@ function ExpandedProjectsSidebar({
             aria-hidden="true"
             className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
           />
-          <Input
+          <FilterInput
             aria-label="Filter projects"
             className="pl-9"
             onChange={(event) => setFilterQuery(event.target.value)}
+            onClear={() => setFilterQuery("")}
             onKeyDown={onFilterKey}
             placeholder="Filter projects"
             value={filterQuery}

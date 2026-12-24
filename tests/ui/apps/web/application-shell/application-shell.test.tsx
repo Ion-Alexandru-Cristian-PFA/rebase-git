@@ -120,6 +120,53 @@ describe("application shell", () => {
       .toHaveTextContent("Chronological");
   });
 
+  it("closes each screen to the button that opened it", async () => {
+    const connected = await connectedSession();
+    await renderShell(connected.session);
+    const launcher = page.getByRole("main", { name: "Open project" });
+    await launcher.getByRole("option").first().click();
+    const graph = page.getByRole("grid", { name: "Commit history" });
+    await expect.element(graph).toBeVisible();
+
+    const openProject = page.getByRole("button", {
+      name: "Open project",
+      exact: true,
+    });
+    await openProject.click();
+    await page
+      .getByRole("searchbox", { name: "Search repositories" })
+      .fill("payments");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(launcher).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(graph).toBeVisible();
+    await expect.element(openProject).toHaveFocus();
+
+    const settings = page.getByRole("button", {
+      name: "Settings",
+      exact: true,
+    });
+    await settings.click();
+    await expect
+      .element(page.getByRole("button", { name: "Reload" }))
+      .toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(settings).toHaveFocus();
+
+    const projectSettings = page.getByRole("button", {
+      name: "Repository settings for rebase-test",
+    });
+    await projectSettings.click();
+    await expect
+      .element(
+        page.getByRole("button", { name: "Open rebase-test", exact: true }),
+      )
+      .toHaveAttribute("aria-current", "page");
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect.element(projectSettings).toHaveFocus();
+    await expect.element(graph).toBeVisible();
+  });
+
   it("opens the repository chosen in the folder picker", async () => {
     const connected = await connectedSession();
     await render(
@@ -344,7 +391,7 @@ describe("application shell", () => {
     });
     await settings.click();
     await expect
-      .element(page.getByRole("heading", { name: "Repository settings" }))
+      .element(page.getByRole("heading", { name: "rebase-test settings" }))
       .toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await expect.element(settings).toHaveFocus();
