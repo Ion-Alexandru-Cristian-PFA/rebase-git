@@ -16,6 +16,7 @@ import {
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
+import { listenerBus } from "#web/lib/listener-bus.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import {
@@ -58,7 +59,7 @@ export function isStashInput(input: unknown): input is StashInput {
   );
 }
 
-export function useStashes() {
+export function useStashList() {
   const scope = useRepositoryScope();
   const list = useEnvironmentQuery(
     RepositoryStashesApi.list,
@@ -67,8 +68,14 @@ export function useStashes() {
       : { repositoryId: scope.repositoryId, worktreePath: scope.worktreePath },
     { changes: "refs" },
   );
-  return list.data?.stashes ?? noStashes;
+  return list.data?.stashes;
 }
+
+export function useStashes() {
+  return useStashList() ?? noStashes;
+}
+
+export const savedStashes = listenerBus<string>();
 
 const noStashes: readonly RepositoryStash[] = [];
 
@@ -207,6 +214,7 @@ export function useStashCommands() {
       });
       return false;
     }
+    savedStashes.emit(result.value.oid);
     statusToast.success(
       "stash",
       into === undefined
