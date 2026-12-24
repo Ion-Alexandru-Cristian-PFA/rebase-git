@@ -5,6 +5,7 @@ import type {
   RemoteBranch,
   RepositoryRefs,
   RepositoryRefTarget,
+  RevisionTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { type Action, submenu } from "#web/components/ui/action-menu.tsx";
 import { settleDetail } from "#web/features/branch-settling/branch-settings.tsx";
@@ -33,6 +34,7 @@ import { listenerBus } from "#web/lib/listener-bus.ts";
 
 export type RefIntent =
   | { readonly _tag: "DraftRef"; readonly kind: RefKind; readonly oid: string }
+  | { readonly _tag: "Checkout"; readonly target: RevisionTarget }
   | {
       readonly _tag: "RunRefAction";
       readonly target: RepositoryRefTarget;
@@ -511,6 +513,21 @@ function pushTagActions(
 
 function tagRemotes(refs: RepositoryRefs): readonly string[] {
   return refs.remoteProviders?.map(({ remote }) => remote) ?? [];
+}
+
+export function checkoutCommitAction(
+  oid: string,
+  connected: boolean,
+  blocked: string | undefined,
+): Action {
+  return {
+    id: "checkout",
+    label: "Checkout commit",
+    enabled: connected && blocked === undefined,
+    ...(blocked === undefined ? {} : { reason: blocked }),
+    run: () =>
+      refIntents.emit({ _tag: "Checkout", target: { _tag: "Commit", oid } }),
+  };
 }
 
 export function createRefActions(

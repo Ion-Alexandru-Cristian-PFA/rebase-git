@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { BranchSettlingApi } from "#contracts/branch-settling/branch-settling.contract.ts";
@@ -39,9 +40,19 @@ import {
   upstream,
 } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
+import {
+  noCompareActions,
+  noMergeActions,
+  noRebaseActions,
+  noResetActions,
+} from "#tests-support/workspace-actions.ts";
 import { CommitActionMenu } from "#web/features/commit-graph/commit-actions.tsx";
-import { CommitRefPill } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
+import {
+  CommitRefPill,
+  GraphRefAppearance,
+} from "#web/features/commit-graph/components/commit-ref-labels.tsx";
 import { createRefActions } from "#web/features/refs/ref-actions.ts";
+import { revisionName } from "#web/features/refs/repository-refs.ts";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 const main = commitId;
@@ -708,7 +719,10 @@ describe("ref editing", () => {
 
   it("runs a graph tag label's menu through the sidebar instead of the commit menu", async () => {
     const environment = await refsEnvironment();
-    const screen = await renderBranches(environment, spike, undefined, true);
+    const screen = await renderBranches(environment, spike, undefined, {
+      name: "v0.9",
+      type: "tag",
+    });
 
     await screen
       .getByRole("button", { name: "Copy v0.9" })
@@ -729,6 +743,39 @@ describe("ref editing", () => {
         ...scope,
         name: "v0.9",
         local: { object: main },
+      });
+  });
+
+  it("renames a branch from its graph label even when the sidebar hides its row", async () => {
+    const environment = await refsEnvironment();
+    const screen = await renderBranches(environment, spike, undefined, {
+      name: "feature/wip",
+      type: "branch",
+    });
+    await screen.getByRole("textbox", { name: "Filter branches" }).fill("main");
+    await expect
+      .element(screen.getByRole("treeitem", { name: "feature/wip" }))
+      .not.toBeInTheDocument();
+
+    await screen
+      .getByRole("button", { name: "Copy feature/wip" })
+      .click({ button: "right" });
+    await expect
+      .element(screen.getByRole("menuitem", { name: "Checkout" }))
+      .toBeVisible();
+    await screen.getByRole("menuitem", { name: /^Rename/ }).click();
+    const field = screen.getByRole("textbox", { name: "Rename feature/wip" });
+    await expect.element(field).toHaveFocus();
+    await field.fill("feature/named");
+    await userEvent.keyboard("{Enter}");
+
+    await expect
+      .poll(() => environment.requested)
+      .toHaveBeenCalledWith("rename", {
+        ...scope,
+        expectedTarget: spike,
+        name: "feature/wip",
+        newName: "feature/named",
       });
   });
 
@@ -884,7 +931,7 @@ async function refsEnvironment() {
       signed: false,
     })),
     reply("checkout", RepositoryRefsApi.checkout, (command) => {
-      const head = { branch: command.target.name, commit: spike };
+      const head = { branch: revisionName(command.target), commit: spike };
       current = {
         ...current,
         worktrees: current.worktrees.map((worktree) =>
@@ -920,11 +967,13 @@ async function refsEnvironment() {
   };
 }
 
+type RefLabel = ComponentProps<typeof CommitRefPill>["label"];
+
 function renderBranches(
   environment: Awaited<ReturnType<typeof refsEnvironment>>,
   createBranchAt?: string,
   onBranchRenamed: (rename: BranchRename) => void = () => undefined,
-  tagLabel = false,
+  label?: RefLabel,
 ) {
   return render(
     <RepositoryScopeProvider
@@ -933,7 +982,7 @@ function renderBranches(
       <BranchWorkspace
         createBranchAt={createBranchAt}
         onBranchRenamed={onBranchRenamed}
-        tagLabel={tagLabel}
+        label={label}
       />
     </RepositoryScopeProvider>,
     { environment: environment.environment },
@@ -943,11 +992,11 @@ function renderBranches(
 function BranchWorkspace({
   createBranchAt,
   onBranchRenamed,
-  tagLabel,
+  label,
 }: {
   readonly createBranchAt: string | undefined;
   readonly onBranchRenamed: (rename: BranchRename) => void;
-  readonly tagLabel: boolean;
+  readonly label: RefLabel | undefined;
 }) {
   return (
     <>
@@ -959,9 +1008,20 @@ function BranchWorkspace({
           })}
           restoreFocus={() => undefined}
         >
-          {tagLabel ? (
+          {label !== undefined ? (
             <div>
-              <CommitRefPill label={{ name: "v0.9", type: "tag" }} />
+              <GraphRefAppearance
+                colors={new Map()}
+                remoteProviders={undefined}
+                operations={{
+                  compare: noCompareActions,
+                  merge: noMergeActions,
+                  rebase: noRebaseActions,
+                  reset: noResetActions,
+                }}
+              >
+                <CommitRefPill label={label} />
+              </GraphRefAppearance>
             </div>
           ) : (
             <button type="button">Commit {createBranchAt.slice(0, 7)}</button>

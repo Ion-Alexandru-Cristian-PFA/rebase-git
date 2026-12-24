@@ -120,9 +120,15 @@ export const RepositoryRefTarget = z.discriminatedUnion("_tag", [
 ]);
 export type RepositoryRefTarget = z.infer<typeof RepositoryRefTarget>;
 
+export const RevisionTarget = z.discriminatedUnion("_tag", [
+  RepositoryRefTarget,
+  z.object({ _tag: z.literal("Commit"), oid: ObjectId }),
+]);
+export type RevisionTarget = z.infer<typeof RevisionTarget>;
+
 export const CheckoutRepositoryRef = z.object({
   ...WorktreeScope.shape,
-  target: RepositoryRefTarget,
+  target: RevisionTarget,
 });
 export type CheckoutRepositoryRef = z.infer<typeof CheckoutRepositoryRef>;
 

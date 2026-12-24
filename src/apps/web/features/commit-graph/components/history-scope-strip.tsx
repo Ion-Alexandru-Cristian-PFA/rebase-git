@@ -4,7 +4,10 @@ import {
   horizontalScrollViewport,
   useHorizontalScroll,
 } from "#web/components/ui/horizontal-scroll.tsx";
-import { CommitRefPill } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
+import {
+  CommitRefPill,
+  RefPillLabel,
+} from "#web/features/commit-graph/components/commit-ref-labels.tsx";
 import {
   type HistoryScope,
   type HistorySelection,
@@ -45,6 +48,9 @@ export function HistoryScopeStrip({
           tabIndex={edges.left || edges.right ? 0 : -1}
         >
           <div ref={content} className="flex h-full w-max items-center gap-1.5">
+            {detachedHead === undefined ? null : (
+              <RefPillLabel label={detachedHead} />
+            )}
             {selections.map((selection) => (
               <CommitRefPill
                 key={scopeSelectionKey(selection)}
@@ -66,11 +72,6 @@ export function HistoryScopeStrip({
                 }
               />
             ))}
-            {selections.length === 0 && detachedHead !== undefined ? (
-              <span className="inline-flex h-6 items-center rounded-control border border-border/70 bg-background/60 px-2 text-body text-foreground">
-                Detached HEAD
-              </span>
-            ) : null}
             {selections.length === 0 && detachedHead === undefined ? (
               <span className="text-body text-muted-foreground">No refs</span>
             ) : null}

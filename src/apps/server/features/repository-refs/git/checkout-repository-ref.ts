@@ -9,8 +9,8 @@ import {
   type KeptCheckoutStash,
   type RepositoryCheckedOut,
   type RepositoryCheckoutFailure,
-  type RepositoryRefTarget,
   type RepositoryWorktree,
+  type RevisionTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { uninterruptible } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
@@ -106,7 +106,7 @@ function requireWorktree(
 async function resolveTarget(
   git: GitCommandRunner,
   directory: string,
-  target: RepositoryRefTarget,
+  target: RevisionTarget,
 ): Promise<CheckoutTarget> {
   if (target._tag !== "RemoteBranch") return target;
   const local = await gitAccepts(git, directory, [
@@ -174,7 +174,7 @@ async function stashLocalChanges(
       "push",
       "--include-untracked",
       "--message",
-      `${token} before checking out ${target.name}`,
+      `${token} before checking out ${targetName(target)}`,
     ],
     checkoutCommand,
   ).then(
@@ -228,7 +228,9 @@ async function runCheckout(
       checkoutCommand,
     );
   } catch (error) {
-    throw isGitFailed(error) ? checkoutFailure(error, target.name) : error;
+    throw isGitFailed(error)
+      ? checkoutFailure(error, targetName(target))
+      : error;
   }
 }
 
@@ -252,7 +254,13 @@ function checkoutArguments(target: CheckoutTarget): readonly string[] {
       ];
     case "Tag":
       return ["switch", "--detach", `refs/tags/${target.name}`];
+    case "Commit":
+      return ["switch", "--detach", target.oid];
   }
+}
+
+function targetName(target: CheckoutTarget) {
+  return target._tag === "Commit" ? target.oid.slice(0, 8) : target.name;
 }
 
 function targetRef(target: CheckoutTarget) {
@@ -261,13 +269,15 @@ function targetRef(target: CheckoutTarget) {
       return `refs/heads/${target.name}`;
     case "Tag":
       return `refs/tags/${target.name}`;
+    case "Commit":
+      return target.oid;
     default:
       return `refs/remotes/${target.remote}/${target.name}`;
   }
 }
 
 type CheckoutTarget =
-  | RepositoryRefTarget
+  | RevisionTarget
   | {
       readonly _tag: "DetachedRemoteBranch";
       readonly name: string;

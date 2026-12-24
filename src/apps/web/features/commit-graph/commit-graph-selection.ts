@@ -47,6 +47,7 @@ export function inspectedOid({ activeOid, hiddenOid }: CommitGraphSelection) {
 export interface SelectedCommits {
   readonly count: number;
   readonly oids: readonly string[] | undefined;
+  readonly rows?: { readonly start: number; readonly end: number };
   readonly has: (oid: string, index: number | undefined) => boolean;
 }
 
@@ -102,6 +103,7 @@ export function selectedCommits({
   return {
     count: span.last.index - span.first.index + 1,
     oids: undefined,
+    rows: { start: span.first.index, end: span.last.index + 1 },
     has: (_oid, index) =>
       index !== undefined &&
       index >= span.first.index &&

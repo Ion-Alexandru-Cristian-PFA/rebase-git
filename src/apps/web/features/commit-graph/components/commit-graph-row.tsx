@@ -33,6 +33,8 @@ export const CommitGraphRow = memo(function CommitGraphRow({
   merge,
   busy,
   mark,
+  current,
+  copied,
   reserve = 0,
 }: {
   readonly commit: RepositoryCommit;
@@ -46,12 +48,15 @@ export const CommitGraphRow = memo(function CommitGraphRow({
   readonly merge: "collapsed" | "expanded" | undefined;
   readonly busy: boolean;
   readonly mark?: "moving" | "base" | undefined;
+  readonly current: boolean;
+  readonly copied: boolean;
   readonly reserve?: number;
 }) {
   const graph = graphControls(lane, merge, commit.subject);
   return (
     <tr
       aria-label={commitAriaLabel(commit, labels)}
+      aria-current={current ? "true" : undefined}
       aria-rowindex={rowIndex}
       aria-expanded={merge === undefined ? undefined : merge === "expanded"}
       aria-busy={busy ? true : undefined}
@@ -77,6 +82,7 @@ export const CommitGraphRow = memo(function CommitGraphRow({
         labels={labels}
         graph={graph}
         order={order}
+        copied={copied}
       />
     </tr>
   );

@@ -2,6 +2,16 @@ import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import { writeClipboardText } from "#web/features/clipboard/write-clipboard-text.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 
+export function useBriefFeedback<Feedback>() {
+  const [feedback, setFeedback] = useState<Feedback>();
+  useEffect(() => {
+    if (feedback === undefined) return;
+    const timer = setTimeout(() => setFeedback(undefined), 1_400);
+    return () => clearTimeout(timer);
+  }, [feedback]);
+  return [feedback, setFeedback] as const;
+}
+
 export function CopyPill({
   value,
   label = value,
@@ -17,13 +27,8 @@ export function CopyPill({
   readonly style?: CSSProperties;
   readonly tabIndex?: number | undefined;
 }) {
-  const [feedback, setFeedback] = useState<string>();
+  const [feedback, setFeedback] = useBriefFeedback<string>();
   const errorToast = useErrorToast();
-  useEffect(() => {
-    if (feedback === undefined) return;
-    const timer = setTimeout(() => setFeedback(undefined), 1_400);
-    return () => clearTimeout(timer);
-  }, [feedback]);
   return (
     <button
       type="button"

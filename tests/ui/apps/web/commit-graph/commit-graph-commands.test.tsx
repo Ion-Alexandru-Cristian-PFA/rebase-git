@@ -1,14 +1,26 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
+import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   CommitGraphFixture,
   history,
+  historyOid,
   historyReader,
   mergeHistory,
   renderGraph,
 } from "#tests-support/commit-graph-fixture.tsx";
-import { repositoryScope } from "#tests-support/fixtures.ts";
+import {
+  fakeRequests,
+  idleOperation,
+  respond,
+} from "#tests-support/fake-requests.ts";
+import {
+  mainPath,
+  repositoryRefs,
+  repositoryScope,
+} from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
+import { refIntents } from "#web/features/refs/ref-actions.ts";
 import {
   type RepositoryScope,
   RepositoryScopeProvider,
@@ -66,6 +78,76 @@ describe("commit graph commands", () => {
     await expect
       .element(screen.getByRole("menuitem", { name: "Create tag here…" }))
       .not.toBeInTheDocument();
+  });
+
+  it("marks the checked out commit and offers to check out any other", async () => {
+    const reader = historyReader({ commits: history(3), status: "ready" });
+    const screen = await render(
+      <ScopedGraph reader={reader} scope={repositoryScope()} />,
+      {
+        environment: {
+          requests: fakeRequests(
+            idleOperation,
+            respond(RepositoryRefsApi.read, async () =>
+              repositoryRefs({
+                worktrees: [
+                  {
+                    path: mainPath,
+                    main: true,
+                    head: { commit: historyOid(1) },
+                  },
+                ],
+              }),
+            ),
+          ),
+        },
+      },
+    );
+    const grid = screen.getByRole("grid");
+    const checkedOut = grid.getByRole("row", { name: /^Commit 1,/ });
+    await expect.element(checkedOut).toHaveAttribute("aria-current", "true");
+    await expect.element(checkedOut.getByText("HEAD")).toBeVisible();
+    await checkedOut.click({ button: "right" });
+    await expect
+      .element(screen.getByRole("menuitem", { name: "Open details" }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("menuitem", { name: "Checkout commit" }))
+      .not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+
+    const intents = vi.fn();
+    const stop = refIntents.listen(intents);
+    await grid
+      .getByRole("row", { name: /^Commit 2,/ })
+      .click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Checkout commit" }).click();
+    stop();
+    expect(intents).toHaveBeenCalledExactlyOnceWith({
+      _tag: "Checkout",
+      target: { _tag: "Commit", oid: historyOid(2) },
+    });
+  });
+
+  it("copies the selected SHAs in graph order with Ctrl+C", async () => {
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const screen = await renderGraph(
+      historyReader({ commits: history(4), status: "ready" }),
+    );
+    const grid = screen.getByRole("grid");
+    await grid.getByRole("row", { name: /^Commit 3,/ }).click();
+    await userEvent.keyboard("{Control>}");
+    await grid.getByRole("row", { name: /^Commit 1,/ }).click();
+    await userEvent.keyboard("{/Control}{Control>}c{/Control}");
+
+    await expect
+      .element(screen.getByRole("status").filter({ hasText: "Copied 2 SHAs" }))
+      .toBeInTheDocument();
+    expect(
+      grid.getByRole("row", { name: /^Commit 1,/ }).element().textContent,
+    ).toContain("Copied");
+    expect(copy).toHaveBeenLastCalledWith(`${historyOid(1)}\n${historyOid(3)}`);
+    copy.mockRestore();
   });
 
   it("explains missing commit metadata and needs read access for details", async () => {

@@ -11,11 +11,18 @@ import {
 } from "@tabler/icons-react";
 import { createContext, type ReactNode, useContext } from "react";
 import type { RepositoryHistoryRefTarget } from "#contracts/repository-history/repository-history.contract.ts";
-import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
+import type {
+  RepositoryHead,
+  RepositoryRefs,
+  RepositoryRefTarget,
+} from "#contracts/repository-refs/repository-refs.contract.ts";
 import { CopyPill } from "#web/features/clipboard/copy-pill.tsx";
 import { graphLaneColor } from "#web/features/commit-graph/layout/graph-colors.ts";
 import type { HistorySelection } from "#web/features/commit-graph/scope/history-scope.ts";
-import { TagLabelMenu } from "#web/features/refs/tag-label-menu.tsx";
+import {
+  RefLabelMenu,
+  type RefOperations,
+} from "#web/features/refs/ref-label-menu.tsx";
 import {
   type CommitLaneRow,
   graphBranchColorIndex,
@@ -28,15 +35,21 @@ const Appearance = createContext<{
     string,
     NonNullable<RepositoryRefs["remoteProviders"]>[number]["provider"]
   >;
+  readonly currentBranch?: string | undefined;
+  readonly operations?: RefOperations | undefined;
 }>({ colors: new Map(), providers: new Map() });
 
 export function GraphRefAppearance({
   colors,
   remoteProviders,
+  currentBranch,
+  operations,
   children,
 }: {
   readonly colors: ReadonlyMap<string, string>;
   readonly remoteProviders: RepositoryRefs["remoteProviders"];
+  readonly currentBranch?: string | undefined;
+  readonly operations?: RefOperations;
   readonly children: ReactNode;
 }) {
   const value = {
@@ -44,6 +57,8 @@ export function GraphRefAppearance({
     providers: new Map(
       remoteProviders?.map((item) => [item.remote, item.provider]),
     ),
+    currentBranch,
+    operations,
   };
   return <Appearance value={value}>{children}</Appearance>;
 }
@@ -93,6 +108,8 @@ export function CommitRefPill({
   readonly tabIndex?: number | undefined;
 }) {
   const face = useRefPillFace(label);
+  const { operations } = useGraphRefAppearance();
+  if (label.type === "head") return <RefPillLabel label={label} />;
   const pill = (
     <span className={refPillClassName} style={face.style}>
       <CopyPill
@@ -115,10 +132,13 @@ export function CommitRefPill({
       )}
     </span>
   );
-  return label.type === "tag" ? (
-    <TagLabelMenu name={label.name}>{pill}</TagLabelMenu>
-  ) : (
+  const target = labelRefTarget(label);
+  return target === undefined || operations === undefined ? (
     pill
+  ) : (
+    <RefLabelMenu target={target} operations={operations}>
+      {pill}
+    </RefLabelMenu>
   );
 }
 
@@ -152,19 +172,23 @@ export function refLabelName({
 function useRefPillFace(
   label: Pick<RepositoryHistoryRefTarget, "name" | "type">,
 ) {
-  const { colors } = useGraphRefAppearance();
+  const { colors, currentBranch } = useGraphRefAppearance();
   const color =
     label.type === "tag"
       ? "var(--tag-label)"
-      : (colors.get(label.name) ??
-        graphLaneColor(
-          graphBranchColorIndex(graphRefName({ ...label, oid: "" })),
-        ));
+      : label.type === "head"
+        ? "var(--foreground)"
+        : (colors.get(label.name) ??
+          graphLaneColor(
+            graphBranchColorIndex(graphRefName({ ...label, oid: "" })),
+          ));
   const local = label.type === "branch";
   const separator =
     label.type === "remote-branch" ? label.name.indexOf("/") : -1;
   const remote = separator > 0 ? label.name.slice(0, separator) : undefined;
   const name = refLabelName(label);
+  const current =
+    label.type === "head" || (local && label.name === currentBranch);
   return {
     name,
     style: {
@@ -178,6 +202,12 @@ function useRefPillFace(
     },
     content: (
       <>
+        {current ? (
+          <span
+            aria-hidden="true"
+            className="mr-0.5 size-1.5 rounded-full bg-current"
+          />
+        ) : null}
         {remote === undefined ? null : <GitProviderIcon remote={remote} />}
         {label.type === "tag" ? (
           <IconTag aria-hidden="true" className="size-3" />
@@ -194,7 +224,14 @@ function useRefPillFace(
 export function historyLabelTarget(
   label: RepositoryHistoryRefTarget,
 ): HistorySelection | undefined {
-  if (label.type === "commit") return { _tag: "Commit", oid: label.oid };
+  return label.type === "commit"
+    ? { _tag: "Commit", oid: label.oid }
+    : labelRefTarget(label);
+}
+
+function labelRefTarget(
+  label: Pick<RepositoryHistoryRefTarget, "name" | "type">,
+): RepositoryRefTarget | undefined {
   if (label.type === "branch") return { _tag: "LocalBranch", name: label.name };
   if (label.type === "tag") return { _tag: "Tag", name: label.name };
   if (label.type === "remote-branch") {
@@ -247,16 +284,20 @@ export function graphRefLabels(
   refs: readonly RepositoryHistoryRefTarget[],
   rows: readonly CommitLaneRow[],
   roots: readonly RepositoryHistoryRefTarget[],
+  head?: RepositoryHead,
 ) {
   const remote = new Set(
     rows.filter((row) => row.nodeRemote).map((row) => row.oid),
   );
   const selected = new Set(roots.map((ref) => `${ref.type}\0${ref.name}`));
   const labels = new Map<string, RepositoryHistoryRefTarget[]>();
+  if (head !== undefined && head.branch === undefined)
+    labels.set(head.commit, [{ name: "HEAD", oid: head.commit, type: "head" }]);
   for (const ref of refs) {
     if (ref.type === "head") continue;
     if (
       ref.type !== "tag" &&
+      !(ref.type === "branch" && ref.name === head?.branch) &&
       remote.has(ref.oid) &&
       !selected.has(`${ref.type}\0${ref.name}`)
     )

@@ -23,8 +23,10 @@ import { ScrollTopButton } from "#web/components/ui/scroll-top-button.tsx";
 import type { CherryPick } from "#web/features/cherry-pick/cherry-pick-menu.tsx";
 import {
   CommitActionMenu,
+  onlyCommit,
   useCommitActions,
 } from "#web/features/commit-graph/commit-actions.tsx";
+import type { SelectedCommits } from "#web/features/commit-graph/commit-graph-selection.ts";
 import { CommitGraphCanvas } from "#web/features/commit-graph/components/commit-graph-canvas.tsx";
 import {
   CommitGraphRow,
@@ -77,6 +79,7 @@ import type { MergeActions } from "#web/features/merge/merge-actions.ts";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import type { RebaseActions } from "#web/features/rebase/rebase-actions.ts";
 import type { RewriteCommits } from "#web/features/rebase/rewrite-commits.tsx";
+import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import {
   describeHistoryFailure,
   type RepositoryHistory,
@@ -185,10 +188,12 @@ export function CommitGraph({
     onActiveCommitChange,
   });
   const colors = useGraphColors(history, laneRows, snapshot.refTargets);
+  const checkedOut = useActiveHead();
   const labelsByOid = graphRefLabels(
     snapshot.refTargets,
     laneRows,
     roots ?? [],
+    checkedOut,
   );
   const gutterWidth = commitGraphGutterWidth(laneRows);
   useImperativeHandle(ref, () => ({
@@ -222,7 +227,10 @@ export function CommitGraph({
     compare,
     onOpenDetails,
     onOpenChanges,
-    refNames: (oid) => (labelsByOid.get(oid) ?? []).map(refLabelName),
+    refNames: (oid) =>
+      (labelsByOid.get(oid) ?? [])
+        .filter(({ type }) => type !== "head")
+        .map(refLabelName),
   });
   const openDetails = (oid: string) =>
     runAction(commands.actionsFor(oid).find(({ id }) => id === "openDetails"));
@@ -245,6 +253,25 @@ export function CommitGraph({
     )
       return;
     const { activeOid } = navigation.selection;
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === "c" &&
+      document.getSelection()?.isCollapsed !== false
+    ) {
+      const commits = navigation.isSelectingAll()
+        ? everyCommit(total)
+        : navigation.selected.count > 0
+          ? navigation.selected
+          : activeOid === undefined
+            ? undefined
+            : onlyCommit(activeOid);
+      if (commits === undefined) return;
+      event.preventDefault();
+      void commands.copyShas(commits);
+      return;
+    }
     if (
       event.key === "Enter" &&
       !event.nativeEvent.isComposing &&
@@ -355,6 +382,8 @@ export function CommitGraph({
       )}
       <GraphRefAppearance
         colors={colors.refs}
+        currentBranch={checkedOut?.branch}
+        operations={{ compare, merge, rebase, reset }}
         remoteProviders={remoteProviders}
       >
         <HistoryScopeStrip
@@ -526,6 +555,13 @@ export function CommitGraph({
                           )}
                           order={commands.preview.indexOf(commit.oid) + 1}
                           active={navigation.selection.activeOid === commit.oid}
+                          current={commit.oid === checkedOut?.commit}
+                          copied={
+                            commands.copied?.has(
+                              commit.oid,
+                              start + virtualRow.index,
+                            ) === true
+                          }
                           merge={merge}
                           busy={
                             merge !== undefined &&
@@ -579,6 +615,11 @@ export function CommitGraph({
           )}
         </CommitGraphVirtualWindow>
       </GraphRefAppearance>
+      <span className="sr-only" role="status">
+        {commands.copied === undefined
+          ? ""
+          : `Copied ${commands.copied.count === 1 ? "SHA" : `${commands.copied.count.toLocaleString()} SHAs`}`}
+      </span>
       {failure !== undefined && windowRows.length > 0 ? (
         <CommitGraphPageRetry
           error={describeHistoryFailure(failure)}
@@ -597,6 +638,15 @@ export function CommitGraph({
       ) : null}
     </section>
   );
+}
+
+function everyCommit(total: number): SelectedCommits {
+  return {
+    count: total,
+    oids: undefined,
+    rows: { start: 0, end: total },
+    has: () => true,
+  };
 }
 
 function eventCommitOid(event: SyntheticEvent) {

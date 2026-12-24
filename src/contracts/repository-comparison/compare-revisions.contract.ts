@@ -7,15 +7,12 @@ import { repositoryQuery } from "#contracts/environment-connection/environment-r
 import { ObjectId, WorktreeScope } from "#contracts/git/git-values.contract.ts";
 import { ChangesFailure } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
-import { RepositoryRefTarget } from "#contracts/repository-refs/repository-refs.contract.ts";
+import { RevisionTarget } from "#contracts/repository-refs/repository-refs.contract.ts";
 
 export const maximumComparisonCommits = 1_000;
 
-export const ComparisonSide = z.discriminatedUnion("_tag", [
-  RepositoryRefTarget,
-  z.object({ _tag: z.literal("Commit"), oid: ObjectId }),
-]);
-export type ComparisonSide = z.infer<typeof ComparisonSide>;
+export const ComparisonSide = RevisionTarget;
+export type ComparisonSide = RevisionTarget;
 export const isComparisonSide = (value: unknown): value is ComparisonSide =>
   ComparisonSide.safeParse(value).success;
 

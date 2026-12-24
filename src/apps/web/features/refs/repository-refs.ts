@@ -5,6 +5,7 @@ import {
   type RepositoryRefs,
   RepositoryRefsApi,
   type RepositoryRefTarget,
+  type RevisionTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   useErrorToast,
@@ -29,13 +30,13 @@ export interface RepositoryRefsRead {
 
 export type RepositoryRefActivation =
   | { readonly _tag: "AlreadyCurrent" }
-  | { readonly _tag: "Checkout"; readonly target: RepositoryRefTarget }
+  | { readonly _tag: "Checkout"; readonly target: RevisionTarget }
   | { readonly _tag: "SwitchWorktree"; readonly worktreePath: string };
 
 export interface RefActivation {
-  readonly select: (target: RepositoryRefTarget) => void;
-  readonly offline: (target: RepositoryRefTarget) => boolean;
-  readonly checkingOut: RepositoryRefTarget | undefined;
+  readonly select: (target: RevisionTarget) => void;
+  readonly offline: (target: RevisionTarget) => boolean;
+  readonly checkingOut: RevisionTarget | undefined;
 }
 
 export function useRepositoryRefs(
@@ -136,12 +137,12 @@ export function useRefActivation({
   const errorToast = useErrorToast();
   const { run } = checkout;
   const checkingOutIn = useRef<string>(undefined);
-  const offline = (target: RepositoryRefTarget) =>
+  const offline = (target: RevisionTarget) =>
     !checkout.canRun &&
     scope !== undefined &&
     refs !== undefined &&
     resolveRefActivation(refs, scope.worktreePath, target)._tag === "Checkout";
-  const select = (target: RepositoryRefTarget) => {
+  const select = (target: RevisionTarget) => {
     if (
       scope === undefined ||
       refs === undefined ||
@@ -155,6 +156,7 @@ export function useRefActivation({
       scope.switchWorktree(activation.worktreePath);
     else if (activation._tag === "Checkout" && !restored) {
       const { worktreePath } = scope;
+      const name = revisionName(target);
       checkingOutIn.current = worktreePath;
       void run({ target: activation.target })
         .then((result) => {
@@ -162,15 +164,14 @@ export function useRefActivation({
             if (typeof result.value.stash === "object")
               statusToast.warning(
                 "checkout",
-                `Checked out ${target.name}`,
-                checkoutStashMessage(result.value.stash, target.name),
+                `Checked out ${name}`,
+                checkoutStashMessage(result.value.stash, name),
               );
             else statusToast.close("checkout");
             return;
           }
           errorToast.failure("checkout", result, {
-            CheckoutStashKept: ({ stash }) =>
-              checkoutStashMessage(stash, target.name),
+            CheckoutStashKept: ({ stash }) => checkoutStashMessage(stash, name),
             CheckoutRejected: ({ reason }) =>
               reason === "StashFailed"
                 ? "Local changes could not be stashed."
@@ -190,11 +191,19 @@ export function useRefActivation({
   };
 }
 
+export function revisionName(target: RevisionTarget) {
+  return target._tag === "Commit" ? target.oid.slice(0, 8) : target.name;
+}
+
 export function resolveRefActivation(
   refs: RepositoryRefs,
   activeWorktreePath: string,
-  target: RepositoryRefTarget,
+  target: RevisionTarget,
 ): RepositoryRefActivation {
+  if (target._tag === "Commit")
+    return activeHead(refs, activeWorktreePath)?.commit === target.oid
+      ? { _tag: "AlreadyCurrent" }
+      : { _tag: "Checkout", target };
   if (target._tag === "RemoteBranch") {
     return refs.branches.some(
       (branch) =>

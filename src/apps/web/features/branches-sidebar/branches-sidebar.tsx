@@ -51,6 +51,7 @@ import {
   currentRefRowId,
   defaultExpandedSections,
   filterTargetRowId,
+  localBranchesSectionId,
   refFolderIds,
   refRowId,
   refSectionId,
@@ -309,19 +310,36 @@ export function BranchesSidebar({
       editing.draft(intent.kind, commitStartPoint(intent.oid));
       return;
     }
-    const key = historyRefKey(intent.target);
-    const row = rows.find(
-      (candidate) =>
-        candidate.kind === "ref" && historyRefKey(candidate.target) === key,
-    );
+    if (intent._tag === "Checkout") {
+      onSelectRef(intent.target);
+      return;
+    }
+    const { id, target } = intent;
+    const branch =
+      target._tag === "LocalBranch"
+        ? refs?.branches.find(({ name }) => name === target.name)
+        : undefined;
+    if (branch !== undefined && id === "rename") {
+      setQuery("");
+      setScope((current) => scopeShowing(current, localBranchesSectionId));
+      reveal("branch", branch.name, branch.settled !== undefined);
+    }
     runAction(
       everyAction(
-        refActionsFor(
-          row?.kind === "ref"
-            ? row
-            : { id: key, name: intent.target.name, target: intent.target },
-        ),
-      ).find((action) => action.id === intent.id),
+        refActionsFor({
+          id: refRowId(
+            branch?.settled === undefined
+              ? localBranchesSectionId
+              : settledSectionId,
+            target.name,
+          ),
+          name: target.name,
+          target,
+          ...(branch?.upstream === undefined
+            ? {}
+            : { upstream: branch.upstream }),
+        }),
+      ).find((action) => action.id === id),
     );
   });
 

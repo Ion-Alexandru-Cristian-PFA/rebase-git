@@ -33,6 +33,7 @@ import {
   isUnborn,
   type RefActivation,
   resolveRefActivation,
+  revisionName,
   useRefActivation,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
@@ -66,7 +67,9 @@ export function BranchPicker({
         aria-busy={busy}
         aria-disabled={busy || undefined}
         aria-label={
-          busy ? `Switching to ${checkingOut.name}` : `Branch ${current}`
+          busy
+            ? `Switching to ${revisionName(checkingOut)}`
+            : `Branch ${current}`
         }
         className="flex h-10 max-w-[min(25rem,100%-2.5rem)] shrink-[99] items-center gap-2.5 overflow-hidden rounded-control px-2.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-60 aria-expanded:bg-accent"
         disabled={refs === undefined}
@@ -81,7 +84,7 @@ export function BranchPicker({
             <RepositoryLabel label={repositoryName} />
           </span>
           <span className="truncate text-body leading-4 font-semibold">
-            {checkingOut?.name ?? current}
+            {busy ? revisionName(checkingOut) : current}
           </span>
         </span>
         {busy ? (

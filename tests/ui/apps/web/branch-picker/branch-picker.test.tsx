@@ -27,6 +27,7 @@ import {
 } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { BranchPicker } from "#web/features/branch-picker/branch-picker.tsx";
+import { revisionName } from "#web/features/refs/repository-refs.ts";
 import { createEnvironmentQueryClient } from "#web/platform/query/environment-query.ts";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
@@ -227,10 +228,10 @@ async function fixture({
     respond(
       RepositoryRefsApi.checkout,
       async ({ target }): Promise<RepositoryCheckedOut> => {
-        checkedOut(target.name);
+        checkedOut(revisionName(target));
         await switching;
         return {
-          head: { branch: target.name, commit: commitId },
+          head: { branch: revisionName(target), commit: commitId },
           stash: "none",
           worktreePath: mainPath,
         };

@@ -596,6 +596,30 @@ describe("repository refs", () => {
     ).resolves.toBe("On main: foreign");
   });
 
+  it("detaches on a commit and carries local changes over", async () => {
+    const fixture = await createFixture();
+    const readme = join(fixture.repositoryPath, "README.md");
+    await writeFile(readme, contents("edited"));
+    const oid = await git(fixture.repositoryPath, "rev-parse", "feature~1");
+
+    const result = await withRefsService(fixture, ({ refs, repositoryId }) =>
+      refs.checkout({
+        repositoryId,
+        target: { _tag: "Commit", oid },
+        worktreePath: fixture.repositoryPath,
+      }),
+    );
+
+    expect(result).toEqual({
+      head: { commit: oid },
+      stash: "restored",
+      worktreePath: fixture.repositoryPath,
+    });
+    await expect(readFile(readme, "utf8")).resolves.toBe(
+      contents("edited", "feature"),
+    );
+  });
+
   it("refuses to check out a branch that another worktree holds", async () => {
     const fixture = await createFixture();
 

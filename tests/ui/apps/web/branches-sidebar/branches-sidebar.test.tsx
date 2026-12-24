@@ -8,6 +8,7 @@ import {
   type RepositoryRefs,
   RepositoryRefsApi,
   type RepositoryRefTarget,
+  type RevisionTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryTagsApi } from "#contracts/repository-refs/repository-tags.contract.ts";
 import { SignatureVerificationApi } from "#contracts/signature-verification/signature-verification.contract.ts";
@@ -37,6 +38,7 @@ import {
 import { render, testChanges } from "#tests-support/render.tsx";
 import { historyRefKey } from "#web/features/commit-graph/scope/history-scope.ts";
 import { refIntents } from "#web/features/refs/ref-actions.ts";
+import { revisionName } from "#web/features/refs/repository-refs.ts";
 import {
   type RepositoryScope,
   RepositoryScopeProvider,
@@ -845,14 +847,14 @@ async function renderSidebar({
 } = {}) {
   let current = initial;
   const changes = testChanges();
-  const checkouts = vi.fn<(target: RepositoryRefTarget) => void>();
+  const checkouts = vi.fn<(target: RevisionTarget) => void>();
   const onToggleHistoryRef = vi.fn<(target: RepositoryRefTarget) => void>();
   const checkout = respond(
     RepositoryRefsApi.checkout,
     async (command: CheckoutRepositoryRef): Promise<RepositoryCheckedOut> => {
       checkouts(command.target);
       return {
-        head: { branch: command.target.name, commit: commitId },
+        head: { branch: revisionName(command.target), commit: commitId },
         stash,
         worktreePath: command.worktreePath,
       };
