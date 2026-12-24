@@ -9,7 +9,7 @@ import type {
 } from "#contracts/worktree-files/worktree-files.contract.ts";
 import { FileIcon } from "#web/components/ui/file-icon.tsx";
 import { IconSwitch } from "#web/components/ui/icon-switch.tsx";
-import { Input } from "#web/components/ui/input.tsx";
+import { FilterInput } from "#web/components/ui/input.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 
 export type SearchKind = "names" | "text";
@@ -60,7 +60,7 @@ export function SearchBar({
           aria-hidden="true"
           className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
         />
-        <Input
+        <FilterInput
           type="search"
           aria-label={kind === "text" ? "Search text" : "Search files"}
           placeholder={kind === "text" ? "Search text" : "Search files"}
@@ -68,12 +68,7 @@ export function SearchBar({
           spellCheck={false}
           value={value}
           onChange={(event) => onValue(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && value !== "") {
-              event.preventDefault();
-              onValue("");
-            }
-          }}
+          onClear={() => onValue("")}
         />
       </div>
       <IconSwitch

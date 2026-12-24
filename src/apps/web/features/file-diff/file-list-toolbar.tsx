@@ -7,7 +7,7 @@ import {
 } from "react";
 import { Button } from "#web/components/ui/button.tsx";
 import { IconSwitch } from "#web/components/ui/icon-switch.tsx";
-import { Input } from "#web/components/ui/input.tsx";
+import { FilterInput } from "#web/components/ui/input.tsx";
 import { ScrollTopButton } from "#web/components/ui/scroll-top-button.tsx";
 
 const viewOptions = [
@@ -38,13 +38,14 @@ export function FileListToolbar({
           aria-hidden="true"
           className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
         />
-        <Input
+        <FilterInput
           aria-label="Filter changed files"
           placeholder="Filter files"
           className={filter === "" ? "pl-9" : "pr-8 pl-9"}
           ref={input}
           value={filter}
           onChange={(event) => onFilter(event.target.value)}
+          onClear={() => onFilter("")}
         />
         {filter === "" ? null : (
           <Button

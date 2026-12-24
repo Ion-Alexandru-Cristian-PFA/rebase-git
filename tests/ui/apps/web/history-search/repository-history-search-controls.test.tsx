@@ -299,6 +299,10 @@ describe("history search controls", () => {
     await expect
       .element(page.getByRole("dialog", { name: "History search results" }))
       .toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(input).toHaveValue("history");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(input).toHaveValue("");
   });
 
   it("reaches the search with Ctrl+F, opens an arrowed result and clears with Escape", async () => {

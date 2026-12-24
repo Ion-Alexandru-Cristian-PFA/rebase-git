@@ -514,6 +514,11 @@ describe("application shell", () => {
 
     await filter.fill(" REBASE ");
     await expect.element(sidebarProject).toBeVisible();
+
+    await filter.fill("payments");
+    await userEvent.keyboard("{Escape}");
+    await expect.element(filter).toHaveValue("");
+    await expect.element(sidebarProject).toBeVisible();
   });
 });
 
