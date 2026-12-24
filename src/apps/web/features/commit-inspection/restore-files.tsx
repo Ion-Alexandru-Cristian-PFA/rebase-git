@@ -8,7 +8,6 @@ import {
   type RestoreSource,
 } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import { type Action, submenu } from "#web/components/ui/action-menu.tsx";
-import { fileName } from "#web/features/file-diff/file-row-name.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
 import {
@@ -65,6 +64,8 @@ export function useRestoreFiles(
   const errorToast = useErrorToast();
   const [preview, setPreview] = useState<RestorePreview>();
   const [pending, setPending] = useState<PendingRestore>();
+  if (pending !== undefined && pending.request.oid !== details?.oid)
+    setPending(undefined);
 
   const run = async (request: RestoreRequest, overwrite?: string) => {
     const result = await command.run({
@@ -151,7 +152,9 @@ export function RestoreConfirmation({
 }) {
   const { pending } = restore;
   if (pending === undefined) return null;
+  const { oid, parentOid, source } = pending.request;
   const { paths, count, fingerprint } = pending.failure;
+  const from = source === "parent" ? parentOid : oid;
   return (
     <ConfirmNotice
       notice="restore"
@@ -162,11 +165,14 @@ export function RestoreConfirmation({
       onConfirm={restore.confirm}
       title={
         count === 1
-          ? `Replace uncommitted edits in ${fileName(paths[0] ?? "")}?`
+          ? `Replace uncommitted edits in ${paths[0]}?`
           : `Replace uncommitted edits in ${count} files?`
       }
     >
-      <p>Your edits will be lost. Staged changes stay.</p>
+      <p>
+        Restores from commit {from?.slice(0, 8)}. Your edits will be lost.
+        Staged changes stay.
+      </p>
     </ConfirmNotice>
   );
 }

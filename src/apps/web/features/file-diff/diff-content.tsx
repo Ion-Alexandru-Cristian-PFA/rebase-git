@@ -46,6 +46,7 @@ interface DiffContentProps {
   };
   readonly onRender?: (reveal: RevealRange) => void;
   readonly hunkAnnotations?: HunkAnnotations | undefined;
+  readonly pathNote?: string | undefined;
 }
 
 export function DiffContent(props: DiffContentProps) {
@@ -121,6 +122,7 @@ function DiffFile({
   focus,
   onRender,
   hunkAnnotations,
+  pathNote,
 }: DiffContentProps & { readonly metadata: NonNullable<Metadata> }) {
   const theme = useTheme();
   const virtualizer = useVirtualizer();
@@ -138,6 +140,15 @@ function DiffFile({
         } as CSSProperties
       }
       fileDiff={metadata}
+      {...(pathNote === undefined
+        ? {}
+        : {
+            renderHeaderFilenameSuffix: () => (
+              <span className="font-sans text-meta text-muted-foreground">
+                {pathNote}
+              </span>
+            ),
+          })}
       {...(hunkAnnotations === undefined
         ? {}
         : {

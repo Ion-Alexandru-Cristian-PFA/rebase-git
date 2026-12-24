@@ -511,6 +511,56 @@ describe("working changes", () => {
       });
     },
   );
+  it("highlights only selected files, not the open one", async () => {
+    const others = ["src/write-status.ts", "src/x.ts"];
+    await fixture([...others, "src/y.ts"]);
+    const row = (path: string) =>
+      page.getByRole("button", { name: `Unstaged ${path}`, exact: true });
+    const background = (path: string) =>
+      getComputedStyle(row(path).element().parentElement ?? document.body)
+        .backgroundColor;
+    await row(path).click();
+    for (const other of [...others, path])
+      await row(other).click({ modifiers: ["Control"] });
+
+    await expect.element(page.getByText("2 selected")).toBeVisible();
+    await expect.element(row(path)).toHaveAttribute("aria-current", "true");
+    await page.getByRole("textbox", { name: "Commit subject" }).hover();
+    await expect.poll(() => background(path)).toBe(background("src/y.ts"));
+    expect(background("src/x.ts")).not.toBe(background(path));
+  });
+  it("says which side of a partly staged file is open and selects only that side", async () => {
+    const other = "src/write-status.ts";
+    await fixture([other], { staged: [changedFile(path)] });
+    const row = (side: string, file = path) =>
+      page.getByRole("button", { name: `${side} ${file}`, exact: true });
+    const diff = page.getByRole("region", { name: "File diff" });
+
+    await row("Unstaged").click();
+    await expect
+      .element(diff.getByText("Unstaged", { exact: true }))
+      .toBeVisible();
+    await row("Staged").click();
+
+    await expect
+      .element(diff.getByText("Staged", { exact: true }))
+      .toBeVisible();
+    await expect.element(row("Staged")).toHaveAttribute("aria-current", "true");
+    await expect.element(row("Staged")).toHaveAttribute("aria-pressed", "true");
+    await expect.element(row("Unstaged")).not.toHaveAttribute("aria-current");
+    await expect
+      .element(row("Unstaged"))
+      .toHaveAttribute("aria-pressed", "false");
+
+    await row("Unstaged", other).click({ modifiers: ["Shift"] });
+
+    await expect
+      .element(row("Unstaged", other))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect
+      .element(row("Unstaged"))
+      .toHaveAttribute("aria-pressed", "false");
+  });
   it("discards only selected files matching the filter", async () => {
     const f = await fixture(["src/write-status.ts"]);
     const row = page.getByRole("button", {

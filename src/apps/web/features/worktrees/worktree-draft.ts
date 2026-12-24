@@ -38,6 +38,22 @@ export function worktreeFolderPath(
   return `${parent}${separator}${branch.replace(/[\\/:*?"<>|]/g, "-")}`;
 }
 
+export function remoteStartPoint(
+  refs: RepositoryRefs,
+  name: string,
+): StartPoint | undefined {
+  const matches = refs.remoteBranches.filter((branch) => branch.name === name);
+  const match = matches.find(({ remote }) => remote === "origin") ?? matches[0];
+  return match?.target === undefined
+    ? undefined
+    : {
+        label: `${match.remote}/${name}`,
+        name,
+        oid: match.target,
+        track: { name, remote: match.remote },
+      };
+}
+
 export function planWorktree(
   refs: RepositoryRefs,
   name: string,

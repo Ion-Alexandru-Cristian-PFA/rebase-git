@@ -27,7 +27,7 @@ import {
   repositoryId,
   repositoryScope,
 } from "#tests-support/fixtures.ts";
-import { render } from "#tests-support/render.tsx";
+import { render, testChanges } from "#tests-support/render.tsx";
 import { RemoteSync } from "#web/features/remote-sync/remote-sync.tsx";
 import type { RequestOptions } from "#web/platform/query/environment-context.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
@@ -68,9 +68,11 @@ async function fixture(
 ) {
   const pushed = vi.fn<(command: PushBranch) => void>();
   const pulled = vi.fn<(branch: string) => void>();
+  let current = refs;
+  const { queryClient, publish } = testChanges();
   const requests = fakeRequests(
     idleOperation,
-    respond(RepositoryRefsApi.read, async () => refs),
+    respond(RepositoryRefsApi.read, async () => current),
     respond(RepositoryPullApi.fetchStatus, async () => fetchStatus()),
     respond(RepositoryPullApi.fetch, async () => fetchStatus()),
     respond(RepositoryPullApi.pull, async (command) => {
@@ -94,9 +96,21 @@ async function fixture(
   );
   const view = await render(tree(scope.worktreePath), {
     environment: { requests },
+    queryClient,
   });
   return {
     pushed,
+    moveHead: (branch: string, commit: string) => {
+      current = {
+        ...current,
+        branches: [{ name: branch, target: commit }, ...current.branches],
+        worktrees: current.worktrees.map((worktree) => ({
+          ...worktree,
+          head: { branch, commit },
+        })),
+      };
+      publish([repositoryId], "Refs");
+    },
     pulled,
     closeToolbar: () => view.rerender(tree(scope.worktreePath, false)),
     switchWorktree: (worktreePath: string) => view.rerender(tree(worktreePath)),
@@ -151,10 +165,31 @@ describe("repository push", () => {
     expect(f.pushed).toHaveBeenCalledWith(
       expect.objectContaining({
         destination: { remote: "origin", branch: "main" },
-        mode: { _tag: "ForceWithLease", expectedOid: remoteCommitId },
+        mode: {
+          _tag: "ForceWithLease",
+          sourceOid: commitId,
+          expectedOid: remoteCommitId,
+        },
       }),
     );
   });
+
+  it.each([
+    ["branch", "main", commitId],
+    ["tip", "feature/444-push", "d".repeat(40)],
+  ])(
+    "drops the force push question when the checked-out %s changes",
+    async (_, branch, commit) => {
+      const f = await fixture(divergedRefs);
+      const confirmation = await reviewForcePush();
+      await expect.element(confirmation).toBeVisible();
+
+      f.moveHead(branch, commit);
+
+      await expect.element(confirmation).not.toBeInTheDocument();
+      expect(f.pushed).not.toHaveBeenCalled();
+    },
+  );
 
   it("offers Pull when the remote has commits the branch doesn't have", async () => {
     const f = await fixture(

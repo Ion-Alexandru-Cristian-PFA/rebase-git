@@ -29,6 +29,11 @@ import { useStore } from "#web/platform/store/use-store.ts";
 const emptyHistory = createStore(emptyHistorySnapshot);
 const noRows: readonly HistoryRow[] = [];
 
+export interface NavigateOptions {
+  readonly follow?: boolean;
+  readonly keepFocus?: boolean;
+}
+
 export function useCommitGraphView({
   history,
   historyIdentity,
@@ -203,7 +208,7 @@ export function useCommitGraphView({
   const navigateToOid = async (
     oid: string,
     signal?: AbortSignal,
-    follow = false,
+    { follow = false, keepFocus = follow }: NavigateOptions = {},
   ) => {
     signal?.throwIfAborted();
     const intent = beginNavigation();
@@ -231,7 +236,7 @@ export function useCommitGraphView({
         return next;
       });
     setPending({ oid, mode: "replace" });
-    if (!follow) scrollRef.current?.focus();
+    if (!keepFocus) scrollRef.current?.focus();
   };
   const focusSelection = () => {
     if (navigation.selection.activeOid !== undefined)

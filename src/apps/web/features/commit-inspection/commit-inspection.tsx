@@ -138,7 +138,7 @@ export function CommitInspection({
                 );
                 return [
                   ...restore.actionsFor(paths, anchor),
-                  ...fileHistory(paths),
+                  ...fileHistory(paths, details.oid),
                   ...blame(
                     paths.filter((path) => !deleted.has(path)),
                     details.oid,

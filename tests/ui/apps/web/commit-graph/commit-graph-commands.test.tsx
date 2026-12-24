@@ -99,6 +99,38 @@ describe("commit graph commands", () => {
     expect(openDetails).not.toHaveBeenCalled();
   });
 
+  it("keeps ref labels out of the Tab order and copies their names from the commit menu", async () => {
+    const reader = historyReader({ commits: history(2), status: "ready" });
+    const oid = history(2)[0]?.oid ?? "";
+    reader.publish({
+      refTargets: [
+        { name: "main", oid, type: "branch" },
+        { name: "origin/main", oid, type: "remote-branch" },
+        { name: "v1.0.0", oid, type: "tag" },
+      ],
+    });
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const screen = await renderGraph(reader);
+    const grid = screen.getByRole("grid");
+    await expect
+      .element(grid.getByRole("button", { name: "Copy v1.0.0" }))
+      .toBeVisible();
+    grid.element().focus();
+    await userEvent.keyboard("{Tab}");
+    expect(grid.element().contains(document.activeElement)).toBe(false);
+
+    grid.element().focus();
+    await userEvent.keyboard("{Home}{Shift>}{F10}{/Shift}");
+    await screen.getByRole("menuitem", { name: "Copy" }).click();
+    await expect
+      .element(screen.getByRole("menu").last())
+      .toHaveTextContent("SHASubjectmainv1.0.0");
+    await screen.getByRole("menuitem", { name: "v1.0.0" }).click();
+
+    expect(copy).toHaveBeenLastCalledWith("v1.0.0");
+    copy.mockRestore();
+  });
+
   it("selects the invoking commit and opens its menu from the keyboard", async () => {
     const commits = history(4);
     const reader = historyReader({ commits, status: "ready" });

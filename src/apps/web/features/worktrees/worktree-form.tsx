@@ -10,6 +10,7 @@ import { Input } from "#web/components/ui/input.tsx";
 import type { StartPoint } from "#web/features/refs/ref-kinds.ts";
 import {
   planWorktree,
+  remoteStartPoint,
   type WorktreeDraft,
   worktreeFolderPath,
 } from "#web/features/worktrees/worktree-draft.ts";
@@ -40,7 +41,7 @@ export function WorktreeForm({
   const { refs, folder: parent } = worktrees;
   if (refs === undefined) return null;
   const branch = name.trim();
-  const start = draft.start ?? fallback;
+  const start = draft.start ?? remoteStartPoint(refs, branch) ?? fallback;
   const plan = planWorktree(refs, branch, start);
   const path =
     folder ??
@@ -56,7 +57,9 @@ export function WorktreeForm({
           : plan.message
         : plan.start._tag === "Branch"
           ? `Checks out ${branch}`
-          : `New branch from ${start.label}`;
+          : start.track?.name === branch
+            ? `Checks out ${start.label}`
+            : `New branch from ${start.label}`;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (plan._tag === "Switch") {

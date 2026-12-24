@@ -59,6 +59,7 @@ export function FileListSection<File extends { readonly path: string }>({
   notice,
   footer,
   chosen,
+  current,
   folder,
   menu,
   onMenuClose,
@@ -77,6 +78,7 @@ export function FileListSection<File extends { readonly path: string }>({
   readonly notice?: ReactNode;
   readonly footer?: (open: boolean) => ReactNode;
   readonly chosen: (row: ChangeTreeRow<File>) => boolean;
+  readonly current?: ((row: ChangeTreeRow<File>) => boolean) | undefined;
   readonly folder?: string | undefined;
   readonly menu?: ((row: ChangeTreeRow<File>) => readonly Action[]) | undefined;
   readonly onMenuClose?: (() => void) | undefined;
@@ -146,7 +148,7 @@ export function FileListSection<File extends { readonly path: string }>({
       onClick={() => setOpen(!open)}
       onKeyDown={headerMenu === undefined ? undefined : openMenu}
       className={cn(
-        "relative flex h-8 min-w-0 flex-1 cursor-default items-center gap-2 rounded-control px-1.5 text-left text-body outline-none select-none hover:bg-sidebar-accent/50 focus-visible:ring-1 focus-visible:ring-sidebar-ring",
+        "relative flex h-8 min-w-0 flex-auto cursor-default items-center gap-2 rounded-control px-1.5 text-left text-body outline-none select-none hover:bg-sidebar-accent/50 focus-visible:ring-1 focus-visible:ring-sidebar-ring",
         look.className,
       )}
     >
@@ -169,7 +171,12 @@ export function FileListSection<File extends { readonly path: string }>({
       aria-label={name}
       className={cn("flex min-h-0 flex-col", filled ? "flex-1" : "shrink")}
     >
-      <div className="mx-1 flex shrink-0 items-center gap-0.5">
+      <div
+        className={cn(
+          "mx-1 flex shrink-0 items-center gap-0.5",
+          filter && "flex-wrap",
+        )}
+      >
         {headerMenu === undefined ? (
           header
         ) : (
@@ -205,7 +212,10 @@ export function FileListSection<File extends { readonly path: string }>({
                   chosen(row)
                     ? "bg-sidebar-accent text-sidebar-accent-foreground"
                     : "text-sidebar-foreground hover:bg-sidebar-accent/75 hover:text-sidebar-accent-foreground",
-                  inside(row.key) && "rounded-none bg-sidebar-accent/35",
+                  current?.(row) &&
+                    "before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-primary",
+                  inside(row.key) && "rounded-none",
+                  inside(row.key) && !chosen(row) && "bg-sidebar-accent/35",
                   row.key === folder && below && "rounded-b-none",
                   inside(row.key) && !below && "rounded-b-control",
                 )}

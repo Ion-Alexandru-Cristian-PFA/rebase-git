@@ -72,7 +72,9 @@ describe("history search controls", () => {
       .click();
     await expect
       .poll(() => onNavigate)
-      .toHaveBeenCalledWith(commit(21).oid, expect.any(AbortSignal));
+      .toHaveBeenCalledWith(commit(21).oid, expect.any(AbortSignal), {
+        keepFocus: false,
+      });
   });
 
   it("keeps opening a result while history changes and refreshes afterwards", async () => {
@@ -223,26 +225,36 @@ describe("history search controls", () => {
     await userEvent.keyboard("{Enter}");
     await expect
       .poll(() => onNavigate)
-      .toHaveBeenLastCalledWith(commit(1).oid, expect.any(AbortSignal));
+      .toHaveBeenLastCalledWith(commit(1).oid, expect.any(AbortSignal), {
+        keepFocus: true,
+      });
     await page
       .getByRole("button", { name: /Repair shallow history 2/ })
       .click();
     await expect
       .poll(() => onNavigate)
-      .toHaveBeenLastCalledWith(commit(2).oid, expect.any(AbortSignal));
+      .toHaveBeenLastCalledWith(commit(2).oid, expect.any(AbortSignal), {
+        keepFocus: false,
+      });
     await input.click();
     await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
     await expect
       .poll(() => onNavigate)
-      .toHaveBeenLastCalledWith(commit(1).oid, expect.any(AbortSignal));
+      .toHaveBeenLastCalledWith(commit(1).oid, expect.any(AbortSignal), {
+        keepFocus: true,
+      });
     await userEvent.keyboard("{Enter}");
     await expect
       .poll(() => onNavigate)
-      .toHaveBeenLastCalledWith(commit(2).oid, expect.any(AbortSignal));
+      .toHaveBeenLastCalledWith(commit(2).oid, expect.any(AbortSignal), {
+        keepFocus: true,
+      });
     await userEvent.keyboard("{Enter}");
     await expect
       .poll(() => onNavigate)
-      .toHaveBeenLastCalledWith(commit(3).oid, expect.any(AbortSignal));
+      .toHaveBeenLastCalledWith(commit(3).oid, expect.any(AbortSignal), {
+        keepFocus: true,
+      });
     expect(reader.search).toHaveBeenLastCalledWith(
       { text: "history", cursor: "next", limit: 20 },
       expect.any(AbortSignal),
@@ -351,7 +363,9 @@ describe("history search controls", () => {
 
     await expect
       .poll(() => onNavigate)
-      .toHaveBeenCalledWith(commit(3).oid, expect.any(AbortSignal));
+      .toHaveBeenCalledWith(commit(3).oid, expect.any(AbortSignal), {
+        keepFocus: true,
+      });
     expect(reader.search).toHaveBeenCalledTimes(3);
   });
 
@@ -389,7 +403,9 @@ describe("history search controls", () => {
 
     await expect
       .poll(() => onNavigate)
-      .toHaveBeenCalledWith(commit(1).oid, expect.any(AbortSignal));
+      .toHaveBeenCalledWith(commit(1).oid, expect.any(AbortSignal), {
+        keepFocus: false,
+      });
   });
 
   it("searches typed text once after hidden matches went stale", async () => {

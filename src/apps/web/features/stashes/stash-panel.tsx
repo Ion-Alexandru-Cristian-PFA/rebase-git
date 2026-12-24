@@ -118,7 +118,7 @@ function StashFiles({
       files={contents.files}
       path={selected}
       select={setSelected}
-      actionsFor={fileHistory}
+      actionsFor={(paths) => fileHistory(paths)}
       preferences={preferences}
       choosePreferences={choosePreferences}
     >

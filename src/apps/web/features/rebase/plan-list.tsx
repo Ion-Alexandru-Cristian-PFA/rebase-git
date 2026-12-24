@@ -61,6 +61,7 @@ export function PlanList({
 }) {
   const list = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState<number>();
+  const [over, setOver] = useState<number>();
   const activeCommit = rows[selected]?.commit;
   const activeId =
     activeCommit === undefined ? undefined : `rebase-plan-${activeCommit}`;
@@ -151,7 +152,22 @@ export function PlanList({
             tabIndex={0}
             aria-activedescendant={activeId}
             className="min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+            onClick={() => list.current?.focus()}
             onKeyDown={onKeyDown}
+            onDragOver={(event) => {
+              if (!disabled && dragging !== undefined) event.preventDefault();
+            }}
+            onDragLeave={({ currentTarget, relatedTarget }) => {
+              if (
+                !(relatedTarget instanceof Node) ||
+                !currentTarget.contains(relatedTarget)
+              )
+                setOver(undefined);
+            }}
+            onDrop={() => {
+              if (!disabled && dragging !== undefined && over !== undefined)
+                move(dragging, over);
+            }}
             onContextMenuCapture={(event) => {
               if (offRow(event.target)) {
                 event.preventDefault();
@@ -177,24 +193,30 @@ export function PlanList({
                 id={`rebase-plan-${row.commit}`}
                 role="option"
                 tabIndex={-1}
-                onFocus={() => list.current?.focus()}
                 aria-selected={index === selected}
                 aria-posinset={index + 1}
                 aria-setsize={rows.length}
                 aria-invalid={index === invalid}
                 draggable={!row.merge && !disabled}
+                data-drop={
+                  dragging === undefined || index !== over || over === dragging
+                    ? undefined
+                    : over < dragging
+                      ? "above"
+                      : "below"
+                }
                 onPointerDown={() => select(index)}
                 onContextMenu={() => select(index)}
                 onDragStart={() => setDragging(index)}
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={() => {
-                  if (!disabled && dragging !== undefined)
-                    move(dragging, index);
+                onDragEnter={() => setOver(index)}
+                onDragEnd={() => {
                   setDragging(undefined);
+                  setOver(undefined);
+                  list.current?.focus();
                 }}
                 style={{ transform: `translateY(${start}px)` }}
                 className={cn(
-                  "absolute inset-x-0 top-0 flex h-7 cursor-default items-center gap-2 px-3 whitespace-nowrap",
+                  "absolute inset-x-0 top-0 flex h-7 cursor-default items-center gap-2 px-3 whitespace-nowrap after:pointer-events-none after:absolute after:inset-x-0 after:h-0.5 data-drop:after:bg-primary data-[drop=above]:after:-top-px data-[drop=below]:after:-bottom-px",
                   folds(row.action) &&
                     "pl-8 before:absolute before:top-1/2 before:bottom-0 before:left-4 before:w-2.5 before:rounded-tl-control before:border-border before:border-t before:border-l",
                   index === selected && "bg-accent/60",

@@ -34,6 +34,7 @@ import {
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import { historyRefKey } from "#web/features/commit-graph/scope/history-scope.ts";
+import { refIntents } from "#web/features/refs/ref-actions.ts";
 import {
   type RepositoryScope,
   RepositoryScopeProvider,
@@ -237,6 +238,87 @@ describe("branches sidebar", () => {
     });
   });
 
+  it("checks out the branch that got the first click when the list moves under a double click", async () => {
+    const { checkouts, screen } = await renderSidebar({
+      refs: {
+        ...refs(),
+        remoteBranches: remoteBranches(30),
+        tags: [{ name: "v1.0.0", object: commitId }],
+      },
+      routes: signedTag(),
+    });
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    await tree.getByRole("treeitem", { name: "origin (30)" }).click();
+    await tree.getByRole("treeitem", { name: "Tags (1)" }).click();
+    await tree.getByRole("treeitem", { name: "v1.0.0" }).click();
+    await userEvent.wheel(tree, { delta: { y: 4_000 } });
+    await expect
+      .element(screen.getByRole("button", { name: "Signature: Verified" }))
+      .toBeInViewport({ ratio: 1 });
+    const pressed = tree.getByRole("treeitem", { name: "remote-27" });
+    await expect.element(pressed).toBeInViewport();
+    const { left, top, height } = pressed.element().getBoundingClientRect();
+    const underPointer = () =>
+      document
+        .elementFromPoint(left + 60, top + height / 2)
+        ?.closest("[role=treeitem]");
+    expect(underPointer()).toBe(pressed.element());
+
+    await pressed.click();
+    await expect.poll(underPointer).not.toBe(pressed.element());
+    const second = { bubbles: true, detail: 2 };
+    underPointer()?.dispatchEvent(new MouseEvent("click", second));
+    underPointer()?.dispatchEvent(new MouseEvent("dblclick", second));
+
+    await expect
+      .poll(() => checkouts.mock.calls)
+      .toEqual([
+        [{ _tag: "RemoteBranch", name: "remote-27", remote: "origin" }],
+      ]);
+    await expect.element(pressed).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("opens the name of a new branch or tag between the section headers of a scrolled list", async () => {
+    const { screen } = await renderSidebar({
+      refs: { ...refs(), remoteBranches: remoteBranches(30) },
+    });
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    const header = (name: string) =>
+      tree.getByRole("treeitem", { name }).element().getBoundingClientRect();
+    const origin = tree.getByRole("treeitem", { name: "origin (30)" });
+    await origin.click();
+    const source = tree.getByRole("treeitem", { name: "remote-20" });
+    const shown = (label: RegExp, above: string, below: string | undefined) =>
+      expect
+        .poll(() => {
+          const field = screen
+            .getByRole("textbox", { name: label })
+            .element()
+            .closest("fieldset")
+            ?.getBoundingClientRect();
+          const end =
+            below === undefined
+              ? tree.element().getBoundingClientRect().bottom
+              : header(below).top;
+          return (
+            field !== undefined &&
+            field.top >= header(above).bottom &&
+            field.bottom <= end
+          );
+        })
+        .toBe(true);
+
+    await userEvent.wheel(tree, { delta: { y: 500 } });
+    await source.click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Create branch here…" }).click();
+    await shown(/^New branch from/, "Local (3)", "origin (30)");
+    await userEvent.keyboard("{Escape}");
+
+    await source.click();
+    refIntents.emit({ _tag: "DraftRef", kind: "tag", oid: commitId });
+    await shown(/^New tag at/, "Tags (1)", undefined);
+  });
+
   it("fast-forwards a tracked branch that is not checked out from its menu with pointer and keyboard", async () => {
     const current = refs();
     const tracked: RepositoryRefs = {
@@ -418,6 +500,39 @@ describe("branches sidebar", () => {
     const filter = screen.getByRole("textbox", { name: "Filter branches" });
 
     await filter.fill("e");
+    await userEvent.keyboard("{Enter}");
+
+    await expect
+      .poll(() => checkouts.mock.calls)
+      .toEqual([[{ _tag: "LocalBranch", name: "feature" }]]);
+  });
+
+  it("marks the branch Enter opens from the filter, exact names first, and stays on the current branch", async () => {
+    const current = refs();
+    const { checkouts, screen } = await renderSidebar({
+      refs: {
+        ...current,
+        branches: [
+          { name: "area/feature-next" },
+          { name: "area/main-next" },
+          ...current.branches,
+        ],
+      },
+    });
+    const filter = screen.getByRole("textbox", { name: "Filter branches" });
+    const marked = async (name: string) => {
+      const row = screen.getByRole("treeitem", { name, exact: true });
+      await expect.element(row).toHaveAttribute("aria-selected", "true");
+      await expect
+        .element(filter)
+        .toHaveAttribute("aria-activedescendant", row.element().id);
+    };
+
+    await filter.fill("main");
+    await marked("main, current branch");
+    await userEvent.keyboard("{Enter}");
+    await filter.fill("feature");
+    await marked("feature");
     await userEvent.keyboard("{Enter}");
 
     await expect
@@ -731,6 +846,14 @@ function refs(): RepositoryRefs {
     tags: [{ name: "v1.0.0" }],
     worktrees: mainAndTopicWorktrees(),
   });
+}
+
+function remoteBranches(count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    name: `remote-${String(index).padStart(2, "0")}`,
+    remote: "origin",
+    target: commitId,
+  }));
 }
 
 function nestedRefs(): RepositoryRefs {

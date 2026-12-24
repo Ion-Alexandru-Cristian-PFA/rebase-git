@@ -8,7 +8,10 @@ import {
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
 import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
-import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
+import {
+  useActiveHead,
+  useScopedRepositoryRefs,
+} from "#web/features/refs/repository-refs.ts";
 import {
   describeProgress,
   describePushed,
@@ -58,9 +61,11 @@ export function usePush(pull: (branch: string) => void) {
   const [pushing, setPushing] = useState(false);
   const running = command.running || verification.running || pushing;
   const worktreePath = useRepositoryScope()?.worktreePath;
-  const [reviewedIn, setReviewedIn] = useState(worktreePath);
-  if (reviewedIn !== worktreePath) {
-    setReviewedIn(worktreePath);
+  const head = useActiveHead();
+  const source = JSON.stringify([worktreePath, head?.branch, head?.commit]);
+  const [reviewedSource, setReviewedSource] = useState(source);
+  if (reviewedSource !== source) {
+    setReviewedSource(source);
     if (!pushing) setReview(null);
   }
 
@@ -138,7 +143,7 @@ export function usePush(pull: (branch: string) => void) {
   };
 
   const requestForcePush = (target: PushTarget) => {
-    const review = forcePushReview(target);
+    const review = forcePushReview(target, head?.commit);
     if (review === undefined || running) return;
     setReview(review);
   };

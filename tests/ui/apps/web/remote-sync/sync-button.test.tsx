@@ -23,6 +23,7 @@ import {
 } from "#tests-support/fake-requests.ts";
 import {
   branchUpToDate,
+  commitId,
   fetchStatus,
   remoteBranchUpdated,
   remoteCommitId,
@@ -101,7 +102,11 @@ describe("sync button", () => {
       .toHaveBeenCalledWith(
         "push",
         expect.objectContaining({
-          mode: { _tag: "ForceWithLease", expectedOid: remoteCommitId },
+          mode: {
+            _tag: "ForceWithLease",
+            sourceOid: commitId,
+            expectedOid: remoteCommitId,
+          },
         }),
       );
   });

@@ -13,10 +13,14 @@ import {
 export const fileHistoryPage = 100;
 export const maximumFileHistory = 5_000;
 
+export const FileRevision = z.object({ oid: ObjectId, path: RepositoryPath });
+export type FileRevision = z.infer<typeof FileRevision>;
+
 export const ReadFileHistory = z.object({
   ...WorktreeScope.shape,
   path: RepositoryPath,
   head: ObjectId.optional(),
+  from: FileRevision.optional(),
   skip: z
     .int()
     .min(0)
@@ -39,7 +43,9 @@ export const FileHistoryEntry = z.object({
 export type FileHistoryEntry = z.infer<typeof FileHistoryEntry>;
 
 export const FileHistory = z.object({
-  entries: z.array(FileHistoryEntry).max(fileHistoryPage).readonly(),
+  entries: z.array(FileHistoryEntry).max(maximumFileHistory).readonly(),
+  start: ObjectId.nullable(),
+  root: FileRevision.nullable(),
   complete: z.boolean(),
 });
 export type FileHistory = z.infer<typeof FileHistory>;

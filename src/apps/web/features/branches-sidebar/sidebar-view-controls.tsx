@@ -15,10 +15,12 @@ import {
   DropdownMenuTrigger,
 } from "#web/components/ui/dropdown-menu.tsx";
 import { Input } from "#web/components/ui/input.tsx";
+import { rowElementId } from "#web/features/branches-sidebar/branches-sidebar-rows.tsx";
 import type {
   BranchesSidebarScope,
   BranchesSidebarView,
 } from "#web/features/branches-sidebar/branches-sidebar-state.ts";
+import { treeElementId } from "#web/features/branches-sidebar/docked-tree.tsx";
 import { useStoredStore } from "#web/platform/store/stored-store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
 
@@ -49,12 +51,14 @@ export function BranchesSidebarFilter({
   onScopeChange,
   query,
   scope,
+  targetRowId,
 }: {
   readonly onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
   readonly onQueryChange: (query: string) => void;
   readonly onScopeChange: (scope: BranchesSidebarScope) => void;
   readonly query: string;
   readonly scope: BranchesSidebarScope;
+  readonly targetRowId: string | undefined;
 }): JSX.Element {
   const inputRef = useRef<HTMLInputElement>(null);
   const scopeLabel =
@@ -67,6 +71,10 @@ export function BranchesSidebarFilter({
           className="pointer-events-none size-4 shrink-0 text-muted-foreground"
         />
         <Input
+          aria-activedescendant={
+            targetRowId === undefined ? undefined : rowElementId(targetRowId)
+          }
+          aria-controls={treeElementId}
           aria-label="Filter branches"
           className="h-full min-w-0 flex-1 border-0 bg-transparent px-1.5 focus-visible:ring-0 sm:h-full dark:bg-transparent"
           onChange={(event) => onQueryChange(event.target.value)}

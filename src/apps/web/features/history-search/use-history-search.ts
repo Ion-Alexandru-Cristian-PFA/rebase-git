@@ -37,6 +37,12 @@ export interface CodeSearchScope {
   ) => Promise<void>;
 }
 
+export type OpenCommitResult = (
+  oid: string,
+  signal: AbortSignal,
+  options: { readonly keepFocus: boolean },
+) => Promise<void>;
+
 interface HistorySearchState {
   readonly mode: SearchMode;
   readonly text: string;
@@ -73,7 +79,7 @@ export function useHistorySearch(
   history: RepositoryHistory,
   revision: number,
   opened: boolean,
-  onNavigate: (oid: string, signal: AbortSignal) => Promise<void>,
+  onNavigate: OpenCommitResult,
   code: CodeSearchScope,
 ) {
   const [state, setState] = useState(emptySearch);
@@ -262,7 +268,7 @@ export function useHistorySearch(
     });
   };
 
-  const open = (pick: () => number, refresh: boolean) => {
+  const open = (pick: () => number, stepping: boolean) => {
     const current = latest.current;
     if (current.navigating || (current.mode === "Commits" && current.loading))
       return;
@@ -273,7 +279,7 @@ export function useHistorySearch(
     publish({ ...current, navigating: true, error: undefined });
     void (async () => {
       if (
-        refresh &&
+        stepping &&
         latest.current.mode === "Commits" &&
         latest.current.text !== "" &&
         shownRevision.current !== currentRevision.current
@@ -292,7 +298,7 @@ export function useHistorySearch(
           { text: latest.current.text, paths },
           signal,
         );
-      else await navigate.current(commit.oid, signal);
+      else await navigate.current(commit.oid, signal, { keepFocus: stepping });
     })().then(
       () => {
         if (!signal.aborted) settle();

@@ -15,6 +15,7 @@ import {
 import {
   commitId,
   mainPath,
+  remoteCommitId,
   repositoryId,
   repositoryRefs,
   repositoryScope,
@@ -151,6 +152,32 @@ describe("worktree switcher", () => {
     );
     expect(switched).toHaveBeenCalledWith("/trees/feature-x");
   });
+
+  it("checks out a remote branch from origin with tracking unless a local branch has the name", async () => {
+    const { screen, created } = await renderSwitcher();
+
+    await screen.getByRole("button", { name: "Worktree repo" }).click();
+    await screen.getByRole("option", { name: "New worktree…" }).click();
+    await userEvent.keyboard("topic");
+    await expect.element(screen.getByText("Open in topic")).toBeInTheDocument();
+    await userEvent.clear(screen.getByRole("textbox", { name: "Branch" }));
+    await userEvent.keyboard("team/beta");
+    await expect
+      .element(screen.getByText("Checks out origin/team/beta"))
+      .toBeInTheDocument();
+    await userEvent.keyboard("{Enter}");
+
+    await vi.waitFor(() =>
+      expect(created.map(({ start }) => start)).toEqual([
+        {
+          _tag: "NewBranch",
+          name: "team/beta",
+          startPoint: remoteCommitId,
+          track: { name: "team/beta", remote: "origin" },
+        },
+      ]),
+    );
+  });
 });
 
 async function renderSwitcher(counted: Promise<void> = Promise.resolve()) {
@@ -166,6 +193,11 @@ async function renderSwitcher(counted: Promise<void> = Promise.resolve()) {
           { name: "main", worktreePath: mainPath },
           { name: "topic", worktreePath: topicPath },
           { name: "fix", worktreePath: fixPath },
+        ],
+        remoteBranches: [
+          { remote: "fork", name: "team/beta", target: commitId },
+          { remote: "origin", name: "team/beta", target: remoteCommitId },
+          { remote: "origin", name: "topic", target: remoteCommitId },
         ],
         worktrees: [
           worktree(mainPath, "main"),

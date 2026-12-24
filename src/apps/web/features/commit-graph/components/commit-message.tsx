@@ -45,7 +45,7 @@ export function CommitMessage({
               </span>
             ) : null}
             <span className="shrink-0">{subject}</span>
-            <CommitRefLabels labels={labels} />
+            <CommitRefLabels labels={labels} tabIndex={-1} />
           </div>
         </section>
         {edges.room && edges.left ? (

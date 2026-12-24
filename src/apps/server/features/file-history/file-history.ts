@@ -1,6 +1,8 @@
 import {
   FileHistoryApi,
   type FileHistoryEntry,
+  type FileRevision,
+  maximumFileHistory,
   type ReadFileHistory,
 } from "#contracts/file-history/file-history.contract.ts";
 import {
@@ -12,6 +14,7 @@ import {
   type GitCommandRunner,
   isGitFailed,
   runRepositoryGit,
+  runRepositoryGitOutput,
 } from "#server/adapters/local-git/git-commands.ts";
 
 const recordSeparator = "\x1e";
@@ -31,18 +34,83 @@ export function fileHistoryFeature(
 
 export async function readFileHistory(
   git: GitCommandRunner,
-  { worktreePath, path, head, skip, limit }: ReadFileHistory,
+  { worktreePath, path, head, from, skip, limit }: ReadFileHistory,
 ) {
   if (head !== undefined && /^0+$/.test(head))
-    return { entries: [], complete: true };
-  const end = skip + limit;
+    return { entries: [], start: null, root: null, complete: true };
+  const current = { oid: head ?? "HEAD", path };
+  const newer =
+    from === undefined
+      ? new Set<string>()
+      : await changesAfter(git, worktreePath, current, from.oid);
+  if (newer !== undefined) {
+    const end = Math.min(
+      maximumFileHistory,
+      skip + (Math.floor(newer.size / limit) + 1) * limit,
+    );
+    const page = await readPage(git, worktreePath, current, skip, end);
+    const start = page.entries.find(({ oid }) => !newer.has(oid));
+    if (from === undefined) return { ...page, start: null, root: null };
+    if (
+      start !== undefined &&
+      (from.path === path ||
+        (start.oid === from.oid && start.path === from.path))
+    )
+      return { ...page, start: start.oid, root: null };
+  }
+  const root = from ?? current;
+  const page = await readPage(git, worktreePath, root, skip, skip + limit);
+  return { ...page, start: page.entries[0]?.oid ?? null, root };
+}
+
+async function readPage(
+  git: GitCommandRunner,
+  worktreePath: string,
+  { oid, path }: FileRevision,
+  skip: number,
+  end: number,
+) {
   const entries = parseFileHistory(
-    await readFileLog(git, worktreePath, head ?? "HEAD", path, end),
+    await readFileLog(git, worktreePath, oid, path, end),
   );
-  return {
-    entries: entries.slice(skip, end),
-    complete: entries.length <= end,
-  };
+  return { entries: entries.slice(skip, end), complete: entries.length <= end };
+}
+
+async function changesAfter(
+  git: GitCommandRunner,
+  worktreePath: string,
+  { oid, path }: FileRevision,
+  from: string,
+) {
+  if (!(await contains(git, worktreePath, oid, from))) return undefined;
+  const newer = parseFileHistory(
+    await readFileLog(
+      git,
+      worktreePath,
+      `${from}..${oid}`,
+      path,
+      maximumFileHistory,
+      ["--raw"],
+    ),
+  );
+  return newer.length < maximumFileHistory
+    ? new Set(newer.map((entry) => entry.oid))
+    : undefined;
+}
+
+async function contains(
+  git: GitCommandRunner,
+  worktreePath: string,
+  head: string,
+  oid: string,
+) {
+  const { exitCode } = await runRepositoryGitOutput(
+    git,
+    worktreePath,
+    ["merge-base", "--is-ancestor", oid, head],
+    { exitCodes: [0, 1] },
+  );
+  return exitCode === 0;
 }
 
 async function readFileLog(
@@ -51,6 +119,7 @@ async function readFileLog(
   revision: string,
   path: string,
   limit: number,
+  details = ["--raw", "--numstat"],
 ) {
   try {
     return await runRepositoryGit(
@@ -61,8 +130,7 @@ async function readFileLog(
         "--follow",
         "-M",
         "-z",
-        "--raw",
-        "--numstat",
+        ...details,
         "--diff-merges=first-parent",
         "--no-show-signature",
         "--no-ext-diff",

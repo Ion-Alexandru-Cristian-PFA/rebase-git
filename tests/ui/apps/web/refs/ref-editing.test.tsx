@@ -329,6 +329,35 @@ describe("ref editing", () => {
       .toHaveAttribute("aria-selected", "false");
   });
 
+  it("offers Undo after deleting only an unmerged branch", async () => {
+    const environment = await refsEnvironment();
+    environment.keepUnmerged("feature/spike", {
+      commits: [{ oid: spike, subject: "Try refs index" }],
+      count: 1,
+    });
+    const screen = await renderBranches(environment);
+    const branch = screen.getByRole("treeitem", { name: "feature/spike" });
+    await branch.click();
+    await userEvent.keyboard("{Delete}");
+    await screen
+      .getByRole("alertdialog", { name: "Delete 1 branch ref?" })
+      .getByRole("button", { name: "Delete", exact: true })
+      .click();
+    await expect
+      .element(screen.getByText("Deleted feature/spike"))
+      .toBeVisible();
+    await expect.element(branch).not.toBeInTheDocument();
+
+    await screen.getByRole("button", { name: "Undo" }).click();
+
+    await expect.element(branch).toBeVisible();
+    expect(environment.requested).toHaveBeenLastCalledWith("create", {
+      ...scope,
+      name: "feature/spike",
+      startPoint: spike,
+    });
+  });
+
   it("settles the selected branches into the Settled section and unsettles one from there", async () => {
     const environment = await refsEnvironment();
     const screen = await renderBranches(environment);

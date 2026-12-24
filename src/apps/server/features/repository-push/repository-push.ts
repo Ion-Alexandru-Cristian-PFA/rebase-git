@@ -40,6 +40,13 @@ async function pushRemoteBranch(
     requireDestination(git, directory, command.destination),
     readBranchTip(git, directory, command.branch),
   ]);
+  if (command.mode._tag === "ForceWithLease")
+    await requireReviewedSource(
+      git,
+      directory,
+      command.branch,
+      target === command.mode.sourceOid,
+    );
   await runPush(
     git,
     directory,
@@ -183,6 +190,21 @@ async function readBranchTip(
     if (!isGitFailed(error)) throw error;
     throw pushError("InvalidBranch", `The branch "${branch}" does not exist.`);
   }
+}
+
+async function requireReviewedSource(
+  git: GitCommandRunner,
+  directory: string,
+  branch: string,
+  sameTip: boolean,
+) {
+  const head = await runRepositoryGit(git, directory, [
+    "rev-parse",
+    "--symbolic-full-name",
+    "HEAD",
+  ]);
+  if (!sameTip || head.trim() !== `refs/heads/${branch}`)
+    throw pushError("SourceMoved", `"${branch}" changed after the review.`);
 }
 
 async function runPush(

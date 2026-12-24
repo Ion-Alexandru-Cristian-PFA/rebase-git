@@ -33,7 +33,10 @@ import {
   useStashCommands,
   useStashMenu,
 } from "#web/features/stashes/stashes.ts";
-import { useChangeRowSelection } from "#web/features/working-changes/hooks/use-change-row-selection.ts";
+import {
+  type CheckedFiles,
+  useChangeRowSelection,
+} from "#web/features/working-changes/hooks/use-change-row-selection.ts";
 import type {
   ChangeAction,
   WorkingChangesView,
@@ -62,6 +65,11 @@ export const changeSectionLooks: Record<ChangeSection, SectionLook> = {
   },
 };
 
+export const changeSectionLabels: Record<ChangeSection, string> = {
+  unstaged: "Unstaged",
+  staged: "Staged",
+};
+
 export function ChangeCount({
   section,
   count,
@@ -82,12 +90,14 @@ export function ChangeCount({
 export function ChangeFileSection({
   view,
   section,
+  checkedFiles,
   filter,
   writable,
   act,
 }: {
   readonly view: ChangeFileSectionView;
   readonly section: ChangeSection;
+  readonly checkedFiles: CheckedFiles;
   readonly filter: string;
   readonly writable: boolean;
   readonly act: ChangeAction;
@@ -98,18 +108,13 @@ export function ChangeFileSection({
     () => new Map(files.map((file) => [file.path, file])),
     [files],
   );
-  const rowSelection = useChangeRowSelection(
-    view,
-    section,
-    changes === undefined ? undefined : byPath,
-  );
+  const rowSelection = useChangeRowSelection(view, section, checkedFiles);
   const { checked } = rowSelection;
   const matches = fileFilter(filter);
-  const selected = files
-    .filter((file) => checked.has(file.path) && matches(file.path))
-    .map((file) => file.path);
+  const shown = files.map((file) => file.path).filter(matches);
+  const selected = shown.filter((path) => checked.has(path));
   const disabled = !writable || busy || loading;
-  const label = section === "unstaged" ? "Unstaged" : "Staged";
+  const label = changeSectionLabels[section];
   const action = section === "unstaged" ? "stage" : "unstage";
   const actionLabel = section === "unstaged" ? "Stage" : "Unstage";
   const ActionIcon = section === "unstaged" ? IconPlus : IconMinus;
@@ -175,21 +180,27 @@ export function ChangeFileSection({
   };
   const allAction: Action = {
     id: `${action}-all`,
-    label: `${actionLabel} all`,
+    label: filter
+      ? `${actionLabel} ${shown.length} shown`
+      : `${actionLabel} all`,
     enabled:
       !disabled &&
-      files.length > 0 &&
-      (action === "unstage" ||
-        !largeFiles.blocked(files.map((file) => file.path))),
-    run: () => act(action, section, { _tag: "All" }),
+      shown.length > 0 &&
+      (action === "unstage" || !largeFiles.blocked(shown)),
+    run: () =>
+      act(
+        action,
+        section,
+        filter ? { _tag: "Files", paths: shown } : { _tag: "All" },
+      ),
   };
   const stashAll = newStashAction(
-    changes === undefined || disabled || view.scope.amend || files.length === 0
+    changes === undefined || disabled || view.scope.amend || shown.length === 0
       ? undefined
       : {
           revision: changes.revision,
           section,
-          paths: files.map((file) => file.path),
+          paths: shown,
         },
     stashCommands,
   );
@@ -212,21 +223,22 @@ export function ChangeFileSection({
           : row.paths;
         return rowActions(paths, paths);
       }}
-      chosen={rowSelection.chosen}
+      chosen={rowSelection.pressed}
+      current={rowSelection.current}
       folder={rowSelection.folder}
       headerMenu={[allAction]}
       headerActions={
         newUi && files.length > 0 ? (
-          <>
+          <div className="ml-auto flex shrink-0 gap-0.5">
             {section === "unstaged" ? (
               <Button
-                aria-label="Stash unstaged files"
+                aria-label={filter ? undefined : "Stash unstaged files"}
                 size="xs"
                 variant="ghost"
                 disabled={!stashAll.enabled}
                 onClick={stashAll.run}
               >
-                Stash
+                {filter ? `Stash ${shown.length} shown` : "Stash"}
               </Button>
             ) : null}
             <Button
@@ -237,7 +249,7 @@ export function ChangeFileSection({
             >
               {allAction.label}
             </Button>
-          </>
+          </div>
         ) : null
       }
       notice={

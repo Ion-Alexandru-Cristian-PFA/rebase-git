@@ -2,7 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 import { sidebarRows } from "#tests-support/branches-sidebar-rows.ts";
 import {
   branchScenarioRefs,
+  mainAndTopicWorktrees,
   mainPath,
+  repositoryRefs,
   repositoryStash,
   topicPath,
 } from "#tests-support/fixtures.ts";
@@ -10,6 +12,7 @@ import {
   type BranchesSidebarItem,
   branchesSidebarItems,
   defaultExpandedSections,
+  filterTargetRowId,
   firstDockedIndex,
   selectRefRows,
   stepRow,
@@ -249,6 +252,37 @@ describe("branches sidebar state", () => {
       ...selectRefRows(rows, new Set(), main, feature, "toggle"),
     ]).toEqual([main, feature]);
     expect(selectRefRows(rows, range, feature, remote, "toggle").size).toBe(0);
+  });
+
+  it("resolves the filter to an exact name, then in the branch picker's order, in both views", () => {
+    const refs = repositoryRefs({
+      branches: [
+        { name: "zeta/fix" },
+        { name: "alpha/fix", worktreePath: topicPath },
+        { name: "main", worktreePath: mainPath },
+      ],
+      remoteBranches: [{ name: "fix-remote", remote: "origin" }],
+      tags: [{ name: "fix" }, { name: "v1" }],
+      worktrees: mainAndTopicWorktrees(),
+    });
+    const target = (view: "linear" | "tree", query: string) =>
+      filterTargetRowId(
+        sidebarRows(refs, mainPath, defaultExpandedSections, query, "all", {
+          view,
+          folders: new Map(),
+        }),
+        refs,
+        mainPath,
+        query,
+      );
+
+    for (const view of ["linear", "tree"] as const) {
+      expect(target(view, "fi")).toBe("ref:branches:zeta/fix");
+      expect(target(view, "fix")).toBe("ref:tags:fix");
+      expect(target(view, "fix-r")).toBe("ref:remote:origin:fix-remote");
+      expect(target(view, "a")).toBe("ref:branches:main");
+      expect(target(view, " ")).toBeUndefined();
+    }
   });
 
   it("steps through rows without wrapping and toggles sections", () => {

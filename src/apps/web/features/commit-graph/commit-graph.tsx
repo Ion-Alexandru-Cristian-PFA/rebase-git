@@ -41,6 +41,7 @@ import {
 import {
   GraphRefAppearance,
   graphRefLabels,
+  refLabelName,
 } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
 import { HistoryScopeStrip } from "#web/features/commit-graph/components/history-scope-strip.tsx";
 import {
@@ -64,7 +65,10 @@ import type {
   HistoryScope,
   HistorySelection,
 } from "#web/features/commit-graph/scope/history-scope.ts";
-import { useCommitGraphView } from "#web/features/commit-graph/use-commit-graph-view.ts";
+import {
+  type NavigateOptions,
+  useCommitGraphView,
+} from "#web/features/commit-graph/use-commit-graph-view.ts";
 import type { CodeMatchTarget } from "#web/features/commit-inspection/commit-input.ts";
 import type { CompareActions } from "#web/features/comparison/comparison.ts";
 import { RepositoryHistorySearchControls } from "#web/features/history-search/repository-history-search-controls.tsx";
@@ -85,7 +89,7 @@ export interface CommitGraphHandle {
   readonly navigateToOid: (
     oid: string,
     signal?: AbortSignal,
-    follow?: boolean,
+    options?: NavigateOptions,
   ) => Promise<void>;
   readonly followOid: (oid: string) => void;
 }
@@ -188,7 +192,9 @@ export function CommitGraph({
   useImperativeHandle(ref, () => ({
     navigateToOid,
     followOid: (oid) =>
-      void navigateToOid(oid, undefined, true).catch(() => undefined),
+      void navigateToOid(oid, undefined, { follow: true }).catch(
+        () => undefined,
+      ),
     focusSelection,
   }));
   const newUi = useNewUi();
@@ -213,7 +219,10 @@ export function CommitGraph({
     reset,
     compare,
     onOpenDetails,
+    refNames: (oid) => (labelsByOid.get(oid) ?? []).map(refLabelName),
   });
+  const openDetails = (oid: string) =>
+    runAction(commands.actionsFor(oid).find(({ id }) => id === "openDetails"));
   const moving = new Set(
     previewing && menuOid !== undefined ? rebase.moving(menuOid) : [],
   );
@@ -232,6 +241,13 @@ export function CommitGraph({
         null
     )
       return;
+    const { activeOid } = navigation.selection;
+    if (
+      event.key === "Enter" &&
+      !event.nativeEvent.isComposing &&
+      activeOid !== undefined
+    )
+      openDetails(activeOid);
     navigation.onKeyDown(event);
   };
   const handleRowClick = (event: MouseEvent<HTMLElement>) => {
@@ -255,7 +271,7 @@ export function CommitGraph({
   const handleRowDoubleClick = (event: MouseEvent<HTMLElement>) => {
     const oid = eventCommitOid(event);
     if (oid === undefined || eventTargetMatches(event, "button")) return;
-    runAction(commands.actionsFor(oid).find(({ id }) => id === "openDetails"));
+    openDetails(oid);
   };
   const handleRowContextMenu = (event: MouseEvent<HTMLElement>) => {
     const oid = eventCommitOid(event);
@@ -307,7 +323,7 @@ export function CommitGraph({
               code={{
                 roots: [...new Set((roots ?? []).map((root) => root.oid))],
                 open: async (oid, match, signal) => {
-                  await navigateToOid(oid, signal, true);
+                  await navigateToOid(oid, signal, { follow: true });
                   onOpenCodeMatch(oid, match);
                 },
               }}

@@ -19,6 +19,7 @@ import { Input } from "#web/components/ui/input.tsx";
 import { HistorySearchResults } from "#web/features/history-search/history-search-results.tsx";
 import {
   type CodeSearchScope,
+  type OpenCommitResult,
   type SearchMode,
   useHistorySearch,
 } from "#web/features/history-search/use-history-search.ts";
@@ -39,7 +40,7 @@ export function RepositoryHistorySearchControls({
 }: {
   readonly history: RepositoryHistory;
   readonly snapshot: HistorySnapshot;
-  readonly onNavigate: (oid: string, signal: AbortSignal) => Promise<void>;
+  readonly onNavigate: OpenCommitResult;
   readonly code: CodeSearchScope;
   readonly offline?: boolean;
 }) {

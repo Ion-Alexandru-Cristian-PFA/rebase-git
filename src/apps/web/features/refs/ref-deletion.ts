@@ -333,8 +333,7 @@ function deletedBranches(
   const restorable = branches.flatMap(({ local, remote }) =>
     local === undefined || remote !== undefined ? [] : [local],
   );
-  if (restorable.length === 0 || restorable.length !== branches.length)
-    return undefined;
+  if (restorable.length !== branches.length) return undefined;
   const upstream = refs === undefined ? undefined : upstreamBranches(refs);
   return restorable.map((local) => {
     const track = upstream?.(local.upstream?.name);

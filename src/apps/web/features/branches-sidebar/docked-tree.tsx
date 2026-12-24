@@ -27,6 +27,7 @@ import { pinnedRange } from "#web/lib/pinned-range.ts";
 
 type RenderItem = (item: BranchesSidebarItem) => ReactNode;
 
+export const treeElementId = "branches-tree";
 const overscanRows = 12;
 const listPadding = 8;
 const headerHeight = 32;
@@ -56,9 +57,12 @@ export function DockedTree({
   const headers = useMemo(() => sectionIndexes(items), [items]);
   const dockIndex = useMemo(() => firstDockedIndex(items), [items]);
   const activeIndex = items.findIndex((item) => item.id === activeRowId);
+  const draftIndex = items.findIndex(
+    (item) => item.kind === "draft" || item.kind === "stash-draft",
+  );
   const rangeExtractor = useCallback(
-    (range: Range) => pinnedRange(range, [...headers, activeIndex]),
-    [activeIndex, headers],
+    (range: Range) => pinnedRange(range, [...headers, activeIndex, draftIndex]),
+    [activeIndex, draftIndex, headers],
   );
   const virtualizer = useVirtualizer({
     count: items.length,
@@ -71,7 +75,9 @@ export function DockedTree({
     overscan: overscanRows,
     paddingEnd: listPadding,
     rangeExtractor,
-    scrollPaddingEnd: headersAfter(headers, activeIndex) * headerHeight,
+    scrollPaddingEnd:
+      headersAfter(headers, draftIndex < 0 ? activeIndex : draftIndex) *
+      headerHeight,
     scrollPaddingStart: headerHeight,
   });
   const total = virtualizer.getTotalSize();
@@ -98,12 +104,10 @@ export function DockedTree({
   };
   useRowMotion(listRef, items, placed, viewport);
 
-  const draftIndex = items.findIndex(
-    (item) => item.kind === "draft" || item.kind === "stash-draft",
-  );
+  const draftHeight = placed.find(({ index }) => index === draftIndex)?.size;
   useEffect(() => {
-    if (draftIndex >= 0) virtualizer.scrollToIndex(draftIndex);
-  }, [draftIndex, virtualizer]);
+    if (draftHeight !== undefined) virtualizer.scrollToIndex(draftIndex);
+  }, [draftHeight, draftIndex, virtualizer]);
 
   const shown = useRef<{
     rowId: string | undefined;
@@ -116,6 +120,7 @@ export function DockedTree({
     expansions.current = new Map(
       items.filter(isSectionItem).map((item) => [item.id, item.row.expanded]),
     );
+    if (draftIndex >= 0) return;
     const toggled = items.findIndex(
       (item) =>
         isSectionItem(item) &&
@@ -139,7 +144,7 @@ export function DockedTree({
       !shown.current.visible;
     if (activeIndex >= 0 && !scrolledAway)
       virtualizer.scrollToIndex(activeIndex, { align: "auto" });
-  }, [activeIndex, activeRowId, items, virtualizer]);
+  }, [activeIndex, activeRowId, draftIndex, items, virtualizer]);
   useEffect(() => {
     if (
       activeRowId !== undefined &&
@@ -170,6 +175,7 @@ export function DockedTree({
       aria-label="Branches"
       aria-multiselectable="true"
       className={`group/tree flex min-h-0 flex-1 flex-col outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 ${busy ? "cursor-progress opacity-60" : ""}`}
+      id={treeElementId}
       onKeyDown={onKeyDown}
       ref={treeRef}
       role="tree"

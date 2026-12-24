@@ -2,7 +2,6 @@ import {
   type JSX,
   lazy,
   type ReactNode,
-  Suspense,
   useEffect,
   useEffectEvent,
   useRef,
@@ -18,6 +17,10 @@ import type {
 import { ApplicationLayout } from "#web/app/shell/application-layout.tsx";
 import { environmentSessionPresentation } from "#web/app/shell/environment-session-presentation.ts";
 import { RepositorySelectionProvider } from "#web/app/shell/repository-selection-provider.tsx";
+import {
+  RepositorySettingsView,
+  SettingsScreen,
+} from "#web/app/shell/settings-screen.tsx";
 import {
   type Navigate,
   type Navigation,
@@ -38,7 +41,6 @@ import {
   useCatalogRepository,
 } from "#web/features/repository-catalog/use-repository-catalog.ts";
 import { repositorySelectionError } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
-import { useRepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import {
   unavailableRequests,
@@ -55,11 +57,6 @@ const SettingsPanel = lazy(() =>
   import("#web/features/settings/settings-panel.tsx").then((module) => ({
     default: module.SettingsPanel,
   })),
-);
-const RepositorySettingsPage = lazy(() =>
-  import("#web/features/repository-settings/repository-settings-page.tsx").then(
-    (module) => ({ default: module.RepositorySettingsPage }),
-  ),
 );
 
 interface ApplicationShellProps {
@@ -188,7 +185,11 @@ function Shell({
             }
             settings={
               navigation.settingsSection === undefined ? undefined : (
-                <Suspense fallback={null}>
+                <SettingsScreen
+                  close={() =>
+                    navigate({ type: "show-settings", section: undefined })
+                  }
+                >
                   <SettingsPanel
                     closeSettings={() =>
                       navigate({ type: "show-settings", section: undefined })
@@ -200,7 +201,7 @@ function Shell({
                     desktopUpdates={desktopUpdates}
                     productVersion={productVersion}
                   />
-                </Suspense>
+                </SettingsScreen>
               )
             }
           >
@@ -273,42 +274,6 @@ function useRepositoryOpening(navigate: Navigate) {
     if (available) void recordOpened({ repositoryId: repository.id });
   };
   return { openRepository, showRepository };
-}
-
-function RepositorySettingsView({
-  repositoryId,
-  reveal,
-  onClose,
-  onRemoved,
-}: {
-  readonly repositoryId: string;
-  readonly reveal: ((path: string) => Promise<void>) | undefined;
-  readonly onClose: () => void;
-  readonly onRemoved: () => void;
-}) {
-  const { environmentId } = useEnvironment();
-  const repository = useCatalogRepository(repositoryId);
-  const history = useRepositoryHistory(
-    environmentId === undefined || repository === undefined
-      ? undefined
-      : {
-          environmentId,
-          repositoryId: repository.id,
-          logicalRepositoryId: repository.logicalRepositoryId ?? repository.id,
-        },
-  );
-  return (
-    <Suspense fallback={null}>
-      <RepositorySettingsPage
-        key={JSON.stringify([environmentId, repositoryId])}
-        repositoryId={repositoryId}
-        history={history}
-        reveal={reveal}
-        onClose={onClose}
-        onRemoved={onRemoved}
-      />
-    </Suspense>
-  );
 }
 
 function PanelSessions({

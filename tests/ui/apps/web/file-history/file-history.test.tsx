@@ -28,6 +28,7 @@ import {
 } from "#tests-support/workspace-panel.tsx";
 import { CommitInspection } from "#web/features/commit-inspection/commit-inspection.tsx";
 import { FileHistoryPanel } from "#web/features/file-history/file-history-panel.tsx";
+import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
@@ -60,6 +61,22 @@ const histories: Record<string, ReturnType<typeof fileHistoryEntry>[]> = {
   ),
 };
 
+function CommitChoice() {
+  const dispatch = usePanelFeature()?.dispatch;
+  return (
+    <input
+      aria-label="Shown commit"
+      onChange={({ target }) =>
+        dispatch?.({
+          type: "input",
+          kind: "commit",
+          input: historyOid(Number(target.value)),
+        })
+      }
+    />
+  );
+}
+
 const movedHead = "b".repeat(40);
 
 async function fixture() {
@@ -81,7 +98,7 @@ async function fixture() {
     ),
     respond(CommitInspectionApi.inspectDiff, (command) => diffs(command)),
     respond(FileHistoryApi.read, async (command) => {
-      const { path, skip, limit } = command;
+      const { path, skip, limit, from } = command;
       const moved = command.head === movedHead;
       skips.push(`${moved ? "moved " : ""}${skip}`);
       if (moved) await held;
@@ -91,7 +108,7 @@ async function fixture() {
           : []),
         ...(histories[path] ?? []),
       ];
-      return fileHistorySlice(history, skip, limit);
+      return fileHistorySlice(history, skip, limit, from?.oid);
     }),
     respond(RepositoryRefsApi.read, () =>
       repositoryRefs({
@@ -120,14 +137,17 @@ async function fixture() {
           <WorkspacePanel.Pane
             contents={{
               commit: (
-                <CommitInspection
-                  scope={{
-                    repositoryId: scope.repositoryId,
-                    worktreePath: scope.worktreePath,
-                  }}
-                  connected
-                  writable
-                />
+                <>
+                  <CommitChoice />
+                  <CommitInspection
+                    scope={{
+                      repositoryId: scope.repositoryId,
+                      worktreePath: scope.worktreePath,
+                    }}
+                    connected
+                    writable
+                  />
+                </>
               ),
               history: (
                 <RepositoryScopeProvider scope={scope}>
@@ -141,10 +161,14 @@ async function fixture() {
     </div>,
     { environment: { requests }, queryClient },
   );
-  const openHistory = async (path: string) => {
+  const openHistory = async (path: string, from = 0) => {
     await screen
       .getByRole("tab", { name: "Commit details", exact: true })
       .click();
+    await screen.getByLabelText("Shown commit").fill(String(from));
+    await expect
+      .element(screen.getByText(historyOid(from).slice(0, 8)).first())
+      .toBeVisible();
     await screen
       .getByRole("button", { name: path, exact: true })
       .click({ button: "right" });
@@ -196,6 +220,26 @@ describe("file history", () => {
         .map((tab) => tab.textContent),
     ).toEqual(["Commit details", "app.ts", "notes.md"]);
   });
+  it("starts on the commit it is opened from, however old, until another is picked", async () => {
+    const { screen, skips, openHistory } = await fixture();
+    const list = screen.getByRole("listbox", { name: "Commits" });
+    const selected = list.getByRole("option", { selected: true });
+
+    await openHistory("src/long.ts", 150);
+    await expect.element(selected).toMatchTextContent(/^Change 150/);
+    await expect.element(selected).toBeInViewport();
+    expect(new Set(skips)).toEqual(new Set(["0"]));
+    await list.getByRole("option", { name: /Change 152/ }).click();
+    await expect.element(selected).toMatchTextContent(/^Change 152/);
+
+    await openHistory("src/long.ts", 120);
+    await expect.element(selected).toMatchTextContent(/^Change 120/);
+    await expect.element(selected).toBeInViewport();
+    await list.getByRole("option", { name: /Change 121/ }).click();
+    await openHistory("src/long.ts", 120);
+
+    await expect.element(selected).toMatchTextContent(/^Change 120/);
+  });
   it("renders only the visible commits and reads one more page at a time", async () => {
     const { screen, skips, openHistory } = await fixture();
 
@@ -232,8 +276,8 @@ describe("file history", () => {
       )?.textContent,
     ).toContain("Change 249");
   });
-  it("keeps showing the history while a moved HEAD is read and starts again from its first page", async () => {
-    const { screen, skips, openHistory, moveHead } = await fixture();
+  it("keeps showing the history while a moved HEAD is read and the picked commit after it", async () => {
+    const { screen, diffs, skips, openHistory, moveHead } = await fixture();
     await openHistory("src/long.ts");
     const list = screen.getByRole("listbox", { name: "Commits" });
     await list.getByRole("option", { name: /Change 0/ }).click();
@@ -243,6 +287,9 @@ describe("file history", () => {
       .toBeInTheDocument();
     await userEvent.keyboard("{End}");
     await userEvent.keyboard("{ArrowUp>49/}");
+    const picked = list.getByRole("option", { selected: true });
+    const pickedText = picked.element().textContent;
+    const pickedOid = picked.element().getAttribute("data-oid");
 
     const release = moveHead();
     await expect.poll(() => skips).toContain("moved 0");
@@ -251,18 +298,15 @@ describe("file history", () => {
     await expect
       .element(screen.getByText("Loading history…"))
       .not.toBeInTheDocument();
+    expect(diffs.mock.calls.at(-1)?.[0].oid).toBe(pickedOid);
     release();
     await expect
       .element(screen.getByText("200+ commits in"))
       .toBeInTheDocument();
     expect(skips.filter((skip) => skip.startsWith("moved"))).toEqual([
       "moved 0",
-      "moved 100",
     ]);
-    expect(
-      document.getElementById(
-        list.element().getAttribute("aria-activedescendant") ?? "",
-      )?.textContent,
-    ).toContain("New change");
+    expect(picked.element().textContent).toBe(pickedText);
+    await expect.element(picked).toBeInViewport();
   });
 });

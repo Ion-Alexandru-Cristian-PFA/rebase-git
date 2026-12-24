@@ -134,7 +134,6 @@ export function RefRow({
   card,
   selected,
   onActivate,
-  onOpen,
   onToggleHistory,
   pullRequests,
   row,
@@ -145,7 +144,6 @@ export function RefRow({
   readonly card: BranchCardHandle | undefined;
   readonly selected: boolean;
   readonly onActivate: (mode: RefSelectionMode) => void;
-  readonly onOpen: () => void;
   readonly onToggleHistory: () => void;
   readonly pullRequests: readonly PullRequest[];
   readonly row: BranchesSidebarRefRow;
@@ -185,7 +183,6 @@ export function RefRow({
                 );
               }}
               onContextMenu={() => onActivate("keep")}
-              onDoubleClick={onOpen}
               role="treeitem"
               tabIndex={-1}
               type="button"
@@ -265,7 +262,6 @@ function HistorySelectionButton({
         event.stopPropagation();
         onToggle();
       }}
-      onDoubleClick={(event) => event.stopPropagation()}
       tabIndex={-1}
       type="button"
     >

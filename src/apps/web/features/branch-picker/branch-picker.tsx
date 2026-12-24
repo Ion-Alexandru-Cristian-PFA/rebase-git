@@ -299,7 +299,7 @@ function isCurrent({ target }: BranchChoice, active: string | undefined) {
   return target._tag === "LocalBranch" && target.name === active;
 }
 
-function branchChoices(
+export function branchChoices(
   refs: RepositoryRefs,
   worktreePath: string,
   active: string | undefined,

@@ -123,7 +123,11 @@ describe("pushing branches", () => {
     const reviewed = await f.tip(f.local, "refs/remotes/origin/main");
 
     await f.push("main", undefined, {
-      mode: { _tag: "ForceWithLease", expectedOid: reviewed },
+      mode: {
+        _tag: "ForceWithLease",
+        sourceOid: rewritten,
+        expectedOid: reviewed,
+      },
     });
 
     expect(await f.tip(f.remote, "refs/heads/main")).toBe(rewritten);
@@ -133,17 +137,36 @@ describe("pushing branches", () => {
     const f = await fixture();
     const reviewed = await f.tip(f.local, "refs/remotes/origin/main");
     await git(f.local, "commit", "--amend", "--allow-empty", "-m", "rewritten");
+    const sourceOid = await f.tip(f.local, "HEAD");
     const theirs = await commit(f.other, "their work");
     await git(f.other, "push", "origin", "main");
 
     expect(
       await f.failure(
         f.push("main", undefined, {
-          mode: { _tag: "ForceWithLease", expectedOid: reviewed },
+          mode: { _tag: "ForceWithLease", sourceOid, expectedOid: reviewed },
         }),
       ),
     ).toMatchObject({ reason: "LeaseRejected" });
     expect(await f.tip(f.remote, "refs/heads/main")).toBe(theirs);
+  });
+
+  it("rejects a force push when the branch moved or was left after review", async () => {
+    const f = await fixture();
+    const expectedOid = await f.tip(f.remote, "refs/heads/main");
+    const reviewed = await commit(f.local, "reviewed");
+    const forcePush = (sourceOid: string) =>
+      f.failure(
+        f.push("main", undefined, {
+          mode: { _tag: "ForceWithLease", sourceOid, expectedOid },
+        }),
+      );
+
+    const later = await commit(f.local, "later");
+    expect(await forcePush(reviewed)).toMatchObject({ reason: "SourceMoved" });
+    await git(f.local, "switch", "-c", "topic");
+    expect(await forcePush(later)).toMatchObject({ reason: "SourceMoved" });
+    expect(await f.tip(f.remote, "refs/heads/main")).toBe(expectedOid);
   });
 
   it("reports a remote hook rejection with the hook's message", async () => {
