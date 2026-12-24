@@ -235,6 +235,7 @@ describe("notifications", () => {
     await render(
       <RepositoryScopeProvider scope={repositoryScope({ repositoryId: "api" })}>
         <Failure />
+        <Diverged />
       </RepositoryScopeProvider>,
       {
         notifications: {
@@ -260,6 +261,12 @@ describe("notifications", () => {
     await page.getByRole("button", { name: "Open api-server" }).click();
 
     expect(openRepository).toHaveBeenCalledWith("api");
+
+    await page.getByRole("button", { name: "Diverge" }).click();
+    await expect.element(page.getByText("main has diverged")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Rebase" }))
+      .not.toBeInTheDocument();
   });
 
   it.each([
@@ -437,6 +444,25 @@ function Confirmed() {
         Finish
       </button>
     </>
+  );
+}
+
+function Diverged() {
+  const statusToast = useStatusToast();
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        statusToast.choose(
+          "pull",
+          "main has diverged",
+          [{ label: "Rebase", run: () => undefined }],
+          { branch: "main", at: "/repo" },
+        )
+      }
+    >
+      Diverge
+    </button>
   );
 }
 

@@ -109,6 +109,7 @@ function Notice({
   readonly openRepository: (repositoryId: string) => void;
 }) {
   const { notice, filled } = usePacedNotice(toast);
+  const offers = elsewhere === undefined || notice.data?.place === undefined;
   return (
     <Toast.Root
       toast={toast}
@@ -183,7 +184,7 @@ function Notice({
                     Open
                   </Button>
                 )}
-                {notice.data?.choices !== undefined ? (
+                {!offers ? null : notice.data?.choices !== undefined ? (
                   <SplitChoice choices={notice.data.choices} />
                 ) : notice.actionProps?.children === undefined ? null : (
                   <Button size="xs" variant="outline" {...notice.actionProps} />
