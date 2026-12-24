@@ -9,6 +9,7 @@ import type {
   RepositoryHistoryUpdate,
   SynchronizeRepositoryHistory,
 } from "#contracts/repository-history/repository-history.contract.ts";
+import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   type GitCommandRunner,
   gitFailed,
@@ -46,6 +47,28 @@ describe("repository history synchronization", () => {
       ).toBe(true);
     },
   );
+
+  it("reads a repository without commits, a remote or a reflog without a failed Git run", async () => {
+    const failed: string[] = [];
+    const history = await openHistory((local) => ({
+      ...local,
+      run: async (command) => {
+        const output = await local.run(command);
+        if (command.expectedExitCodes?.includes(output.exitCode) === false)
+          failed.push(command.arguments.join(" "));
+        return output;
+      },
+    }));
+    const path = join(history.home, "empty");
+    await createRepository(path, { commits: [] });
+
+    const { tips, commits } = await history.synchronize(path);
+    await history.readRefs(path);
+
+    expect(tips.refTargets).toEqual([]);
+    expect(commits).toEqual([]);
+    expect(failed).toEqual([]);
+  });
 
   it("synchronizes refs, stashes, detached linked worktree heads and large messages", async () => {
     const history = await openHistory();
@@ -338,6 +361,10 @@ async function openHistory(
   return {
     home: server.home,
     received: () => received,
+    readRefs: async (path: string) => {
+      const { id } = await requests(RepositoryCatalogApi.remember, { path });
+      return requests(RepositoryRefsApi.read, { repositoryId: id });
+    },
     synchronize: async (
       path: string,
       known?: RepositoryHistoryTips,

@@ -152,7 +152,11 @@ function readRefsConfig(git: GitCommandRunner, directory: string) {
       "--get-regexp",
       "^(remote\\..*\\.url|branch\\..*\\.rebasesettled)$",
     ],
-    { timeoutMilliseconds: 5_000, maxOutputBytes: 4 * 1_048_576 },
+    {
+      exitCodes: [0, 1],
+      timeoutMilliseconds: 5_000,
+      maxOutputBytes: 4 * 1_048_576,
+    },
   ).catch(() => "");
 }
 
