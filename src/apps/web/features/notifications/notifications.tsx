@@ -34,6 +34,7 @@ const errorTitles = {
   createBranch: "Couldn't create the branch",
   createTag: "Couldn't create the tag",
   renameBranch: "Couldn't rename the branch",
+  setUpstream: "Couldn't change the upstream",
   deleteBranch: "Couldn't delete the branch",
   settleBranches: "Couldn't update the settled branches",
   linkPullRequest: "Couldn't link the pull request",
@@ -119,7 +120,11 @@ type Notice = {
   readonly title: string;
   readonly description?: string | undefined;
   readonly percent?: number | undefined;
-  readonly action?: { readonly label: string; readonly run: () => void };
+  readonly action?: {
+    readonly label: string;
+    readonly run: () => void;
+    readonly onlyHere?: boolean;
+  };
   readonly choices?: NoticeData["choices"];
   readonly place?: BranchPlace | undefined;
 };
@@ -181,6 +186,7 @@ function useActionToasts() {
           ...(notice.choices === undefined ? {} : { choices: notice.choices }),
           ...(confirmsInPlace(outlet, id) ? { inPlace: true } : {}),
           ...(notice.place === undefined ? {} : { place: notice.place }),
+          ...(button?.onlyHere === true ? { onlyHere: true } : {}),
         },
       });
     },
