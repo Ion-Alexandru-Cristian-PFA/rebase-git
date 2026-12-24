@@ -12,6 +12,7 @@ import {
   type CommitGraphSelection,
   type CommitGraphSelectionMode,
   emptySelection,
+  inspectedOid,
   reconcile,
   type SelectedCommits,
   selectAll,
@@ -95,10 +96,10 @@ export function useCommitGraphSelection({
     return true;
   };
   const update = (next: CommitGraphSelection, chosen = false) => {
-    const previous = current.current.activeOid;
+    const previous = inspectedOid(current.current);
     current.current = next;
     setSelection(next);
-    if (chosen || next.activeOid !== previous)
+    if (chosen || inspectedOid(next) !== previous)
       activeChanged.current?.(next.activeOid);
   };
   const oidsBetween = async (from: number, to: number) => {

@@ -297,6 +297,81 @@ describe("commit graph navigation", () => {
       .toHaveAttribute("aria-selected", "false");
   });
 
+  it("keeps the inspected commit while a filter hides it and finds it again", async () => {
+    const commits = [
+      historyCommit(historyOid(10), [historyOid(11)], 9, "Side tip"),
+      historyCommit(historyOid(11), [historyOid(2)], 8, "Side base"),
+      ...history(4),
+    ];
+    const reader = historyReader({ commits, status: "ready" });
+    reader.publish({
+      refTargets: [{ name: "side", oid: historyOid(10), type: "branch" }],
+    });
+    const inspected = vi.fn<(oid: string | undefined) => void>();
+    const main = { name: "main", oid: historyOid(0), type: "branch" as const };
+    const side = { name: "side", oid: historyOid(10), type: "branch" as const };
+    const graph = (roots: readonly (typeof main)[]) => (
+      <div style={{ height: 520, width: 900 }}>
+        <CommitGraphFixture
+          reader={reader}
+          repositoryName="rebase-test"
+          roots={roots}
+          onActiveCommitChange={inspected}
+        />
+      </div>
+    );
+    const screen = await render(graph([main, side]));
+    const grid = screen.getByRole("grid");
+    const hidden = grid.getByRole("row", { name: /^Side base,/ });
+    await hidden.click();
+    await expect.poll(() => inspected).toHaveBeenLastCalledWith(historyOid(11));
+    inspected.mockClear();
+
+    await screen.rerender(graph([main]));
+
+    await expect.element(hidden).not.toBeInTheDocument();
+    await expect.element(grid).toHaveAttribute("aria-busy", "false");
+    await expect.element(grid).not.toHaveAttribute("aria-activedescendant");
+
+    await screen.rerender(graph([main, side]));
+
+    await expect
+      .element(grid)
+      .toHaveAttribute("aria-activedescendant", `commit-${historyOid(11)}`);
+    expect(inspected).not.toHaveBeenCalled();
+  });
+
+  it("moves on to the replacement when the inspected commit was rewritten", async () => {
+    const [tip, ...older] = history(3);
+    const reader = historyReader({
+      commits: [tip as RepositoryCommit, ...older],
+      status: "ready",
+    });
+    const graph = (oid: string) => (
+      <div style={{ height: 520, width: 900 }}>
+        <CommitGraphFixture
+          reader={reader}
+          repositoryName="rebase-test"
+          roots={[{ name: "main", oid, type: "branch" }]}
+        />
+      </div>
+    );
+    const screen = await render(graph(historyOid(0)));
+    await screen.getByRole("row", { name: /^Commit 0,/ }).click();
+
+    await act(() =>
+      reader.replace([
+        historyCommit(historyOid(9), [historyOid(1)], 9, "Amended"),
+        ...older,
+      ]),
+    );
+    await screen.rerender(graph(historyOid(9)));
+
+    await expect
+      .element(screen.getByRole("grid"))
+      .toHaveAttribute("aria-activedescendant", `commit-${historyOid(9)}`);
+  });
+
   it("moves the selection beyond the rows in view and retries a failed read", async () => {
     const reader = historyReader({ commits: history(1_000), status: "ready" });
     const screen = await renderGraph(reader);
