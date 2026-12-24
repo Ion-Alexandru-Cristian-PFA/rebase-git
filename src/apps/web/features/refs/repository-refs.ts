@@ -229,6 +229,13 @@ export function activeHead(refs: RepositoryRefs, activeWorktreePath: string) {
     ?.head;
 }
 
+export function headLabel({
+  branch,
+  commit,
+}: RepositoryRefs["worktrees"][number]["head"]) {
+  return branch ?? `Detached at ${commit.slice(0, 7)}`;
+}
+
 export function isUnborn(commit: string | undefined) {
   return commit !== undefined && /^0+$/.test(commit);
 }

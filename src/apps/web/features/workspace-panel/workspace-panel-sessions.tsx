@@ -34,11 +34,15 @@ import type {
 } from "#web/features/workspace-panel/workspace-panel-session.ts";
 import { tabKind } from "#web/features/workspace-panel/workspace-panel-state.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
+import { createStore } from "#web/platform/store/store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
 
 const SessionsContext = createContext<
   ReturnType<typeof createSessionCollection> | undefined
 >(undefined);
+
+const noSessions = createStore<readonly PanelSession[]>([]);
+const noPanel = createStore(undefined);
 
 export function WorkspacePanelSessions({
   children,
@@ -192,6 +196,29 @@ export function useOpenWorktreePanel(repository: {
       action,
     );
   };
+}
+
+export type WorktreePanel = NonNullable<ReturnType<typeof useWorktreePanel>>;
+
+export function useWorktreePanel(
+  scope: Omit<WorkspacePanelScope, "environmentId"> | undefined,
+) {
+  const { environmentId } = useEnvironment();
+  const collection = useContext(SessionsContext);
+  const sessions = useStore(collection ?? noSessions);
+  const store = sessions.find(
+    ({
+      scope: { repositoryId, logicalRepositoryId, worktreePath, ...session },
+    }) =>
+      session.environmentId === environmentId &&
+      repositoryId === scope?.repositoryId &&
+      logicalRepositoryId === scope.logicalRepositoryId &&
+      worktreePath === scope.worktreePath,
+  )?.store;
+  const state = useStore(store ?? noPanel);
+  return store === undefined || state === undefined
+    ? undefined
+    : { state, dispatch: store.dispatch };
 }
 
 export function usePanelSession(scope: WorkspacePanelScope) {

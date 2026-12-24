@@ -135,6 +135,21 @@ describe("shell navigation", () => {
       payments.id,
     ]);
   });
+
+  it("returns to the main worktree when a visited place names none", () => {
+    const inWorktree = reduceNavigation(openAll(payments), {
+      type: "switch-worktree",
+      repositoryId: payments.id,
+      worktreePath: "/payments-topic",
+    });
+
+    const visited = reduceNavigation(inWorktree, {
+      type: "visit",
+      place: { repositoryId: payments.id },
+    });
+
+    expect(visited.projects.worktreePaths).toEqual({});
+  });
 });
 
 function openAll(...repositories: readonly RepositoryCatalogEntry[]) {

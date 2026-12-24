@@ -14,6 +14,7 @@ import type {
   LocalEnvironmentSession,
   LocalEnvironmentSessionState,
 } from "#web/app/environment/local-environment-session.ts";
+import { AddressBar } from "#web/app/shell/address.tsx";
 import { ApplicationLayout } from "#web/app/shell/application-layout.tsx";
 import { environmentSessionPresentation } from "#web/app/shell/environment-session-presentation.ts";
 import { RepositorySelectionProvider } from "#web/app/shell/repository-selection-provider.tsx";
@@ -151,6 +152,7 @@ function Shell({
             repositorySettingsId === undefined
           }
         >
+          <AddressBar navigation={navigation} navigate={navigate} />
           <ApplicationLayout
             sidebar={(panel) => (
               <RepositoryScopeProvider scope={undefined}>

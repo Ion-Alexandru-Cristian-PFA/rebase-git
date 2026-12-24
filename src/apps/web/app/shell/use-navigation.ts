@@ -54,6 +54,13 @@ interface NavigationState extends NavigationView {
   readonly projects: OpenProjects;
 }
 
+interface Place {
+  readonly repositoryId?: string | undefined;
+  readonly worktreePath?: string | undefined;
+  readonly settingsSection?: SettingsSectionId | undefined;
+  readonly repositorySettingsId?: string | undefined;
+}
+
 export interface Navigation extends NavigationView, ProjectsNavigation {
   readonly worktreePaths: OpenProjects["worktreePaths"];
 }
@@ -76,6 +83,7 @@ export type NavigationAction =
       readonly repositoryId: string;
       readonly targetId: string;
     }
+  | { readonly type: "visit"; readonly place: Place }
   | {
       readonly type: "switch-worktree";
       readonly repositoryId: string;
@@ -168,6 +176,8 @@ export function reduceNavigation(
       return restoreRepository(navigation, action);
     case "move-repository":
       return moveRepository(navigation, action.repositoryId, action.targetId);
+    case "visit":
+      return visit(navigation, action.place);
     case "switch-worktree":
       return {
         ...navigation,
@@ -275,6 +285,29 @@ function moveRepository(
       ...projects,
       openRepositoryIds: ids.toSpliced(from, 1).toSpliced(to, 0, repositoryId),
     },
+  };
+}
+
+function visit(
+  navigation: NavigationState,
+  { repositoryId, worktreePath, settingsSection, repositorySettingsId }: Place,
+): NavigationState {
+  if (repositoryId === undefined)
+    return {
+      ...navigation,
+      workspaceView: "open-project",
+      settingsSection,
+      repositorySettingsId,
+    };
+  const opened = openRepository(navigation, repositoryId);
+  const worktreePaths = { ...opened.projects.worktreePaths };
+  delete worktreePaths[repositoryId];
+  if (worktreePath !== undefined) worktreePaths[repositoryId] = worktreePath;
+  return {
+    ...opened,
+    projects: { ...opened.projects, worktreePaths },
+    settingsSection,
+    repositorySettingsId,
   };
 }
 

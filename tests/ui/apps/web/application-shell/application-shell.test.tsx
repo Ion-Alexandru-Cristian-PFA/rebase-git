@@ -37,7 +37,10 @@ vi.mock("#web/features/settings/settings-panel.tsx", () => ({
 }));
 
 describe("application shell", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    window.history.replaceState(null, "", window.location.pathname);
+  });
 
   it("opens repository settings from the list without opening its graph", async () => {
     const connected = await connectedSession();
@@ -379,6 +382,38 @@ describe("application shell", () => {
     await expect
       .element(page.getByRole("button", { name: "Reload" }))
       .toHaveFocus();
+  });
+
+  it("goes back to the project from settings and from Open project", async () => {
+    const connected = await connectedSession();
+    await renderShell(connected.session);
+    const projects = page.getByRole("navigation", { name: "Projects" });
+    const graph = page.getByRole("grid", { name: "Commit history" });
+    await page
+      .getByRole("main", { name: "Open project" })
+      .getByRole("option")
+      .first()
+      .click();
+    await expect.poll(() => document.title).toBe("rebase-test, main");
+    await expect
+      .poll(() => new URL(window.location.href).searchParams.has("project"))
+      .toBe(true);
+
+    await projects
+      .getByRole("button", { name: "Open project", exact: true })
+      .click();
+    await expect.poll(() => document.title).toBe("Rebase");
+    window.history.back();
+    await expect.element(graph).toBeVisible();
+
+    await projects
+      .getByRole("button", { name: "Repository settings for rebase-test" })
+      .click();
+    const settings = page.getByRole("main", { name: "Repository settings" });
+    await expect.element(settings).toBeVisible();
+    window.history.back();
+    await expect.element(settings).not.toBeInTheDocument();
+    await expect.element(graph).toBeVisible();
   });
 
   it("remembers that the projects sidebar was collapsed", async () => {

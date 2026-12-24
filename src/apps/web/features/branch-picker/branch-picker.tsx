@@ -29,6 +29,7 @@ import {
 } from "#web/features/refs/ref-kinds.ts";
 import {
   activeHead,
+  headLabel,
   isUnborn,
   type RefActivation,
   resolveRefActivation,
@@ -56,10 +57,7 @@ export function BranchPicker({
   const activation = useRefActivation(repositoryRefs);
   const worktreePath = scope?.worktreePath ?? "";
   const head = refs === undefined ? undefined : activeHead(refs, worktreePath);
-  const current =
-    head === undefined
-      ? ""
-      : (head.branch ?? `Detached at ${head.commit.slice(0, 7)}`);
+  const current = head === undefined ? "" : headLabel(head);
   const { checkingOut } = activation;
   const busy = checkingOut !== undefined;
   return (

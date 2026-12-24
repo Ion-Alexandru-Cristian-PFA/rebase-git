@@ -6,6 +6,7 @@ import type {
   WorkspacePanelTab,
 } from "#web/features/workspace-panel/workspace-panel-model.ts";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
+import type { WorktreePanel } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
 import { commitTabs } from "#web/features/workspace-panel/workspace-panel-state.ts";
 import { useWorktreeState } from "#web/platform/query/repository-scope.tsx";
 
@@ -53,7 +54,7 @@ export function useScreens() {
     });
 
   return {
-    screen: changes ? ("changes" as const) : ("commits" as const),
+    screen: screenOf(state),
     tab: changes || state.open ? tab : null,
     showChanges: () => dispatch({ type: "open", kind: "changes" }),
     showCommits: () => {
@@ -82,6 +83,23 @@ export function useScreens() {
         store.dispatch({ type: "input", kind: "commit", input: oid });
     },
   };
+}
+
+export type ScreenName = "changes" | "commits";
+
+export function screenOf(state: WorkspacePanelState): ScreenName {
+  return showsChanges(state) ? "changes" : "commits";
+}
+
+export function showScreen(
+  { state, dispatch }: WorktreePanel,
+  screen: ScreenName,
+) {
+  const tab = commitTabs(state).at(-1);
+  if (screen === "changes")
+    dispatch({ type: "open", kind: "changes", focus: false });
+  else if (tab === undefined) dispatch({ type: "visibility", open: false });
+  else dispatch({ type: "select", tab });
 }
 
 function showsChanges(state: WorkspacePanelState) {
