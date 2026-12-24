@@ -30,11 +30,15 @@ const histories = new Map<string, DiscardHistory>();
 
 export function useDiscardUndo(
   worktreeKey: string,
+  checkout: string | undefined,
   restore: (discarded: DiscardedChanges) => Promise<RestoreOutcome>,
   active: boolean,
 ) {
   const { discards, restoring } = discardHistory(worktreeKey);
-  const offered = notRestoring(useStore(discards), useStore(restoring));
+  const here = (discard: Discard) => discard.discarded.checkout === checkout;
+  const offered = notRestoring(useStore(discards), useStore(restoring)).filter(
+    here,
+  );
   const drain = async () => {
     for (
       let next = restoring.getSnapshot()[0];
@@ -50,17 +54,18 @@ export function useDiscardUndo(
   };
   const undo = () => {
     const queue = restoring.getSnapshot();
-    const newest = notRestoring(discards.getSnapshot(), queue).at(-1);
+    const newest = notRestoring(discards.getSnapshot(), queue).findLast(here);
     if (newest === undefined) return;
     restoring.set([...queue, newest]);
     if (queue.length === 0) void drain();
   };
-  useUndoKey(active && offered.length > 0, undo);
+  const next = offered.at(-1);
+  useUndoKey(active && next !== undefined, undo);
   return {
     notice:
-      offered.length === 0
+      next === undefined
         ? null
-        : ({ title: discardTitle(offered), undo } satisfies DiscardNotice),
+        : ({ title: discardTitle(next), undo } satisfies DiscardNotice),
     add: (discard: Discard) =>
       discards.set([...discards.getSnapshot(), discard]),
   };
@@ -123,12 +128,11 @@ function editing(target: EventTarget | null) {
   );
 }
 
-function discardTitle(discards: readonly Discard[]) {
-  const paths = new Set(discards.flatMap((discard) => discard.paths));
+function discardTitle({ paths, lines }: Discard) {
   const [only] = paths;
-  if (paths.size !== 1 || only === undefined)
-    return `Discarded ${paths.size} files`;
-  return discards.every((discard) => discard.lines)
+  if (paths.length !== 1 || only === undefined)
+    return `Discarded ${paths.length} files`;
+  return lines
     ? `Discarded lines in ${fileName(only)}`
     : `Discarded ${fileName(only)}`;
 }

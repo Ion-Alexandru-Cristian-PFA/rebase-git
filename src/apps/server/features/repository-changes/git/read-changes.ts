@@ -28,7 +28,7 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
   const directory = scope.worktreePath;
   const { head, indexPath } = await readHeadAndIndexPath(git, directory);
   const base = await comparisonBase(git, directory, head, scope.amend);
-  const [status, stagedDiff, index, message] = await Promise.all([
+  const [status, stagedDiff, index, message, checkout] = await Promise.all([
     runRepositoryGit(
       git,
       directory,
@@ -66,6 +66,7 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
           head,
         ])
       : "",
+    readCheckout(git, directory),
   ]);
   const records = status
     .split("\0")
@@ -119,6 +120,7 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
   return {
     snapshot: {
       head,
+      checkout,
       message: message.trimEnd(),
       revision: fingerprint(
         head ?? "",
@@ -152,6 +154,18 @@ export async function readComparisonBase(
     )
   ).trim();
   return comparisonBase(git, directory, head === "" ? null : head, scope.amend);
+}
+
+export async function readCheckout(git: GitCommandRunner, directory: string) {
+  const branch = await runRepositoryGit(
+    git,
+    directory,
+    ["symbolic-ref", "--quiet", "HEAD"],
+    { exitCodes: [0, 1] },
+  );
+  return (
+    branch || (await runRepositoryGit(git, directory, ["rev-parse", "HEAD"]))
+  ).trim();
 }
 
 async function readHeadAndIndexPath(git: GitCommandRunner, directory: string) {

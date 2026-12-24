@@ -919,6 +919,26 @@ describe("working changes through Git", () => {
     });
     expect(await readFile(file, "utf8")).toBe("one\nLATER\nthree\n");
   });
+  it("undoes a discard only on the branch or detached commit it was made on", async () => {
+    const f = await fixture();
+    const created = join(f.directory, "new.txt");
+    await f.git("branch", "other");
+    await writeFile(created, "discarded\n");
+    await f.git("add", "new.txt");
+    const discard = await f.mutate("discard", "staged");
+
+    for (const elsewhere of [["other"], ["--detach"]]) {
+      await f.git("switch", ...elsewhere);
+      await expect(f.undo(discard)).rejects.toMatchObject({ reason: "Stale" });
+      await expect(access(created)).rejects.toThrow();
+      expect((await f.read()).staged).toEqual([]);
+      await f.git("switch", "main");
+    }
+    await f.git("commit", "--allow-empty", "-m", "Later on the same branch");
+    await f.undo(discard);
+
+    expect(await readFile(created, "utf8")).toBe("discarded\n");
+  });
   it("rejects overlapping staged discard without changing either version", async () => {
     const f = await fixture();
     await writeFile(join(f.directory, "file.txt"), "staged\n");

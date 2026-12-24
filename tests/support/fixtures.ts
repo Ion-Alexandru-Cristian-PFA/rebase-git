@@ -303,6 +303,7 @@ export function repositoryChanges(
   return {
     revision: "one",
     head: commitId,
+    checkout: "refs/heads/main",
     message: "",
     unstaged: [],
     staged: [],
@@ -313,6 +314,7 @@ export function repositoryChanges(
 
 export function discardedChanges(after = "d"): DiscardedChanges {
   return {
+    checkout: "refs/heads/main",
     before: { index: "b".repeat(40), worktree: "c".repeat(40) },
     after: { index: "b".repeat(40), worktree: after.repeat(40) },
     intentToAdd: [],

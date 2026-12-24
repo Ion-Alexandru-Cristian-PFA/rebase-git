@@ -116,7 +116,12 @@ export function applyChanges(
         await putBack(git, directory, before, capture);
       };
     });
-    return { before, after: await capture(), intentToAdd };
+    return {
+      checkout: current.snapshot.checkout,
+      before,
+      after: await capture(),
+      intentToAdd,
+    };
   };
   return withChangeIndex(git, directory, mutate, () => recover());
 }

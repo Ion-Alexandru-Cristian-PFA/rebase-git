@@ -10,6 +10,7 @@ import {
 import { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
 
 const Revision = z.string().max(128);
+const Checkout = z.string();
 export const ChangeSection = z.enum(["unstaged", "staged"]);
 export type ChangeSection = z.infer<typeof ChangeSection>;
 export const ChangesScope = z.object({
@@ -32,6 +33,7 @@ export type ChangedFile = z.infer<typeof ChangedFile>;
 export const RepositoryChanges = z.object({
   revision: Revision,
   head: z.string().nullable(),
+  checkout: Checkout,
   message: z.string(),
   unstaged: z.array(ChangedFile).readonly(),
   staged: z.array(ChangedFile).readonly(),
@@ -85,6 +87,7 @@ export type MutateChanges = z.infer<typeof MutateChanges>;
 const Tree = z.string().regex(/^[0-9a-f]{40,64}$/);
 const ChangesSnapshot = z.object({ index: Tree, worktree: Tree });
 export const DiscardedChanges = z.object({
+  checkout: Checkout,
   before: ChangesSnapshot,
   after: ChangesSnapshot,
   intentToAdd: z.array(RepositoryPath).readonly(),

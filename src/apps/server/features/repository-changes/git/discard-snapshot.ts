@@ -15,6 +15,7 @@ import {
   applyPatchFile,
   withPatch,
 } from "#server/features/repository-changes/git/change-patches.ts";
+import { readCheckout } from "#server/features/repository-changes/git/read-changes.ts";
 import {
   changedSinceDiscard,
   planRestore,
@@ -79,8 +80,13 @@ export async function restoreDiscarded(
   git: GitCommandRunner,
   directory: string,
   indexFile: string,
-  { before, after, intentToAdd }: DiscardedChanges,
+  { checkout, before, after, intentToAdd }: DiscardedChanges,
 ) {
+  if ((await readCheckout(git, directory)) !== checkout)
+    throw changesFailed(
+      "Stale",
+      `These changes were discarded on ${checkout.replace("refs/heads/", "")}. Switch back to it to undo.`,
+    );
   const restore = await planRestore(
     git,
     directory,

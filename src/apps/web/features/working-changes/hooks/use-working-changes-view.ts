@@ -101,6 +101,7 @@ export function useWorkingChangesView({
   });
   const discardUndo = useDiscardUndo(
     draftKey,
+    shown.changes?.checkout,
     async (discarded) => {
       const result = await actions.undoDiscard.run({
         amend: scope.amend,

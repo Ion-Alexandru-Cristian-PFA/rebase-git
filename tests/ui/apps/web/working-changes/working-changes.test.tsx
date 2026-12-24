@@ -224,6 +224,10 @@ async function fixture(
       snapshot = { ...snapshot, revision: crypto.randomUUID() };
       diffs = { ...diffs, [path]: next };
     },
+    switchBranch: (checkout: string) => {
+      snapshot = { ...snapshot, checkout, revision: crypto.randomUUID() };
+      publish([repositoryId], "Index");
+    },
     advanceHead: (message: string) => {
       snapshot = {
         ...snapshot,
@@ -954,6 +958,34 @@ describe("working changes", () => {
       .poll(() => f.undos.map(({ discarded }) => discarded))
       .toEqual([discardedChanges("2"), discardedChanges("1")]);
     await expect.element(page.getByRole("status")).not.toBeInTheDocument();
+  });
+  it("names the discard that is undone next and offers it only on its own branch", async () => {
+    const f = await fixture(["report.ts"]);
+    const notice = page.getByRole("status");
+    const discard = (name: string) =>
+      page
+        .getByRole("button", { name: `Discard unstaged ${name}`, exact: true })
+        .click();
+    await discard("report.ts");
+    await expect
+      .element(notice)
+      .toHaveTextContent("Discarded report.ts, Ctrl+Z to undo");
+    await discard(path);
+    await expect
+      .element(notice)
+      .toHaveTextContent("Discarded read-status.ts, Ctrl+Z to undo");
+
+    f.switchBranch("refs/heads/topic");
+    await expect.element(notice).not.toBeInTheDocument();
+    await userEvent.keyboard("{Control>}z{/Control}");
+    f.switchBranch("refs/heads/main");
+    await expect.element(notice).toBeVisible();
+    expect(f.undos).toEqual([]);
+
+    await page.getByRole("button", { name: /to undo$/ }).click();
+    await expect
+      .element(notice)
+      .toHaveTextContent("Discarded report.ts, Ctrl+Z to undo");
   });
   it("retries a failed discard undo before the queued undo", async () => {
     const f = await fixture();
