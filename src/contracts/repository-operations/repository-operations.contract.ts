@@ -58,7 +58,9 @@ export const RepositoryOperation = z.object({
   editing: z.string().nullable(),
   branch: z.string().nullable(),
   commit: z.string().nullable(),
+  subject: z.string().nullable(),
   mergedBranch: z.string().nullable(),
+  onto: z.object({ name: z.string(), commit: ObjectId }).nullable(),
   progress: z
     .object({ current: z.int().nonnegative(), total: z.int().nonnegative() })
     .nullable(),

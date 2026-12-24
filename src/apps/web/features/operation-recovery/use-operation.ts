@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
 import {
   type MovedHead,
+  type RepositoryOperation,
   RepositoryOperationsApi,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
 import type { ResetMode } from "#contracts/repository-reflog/repository-reflog.contract.ts";
@@ -14,6 +15,7 @@ import {
 import { operationKindLabel } from "#web/features/operation-recovery/operation-messages.ts";
 import { reportCompletion } from "#web/features/operation-recovery/operation-status.tsx";
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
+import { useOpenWorktreePanel } from "#web/features/workspace-panel/api.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
@@ -111,11 +113,26 @@ export function useUndoMove() {
     });
 }
 
+export function useOpenConflicts() {
+  const scope = useRepositoryScope();
+  const open = useOpenWorktreePanel({
+    id: scope?.repositoryId ?? "",
+    ...(scope === undefined
+      ? {}
+      : { logicalRepositoryId: scope.logicalRepositoryId }),
+  });
+  return ({ phase }: RepositoryOperation) => {
+    if (scope !== undefined && phase === "conflicts")
+      open(scope.worktreePath, { type: "open", kind: "changes" });
+  };
+}
+
 export function useOperationStart(busy: string) {
   const head = useActiveHead();
   const toast = useStatusToast();
   const inProgress = useOperationInProgress();
   const undoMove = useUndoMove();
+  const openConflicts = useOpenConflicts();
   const command = useCommand(RepositoryOperationsApi.start, {
     answers: (value, input) => [
       answer(
@@ -141,7 +158,8 @@ export function useOperationStart(busy: string) {
         ...input,
       });
       if (result._tag === "Ok") {
-        const { moved } = result.value;
+        const { moved, operation } = result.value;
+        openConflicts(operation);
         reportCompletion(
           toast,
           input.operation,

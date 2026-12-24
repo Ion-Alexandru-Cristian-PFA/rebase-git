@@ -64,6 +64,7 @@ export function TopBar({
         )}
       </div>
       <OperationChip
+        headerVisible={screens.screen === "changes" || screens.tab === "rebase"}
         onOpen={screens.showChanges}
         scope={{
           repositoryId: scope.repositoryId,

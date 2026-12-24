@@ -348,6 +348,8 @@ export function repositoryOperation(
     editing: null,
     branch: null,
     commit: null,
+    subject: null,
+    onto: null,
     mergedBranch: null,
     progress: null,
     unresolvedPaths: [],

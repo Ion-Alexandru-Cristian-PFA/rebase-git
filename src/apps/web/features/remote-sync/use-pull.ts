@@ -15,6 +15,7 @@ import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
+import { useOpenConflicts } from "#web/features/operation-recovery/use-operation.ts";
 import {
   useActiveHead,
   useScopedRepositoryRefs,
@@ -160,6 +161,7 @@ export function usePull() {
   const placeOf = useBranchPlace();
   const { refs } = useScopedRepositoryRefs();
   const openChanges = useOpenChanges();
+  const openConflicts = useOpenConflicts();
 
   const applyStash = ({ oid, worktreePath }: PullStash) => ({
     label: "Apply",
@@ -215,8 +217,10 @@ export function usePull() {
     else if (result._tag !== "Ok")
       errorToast.failure("pull", result, pullFailureMessages);
     else if (result.value.outcome === "Stopped") {
-      if (result.value.worktreePath === worktreePath) statusToast.close("pull");
-      else
+      if (result.value.worktreePath === worktreePath) {
+        statusToast.close("pull");
+        openConflicts(result.value.operation);
+      } else
         errorToast.show("pull", "Resolve the conflicts in the other worktree.");
     } else if (result.value.movedToStash !== undefined)
       statusToast.warning(

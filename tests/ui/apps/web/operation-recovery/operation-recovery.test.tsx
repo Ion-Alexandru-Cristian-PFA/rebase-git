@@ -81,7 +81,7 @@ it("hides cached recovery actions until Git answers when the header reopens, the
       requests: fakeRequests(respond(RepositoryOperationsApi.read, read)),
     },
   });
-  const resume = page.getByRole("button", { name: "Continue rebase" });
+  const resume = page.getByRole("button", { name: "Continue" });
   await expect.element(resume).toBeEnabled();
   await view.rerender(null);
   await view.rerender(header);
@@ -106,13 +106,10 @@ describe("operation recovery toast", () => {
     await expect
       .element(page.getByRole("button", { name: "Expand operation" }))
       .toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Actions" }))
-      .not.toBeInTheDocument();
+    const abort = page.getByRole("button", { name: "Abort" });
+    await expect.element(abort).not.toBeInTheDocument();
     await page.getByRole("button", { name: "Expand operation" }).click();
-    await expect
-      .element(page.getByRole("button", { name: "Actions" }))
-      .toBeVisible();
+    await expect.element(abort).toBeVisible();
     expect(f.execute).not.toHaveBeenCalled();
   });
 
@@ -130,11 +127,10 @@ describe("operation recovery toast", () => {
       ],
     });
     const f = await fixture(snapshot(merge));
-    await page.getByRole("button", { name: "Actions" }).click();
     await expect
-      .element(page.getByRole("menuitem", { name: "Skip commit…" }))
+      .element(page.getByRole("button", { name: "Skip commit" }))
       .not.toBeInTheDocument();
-    await page.getByRole("menuitem", { name: "Abort…" }).click();
+    await page.getByRole("button", { name: "Abort", exact: true }).click();
     await expect
       .element(page.getByRole("button", { name: "Cancel", exact: true }))
       .toHaveFocus();
@@ -145,8 +141,14 @@ describe("operation recovery toast", () => {
 
   it("invalidates an open confirmation when external Git state changes", async () => {
     const f = await fixture();
-    await page.getByRole("button", { name: "Actions" }).click();
-    await page.getByRole("menuitem", { name: "Skip commit…" }).click();
+    await page.getByRole("button", { name: "Skip commit" }).click();
+    await expect
+      .element(
+        page.getByRole("alertdialog", {
+          name: `Skip ${"a".repeat(8)}? topic won't include it.`,
+        }),
+      )
+      .toBeVisible();
     await f.view.rerender(
       f.tree(snapshot(conflictedRebase({ revision: "two" }))),
     );
@@ -173,37 +175,36 @@ describe("operation recovery toast", () => {
       }),
     );
     const f = await fixture(state);
-    await page
-      .getByRole("button", { name: "Continue rebase" })
-      .element()
-      .focus();
+    await page.getByRole("button", { name: "Continue" }).element().focus();
     await userEvent.keyboard("{Enter}");
     expect(f.execute).toHaveBeenCalledExactlyOnceWith("continue", "one");
     await f.view.rerender(f.tree({ ...state, connected: false }));
     await expect
-      .element(page.getByRole("button", { name: "Continue rebase" }))
+      .element(page.getByRole("button", { name: "Continue" }))
       .toBeDisabled();
     await expect
-      .element(page.getByRole("button", { name: "Actions" }))
+      .element(page.getByRole("button", { name: "Abort" }))
       .toBeDisabled();
   });
 
   it("rediscovers after reconnect and repository changes without repeating a mutation", async () => {
     const f = await liveFixture(readyToContinue());
     await expect
-      .element(page.getByRole("button", { name: "Continue rebase" }))
+      .element(page.getByRole("button", { name: "Continue" }))
       .toBeEnabled();
     await f.connect(false);
     await expect
-      .element(page.getByRole("button", { name: "Continue rebase" }))
+      .element(page.getByRole("button", { name: "Continue" }))
       .toBeDisabled();
     const release = f.hold();
     await f.connect(true);
     await expect
-      .element(page.getByRole("heading", { name: "Checking Git state…" }))
+      .element(
+        page.getByRole("heading", { name: "Rebasing topic · Checking…" }),
+      )
       .toBeVisible();
     await expect
-      .element(page.getByRole("button", { name: "Continue rebase" }))
+      .element(page.getByRole("button", { name: "Continue" }))
       .toBeDisabled();
     f.set(idle());
     release();
@@ -224,7 +225,9 @@ describe("operation recovery toast", () => {
     f.change("Index");
     await expect
       .element(
-        page.getByRole("heading", { name: "Rebase · 2 conflicts · 3/8" }),
+        page.getByRole("heading", {
+          name: "Rebasing topic · 2 files with conflicts · 3/8",
+        }),
       )
       .toBeVisible();
     expect(f.execute).not.toHaveBeenCalled();
@@ -240,7 +243,7 @@ describe("operation recovery toast", () => {
         detail: "Git stopped responding.",
       });
     });
-    await page.getByRole("button", { name: "Continue rebase" }).click();
+    await page.getByRole("button", { name: "Continue" }).click();
     await expect
       .element(page.getByText("Git stopped responding."))
       .toBeVisible();
@@ -259,7 +262,7 @@ describe("operation recovery toast", () => {
   it("shows the executed result without waiting for another read", async () => {
     const f = await liveFixture(readyToContinue());
     f.execute.mockImplementation(() => idle());
-    await page.getByRole("button", { name: "Continue rebase" }).click();
+    await page.getByRole("button", { name: "Continue" }).click();
     await expect
       .element(page.getByRole("heading", { name: "Rebase completed" }))
       .toBeVisible();
@@ -310,7 +313,7 @@ describe("operation recovery toast", () => {
         throw rejected(repositoryRejected("IdentityMissing", ""));
       })
       .mockImplementationOnce(() => idle());
-    const resume = page.getByRole("button", { name: "Continue rebase" });
+    const resume = page.getByRole("button", { name: "Continue" });
     const failure = page.getByRole("button", { name: "Open settings" });
 
     await resume.click();
@@ -323,7 +326,7 @@ describe("operation recovery toast", () => {
   it("forgets a completed operation once another operation starts", async () => {
     const f = await liveFixture(readyToContinue());
     f.execute.mockImplementation(() => idle());
-    await page.getByRole("button", { name: "Continue rebase" }).click();
+    await page.getByRole("button", { name: "Continue" }).click();
     await expect
       .element(page.getByRole("heading", { name: "Rebase completed" }))
       .toBeVisible();

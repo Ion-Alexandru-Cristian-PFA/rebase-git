@@ -46,6 +46,10 @@ export function useChangeSelection(
   );
   const [selection, setSelection] = useState<SelectedChange | null>(null);
   const [shownRequest, setShownRequest] = useState<ShowChangeInput>();
+  const [firstConflict] = conflicted;
+  const stopped = firstConflict !== undefined;
+  const [wasStopped, setWasStopped] = useState(stopped);
+  if (stopped !== wasStopped) setWasStopped(stopped);
   if (
     requested !== undefined &&
     requested !== shownRequest &&
@@ -57,6 +61,14 @@ export function useChangeSelection(
       setSelection(located);
       return [located, setSelection] as const;
     }
+  }
+  if (stopped && !wasStopped && selection?.section !== "conflicts") {
+    const first: ConflictSelection = {
+      section: "conflicts",
+      path: firstConflict,
+    };
+    setSelection(first);
+    return [first, setSelection] as const;
   }
   const shown =
     selection === null

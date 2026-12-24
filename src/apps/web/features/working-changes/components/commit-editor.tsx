@@ -4,7 +4,6 @@ import type { RepositoryChanges } from "#contracts/repository-changes/repository
 import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
 import { useLargeFiles } from "#web/features/large-files/large-files.tsx";
-import { operationKindLabel } from "#web/features/operation-recovery/operation-messages.ts";
 import { useWorktreeOperation } from "#web/features/operation-recovery/use-operation.ts";
 import {
   activeHead,
@@ -90,7 +89,7 @@ export function useCommitForm(view: CommitEditorView, writable: boolean) {
         ? null
         : operation.stagesOnly
           ? "Continue stages the remaining changes without committing."
-          : `Continue ${operationKindLabel(operation.kind).toLowerCase()} uses the message Git prepared.`,
+          : "Continue uses the message Git prepared.",
     canAmend: amend
       ? writable && !busy
       : !disabled && changes?.head != null && !blocked,

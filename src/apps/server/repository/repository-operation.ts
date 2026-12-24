@@ -26,6 +26,11 @@ import {
   operationFileStamp,
   unlessMissing,
 } from "#server/repository/operation-inspection.ts";
+import {
+  readBranchAt,
+  readOnto,
+  readSubject,
+} from "#server/repository/operation-names.ts";
 
 const maximumMetadataBytes = 2 * 1024 * 1024;
 const completesOneCommit: ReadonlySet<OperationKind> = new Set([
@@ -159,6 +164,30 @@ export async function readRepositoryOperation(
           directories.gitDirectory,
           async () => worktree.head,
         )));
+  const branch = branchName(
+    metadata["rebase-merge/head-name"] ??
+      metadata["rebase-apply/head-name"] ??
+      metadata.HEAD,
+  );
+  const commit = operationCommit(kind, metadata);
+  const [subject, mergedBranch, onto] = await Promise.all([
+    kind === "idle" || commit === null
+      ? null
+      : readSubject(git, worktreePath, commit),
+    (kind === "merge" || kind === "squash") && commit !== null
+      ? (mergedBranchName(kind === "merge" ? metadata.MERGE_MSG : null) ??
+        readBranchAt(git, worktreePath, commit, branch))
+      : null,
+    kind === "rebase"
+      ? readOnto(git, worktreePath, {
+          branch,
+          onto: metadata["rebase-merge/onto"] ?? metadata["rebase-apply/onto"],
+          original:
+            metadata["rebase-merge/orig-head"] ??
+            metadata["rebase-apply/orig-head"],
+        })
+      : null,
+  ]);
   const steps = kind === "rebase" ? rebaseSteps(metadata) : null;
   const progress =
     stepProgress(steps) ??
@@ -191,24 +220,11 @@ export async function readRepositoryOperation(
       metadata["sequencer/head"]?.trim() ??
       worktree.head,
     editing: edit && worktree.head === stopped ? stopped : null,
-    branch: branchName(
-      metadata["rebase-merge/head-name"] ??
-        metadata["rebase-apply/head-name"] ??
-        metadata.HEAD,
-    ),
-    commit:
-      (kind === "merge"
-        ? metadata.MERGE_HEAD?.split("\n")[0]
-        : kind === "squash"
-          ? /^commit ([0-9a-f]+)$/m.exec(metadata.SQUASH_MSG ?? "")?.[1]
-          : (metadata["rebase-merge/stopped-sha"] ??
-            metadata["rebase-apply/original-commit"] ??
-            metadata.CHERRY_PICK_HEAD ??
-            metadata.REVERT_HEAD ??
-            stagedSequenceStep(metadata).commit)
-      )?.trim() ?? null,
-    mergedBranch:
-      kind === "merge" ? mergedBranchName(metadata.MERGE_MSG) : null,
+    branch,
+    commit,
+    subject,
+    mergedBranch,
+    onto,
     progress,
     steps,
   } satisfies RepositoryOperation;
@@ -499,6 +515,20 @@ function availableActions(
   ];
 }
 
+function operationCommit(kind: OperationKind, metadata: Metadata) {
+  const commit =
+    kind === "merge"
+      ? metadata.MERGE_HEAD?.split("\n")[0]
+      : kind === "squash"
+        ? /^commit ([0-9a-f]+)$/m.exec(metadata.SQUASH_MSG ?? "")?.[1]
+        : (metadata["rebase-merge/stopped-sha"] ??
+          metadata["rebase-apply/original-commit"] ??
+          metadata.CHERRY_PICK_HEAD ??
+          metadata.REVERT_HEAD ??
+          stagedSequenceStep(metadata).commit);
+  return commit?.trim() ?? null;
+}
+
 function branchName(headName: string | null) {
   return headName?.includes("refs/heads/")
     ? headName
@@ -510,8 +540,9 @@ function branchName(headName: string | null) {
 
 function mergedBranchName(message: string | null) {
   return (
-    /^Merge (?:remote-tracking )?branch '([^']+)'/.exec(message ?? "")?.[1] ??
-    null
+    /^Merge (?:remote-tracking )?branch '([^']+)'(?! of )/.exec(
+      message ?? "",
+    )?.[1] ?? null
   );
 }
 

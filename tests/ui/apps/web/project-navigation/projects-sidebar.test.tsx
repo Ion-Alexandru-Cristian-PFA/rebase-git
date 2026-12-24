@@ -57,7 +57,9 @@ describe("projects sidebar", () => {
     await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
 
     await badge.click();
-    await screen.getByRole("button", { name: /1 conflict$/ }).click();
+    await screen
+      .getByRole("button", { name: /1 file with conflicts$/ })
+      .click();
     expect(selected).toHaveBeenLastCalledWith("project-0", mainPath);
   });
 

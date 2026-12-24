@@ -14,8 +14,10 @@ import {
   respond,
 } from "#tests-support/fake-requests.ts";
 import {
+  conflictedRebase,
   mainPath,
   operationStarted,
+  repositoryId,
   repositoryRefs,
   repositoryScope,
 } from "#tests-support/fixtures.ts";
@@ -26,7 +28,10 @@ import {
   historyOid,
 } from "#tests-support/history.ts";
 import { render } from "#tests-support/render.tsx";
-import { TestWorkspacePanel } from "#tests-support/workspace-panel.tsx";
+import {
+  TestWorkspacePanel,
+  workspacePanelScope,
+} from "#tests-support/workspace-panel.tsx";
 import { useMergeActions } from "#web/features/merge/merge-actions.ts";
 import { OperationBadge } from "#web/features/operation-recovery/operation-status.tsx";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
@@ -140,6 +145,23 @@ describe("merge actions", () => {
       .toBeVisible();
   });
 
+  it("opens Changes when the merge stops on conflicts", async () => {
+    const screen = await renderMerge(() => ({
+      outcome: "Stopped",
+      operation: conflictedRebase({ kind: "merge" }),
+    }));
+    await screen
+      .getByRole("grid")
+      .getByRole("row", { name: /^Topic,/ })
+      .click({ button: "right" });
+    await screen.getByRole("menuitem", { name: /^Merge into main/ }).click();
+    await screen.getByRole("menuitem", { name: /^Merge(?! into)/ }).click();
+
+    await expect
+      .element(screen.getByRole("status", { name: "Panel" }))
+      .toHaveTextContent("changes");
+  });
+
   it("leaves up-to-date sources and busy worktrees disabled with a reason", async () => {
     const screen = await renderMerge(() => {
       throw new Error("Unexpected merge");
@@ -166,8 +188,9 @@ async function renderMerge(
     respond(RepositoryRefsApi.read, () => refs),
     respond(RepositoryOperationsApi.start, (input) => started(input)),
   );
+  const panel = workspacePanelScope({ repositoryId, worktreePath: mainPath });
   return render(
-    <TestWorkspacePanel>
+    <TestWorkspacePanel scope={panel}>
       <RepositoryScopeProvider scope={repositoryScope()}>
         <div style={{ height: 420, width: 900 }}>
           <MergeGraph history={history} />
@@ -175,7 +198,7 @@ async function renderMerge(
         <PanelProbe />
       </RepositoryScopeProvider>
     </TestWorkspacePanel>,
-    { environment: { requests } },
+    { environment: { environmentId: panel.environmentId, requests } },
   );
 }
 

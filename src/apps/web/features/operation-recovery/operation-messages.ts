@@ -1,6 +1,7 @@
 import type {
   OperationAction,
   OperationKind,
+  PlanAction,
   RepositoryOperation,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
 import type { OperationRecoveryState } from "#web/features/operation-recovery/use-operation-recovery.ts";
@@ -36,25 +37,136 @@ function completion(
   return `completed, ${kind === "am" ? "patch" : "commit"} skipped`;
 }
 
+export function operationTitle(operation: RepositoryOperation) {
+  const { kind, steps, onto, mergedBranch, commit } = operation;
+  const branch = operation.branch ?? "HEAD";
+  const picked = operationCommit(operation) ?? "a commit";
+  switch (kind) {
+    case "merge":
+      return `Merging ${mergedBranch ?? commit?.slice(0, 8) ?? "a commit"} into ${branch}`;
+    case "squash":
+      return `Squashing ${mergedBranch ?? picked} into ${branch}`;
+    case "rebase":
+      if (onto !== null) return `Rebasing ${branch} onto ${onto.name}`;
+      return steps === null
+        ? `Rebasing ${branch}`
+        : rewrite(steps).running(branch);
+    case "cherry-pick":
+      return `Cherry-picking ${picked} onto ${branch}`;
+    case "revert":
+      return `Reverting ${picked} on ${branch}`;
+    case "am":
+      return `Applying ${operationCommit(operation) ?? "a patch"} to ${branch}`;
+    default:
+      return labels[kind];
+  }
+}
+
+export function operationCommit({ commit, subject }: RepositoryOperation) {
+  return subject === null ? commit?.slice(0, 8) : quotedSubject(subject);
+}
+
+export function conflictedFiles(count: number) {
+  return `${count} ${count === 1 ? "file" : "files"} with conflicts`;
+}
+
 export function operationHeading(state: OperationRecoveryState) {
   const { operation } = state;
   const label = operationLabel(state);
-  const progress = operation?.progress
-    ? ` · ${operation.progress.current}/${operation.progress.total}`
-    : "";
-  const conflicts = operation?.unresolvedPaths.length ?? 0;
-  const ready = operation?.actions.find(
-    (action) => action.action === "continue",
-  );
   if (state.completed)
-    return `${label} ${completion(state.completed.action, state.completed.operation)}`;
-  if (!state.connected) return `${label} · Connection lost`;
-  if (state.busy) return `${label} · Working…`;
-  if (state.checking) return "Checking Git state…";
-  if (operation?.phase === "edit") return `${label} · Edit commit${progress}`;
-  if (operation?.phase === "empty")
-    return `${label} · Nothing to commit${progress}`;
-  if (conflicts)
-    return `${label} · ${conflicts} ${conflicts === 1 ? "conflict" : "conflicts"}${progress}`;
-  return `${label}${ready?.enabled ? " ready to continue" : " paused"}${progress}`;
+    return {
+      title: `${label} ${completion(state.completed.action, state.completed.operation)}`,
+    };
+  if (!state.connected) return { title: label, status: "Connection lost" };
+  if (operation === null) return { title: "Checking Git state…" };
+  const title = operationTitle(operation);
+  if (state.busy) return { title, status: "Working…" };
+  if (state.checking) return { title, status: "Checking…" };
+  const { progress, phase, actions, unresolvedPaths } = operation;
+  const step = progress ? ` · ${progress.current}/${progress.total}` : "";
+  const ready = actions.some(
+    ({ action, enabled }) => action === "continue" && enabled,
+  );
+  const status =
+    phase === "edit"
+      ? "Edit commit"
+      : phase === "empty"
+        ? "Nothing to commit"
+        : unresolvedPaths.length > 0
+          ? conflictedFiles(unresolvedPaths.length)
+          : ready
+            ? "Ready to continue"
+            : "Paused";
+  return { title, status: `${status}${step}` };
+}
+
+export function rewrite(
+  plan: readonly {
+    readonly commit: string;
+    readonly action: PlanAction;
+    readonly subject?: string;
+  }[],
+  subject?: string,
+) {
+  const named = (step: (typeof plan)[number]) =>
+    subject ??
+    (step.subject ? quotedSubject(step.subject) : step.commit.slice(0, 8));
+  const changes = plan.filter((step) => step.action !== "pick");
+  const [base] = plan;
+  const [first] = changes;
+  if (first && changes.every((step) => step.action === "drop")) {
+    const target =
+      changes.length === 1 ? named(first) : `${changes.length} commits`;
+    return {
+      verb: "Dropping",
+      target,
+      running: (branch: string) => `Dropping ${target} from ${branch}`,
+      completed: (branch: string) => `Dropped ${target} from ${branch}`,
+    };
+  }
+  if (first?.action === "reword" && changes.length === 1) {
+    const target = named(first);
+    return {
+      verb: "Rewording",
+      target,
+      running: (branch: string) => `Rewording ${target} on ${branch}`,
+      completed: (branch: string) => `Reworded ${target} on ${branch}`,
+    };
+  }
+  if (
+    base &&
+    first &&
+    changes.every(
+      (step, index) =>
+        (step.action === "squash" || step.action === "fixup") &&
+        step === plan[index + 1],
+    )
+  ) {
+    const target = named(base);
+    return {
+      verb: "Squashing into",
+      target,
+      running: (branch: string) => `Squashing into ${target} on ${branch}`,
+      completed: (branch: string) => `Squashed into ${target} on ${branch}`,
+    };
+  }
+  const target =
+    plan.length === 1
+      ? `commit ${base?.commit.slice(0, 8)}`
+      : `${plan.length} commits`;
+  return {
+    verb: "Rewriting",
+    target,
+    running: (branch: string) => `Rewriting ${target} of ${branch}`,
+    completed: (branch: string) => `Rewrote history on ${branch}`,
+  };
+}
+
+const longestSubject = 72;
+
+export function quotedSubject(subject: string) {
+  const letters = [...subject];
+  return letters.length > longestSubject
+    ? `“${letters.slice(0, longestSubject).join("").trimEnd()}…”`
+    : `“${subject}”`;
 }

@@ -48,7 +48,8 @@ export function OperationRecoveryToast({
   if (operation === null && state.error === null) return null;
   const active = operation !== null && operation.kind !== "idle";
   const moved = state.completed?.moved;
-  const branch = (state.completed?.operation ?? operation)?.branch;
+  const { title, status } = operationHeading(state);
+  const branch = state.completed?.operation.branch;
   const conflicts = operation?.unresolvedPaths.length ?? 0;
   const ready = operation?.actions.find(
     (action) => action.action === "continue",
@@ -72,7 +73,8 @@ export function OperationRecoveryToast({
           aria-live="polite"
           aria-atomic="true"
         >
-          {operationHeading(state)}
+          {title}
+          {status === undefined ? null : ` · ${status}`}
         </h2>
         {state.completed ? (
           <>
