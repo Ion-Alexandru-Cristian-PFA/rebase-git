@@ -166,6 +166,7 @@ export async function readChangeDiff(
       previousPath: change.previousPath,
       patch: change.patch,
       whole: command.whole,
+      ignoreWhitespace: command.ignoreWhitespace,
     },
   );
 }

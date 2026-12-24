@@ -169,6 +169,17 @@ describe("working changes through Git", () => {
       ]);
     },
   );
+  it.skipIf(process.platform === "win32")(
+    "says that only the mode changed, unless Git ignores modes",
+    async () => {
+      const f = await fixture();
+      await chmod(join(f.directory, "file.txt"), 0o755);
+      expect((await f.diff()).mode).toEqual({ before: "644", after: "755" });
+      await writeFile(join(f.directory, "file.txt"), "edited\n");
+      await f.git("config", "core.fileMode", "false");
+      expect((await f.diff()).mode).toBeUndefined();
+    },
+  );
   it("counts the lines each changed file adds and removes", async () => {
     const f = await fixture();
     await writeFile(join(f.directory, "file.txt"), "one\nTWO\nthree\nfour\n");

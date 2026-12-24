@@ -29,6 +29,7 @@ export const InspectCommitDiff = z.object({
   path: RepositoryPath,
   previousPath: RepositoryPath.optional(),
   whole: z.boolean().optional(),
+  ignoreWhitespace: z.boolean().optional(),
 });
 export type InspectCommitDiff = z.infer<typeof InspectCommitDiff>;
 const CommitIdentity = z.object({
@@ -72,6 +73,7 @@ export const PreviewRestore = z.object({
   source: RestoreSource,
   path: RepositoryPath,
   whole: z.boolean().optional(),
+  ignoreWhitespace: z.boolean().optional(),
 });
 export type PreviewRestore = z.infer<typeof PreviewRestore>;
 export const RestoreFiles = z.object({

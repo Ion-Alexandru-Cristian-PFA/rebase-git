@@ -18,7 +18,10 @@ import {
   safeChangePaths,
   worktreeIdentities,
 } from "#server/features/repository-changes/git/change-files.ts";
-import { readWorktreeFile } from "#server/features/repository-changes/git/read-change-diff.ts";
+import {
+  readWorktreeFile,
+  withGitMode,
+} from "#server/features/repository-changes/git/read-change-diff.ts";
 import { readRefTarget } from "#server/features/repository-refs/git/ref-git.ts";
 import { buildChangeDiff } from "#server/repository/comparison/build-change-diff.ts";
 import { fingerprint } from "#server/repository/comparison/fingerprint.ts";
@@ -36,9 +39,13 @@ export async function previewRestore(
     readWorktreeFile(git, command.worktreePath, command.path),
     objectFile(git, command.worktreePath, command.path, { tree: source }),
   ]);
-  return buildChangeDiff(command.path, source, current, restored, {
-    whole: command.whole,
-  });
+  return buildChangeDiff(
+    command.path,
+    source,
+    await withGitMode(git, command.worktreePath, current, restored),
+    restored,
+    { whole: command.whole, ignoreWhitespace: command.ignoreWhitespace },
+  );
 }
 
 export async function restoreFiles(

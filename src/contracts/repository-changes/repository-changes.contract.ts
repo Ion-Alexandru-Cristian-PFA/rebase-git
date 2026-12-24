@@ -51,6 +51,7 @@ export const ReadChangeDiff = z.object({
   ...ViewedChange.shape,
   previousPath: RepositoryPath.nullable(),
   whole: z.boolean().optional(),
+  ignoreWhitespace: z.boolean().optional(),
 });
 export type ReadChangeDiff = z.infer<typeof ReadChangeDiff>;
 export const ChangesWritten = z.object({

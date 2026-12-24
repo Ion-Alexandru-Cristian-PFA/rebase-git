@@ -16,10 +16,12 @@ import {
 import {
   binary,
   buildChangeDiff,
+  isFileMode,
 } from "#server/repository/comparison/build-change-diff.ts";
 import { diffByteLimit } from "#server/repository/comparison/read-blobs.ts";
 import {
   objectFile,
+  type RepositoryFileContent,
   resolveLargeFile,
 } from "#server/repository/comparison/read-object-file.ts";
 
@@ -43,10 +45,43 @@ export async function readChangeDiff(
       ? objectFile(git, command.worktreePath, command.path, index)
       : readWorktreeFile(git, command.worktreePath, command.path, index),
   ]);
-  return buildChangeDiff(command.path, base, before, after, {
-    previousPath: previousPath ?? command.path,
-    whole: command.whole,
-  });
+  return buildChangeDiff(
+    command.path,
+    base,
+    before,
+    command.section === "staged"
+      ? after
+      : await withGitMode(git, command.worktreePath, after, before),
+    {
+      previousPath: previousPath ?? command.path,
+      whole: command.whole,
+      ignoreWhitespace: command.ignoreWhitespace,
+    },
+  );
+}
+
+export async function withGitMode(
+  git: GitCommandRunner,
+  directory: string,
+  working: RepositoryFileContent,
+  recorded: RepositoryFileContent,
+) {
+  if (
+    working.mode === recorded.mode ||
+    !isFileMode(working.mode) ||
+    !isFileMode(recorded.mode)
+  )
+    return working;
+  const tracked = await runRepositoryGit(git, directory, [
+    "config",
+    "--type=bool",
+    "--default=true",
+    "--get",
+    "core.fileMode",
+  ]);
+  return tracked.trim() === "true"
+    ? working
+    : { ...working, mode: recorded.mode };
 }
 
 export async function readWorktreeFile(
@@ -57,7 +92,7 @@ export async function readWorktreeFile(
 ) {
   const working = await worktreeFile(directory, path);
   if (
-    !working.mode.startsWith("100") ||
+    !isFileMode(working.mode) ||
     working.content === null ||
     binary(working.content)
   )
