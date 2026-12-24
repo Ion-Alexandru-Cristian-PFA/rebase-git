@@ -38,7 +38,7 @@ export function ResolvedFileSection({
       filter={filter}
       chosen={nothing}
     >
-      {(row, { collapsed }) => {
+      {(row, { collapsed, tabIndex }) => {
         const { file } = row;
         if (file === undefined) return null;
         const { path, revision } = file;
@@ -69,6 +69,8 @@ export function ResolvedFileSection({
               <Button
                 variant="ghost"
                 size="icon-xs"
+                data-file-row={row.key}
+                tabIndex={tabIndex}
                 aria-label={`Restore conflict in ${path}`}
                 disabled={disabled}
                 onClick={() => setAsked({ path, revision })}

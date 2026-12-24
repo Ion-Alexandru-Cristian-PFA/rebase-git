@@ -90,7 +90,7 @@ export function FileListSection<File extends { readonly path: string }>({
   readonly menu?: ((row: ChangeTreeRow<File>) => readonly Action[]) | undefined;
   readonly onMenuClose?: (() => void) | undefined;
   readonly onMenuOpen?: ((row: ChangeTreeRow<File>) => void) | undefined;
-  readonly onMove: (
+  readonly onMove?: (
     row: ChangeTreeRow<File>,
     event: KeyboardEvent<HTMLElement>,
     rows: readonly ChangeTreeRow<File>[],
@@ -173,7 +173,7 @@ export function FileListSection<File extends { readonly path: string }>({
     scrollRef.current
       ?.querySelector<HTMLElement>(`[data-file-row][tabindex="0"]`)
       ?.focus({ preventScroll: true });
-    onMove(row, event, rows, index);
+    onMove?.(row, event, rows, index);
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const row = rows[activeIndex];

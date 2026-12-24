@@ -305,6 +305,7 @@ it("hides a panel's confirmation while another project is shown", async () => {
     .click({ button: "right" });
   await page.getByRole("menuitem", { name: "Ignore" }).click();
   await page.getByRole("menuitem", { name: ".gitignore" }).click();
+  await page.getByRole("menuitem", { name: "This file" }).click();
   const confirmation = page.getByRole("alertdialog", {
     name: "Ignore and untrack first.bin?",
   });

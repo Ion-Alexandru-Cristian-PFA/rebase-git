@@ -62,10 +62,7 @@ export function BranchPicker({
   const worktreePath = scope?.worktreePath ?? "";
   const head = refs === undefined ? undefined : activeHead(refs, worktreePath);
   const { name: branch, rebasing } = useCurrentBranch();
-  const current =
-    head === undefined
-      ? ""
-      : (branch ?? headLabel(head));
+  const current = head === undefined ? "" : (branch ?? headLabel(head));
   const { checkingOut } = activation;
   const busy = checkingOut !== undefined;
   return (
