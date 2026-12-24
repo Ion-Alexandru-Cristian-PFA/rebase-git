@@ -101,6 +101,7 @@ export function CommitGraphFixture({
         removableRefKeys: new Set(),
         selections: [],
         toggleRef: () => undefined,
+        reveal: () => undefined,
         reset: undefined,
         ...historyScope,
       }}

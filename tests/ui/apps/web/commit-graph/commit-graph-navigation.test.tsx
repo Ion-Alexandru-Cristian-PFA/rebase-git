@@ -27,7 +27,7 @@ import {
 } from "#tests-support/fixtures.ts";
 import { historyCommit } from "#tests-support/history.ts";
 import { waitForObservation } from "#tests-support/observation.ts";
-import { render } from "#tests-support/render.tsx";
+import { render, testChanges } from "#tests-support/render.tsx";
 import type { CommitGraphHandle } from "#web/features/commit-graph/commit-graph.tsx";
 import { saveRepositoryHistoryOrder } from "#web/features/repository-history/history-order.ts";
 import type { HistoryQuery } from "#web/features/repository-history/history-worker-protocol.ts";
@@ -93,6 +93,52 @@ describe("commit graph navigation", () => {
     await expect.poll(() => reopened.element().scrollTop).toBe(left);
   });
 
+  it("follows a branch switch until the user picks a commit", async () => {
+    const reader = historyReader({ commits: history(20), status: "ready" });
+    const { queryClient, publish } = testChanges();
+    const scope = repositoryScope();
+    let head = { branch: "main", commit: historyOid(0) };
+    const screen = await render(
+      <div style={{ height: 520, width: 900 }}>
+        <RepositoryScopeProvider scope={scope}>
+          <CommitGraphFixture
+            reader={reader}
+            repositoryName="rebase-test"
+            roots={[{ name: "main", oid: historyOid(0), type: "branch" }]}
+          />
+        </RepositoryScopeProvider>
+      </div>,
+      {
+        queryClient,
+        environment: {
+          requests: fakeRequests(
+            idleOperation,
+            respond(RepositoryRefsApi.read, async () =>
+              repositoryRefs({
+                worktrees: [{ path: mainPath, main: true, head }],
+              }),
+            ),
+          ),
+        },
+      },
+    );
+    const row = (index: number) =>
+      screen.getByRole("row", { name: new RegExp(`^Commit ${index},`) });
+    const switchTo = (branch: string, index: number) => {
+      head = { branch, commit: historyOid(index) };
+      act(() => publish([scope.repositoryId], "Refs"));
+    };
+    await expect.element(row(0)).toHaveAttribute("data-active", "true");
+
+    switchTo("topic", 4);
+    await expect.element(row(4)).toHaveAttribute("data-active", "true");
+
+    await row(6).click();
+    switchTo("main", 0);
+    await expect.element(row(0)).toHaveAttribute("aria-current", "true");
+    await expect.element(row(6)).toHaveAttribute("aria-selected", "true");
+  });
+
   it("selects a loaded row in the same task as the arrow key", async () => {
     const reader = historyReader({ commits: history(20), status: "ready" });
     const screen = await renderGraph(reader);
@@ -151,7 +197,7 @@ describe("commit graph navigation", () => {
           reader={reader}
           repositoryName="Search"
           roots={[{ name: "main", type: "branch", oid: historyOid(0) }]}
-          historyScope={{ toggleRef: reveal }}
+          historyScope={{ reveal }}
         />
       </div>,
     );
@@ -255,7 +301,7 @@ describe("commit graph navigation", () => {
       .toBeVisible();
   });
 
-  it("adds the containing branch when opening a search result outside the filters", async () => {
+  it("shows the containing branch of a search result until the search is cleared", async () => {
     const commits = history(6);
     const main = { name: "main", type: "branch" as const, oid: historyOid(3) };
     const feature = {
@@ -287,7 +333,8 @@ describe("commit graph navigation", () => {
                 _tag: "LocalBranch" as const,
                 name: root.name,
               })),
-              toggleRef: () => setRoots([main, feature]),
+              reveal: (target) =>
+                setRoots(target === undefined ? [main] : [main, feature]),
             }}
           />
         </div>
@@ -304,8 +351,8 @@ describe("commit graph navigation", () => {
     await expect
       .element(
         screen
-          .getByRole("button", { name: "Copy feature/search", exact: true })
-          .first(),
+          .getByRole("region", { name: "Shown in history" })
+          .getByText("feature/search"),
       )
       .toBeVisible();
     await expect
@@ -314,6 +361,14 @@ describe("commit graph navigation", () => {
     await expect
       .element(screen.getByRole("row", { name: /^Commit 1,/ }))
       .toBeVisible();
+    await expect
+      .element(screen.getByRole("dialog", { name: "History search results" }))
+      .not.toBeInTheDocument();
+
+    await screen.getByRole("button", { name: "Clear history search" }).click();
+    await expect
+      .element(screen.getByRole("row", { name: /^Commit 1,/ }))
+      .not.toBeInTheDocument();
   });
 
   it("acknowledges expansion immediately and lets collapse supersede a pending read", async () => {
@@ -472,7 +527,7 @@ describe("commit graph navigation", () => {
     grid.element().dispatchEvent(new Event("scroll"));
     await expect
       .element(screen.getByRole("alert"))
-      .toMatchTextContent("This browser can't store commit history.");
+      .toMatchTextContent(/^The browser blocked storage for commits\./);
     await screen.getByRole("button", { name: "Retry" }).click();
     await expect
       .element(grid.getByRole("row", { name: /^Commit 801,/ }))

@@ -281,6 +281,7 @@ function Workspace({
     history,
     repositoryName,
   };
+      reveal: historyScope.reveal,
   const layout = newUi ? (
     <RemoteSync>
       {(sync) => (
@@ -297,6 +298,7 @@ function Workspace({
               scope={scope}
               screens={screens}
               sidebar={sidebar}
+              onClearSearch={() => historyScope.reveal(undefined)}
               sync={sync}
               terminals={terminals}
             />

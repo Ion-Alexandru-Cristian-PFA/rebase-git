@@ -145,6 +145,7 @@ export interface GraphOpening {
   readonly key: string;
   readonly selected: string | undefined;
   readonly head: string | undefined;
+  readonly branch: string | undefined;
   readonly headKnown: boolean;
   readonly loading: boolean;
 }
@@ -152,7 +153,7 @@ export interface GraphOpening {
 export async function landingCommit(
   history: RepositoryHistory | undefined,
   scope: HistoryScopeQuery | undefined,
-  { selected, head }: GraphOpening,
+  { selected, head }: Pick<GraphOpening, "selected" | "head">,
 ) {
   const oids = [selected, head].filter((oid) => oid !== undefined);
   if (history === undefined || scope === undefined || oids.length === 0)

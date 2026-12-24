@@ -26,6 +26,7 @@ interface HistorySearchProps {
   readonly scope: RepositoryScope;
   readonly screens: Screens;
   readonly onOpenCodeMatch: (oid: string, match: CodeMatchTarget) => void;
+  readonly onClearSearch: () => void;
 }
 
 export function TopBar({
@@ -84,6 +85,7 @@ function HistorySearch({
   scope,
   screens,
   onOpenCodeMatch,
+  onClearSearch,
 }: HistorySearchProps & { readonly history: RepositoryHistory }) {
   const snapshot = useStore(history);
   return (
@@ -94,6 +96,7 @@ function HistorySearch({
         screens.showCommits();
         await graphRef.current?.navigateToOid(oid, signal, options);
       }}
+      onClear={onClearSearch}
       code={{
         open: async (oid, match, signal) => {
           screens.showCommits();

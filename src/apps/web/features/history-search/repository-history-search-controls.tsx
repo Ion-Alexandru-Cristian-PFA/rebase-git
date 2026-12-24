@@ -36,26 +36,35 @@ import {
 
 const modes = [
   { value: "Commits", label: "Commits", Icon: IconSearch },
-  { value: "Code", label: "Code", Icon: IconCode },
+  { value: "Code", label: "Changed lines", Icon: IconCode },
 ] as const;
 
 export function RepositoryHistorySearchControls({
   history,
   snapshot,
   onNavigate,
+  onClear,
   code,
   offline = false,
 }: {
   readonly history: RepositoryHistory;
   readonly snapshot: HistorySnapshot;
   readonly onNavigate: OpenCommitResult;
+  readonly onClear: () => void;
   readonly code: CodeSearchScope;
   readonly offline?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const resultsId = useId();
   const [opened, setOpened] = useState(false);
-  const search = useHistorySearch(history, snapshot, opened, onNavigate, code);
+  const search = useHistorySearch(
+    history,
+    snapshot,
+    opened,
+    onNavigate,
+    code,
+    onClear,
+  );
   const query = `${search.mode}\0${search.text}\0${search.path}`;
   const [highlight, setHighlight] = useState<{ query: string; oid: string }>();
   const highlighted =
@@ -122,7 +131,7 @@ export function RepositoryHistorySearchControls({
       setHighlight(undefined);
       if (event.shiftKey) search.previous();
       else search.next();
-      if (codeMode) setOpened(false);
+      if (codeMode || (!busy && counted)) setOpened(false);
     }
   };
   const busy = search.navigating || (!codeMode && search.loading);
@@ -132,8 +141,9 @@ export function RepositoryHistorySearchControls({
       (search.text.trim() !== "" &&
         (!search.loading || search.commits.length > 0)));
   const partial = !search.complete && search.commits.length > 0;
+  const counted = search.commits.length > 0;
   const Mode = codeMode ? IconCode : IconSearch;
-  const placeholder = codeMode ? "Search code" : "Search history";
+  const placeholder = codeMode ? "Search changed lines" : "Search history";
 
   return (
     <>
@@ -144,7 +154,7 @@ export function RepositoryHistorySearchControls({
           }}
         >
           <DropdownMenuTrigger
-            aria-label={`Search mode, ${search.mode}`}
+            aria-label={`Search mode, ${codeMode ? "Changed lines" : "Commits"}`}
             className="absolute inset-y-0 left-0 z-10 flex items-center gap-0.5 rounded-l-control pr-1 pl-2 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-primary data-popup-open:text-foreground"
           >
             <Mode
@@ -153,7 +163,7 @@ export function RepositoryHistorySearchControls({
             />
             <IconChevronDown aria-hidden="true" className="size-3" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent className="w-36">
+          <DropdownMenuContent className="w-44">
             <DropdownMenuRadioGroup
               onValueChange={(mode: SearchMode) => {
                 search.setMode(mode);
@@ -184,7 +194,7 @@ export function RepositoryHistorySearchControls({
           aria-haspopup="dialog"
           aria-keyshortcuts={shortcutAria("search")}
           aria-label={placeholder}
-          className={`h-7 pl-11 text-control ${codeMode && search.selected >= 0 ? "pr-16" : "pr-7"}`}
+          className={`h-7 pl-11 pr-7 text-control ${counted ? "@min-[11rem]/search:pr-18" : ""}`}
           maxLength={256}
           onKeyDown={onKeyDown}
           onChange={(event) => {
@@ -199,10 +209,11 @@ export function RepositoryHistorySearchControls({
           value={search.text}
         />
         <span className="absolute inset-y-0 right-0 flex items-center">
-          {codeMode && search.selected >= 0 ? (
-            <span className="text-meta text-muted-foreground">
-              {search.selected + 1}/{search.commits.length}
-              {search.limited ? "+" : ""}
+          {counted ? (
+            <span className="hidden text-meta text-muted-foreground @min-[11rem]/search:inline">
+              {search.selected >= 0 ? `${search.selected + 1}/` : ""}
+              {search.commits.length}
+              {search.limited || search.cursor !== undefined ? "+" : ""}
             </span>
           ) : null}
           {search.text === "" && (!codeMode || search.path === "") ? (
@@ -270,10 +281,16 @@ export function RepositoryHistorySearchControls({
                   key={query}
                   commits={search.commits}
                   files={search.files}
+                  refTargets={snapshot.refTargets}
+                  text={codeMode ? "" : search.text}
                   id={resultsId}
                   selected={highlighted < 0 ? search.selected : highlighted}
                   busy={busy}
-                  onNavigate={search.navigate}
+                  onNavigate={(index) => {
+                    setHighlight(undefined);
+                    setOpened(false);
+                    search.navigate(index);
+                  }}
                   onLoadMore={search.loadMore}
                 />
 

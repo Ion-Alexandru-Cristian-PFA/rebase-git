@@ -177,6 +177,7 @@ function StorageGraph({
               removableRefKeys: new Set(),
               selections: [],
               toggleRef: () => {},
+              reveal: () => {},
               reset: undefined,
             }}
           />

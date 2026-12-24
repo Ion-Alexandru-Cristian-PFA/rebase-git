@@ -23,7 +23,6 @@ describe("history scope", () => {
       removeMissingSelections: false,
     });
     expect(resolved.scope).toEqual(scope);
-    expect(resolved.roots).toEqual([]);
     expect(resolveHistoryScope(scope, refs(), "/repo").scope).toEqual(
       automaticHistoryScope,
     );
@@ -160,7 +159,7 @@ describe("history scope", () => {
       _tag: "Custom",
       selections: [remote("upstream", "main")],
     } as const;
-    const resolved = resolveHistoryScope(custom, refs(), "/repo");
+    const resolved = resolveHistoryScope(custom, onBranch("main", 3), "/repo");
 
     expect(resolved.roots).toEqual([
       root("remote-branch", "upstream/main", 4),
@@ -225,7 +224,81 @@ describe("history scope", () => {
     expect(toggleHistoryRef(current, local("topic"), refs(), "/repo")).toEqual({
       _tag: "Custom",
       selections: [tag("v1.0.0")],
+      hiddenBranch: "topic",
     });
+  });
+
+  it("shows a branch checked out later without saving it, until it is removed", () => {
+    const saved = {
+      _tag: "Custom",
+      selections: [tag("v1.0.0")],
+      hiddenBranch: "topic",
+    } as const;
+    expect(resolveHistoryScope(saved, refs(), "/repo").selections).toEqual([
+      tag("v1.0.0"),
+    ]);
+
+    const switched = onBranch("release", 5);
+    const resolved = resolveHistoryScope(saved, switched, "/repo");
+    expect(resolved.scope).toEqual(saved);
+    expect(resolved.selections).toEqual([tag("v1.0.0"), local("release")]);
+    expect(resolved.roots).toContainEqual(root("branch", "release", 5));
+
+    const removed = toggleHistoryRef(
+      saved,
+      local("release"),
+      switched,
+      "/repo",
+    );
+    expect(removed).toEqual({ ...saved, hiddenBranch: "release" });
+    expect(resolveHistoryScope(removed, switched, "/repo").selections).toEqual([
+      tag("v1.0.0"),
+    ]);
+  });
+
+  it("keeps a detached HEAD in view next to custom filters", () => {
+    const detached = refs({
+      worktrees: [
+        { head: { commit: commits[7] ?? "" }, main: true, path: "/repo" },
+      ],
+    });
+    expect(
+      resolveHistoryScope(
+        { _tag: "Custom", selections: [tag("v1.0.0")] },
+        detached,
+        "/repo",
+      ).roots,
+    ).toEqual([root("head", "HEAD", 7), root("tag", "v1.0.0", 8)]);
+  });
+
+  it("adds a revealed ref only while nothing saved covers it", () => {
+    const revealed = local("release");
+    const resolved = resolveHistoryScope(
+      automaticHistoryScope,
+      refs(),
+      "/repo",
+      { revealed },
+    );
+    expect(resolved.scope).toEqual(automaticHistoryScope);
+    expect(resolved.selections).toEqual([
+      local("topic"),
+      local("main"),
+      revealed,
+    ]);
+    expect(resolved.removableRefKeys).toContain(historyRefKey(revealed));
+    expect(
+      resolveHistoryScope(
+        { _tag: "Custom", selections: [allBranches] },
+        refs(),
+        "/repo",
+        { revealed },
+      ).selections,
+    ).toEqual([allBranches]);
+    expect(
+      resolveHistoryScope(automaticHistoryScope, refs(), "/repo", {
+        revealed: local("deleted"),
+      }).selections,
+    ).toEqual([local("topic"), local("main")]);
   });
 
   it.each([
@@ -251,7 +324,7 @@ describe("history scope", () => {
       name: "a last custom branch that Automatic does not show",
       scope: { _tag: "Custom", selections: [local("release")] } as const,
       current: refs(),
-      removable: [local("release")],
+      removable: [local("topic"), local("release")],
     },
   ])(
     "offers removal only when it takes the ref out of the graph: $name",
@@ -310,6 +383,18 @@ function refs(overrides: Partial<RepositoryRefs> = {}): RepositoryRefs {
     ],
     ...overrides,
   };
+}
+
+function onBranch(branch: string, commit: number) {
+  return refs({
+    worktrees: [
+      {
+        head: { branch, commit: commits[commit] ?? "" },
+        main: true,
+        path: "/repo",
+      },
+    ],
+  });
 }
 
 function upstream(name: string) {

@@ -111,6 +111,7 @@ export interface CommitGraphScope {
   readonly scope: HistoryScope;
   readonly removableRefKeys: ReadonlySet<string>;
   readonly selections: readonly HistorySelection[];
+  readonly reveal: (target: HistorySelection | undefined) => void;
   readonly toggleRef: (target: HistorySelection) => void;
   readonly reset: (() => void) | undefined;
 }
@@ -186,7 +187,7 @@ export function CommitGraph({
     roots,
     scrollRef,
     viewportRef,
-    onRevealHistoryRef: historyScope.toggleRef,
+    onRevealHistoryRef: historyScope.reveal,
     onActiveCommitChange,
   });
   const colors = useGraphColors(history, laneRows, snapshot.refTargets);
@@ -367,6 +368,7 @@ export function CommitGraph({
               history={history}
               snapshot={snapshot}
               onNavigate={navigateToOid}
+              onClear={() => historyScope.reveal(undefined)}
               code={{
                 open: async (oid, match, signal) => {
                   await navigateToOid(oid, signal, { keepFocus: true });

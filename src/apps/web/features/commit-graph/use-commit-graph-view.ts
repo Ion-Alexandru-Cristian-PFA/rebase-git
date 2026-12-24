@@ -89,7 +89,8 @@ export function useCommitGraphView({
     setShownPlace(placeKey);
     setExpanded(new Map(place?.expanded));
   }
-  const head = useActiveHead()?.commit;
+  const activeHead = useActiveHead();
+  const head = activeHead?.commit;
   const refsRestored = useScopedRepositoryRefs().restored;
   const order = useRepositoryHistoryOrder(
     historyIdentity.environmentId,
@@ -205,6 +206,7 @@ export function useCommitGraphView({
       key: placeKey,
       selected: place?.selected,
       head: head === undefined || isUnborn(head) ? undefined : head,
+      branch: activeHead?.branch,
       headKnown: !refsRestored,
       loading:
         snapshot.synchronization === "syncing" ||

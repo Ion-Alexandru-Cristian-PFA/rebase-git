@@ -88,9 +88,11 @@ export function useCommitGraphSelection({
   const current = useRef(selection);
   const intent = useRef(0);
   const pending = useRef<PendingSelection | undefined>(undefined);
-  const arrival = useRef<{ key: string; state: "opening" | "head" | "chosen" }>(
-    { key: opening.key, state: "opening" },
-  );
+  const arrival = useRef<{
+    key: string;
+    state: "opening" | "head" | "switched" | "chosen";
+    branch?: string | undefined;
+  }>({ key: opening.key, state: "opening" });
   const [landed, setLanded] = useState<{ readonly index: number }>();
   const activeChanged = useRef(onActiveCommitChange);
   useLayoutEffect(() => {
@@ -233,9 +235,18 @@ export function useCommitGraphSelection({
     const previous = current.current;
     if (arrival.current.key !== opening.key)
       arrival.current = { key: opening.key, state: "opening" };
+    else if (
+      arrival.current.state === "head" &&
+      arrival.current.branch !== opening.branch
+    )
+      arrival.current = { key: opening.key, state: "switched" };
+    const { state } = arrival.current;
     const landing =
-      arrival.current.state === "opening"
-        ? landingCommit(history, scope, opening)
+      state === "opening" || state === "switched"
+        ? landingCommit(history, scope, {
+            selected: state === "opening" ? opening.selected : undefined,
+            head: opening.head,
+          })
         : Promise.resolve(undefined);
     const settle = async () => {
       const found = await landing;
@@ -266,7 +277,12 @@ export function useCommitGraphSelection({
         if (found !== undefined) {
           if (found.oid === opening.selected) arrival.current.state = "chosen";
           else {
-            if (opening.headKnown) arrival.current.state = "head";
+            if (opening.headKnown)
+              arrival.current = {
+                key: opening.key,
+                state: "head",
+                branch: opening.branch,
+              };
             if (found.oid !== previous.activeOid)
               setLanded({ index: found.index });
           }
