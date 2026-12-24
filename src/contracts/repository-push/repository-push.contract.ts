@@ -4,6 +4,7 @@ import {
   ObjectId,
   RefName,
   RemoteName,
+  RemoteUrl,
   WorktreeScope,
 } from "#contracts/git/git-values.contract.ts";
 
@@ -89,6 +90,11 @@ export const RepositoryPushApi = {
   pushTags: repositoryCommand("repositories/push/tags", {
     request: PushTags,
     success: TagsPushed,
+    failure: PushRejected,
+  }),
+  addRemote: repositoryCommand("repositories/remotes/add", {
+    request: WorktreeScope.extend({ url: RemoteUrl }),
+    success: z.void(),
     failure: PushRejected,
   }),
 };

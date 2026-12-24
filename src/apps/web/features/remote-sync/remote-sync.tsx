@@ -18,6 +18,7 @@ import {
   useOffersThatStillApply,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
+import { AddRemote } from "#web/features/remote-sync/add-remote.tsx";
 import {
   type Push,
   PushButton,
@@ -86,12 +87,19 @@ function SyncActions({
     recoveryBusy,
     diverged,
     ready,
+    needsRemote,
     pullBranch,
   } = useBranchSync(pull, push);
   const upstream = pushTarget?.upstream;
   return (
     <>
-      {pushTarget && upstream && diverged ? (
+      {needsRemote ? (
+        <AddRemote
+          trigger={
+            <ToolbarButton className="border-border px-2 [&_svg]:size-3.5" />
+          }
+        />
+      ) : pushTarget && upstream && diverged ? (
         <DivergedMenu
           ref={push.reviewTrigger}
           upstream={upstream}

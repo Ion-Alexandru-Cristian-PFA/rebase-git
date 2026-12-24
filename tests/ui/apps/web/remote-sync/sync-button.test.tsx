@@ -22,6 +22,7 @@ import {
 import {
   fakeRequests,
   idleOperation,
+  rejected,
   respond,
 } from "#tests-support/fake-requests.ts";
 import {
@@ -101,6 +102,57 @@ describe("sync button", () => {
       .element(page.getByRole("menuitem", { name: "Fetch" }))
       .toBeVisible();
     await expect.element(page.getByText(/Publish/)).not.toBeInTheDocument();
+  });
+
+  it("adds a remote and then offers to publish to it", async () => {
+    const published = remoteSyncRefs("topic");
+    let refs: RepositoryRefs = { ...published, remoteProviders: [] };
+    const urls: string[] = [];
+    await render(
+      <RepositoryScopeProvider scope={repositoryScope()}>
+        <RemoteSync>{(actions) => actions}</RemoteSync>
+      </RepositoryScopeProvider>,
+      {
+        environment: {
+          requests: fakeRequests(
+            idleOperation,
+            respond(RepositoryRefsApi.read, async () => refs),
+            respond(RepositoryPullApi.fetchStatus, async () => fetchStatus()),
+            respond(RepositoryPushApi.addRemote, async ({ url }) => {
+              urls.push(url);
+              if (url.endsWith("wrong.git"))
+                throw rejected({
+                  _tag: "PushRejected",
+                  reason: "RemoteMissing",
+                  detail: "",
+                });
+              refs = published;
+            }),
+          ),
+        },
+      },
+    );
+    await page.getByRole("button", { name: "Add remote" }).click();
+    const url = page.getByRole("textbox", { name: "Repository URL" });
+    await expect.element(url).toHaveFocus();
+
+    await userEvent.keyboard("git@example.com:acme/wrong.git{Enter}");
+    await expect
+      .element(page.getByText("The remote doesn't exist."))
+      .toBeVisible();
+    await url.fill("git@example.com:acme/api.git");
+    await userEvent.keyboard("{Enter}");
+
+    await expect
+      .element(page.getByRole("button", { name: "Publish topic" }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "More sync actions" }))
+      .toHaveFocus();
+    expect(urls).toEqual([
+      "git@example.com:acme/wrong.git",
+      "git@example.com:acme/api.git",
+    ]);
   });
 
   it("asks what to do when the branch has diverged", async () => {

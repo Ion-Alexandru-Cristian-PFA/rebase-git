@@ -110,6 +110,33 @@ async function pushTagsToRemote(
     : classifyPushFailure(output, refs[0] ?? "");
 }
 
+async function addOrigin(
+  git: GitCommandRunner,
+  directory: string,
+  url: string,
+) {
+  let output: GitCommandOutput;
+  try {
+    output = await git.run({
+      directory,
+      arguments: ["ls-remote", "--heads", "--", url],
+    });
+  } catch (error) {
+    if (!isGitFailed(error)) throw error;
+    throw error.reason === "Timeout"
+      ? pushError("Network", "The remote took too long to answer.")
+      : processFailure(error);
+  }
+  if (output.exitCode !== 0) throw classifyPushFailure(output, "");
+  await runRepositoryGit(git, directory, [
+    "remote",
+    "add",
+    "--",
+    "origin",
+    url,
+  ]);
+}
+
 async function requireRemoteTags(
   git: GitCommandRunner,
   directory: string,
@@ -279,6 +306,15 @@ export function repositoryPushFeature(
           duringOperation: "proceed",
         },
         (input, git) => pushTagsToRemote(git, input),
+      ),
+      command(
+        RepositoryPushApi.addRemote,
+        {
+          name: "add remote",
+          locks: ["remote"],
+          duringOperation: "proceed",
+        },
+        ({ worktreePath, url }, git) => addOrigin(git, worktreePath, url),
       ),
     ],
   };

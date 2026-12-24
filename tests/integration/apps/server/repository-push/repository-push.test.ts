@@ -1,5 +1,6 @@
 import { chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
@@ -358,6 +359,25 @@ describe("pushing branches", () => {
     await expect
       .poll(() => git(local, "rev-parse", "refs/remotes/origin/main"))
       .toBe(pushed);
+  });
+});
+
+describe("adding a remote", () => {
+  it("adds origin only when the remote answers", async () => {
+    const f = await fixture();
+    await git(f.local, "remote", "remove", "origin");
+    const remote = pathToFileURL(f.remote).href;
+    const add = (url: string) => f.service.addRemote({ ...f.scope, url });
+
+    expect(await f.failure(add(`${remote}-missing`))).toMatchObject({
+      _tag: "PushRejected",
+      reason: "RemoteMissing",
+    });
+    expect(await git(f.local, "remote")).toBe("");
+
+    await add(remote);
+
+    expect(await git(f.local, "remote", "get-url", "origin")).toBe(remote);
   });
 });
 

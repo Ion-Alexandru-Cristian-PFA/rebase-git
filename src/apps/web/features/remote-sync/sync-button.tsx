@@ -25,6 +25,7 @@ import {
   useActiveHead,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
+import { AddRemote } from "#web/features/remote-sync/add-remote.tsx";
 import type { Push } from "#web/features/remote-sync/push.tsx";
 import {
   destinationName,
@@ -71,6 +72,7 @@ export function useBranchSync(pull: Pull, push: Push) {
       upstream.behind > 0,
     ready: pull.canRun && pull.ready && !recoveryBusy && !pull.pulling,
     hasRemotes: (refs?.remoteProviders?.length ?? 0) > 0,
+    needsRemote: refs?.remoteProviders?.length === 0,
     pullBranch,
   };
 }
@@ -100,12 +102,13 @@ export function SyncButton({
   const tracked = upstream !== undefined && !upstream.gone;
   const running = pull.pulling || push.running || pull.fetchRunning;
   const choosing = sync.diverged && !running;
-  const wasChoosing = useRef(choosing);
+  const shape = choosing ? "choice" : sync.needsRemote ? "remote" : "step";
+  const lastShape = useRef(shape);
   useLayoutEffect(() => {
-    if (wasChoosing.current !== choosing && focusWasLost())
+    if (lastShape.current !== shape && focusWasLost())
       push.reviewTrigger.current?.focus();
-    wasChoosing.current = choosing;
-  }, [choosing, push.reviewTrigger]);
+    lastShape.current = shape;
+  }, [shape, push.reviewTrigger]);
   if (sync.scope?.connected === false)
     return (
       <Button disabled variant="outline" className="bg-transparent">
@@ -113,6 +116,8 @@ export function SyncButton({
         {status}
       </Button>
     );
+  if (sync.needsRemote)
+    return <AddRemote trigger={<Button variant="outline" />} />;
   if (!sync.hasRemotes) return null;
   const canPush =
     push.canRun && !sync.recoveryBusy && !push.running && !pull.pulling;
