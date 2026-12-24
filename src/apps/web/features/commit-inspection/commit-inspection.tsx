@@ -45,7 +45,9 @@ export function CommitInspection({
   scope,
   connected,
   writable,
+  onOpenCommit,
 }: {
+  readonly onOpenCommit: (oid: string) => void;
   readonly scope: InspectionScope;
   readonly connected: boolean;
   readonly writable: boolean;
@@ -105,6 +107,7 @@ export function CommitInspection({
             key={details.oid}
             details={details}
             signature={signature}
+            onOpenCommit={onOpenCommit}
           />
           {details.truncated ? (
             <p role="status" className="p-3 text-meta text-muted-foreground">
@@ -245,7 +248,11 @@ function selectedPath(
   return details.files[0]?.path ?? null;
 }
 
-export function CommitInspectionPanel() {
+export function CommitInspectionPanel({
+  onOpenCommit,
+}: {
+  readonly onOpenCommit?: (oid: string) => void;
+}) {
   const feature = usePanelFeature();
   const scope = feature?.scope;
   const environment = feature?.environment;
@@ -265,6 +272,11 @@ export function CommitInspectionPanel() {
         }}
         connected={environment.connected}
         writable={environment.writable}
+        onOpenCommit={
+          onOpenCommit ??
+          ((oid) =>
+            feature?.dispatch({ type: "open", kind: "commit", input: oid }))
+        }
       />
     </DiffWorkerPool>
   );

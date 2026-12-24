@@ -15,6 +15,7 @@ describe("signature status", () => {
   it("shows the result as one glyph and explains it when pressed", async () => {
     const screen = await render(
       <CommitMetadata
+        onOpenCommit={() => {}}
         details={commitInspection({ message: "Sign releases" })}
         signature={unknownKeySignature("NotAllowedSigner", key)}
       />,
@@ -47,6 +48,7 @@ describe("signature status", () => {
         {[unsignedSignature(), undefined, verifiedSignature()].map(
           (signature, index) => (
             <CommitMetadata
+              onOpenCommit={() => {}}
               key={String(index)}
               details={commitInspection({
                 oid: String(index).repeat(40),

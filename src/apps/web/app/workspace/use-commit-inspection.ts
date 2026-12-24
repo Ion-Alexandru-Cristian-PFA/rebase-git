@@ -44,16 +44,23 @@ export function useCommitInspection(connected: boolean) {
     window.addEventListener("keydown", leaveDetails);
     return () => window.removeEventListener("keydown", leaveDetails);
   }, [store]);
+  const open = (input: CommitInput) =>
+    dispatch({
+      type: "open",
+      kind: "commit",
+      ...(commitInputOid(store.getSnapshot().inputs?.commit) === input
+        ? {}
+        : { input }),
+    });
   return {
     graphRef,
-    open: (input: CommitInput) =>
-      dispatch({
-        type: "open",
-        kind: "commit",
-        ...(commitInputOid(store.getSnapshot().inputs?.commit) === input
-          ? {}
-          : { input }),
-      }),
+    open,
+    openInGraph: (oid: string) => {
+      open(oid);
+      graphRef.current
+        ?.navigateToOid(oid, undefined, { keepFocus: true })
+        .catch(() => undefined);
+    },
     openMatch: (oid: string, match: CodeMatchTarget) =>
       dispatch({
         type: "open",

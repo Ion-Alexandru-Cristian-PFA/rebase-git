@@ -42,6 +42,7 @@ function inspection(inspected: string): CommitInspection {
     oid: inspected,
     parentOid,
     parents: [parentOid],
+    mentions: [],
     message: "Inspected commit\n\nRetained body",
     author,
     committer: author,

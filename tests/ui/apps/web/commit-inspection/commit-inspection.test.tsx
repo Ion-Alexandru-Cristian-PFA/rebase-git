@@ -78,6 +78,7 @@ function details(oid = historyOid(0), parentOid = historyOid(1)): Details {
     oid,
     parentOid,
     parents: [historyOid(1), historyOid(2)],
+    mentions: [],
     message: `Message ${oid}\n\nFull body.`,
     author: {
       name: "Alex",
@@ -184,6 +185,7 @@ async function fixture(
                       }}
                       connected={connected}
                       writable={writable}
+                      onOpenCommit={inspection.openInGraph}
                     />
                   ),
                   changes: (
@@ -583,6 +585,30 @@ describe("commit inspection", () => {
     await expect
       .element(screen.getByRole("button", { name: "Expand side panel" }))
       .toBeVisible();
+  });
+
+  it("steps to a parent in the details and the graph together", async () => {
+    const { screen, grid } = await fixture();
+    await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
+
+    await screen
+      .getByRole("button", {
+        name: `Open commit ${historyOid(2).slice(0, 8)}`,
+      })
+      .first()
+      .click();
+
+    await expect
+      .element(
+        screen.getByRole("heading", { name: `Message ${historyOid(2)}` }),
+      )
+      .toBeVisible();
+    await expect
+      .element(grid.getByRole("row", { name: /^Commit 2,/ }))
+      .toHaveAttribute("aria-selected", "true");
+    await expect
+      .element(screen.getByRole("tab", { name: "Commit details" }))
+      .toHaveFocus();
   });
 
   it("opens through the context menu and restores the prior tab and its state", async () => {

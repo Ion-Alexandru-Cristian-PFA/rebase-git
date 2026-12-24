@@ -46,6 +46,8 @@ export const CommitFile = z.object({
   lfs: z.boolean(),
 });
 export type CommitFile = z.infer<typeof CommitFile>;
+const CommitMention = z.object({ text: z.string(), oid: ObjectId });
+export type CommitMention = z.infer<typeof CommitMention>;
 export const CommitInspection = z.object({
   oid: ObjectId,
   message: z.string(),
@@ -53,6 +55,7 @@ export const CommitInspection = z.object({
   committer: CommitIdentity,
   parents: z.array(ObjectId).readonly(),
   parentOid: ObjectId.nullable(),
+  mentions: z.array(CommitMention).readonly(),
   files: z.array(CommitFile).readonly(),
   truncated: z.boolean(),
 });

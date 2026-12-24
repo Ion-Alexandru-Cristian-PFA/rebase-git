@@ -242,6 +242,7 @@ export function commitInspection(
     committer: identity,
     parents: [],
     parentOid: null,
+    mentions: [],
     files: [],
     truncated: false,
     ...inspection,

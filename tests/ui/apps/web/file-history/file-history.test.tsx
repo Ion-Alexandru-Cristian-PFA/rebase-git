@@ -140,6 +140,7 @@ async function fixture() {
                 <>
                   <CommitChoice />
                   <CommitInspection
+                    onOpenCommit={() => {}}
                     scope={{
                       repositoryId: scope.repositoryId,
                       worktreePath: scope.worktreePath,

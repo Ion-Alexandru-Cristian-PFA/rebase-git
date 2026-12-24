@@ -80,6 +80,27 @@ describe("historical commit inspection", () => {
     );
   });
 
+  it("names the commits a message mentions and leaves other hashes alone", async () => {
+    const f = await fixture();
+    const short = f.scope.oid.slice(0, 9);
+    await f.git(
+      "commit",
+      "--allow-empty",
+      "-m",
+      `Revert ${short}\n\nThis reverts commit ${f.scope.oid}, not deadbeef1 or 20261224.`,
+    );
+
+    const { mentions } = await f.service.inspect({
+      ...f.scope,
+      oid: await f.git("rev-parse", "HEAD"),
+    });
+
+    expect(mentions).toEqual([
+      { text: short, oid: f.scope.oid },
+      { text: f.scope.oid, oid: f.scope.oid },
+    ]);
+  });
+
   it("reads the messages of several commits in the requested order", async () => {
     const f = await fixture();
     await f.git("commit", "--allow-empty", "-m", "Second\n\nWith a body.");

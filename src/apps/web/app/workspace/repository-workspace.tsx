@@ -50,6 +50,7 @@ import { LazyPanel } from "#web/features/workspace-panel/components/lazy-panel.t
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import {
   blamePanel,
+  commitInspectionPanel,
   comparePanel,
   fileHistoryPanel,
   rebasePanel,
@@ -166,6 +167,7 @@ function Workspace({
   const {
     graphRef,
     open: openDetails,
+    openInGraph: openCommit,
     openMatch: openCodeMatch,
     select: selectCommit,
   } = useCommitInspection(scope.connected);
@@ -198,6 +200,11 @@ function Workspace({
     />
   );
   const contents = {
+    commit: (
+      <LazyPanel>
+        <commitInspectionPanel.Content onOpenCommit={openCommit} />
+      </LazyPanel>
+    ),
     history: (
       <LazyPanel>
         <fileHistoryPanel.Content

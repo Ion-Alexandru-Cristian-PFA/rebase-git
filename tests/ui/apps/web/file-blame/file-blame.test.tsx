@@ -57,6 +57,7 @@ function Workspace() {
         contents={{
           commit: (
             <CommitInspection
+              onOpenCommit={() => {}}
               scope={{
                 repositoryId: scope.repositoryId,
                 worktreePath: scope.worktreePath,
