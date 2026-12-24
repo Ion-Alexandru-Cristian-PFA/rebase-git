@@ -105,12 +105,14 @@ export function RenameChoices({
       aria-label="Conflict"
     >
       <div className="m-auto flex max-w-2xl min-w-0 flex-col gap-4 p-4">
-        <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-control">
-          <dt className="text-muted-foreground">Renamed from</dt>
-          <dd className="wrap-anywhere">{rename.from}</dd>
+        <dl className="flex min-w-0 flex-col gap-3 text-control">
+          <div>
+            <dt className="text-muted-foreground">Renamed from</dt>
+            <dd className="wrap-anywhere">{rename.from}</dd>
+          </div>
           {(["current", "incoming"] as const).map((side) => (
-            <div key={side} className="contents">
-              <dt className="truncate text-muted-foreground">
+            <div key={side}>
+              <dt className="text-muted-foreground wrap-anywhere">
                 {versionLabel(side, sides)}
               </dt>
               <dd className="font-medium wrap-anywhere">{rename[side]}</dd>
@@ -135,7 +137,7 @@ export function RenameChoices({
           </div>
         ) : (
           <Confirmation
-            title={`Delete ${rename[pending === "current" ? "incoming" : "current"]} and its edits?`}
+            title={`Delete ${rename[pending === "current" ? "incoming" : "current"]}?`}
             action={choiceLabels[pending]}
             disabled={disabled}
             onCancel={() => setPending(null)}

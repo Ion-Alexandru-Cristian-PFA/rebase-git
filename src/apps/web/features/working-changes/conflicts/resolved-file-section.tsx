@@ -6,6 +6,7 @@ import {
   FileListSection,
   RowLead,
 } from "#web/features/file-diff/file-list-section.tsx";
+import { fileName } from "#web/features/file-diff/file-row-name.tsx";
 import type { ConflictFileSectionView } from "#web/features/working-changes/conflicts/conflict-file-section.tsx";
 
 const nothing = () => false;
@@ -41,19 +42,20 @@ export function ResolvedFileSection({
         const { file } = row;
         if (file === undefined) return null;
         const { path, revision } = file;
+        const name = fileName(path);
         return (
           <>
             <RowLead row={row} collapsed={collapsed} />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate">{row.name}</span>
-              <span className="truncate text-badge text-muted-foreground">
-                {path.slice(0, -row.name.length)}
+            <span className="flex min-w-0 flex-1 flex-col leading-tight">
+              <span className="truncate">{name}</span>
+              <span className="truncate text-meta text-muted-foreground">
+                {path.slice(0, -name.length - 1)}
               </span>
             </span>
             {asked?.path === path && asked.revision === revision ? (
               <Confirmation
-                title="Replace the resolved file?"
-                action="Restore conflict"
+                title="Replace file?"
+                action="Restore"
                 busy={view.busy}
                 disabled={disabled}
                 onCancel={() => setAsked(undefined)}
@@ -61,7 +63,7 @@ export function ResolvedFileSection({
                   setAsked(undefined);
                   void conflicts.restore(file);
                 }}
-                className="shrink-0 flex-nowrap"
+                className="min-w-0 flex-nowrap"
               />
             ) : (
               <Button

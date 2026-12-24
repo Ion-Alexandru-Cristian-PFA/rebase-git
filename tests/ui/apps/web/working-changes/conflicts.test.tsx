@@ -476,9 +476,7 @@ describe("conflicts in the Changes tab", () => {
       .getByRole("button", { name: `Restore conflict in ${removed}` })
       .click();
     expect(f.restores).toEqual([]);
-    await page
-      .getByRole("button", { name: "Restore conflict", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Restore", exact: true }).click();
 
     await expect.element(row(removed)).toHaveAttribute("aria-pressed", "true");
     expect(f.restores).toEqual([
