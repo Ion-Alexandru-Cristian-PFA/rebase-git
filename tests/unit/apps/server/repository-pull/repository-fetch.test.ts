@@ -71,7 +71,7 @@ describe("repository fetch", () => {
         ["refs/heads/old", " ", "", "fork"],
       ],
     });
-    git.fetch.mockImplementation(async ({ arguments: [, , remote] }) => {
+    git.fetch.mockImplementation(async ({ arguments: [, , , remote] }) => {
       if (remote === "upstream") throw gitFailed("Timeout");
       return output();
     });
@@ -79,7 +79,7 @@ describe("repository fetch", () => {
       git.fetch.mock.calls.map(
         ([
           {
-            arguments: [, , remote],
+            arguments: [, , , remote],
           },
         ]) => remote,
       );
@@ -116,7 +116,9 @@ describe("repository fetch", () => {
     await fetch.fetch(repositoryId, "topic");
 
     expect(git.fetch).toHaveBeenLastCalledWith(
-      expect.objectContaining({ arguments: ["fetch", "--progress", "fork"] }),
+      expect.objectContaining({
+        arguments: ["fetch", "--progress", "--", "fork"],
+      }),
     );
     origin.resolve();
     await first;

@@ -62,10 +62,20 @@ function useFetch() {
   const { run } = command;
   const execute = async (
     branch: string,
-    retry: () => void = () => void execute(branch),
+    {
+      remote,
+      retry = () => void execute(branch, { remote }),
+    }: {
+      readonly remote?: string | undefined;
+      readonly retry?: () => void;
+    } = {},
   ): Promise<boolean> => {
     if (repositoryId === undefined) return false;
-    const result = await run({ repositoryId, branch });
+    const result = await run({
+      repositoryId,
+      branch,
+      ...(remote === undefined ? {} : { remote }),
+    });
     if (result._tag === "Ok" || result._tag === "Cancelled")
       statusToast.close("fetch");
     else
@@ -114,7 +124,9 @@ export function usePull() {
   const retry = useRef(() => {});
   const command = useCommand(RepositoryPullApi.pull, {
     before: async ({ branch, strategy }) => {
-      const fetched = await fetch.execute(branch, retry.current);
+      const fetched = await fetch.execute(branch, {
+        retry: retry.current,
+      });
       title.current =
         strategy === undefined ? "Pulling" : integrationSteps[strategy.kind];
       if (fetched) statusToast.progress("pull", title.current, { percent: 0 });
@@ -239,7 +251,8 @@ export function usePull() {
     pull,
     pulling,
     ready: fetch.ready,
-    fetch: (branch = "HEAD") => fetch.execute(branch),
+    fetch: (branch = "HEAD", remote?: string) =>
+      fetch.execute(branch, { remote }),
     fetchedAt: fetch.status?.fetchedAt,
     fetching: fetch.fetching,
     fetchRunning: fetch.running,

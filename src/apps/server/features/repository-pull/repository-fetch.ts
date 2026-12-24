@@ -231,14 +231,14 @@ export function acquireRepositoryFetch({
   return {
     status: async (repositoryId: string) =>
       status(await register(repositoryId)),
-    fetch: async (repositoryId: string, branch: string) => {
+    fetch: async (repositoryId: string, branch: string, chosen?: string) => {
       const repository = await register(repositoryId);
       const { remoteOf } = await readTrackedRemotes(git, repository.path).catch(
         (error: unknown) => {
           throw isGitFailed(error) ? fetchFailed(error) : error;
         },
       );
-      const remote = remoteOf(branch);
+      const remote = chosen ?? remoteOf(branch);
       if (remote === localRemote) return status(repository);
       const { fetching } = await withLock(async () => ({
         fetching: begin(repository, remote),
@@ -347,7 +347,7 @@ async function runFetch(
           [
             "fetch",
             "--progress",
-            ...(remote === unknownRemote ? [] : [remote]),
+            ...(remote === unknownRemote ? [] : ["--", remote]),
           ],
           {
             globalArguments: await defaultPruneArguments(git, path),

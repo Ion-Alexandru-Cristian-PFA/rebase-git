@@ -6,6 +6,7 @@ import {
 import {
   ObjectId,
   RefName,
+  RemoteName,
   RepositoryId,
   RepositoryPath,
   WorktreeScope,
@@ -125,7 +126,11 @@ export const RepositoryPullApi = {
     success: RepositoryFetchStatus,
   }),
   fetch: repositoryCommand("repositories/fetch", {
-    request: z.object({ repositoryId: RepositoryId, branch: RefName }),
+    request: z.object({
+      repositoryId: RepositoryId,
+      branch: RefName,
+      remote: RemoteName.optional(),
+    }),
     success: RepositoryFetchStatus,
     failure: FetchFailed,
   }),
