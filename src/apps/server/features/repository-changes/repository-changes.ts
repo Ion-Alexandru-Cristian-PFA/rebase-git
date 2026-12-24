@@ -1,5 +1,5 @@
 import { lstat } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   type ChangesMutated,
   type ChangesScope,
@@ -239,7 +239,7 @@ export async function commitRepositoryChanges(
           },
         ),
       );
-      return () => dropAmendRecord(indexFile);
+      return () => dropAmendRecord(dirname(indexFile));
     },
   );
   if (command.amend) await forget().catch(() => undefined);

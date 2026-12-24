@@ -67,7 +67,7 @@ export async function saveTaken(
   head: string | null,
   files: TakenFiles,
 ) {
-  if (files.size === 0) return () => dropAmendRecord(indexFile);
+  if (files.size === 0) return () => dropAmendRecord(dirname(indexFile));
   const path = recordPath(dirname(indexFile));
   const temporary = `${path}.${randomUUID()}`;
   await recordIo(async () => {
@@ -89,8 +89,13 @@ export async function saveTaken(
   return async () => {};
 }
 
-export function dropAmendRecord(indexFile: string) {
-  return recordIo(() => rm(recordPath(dirname(indexFile)), { force: true }));
+export function dropAmendRecord(gitDirectory: string) {
+  return recordIo(() => rm(recordPath(gitDirectory), { force: true }));
+}
+
+export async function amendReason(gitDirectory: string, head: string | null) {
+  const record = await readRecord(gitDirectory);
+  return record?.head === head ? "Commit or turn off Amend first." : null;
 }
 
 export async function requireNothingTaken(
@@ -98,7 +103,9 @@ export async function requireNothingTaken(
   directory: string,
   gitDirectory: string,
 ) {
-  const record = await readRecord(gitDirectory);
-  if (record !== null && record.head === (await readHead(git, directory)))
-    throw repositoryRejected("Incompatible", "Commit or turn off Amend first.");
+  const reason = await amendReason(
+    gitDirectory,
+    await readHead(git, directory),
+  );
+  if (reason !== null) throw repositoryRejected("Incompatible", reason);
 }

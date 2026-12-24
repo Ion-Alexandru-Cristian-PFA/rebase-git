@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import type {
   DiscardedChanges,
   IndexEntry,
@@ -8,6 +9,7 @@ import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.t
 import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
 import {
   blockedPaths,
+  type MergedEntry,
   mergeEntries,
   readIndexEntries,
   sameEntry,
@@ -21,7 +23,7 @@ import {
   type TakenFile,
   type TakenFiles,
 } from "#server/repository/amend-record.ts";
-import { readCheckout, readHead } from "#server/repository/read-head.ts";
+import { readHead } from "#server/repository/read-head.ts";
 
 export async function trackTaken(
   git: GitCommandRunner,
@@ -73,7 +75,14 @@ export async function trackTaken(
               wasLeft,
               overlapping:
                 committed === null || command.action === "discard"
-                  ? now
+                  ? await mergeEntries(
+                      git,
+                      directory,
+                      was,
+                      now,
+                      wasLeft,
+                      "ours",
+                    )
                   : wasLeft,
             });
       return [{ path, after: now, left, wasLeft }];
@@ -113,14 +122,15 @@ async function linesPutBack(
     now,
     wasLeft,
     overlapping,
-  }: Readonly<
-    Record<"committed" | "was" | "now" | "wasLeft" | "overlapping", IndexEntry>
-  >,
+  }: Readonly<Record<"committed" | "was" | "now" | "wasLeft", IndexEntry>> & {
+    readonly overlapping: MergedEntry;
+  },
 ) {
   const kept = await mergeEntries(git, directory, was, now, committed);
   const to = await mergeEntries(git, directory, kept, now, committed);
   const left = await mergeEntries(git, directory, was, wasLeft, to);
-  return left === "conflict" ? overlapping : left;
+  if (left !== "conflict") return left;
+  return overlapping === "conflict" ? now : overlapping;
 }
 
 export async function putBackTaken(
@@ -148,5 +158,5 @@ export async function putBackTaken(
     for (const path of blockedPaths(index, next)) next.delete(path);
     await writeIndexEntries(git, directory, indexFile, next);
   }
-  return () => dropAmendRecord(indexFile);
+  return () => dropAmendRecord(dirname(indexFile));
 }

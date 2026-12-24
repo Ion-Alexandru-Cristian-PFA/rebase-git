@@ -18,7 +18,7 @@ import {
   readBlobs,
 } from "#server/repository/comparison/read-blobs.ts";
 
-type MergedEntry = IndexEntry | "conflict";
+export type MergedEntry = IndexEntry | "conflict";
 
 interface ChangedEntry {
   readonly path: string;
@@ -126,6 +126,7 @@ export async function mergeEntries(
   base: MergedEntry,
   ours: MergedEntry,
   theirs: MergedEntry,
+  overlap: "conflict" | "ours" = "conflict",
 ): Promise<MergedEntry> {
   if (base === "conflict" || ours === "conflict" || theirs === "conflict")
     return "conflict";
@@ -136,11 +137,12 @@ export async function mergeEntries(
   if (ours.oid === theirs.oid || theirs.oid === base.oid)
     return { mode, oid: ours.oid };
   if (ours.oid === base.oid) return { mode, oid: theirs.oid };
-  const oid = await mergeBlobs(git, directory, [
-    ours.oid,
-    base.oid,
-    theirs.oid,
-  ]);
+  const oid = await mergeBlobs(
+    git,
+    directory,
+    [ours.oid, base.oid, theirs.oid],
+    overlap,
+  );
   return oid === null ? "conflict" : { mode, oid };
 }
 
@@ -152,6 +154,7 @@ async function mergeBlobs(
   git: GitCommandRunner,
   directory: string,
   oids: readonly string[],
+  overlap: "conflict" | "ours",
 ) {
   const blobs = await readBlobs(git, directory, oids, blobBytesLimit);
   const contents = oids.map((oid) => blobs.get(oid)?.content ?? null);
@@ -169,7 +172,12 @@ async function mergeBlobs(
     await runRepositoryGit(
       git,
       directory,
-      ["merge-file", "--quiet", ...files],
+      [
+        "merge-file",
+        "--quiet",
+        ...(overlap === "ours" ? ["--ours"] : []),
+        ...files,
+      ],
       {
         globalArguments: ["-c", "merge.conflictStyle=merge"],
       },

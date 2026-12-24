@@ -347,6 +347,7 @@ export function commitInspectionFeature(
           name: "restore",
           locks: ["worktree"],
           duringOperation: "block",
+          duringAmend: "proceed",
         },
         (input, git) => restoreFiles(git, input),
       ),

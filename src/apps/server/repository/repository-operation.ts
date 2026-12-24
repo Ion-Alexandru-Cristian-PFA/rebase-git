@@ -8,6 +8,7 @@ import type {
   RepositoryOperation,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
+import { amendReason } from "#server/repository/amend-record.ts";
 import {
   isStaged,
   newFilesLeftOut,
@@ -140,7 +141,7 @@ export async function readRepositoryOperation(
   const reason =
     phase === "empty"
       ? (lockedReason(lock) ?? "Nothing to commit. Skip this commit.")
-      : blockedReason(
+      : (blockedReason(
           kind,
           lock,
           unresolvedPaths.length,
@@ -148,7 +149,7 @@ export async function readRepositoryOperation(
           worktree.status.some(isStaged),
           unstagedPaths(worktree).length,
           leftovers.length,
-        );
+        ) ?? (await amendReason(directories.gitDirectory, worktree.head)));
   const steps = kind === "rebase" ? rebaseSteps(metadata) : null;
   const progress =
     stepProgress(steps) ??

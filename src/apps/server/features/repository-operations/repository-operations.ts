@@ -62,7 +62,7 @@ export function repositoryOperationsFeature(
           name: "recover",
           locks: ["refs", "worktree"],
           duringOperation: "proceed",
-          duringAmend: action === "continue" ? "block" : "proceed",
+          duringAmend: action === "continue" ? "block" : "end",
         }),
         (input, git) =>
           uninterruptible(() =>

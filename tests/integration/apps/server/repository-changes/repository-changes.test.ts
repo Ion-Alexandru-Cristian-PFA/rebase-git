@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vite-plus/test";
+import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import type { RouteInput } from "#contracts/environment-connection/environment-route.contract.ts";
 import {
   type ChangeSelection,
@@ -1639,6 +1640,64 @@ describe("taking changes out of the last commit through Git", () => {
     await f.leaveAmend();
 
     expect(await f.index()).toBe(numbered(committed));
+  });
+  it("puts the other lines back when a fresh staged edit of the last commit's line was discarded", async () => {
+    const f = await amendFixture();
+    await f.stage({ ...committed, 15: "NEWER" });
+    await f.lines("unstage", 2);
+    await f.lines("discard", 15);
+
+    await f.leaveAmend();
+
+    expect(await f.index()).toBe(numbered({ 2: "FIRST" }));
+  });
+  it("offers Continue at a rebase stop only once Amend is left, and aborting ends Amend", async () => {
+    const f = await amendFixture();
+    const tip = await f.commit();
+    const todo = join(f.directory, ".git", "edit-todo.sh");
+    await writeFile(todo, `#!/bin/sh\nprintf "edit ${tip}\\n" > "$1"\n`, {
+      mode: 0o755,
+    });
+    await f.git("config", "sequence.editor", `sh '${todo}'`);
+    await f.git("rebase", "-i", "HEAD~");
+    const operations = f.routes(RepositoryOperationsApi);
+    await f.whole("unstage");
+    await f.git("add", "file.txt");
+    const stopped = await operations.read(f.scope);
+    expect(stopped.actions.find(({ action }) => action === "continue")).toEqual(
+      {
+        action: "continue",
+        enabled: false,
+        reason: "Commit or turn off Amend first.",
+      },
+    );
+
+    await operations.execute({
+      ...f.scope,
+      revision: stopped.revision,
+      action: "abort",
+    });
+
+    expect(await f.commit()).toBe(tip);
+    expect((await f.read()).amending).toBe(false);
+  });
+  it("restores files and pulls a branch that is not checked out while Amend is on", async () => {
+    const f = await amendFixture();
+    await f.git("branch", "upstream");
+    await f.git("branch", "older", "HEAD~");
+    await f.git("branch", "--set-upstream-to=upstream", "older");
+    await f.whole("unstage", "created.txt");
+
+    await f.routes(RepositoryPullApi).pull({ ...f.scope, branch: "older" });
+    await f.routes(CommitInspectionApi).restore({
+      ...f.scope,
+      oid: await f.commit(),
+      source: "parent",
+      paths: ["file.txt"],
+    });
+
+    expect(await f.commit("older")).toBe(await f.commit("upstream"));
+    expect(await readFile(f.file, "utf8")).toBe(numbered());
   });
   it("does not leave an Amend that changed since it was shown", async () => {
     const f = await amendFixture();
