@@ -79,7 +79,16 @@ export type RepositoryFetchSetting = z.infer<typeof RepositoryFetchSetting>;
 
 export const FetchFailed = z.object({
   _tag: z.literal("FetchFailed"),
-  reason: z.enum(["GitUnavailable", "Timeout", "OutputTooLarge", "Failed"]),
+  reason: z.enum([
+    "GitUnavailable",
+    "Timeout",
+    "OutputTooLarge",
+    "Authentication",
+    "Network",
+    "RemoteMissing",
+    "Failed",
+  ]),
+  detail: z.string().max(2_048),
 });
 export type FetchFailed = z.infer<typeof FetchFailed>;
 
@@ -88,6 +97,7 @@ export const RepositoryFetchStatus = z.object({
   defaultIntervalSeconds: z.int().gt(0),
   setting: RepositoryFetchSetting,
   failure: FetchFailed.exactOptional(),
+  fetchedAt: z.int().min(0).exactOptional(),
   skippedWorktrees: z.array(RepositoryPath).readonly().exactOptional(),
 });
 export type RepositoryFetchStatus = z.infer<typeof RepositoryFetchStatus>;

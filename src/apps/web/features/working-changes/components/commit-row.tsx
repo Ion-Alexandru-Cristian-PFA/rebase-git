@@ -1,3 +1,4 @@
+import { IconChevronDown } from "@tabler/icons-react";
 import { useState } from "react";
 import { Button } from "#web/components/ui/button.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
@@ -6,8 +7,11 @@ import {
   useActiveHead,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
+import { PublishMenu } from "#web/features/remote-sync/publish-menu.tsx";
 import { usePush } from "#web/features/remote-sync/push.tsx";
 import {
+  type PushTarget,
+  publishChoices,
   resolvePushTarget,
   sameDestination,
 } from "#web/features/remote-sync/push-target.ts";
@@ -138,17 +142,22 @@ function CommitAndPush({
     target.upstream !== undefined &&
     !target.upstream.gone &&
     target.upstream.behind > 0;
-  const run = async () => {
+  const choices = publishChoices(target);
+  const run = async (chosen: PushTarget) => {
     const committed = await commit();
     if (committed === undefined) return;
     const fresh = await read();
     const head = fresh && activeHead(fresh, worktreePath);
-    const next = resolvePushTarget(fresh, branch);
+    const resolved = resolvePushTarget(fresh, branch);
+    const next =
+      resolved &&
+      publishChoices(resolved).find((choice) =>
+        sameDestination(choice, chosen),
+      );
     if (
       head?.branch === branch &&
       head?.commit === committed &&
-      next !== undefined &&
-      sameDestination(next, target)
+      next !== undefined
     )
       push.push(next, fresh, committed);
     else
@@ -157,11 +166,25 @@ function CommitAndPush({
         "Couldn't confirm where to push after the commit.",
       );
   };
+  const unavailable = disabled || behind || !push.canRun || push.running;
+  if (choices.length > 1)
+    return (
+      <PublishMenu
+        choices={choices}
+        onPublish={run}
+        trigger={
+          <Button variant="outline" disabled={unavailable}>
+            Commit and push
+            <IconChevronDown aria-hidden="true" className="size-3.5" />
+          </Button>
+        }
+      />
+    );
   return (
     <Button
       variant="outline"
-      disabled={disabled || behind || !push.canRun || push.running}
-      onClick={run}
+      disabled={unavailable}
+      onClick={() => run(target)}
     >
       {behind ? "Pull before pushing" : "Commit and push"}
     </Button>

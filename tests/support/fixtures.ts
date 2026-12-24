@@ -142,6 +142,7 @@ export function remoteSyncRefs(
     readonly behind?: number;
     readonly gone?: boolean;
   },
+  remotes: readonly string[] = ["fork", "origin"],
 ): RepositoryRefs {
   return repositoryRefs({
     branches: [
@@ -152,10 +153,7 @@ export function remoteSyncRefs(
         ...(tracking && { upstream: upstream("origin/main", tracking) }),
       },
     ],
-    remoteProviders: [
-      { remote: "fork", provider: "git" },
-      { remote: "origin", provider: "git" },
-    ],
+    remoteProviders: remotes.map((remote) => ({ remote, provider: "git" })),
     remoteBranches: [
       { remote: "origin", name: "main", target: remoteCommitId },
     ],

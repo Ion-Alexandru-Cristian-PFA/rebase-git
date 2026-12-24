@@ -143,7 +143,7 @@ describe("repository fetch", () => {
     git.branches.mockRejectedValueOnce(gitFailed("Timeout"));
 
     await fetch.status(repositoryId);
-    await expect(fetch.fetch(repositoryId, "main")).rejects.toEqual({
+    await expect(fetch.fetch(repositoryId, "main")).rejects.toMatchObject({
       _tag: "FetchFailed",
       reason: "Timeout",
     });
@@ -188,6 +188,26 @@ describe("repository fetch", () => {
     expect(await fetch.status(repositoryId)).toMatchObject({ fetching: false });
   });
 
+  it.each([
+    [
+      "fatal: Authentication failed for 'https://example.test/'",
+      "Authentication",
+    ],
+    ["ssh: Could not resolve hostname example.test", "Network"],
+    ["fatal: repository 'https://example.test/' not found", "RemoteMissing"],
+    ["fatal: 'gone' does not appear to be a git repository", "RemoteMissing"],
+    ["fatal: refusing to fetch into the current branch", "Failed"],
+  ])("reports %s as %s with Git's own words", async (detail, reason) => {
+    const { fetch, git } = withFetch({ setting: "0" });
+    git.fetch.mockRejectedValueOnce(gitFailed("Failed", detail));
+
+    await expect(fetch.fetch(repositoryId, "main")).rejects.toEqual({
+      _tag: "FetchFailed",
+      reason,
+      detail,
+    });
+  });
+
   it("reports failed fetches, including runner defects, and recovers", async () => {
     const { fetch, git, events } = withFetch({});
     const changed = vi.fn();
@@ -199,17 +219,19 @@ describe("repository fetch", () => {
     await expect(fetch.fetch(repositoryId, "main")).rejects.toEqual({
       _tag: "FetchFailed",
       reason: "Failed",
+      detail: "",
     });
-    await expect(fetch.fetch(repositoryId, "main")).rejects.toEqual({
+    await expect(fetch.fetch(repositoryId, "main")).rejects.toMatchObject({
       _tag: "FetchFailed",
       reason: "Timeout",
     });
+    expect(await fetch.status(repositoryId)).not.toHaveProperty("fetchedAt");
     expect(await fetch.status(repositoryId)).toMatchObject({
       failure: { _tag: "FetchFailed", reason: "Timeout" },
     });
-    expect(await fetch.fetch(repositoryId, "main")).not.toHaveProperty(
-      "failure",
-    );
+    const recovered = await fetch.fetch(repositoryId, "main");
+    expect(recovered).not.toHaveProperty("failure");
+    expect(recovered.fetchedAt).toBe(Date.now());
     expect(changed).toHaveBeenCalledWith(
       expect.any(Number),
       [repositoryId],

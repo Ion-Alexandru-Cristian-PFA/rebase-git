@@ -62,7 +62,7 @@ describe("repository pull", () => {
     await expect.element(page.getByRole("status")).not.toBeInTheDocument();
   });
 
-  it("does not pull when the fetch fails", async () => {
+  it("pulls once a failed fetch is tried again", async () => {
     const f = await fixture({ fetchFails: true });
     await f.pull();
     await expect.poll(() => f.fetch.mock.calls.length).toBe(1);
@@ -70,10 +70,16 @@ describe("repository pull", () => {
       .element(page.getByRole("button", { name: "Pull" }))
       .toBeEnabled();
     await expect
-      .element(page.getByText("Git could not fetch from the remote."))
+      .element(page.getByText("Can't reach the remote."))
       .toBeVisible();
     expect(page.getByText("Couldn't pull").elements()).toHaveLength(0);
     expect(f.requested).not.toHaveBeenCalled();
+    f.fetch.mockResolvedValue(status);
+    await page.getByRole("button", { name: "Retry" }).click();
+    await expect.poll(() => f.requested).toHaveBeenCalledOnce();
+    await expect
+      .element(page.getByText("Couldn't fetch"))
+      .not.toBeInTheDocument();
   });
 
   it("pulls the active branch from the graph toolbar", async () => {
@@ -483,7 +489,8 @@ async function fixture({
     if (fetchFails)
       throw rejected({
         _tag: "FetchFailed" as const,
-        reason: "Failed" as const,
+        reason: "Network" as const,
+        detail: "fatal: Could not read from remote repository.",
       });
     return status;
   });

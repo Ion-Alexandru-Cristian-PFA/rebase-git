@@ -22,7 +22,7 @@ import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.ts
 const scope = repositoryScope();
 const fresh = fetchStatus();
 const failed = fetchStatus({
-  failure: { _tag: "FetchFailed", reason: "Failed" },
+  failure: { _tag: "FetchFailed", reason: "Failed", detail: "" },
 });
 
 async function choose(name: string) {

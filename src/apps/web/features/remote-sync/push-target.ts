@@ -78,6 +78,25 @@ function pushDestination({
   );
 }
 
+export function publishChoices(
+  target: PushTarget,
+): readonly [PushTarget, ...PushTarget[]] {
+  if (target.upstream !== undefined) return [target];
+  const main = pushDestination(target)?.remote;
+  const others = target.remotes.filter((remote) => remote !== main);
+  return [
+    { ...target, remotes: main === undefined ? [] : [main] },
+    ...others.map((remote) => ({ ...target, remotes: [remote] })),
+  ];
+}
+
+export function publishLabel(target: PushTarget) {
+  const destination = pushDestination(target);
+  return destination === undefined
+    ? `Publish ${target.branch}`
+    : `Publish to ${destinationName(destination)}`;
+}
+
 export function sameDestination(left: PushTarget, right: PushTarget) {
   const from = pushDestination(left);
   const to = pushDestination(right);
@@ -173,6 +192,12 @@ export function remoteMoved(
   );
 }
 
+export const remoteProblems = {
+  Authentication: "The remote rejected the credentials.",
+  Network: "Can't reach the remote.",
+  RemoteMissing: "The remote doesn't exist.",
+} as const;
+
 function describePushRejection(
   { reason, detail }: PushRejected,
   branch: string,
@@ -187,11 +212,9 @@ function describePushRejection(
     case "HookDeclined":
       return gitMessage(detail, "The remote rejected the push.");
     case "Authentication":
-      return "The remote rejected the credentials.";
     case "Network":
-      return "Can't reach the remote.";
     case "RemoteMissing":
-      return "The remote doesn't exist.";
+      return remoteProblems[reason];
     default:
       return gitMessage(detail);
   }

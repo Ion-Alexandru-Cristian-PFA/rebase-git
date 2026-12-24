@@ -16,6 +16,7 @@ import {
 import type { CommandProgress } from "#server/features/command-progress/command-progress.ts";
 import { defaultPruneArguments } from "#server/features/repository-pull/fetch-prune.ts";
 import { parseForEachRef } from "#server/features/repository-refs/git/parse-for-each-ref.ts";
+import { remoteProblem } from "#server/repository/git-rejection.ts";
 import type { RepositoryAccess } from "#server/repository/repository-access.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
 
@@ -35,6 +36,7 @@ interface FetchedRepository {
   readonly waiting: Set<string>;
   readonly fetching: Map<string, Promise<FetchFailed | undefined>>;
   settles?: boolean;
+  fetchedAt?: number;
   skippedWorktrees?: readonly string[];
   timer?: NodeJS.Timeout | undefined;
 }
@@ -75,6 +77,9 @@ export function acquireRepositoryFetch({
         ? {}
         : { skippedWorktrees: repository.skippedWorktrees }),
       ...(failure === undefined ? {} : { failure }),
+      ...(repository.fetchedAt === undefined
+        ? {}
+        : { fetchedAt: repository.fetchedAt }),
     };
   };
   const publish = (repository: FetchedRepository) =>
@@ -165,6 +170,7 @@ export function acquireRepositoryFetch({
             if (failure === undefined) {
               repository.failures.delete(remote);
               repository.settles = true;
+              repository.fetchedAt = Date.now();
             } else repository.failures.set(remote, failure);
             publish(repository);
             schedule(repository);
@@ -360,9 +366,13 @@ async function runFetch(
 }
 
 function fetchFailed(error: unknown): FetchFailed {
+  if (!isGitFailed(error))
+    return { _tag: "FetchFailed", reason: "Failed", detail: "" };
+  const { reason, detail } = error;
   return {
     _tag: "FetchFailed",
-    reason: isGitFailed(error) ? error.reason : "Failed",
+    reason: reason === "Failed" ? (remoteProblem(detail) ?? reason) : reason,
+    detail: detail.slice(0, 2_048),
   };
 }
 

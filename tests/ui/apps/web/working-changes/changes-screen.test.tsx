@@ -430,6 +430,24 @@ describe("changes screen", () => {
     expect(f.committed).toHaveBeenCalledWith("note\n\nWhy it changed");
   });
 
+  it("commits and then publishes the branch to the chosen remote", async () => {
+    const f = await fixture({ published: false });
+
+    await page.getByRole("textbox", { name: "Commit subject" }).fill("note");
+    await page.getByRole("button", { name: "Commit and push" }).click();
+    await page.getByRole("menuitem", { name: "Publish to fork/topic" }).click();
+
+    await expect
+      .poll(() => f.pushed)
+      .toHaveBeenCalledWith(
+        expect.objectContaining({
+          destination: { remote: "fork", branch: "topic" },
+          setUpstream: true,
+        }),
+      );
+    expect(f.committed).toHaveBeenCalledWith("note");
+  });
+
   it.each([
     { changed: "branch", after: { branchAfterCommit: "other" } },
     { changed: "upstream", after: { upstreamAfterCommit: "fork/elsewhere" } },
@@ -695,6 +713,7 @@ async function fixture({
   behind = 0,
   branchAfterCommit = "topic",
   upstreamAfterCommit = "origin/main",
+  published = true,
   commitGate = Promise.resolve(),
   writeGate = Promise.resolve(),
   remoteMoved = false,
@@ -729,7 +748,10 @@ async function fixture({
       ...(outcome === undefined ? [] : ["staged.txt"]),
     ].map((path) => changedFile(path)),
   });
-  let refs = remoteSyncRefs("topic", { ahead: 0, behind });
+  let refs = remoteSyncRefs(
+    "topic",
+    published ? { ahead: 0, behind } : undefined,
+  );
   const requests = fakeRequests(
     respond(RepositoryOperationsApi.read, () => operation),
     respond(RepositoryRefsApi.read, async (query) =>
@@ -806,13 +828,15 @@ async function fixture({
       }
       const failure = commitFailures.shift();
       if (failure !== undefined) throw rejected(failure);
-      const next = remoteSyncRefs(branchAfterCommit, { ahead: 1 });
+      const next = remoteSyncRefs(branchAfterCommit);
       refs = {
         ...next,
         branches: next.branches.map((branch) => ({
           ...branch,
           target: committedOid,
-          upstream: upstream(upstreamAfterCommit, { ahead: 1 }),
+          ...(published && {
+            upstream: upstream(upstreamAfterCommit, { ahead: 1 }),
+          }),
         })),
         worktrees: [
           {

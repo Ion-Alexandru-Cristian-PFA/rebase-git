@@ -64,14 +64,14 @@ describe("sync button", () => {
     },
     {
       state: "unpublished",
-      refs: remoteSyncRefs("topic"),
-      name: "Publish topic",
+      refs: remoteSyncRefs("topic", undefined, ["fork"]),
+      name: "Publish to fork/topic",
       runs: "push",
     },
     {
       state: "tracking a deleted remote branch",
       refs: remoteSyncRefs("topic", { gone: true }),
-      name: "Publish topic to origin/main",
+      name: "Publish to origin/main",
       runs: "push",
     },
   ])("offers $name when the branch is $state", async ({ refs, name, runs }) => {
@@ -82,6 +82,39 @@ describe("sync button", () => {
     await expect
       .poll(() => ran.mock.calls.map(([call]) => call))
       .toContain(runs);
+  });
+
+  it("asks which remote to publish to when there are several", async () => {
+    const ran = await fixture(remoteSyncRefs("topic"));
+
+    await page.getByRole("button", { name: "Publish topic" }).click();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Publish to origin/topic" }))
+      .toBeVisible();
+    await page.getByRole("menuitem", { name: "Publish to fork/topic" }).click();
+
+    await expect
+      .poll(() => ran)
+      .toHaveBeenCalledWith(
+        "push",
+        expect.objectContaining({
+          destination: { remote: "fork", branch: "topic" },
+          setUpstream: true,
+        }),
+      );
+  });
+
+  it("says a fetch found nothing new and when it ran", async () => {
+    await fixture(remoteSyncRefs("topic", {}), true, undefined, Date.now());
+    await page.getByRole("button", { name: "Fetch", exact: true }).click();
+
+    await expect
+      .element(page.getByRole("button", { name: "Up to date" }))
+      .toBeVisible();
+    await page.getByRole("button", { name: "More sync actions" }).click();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Fetch" }))
+      .toMatchTextContent("Up to date · just now");
   });
 
   it("offers no Publish before the first commit", async () => {
@@ -198,14 +231,18 @@ describe("sync button", () => {
       menu: "Diverged",
     },
   ])("marks $name and offers to try again", async ({ refs, name, menu }) => {
-    await fixture(refs, true, { _tag: "FetchFailed", reason: "Failed" });
+    await fixture(refs, true, {
+      _tag: "FetchFailed",
+      reason: "Failed",
+      detail: "",
+    });
 
     await expect
       .element(page.getByRole("button", { name, exact: true }))
       .toBeVisible();
     await page.getByRole("button", { name: menu }).click();
     await expect
-      .element(page.getByRole("menuitem", { name: "Fetch failed, try again" }))
+      .element(page.getByRole("menuitem", { name: "Retry fetch" }))
       .toBeVisible();
   });
 
@@ -235,13 +272,17 @@ async function fixture(
   refs: RepositoryRefs,
   connected = true,
   failure?: FetchFailed,
+  fetchedAt?: number,
 ) {
   const ran = vi.fn<(step: string, command?: PushBranch) => void>();
   const requests = fakeRequests(
     idleOperation,
     respond(RepositoryRefsApi.read, async () => refs),
     respond(RepositoryPullApi.fetchStatus, async () =>
-      fetchStatus(failure && { failure }),
+      fetchStatus({
+        ...(failure && { failure }),
+        ...(fetchedAt === undefined ? {} : { fetchedAt }),
+      }),
     ),
     respond(RepositoryPullApi.fetch, async () => {
       ran("fetch");
