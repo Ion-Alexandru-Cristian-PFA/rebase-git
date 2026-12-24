@@ -75,6 +75,8 @@ async function fixture({
     respond(RepositoryConflictsApi.list, () => ({
       sides: { base: unknownSide, current: unknownSide, incoming: unknownSide },
       files: [excerpted(saved, revision).file],
+      renames: [],
+      resolved: [],
     })),
     respond(RepositoryConflictsApi.document, () => {
       documentReads += 1;

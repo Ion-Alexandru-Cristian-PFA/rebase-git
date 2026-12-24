@@ -359,4 +359,169 @@ describe("repository conflicts", () => {
       "two.txt",
     ]);
   });
+
+  it.each([
+    { path: "two.txt", choice: "current" },
+    { path: "image.bin", choice: "incoming" },
+    { path: "removed-here.txt", choice: "delete" },
+    { path: "removed-there.txt", choice: "delete" },
+  ] as const)(
+    "brings back the conflict in $path after $choice was chosen",
+    async ({ path, choice }) => {
+      const f = await fixture();
+      const before = await f.file(path);
+      const unmerged = await f.unmerged(path);
+      const { resolved } = await f.choose(path, choice);
+      const revision = resolved.find((file) => file.path === path)?.revision;
+      if (revision === undefined) throw new Error(`${path} is not resolved.`);
+
+      const list = await f.service.restore({ ...f.scope, path, revision });
+
+      expect(list.files.find((file) => file.path === path)).toMatchObject({
+        kind: before.kind,
+        openRegions: before.openRegions,
+      });
+      expect(list.resolved).toEqual([]);
+      expect(await f.unmerged(path)).toBe(unmerged);
+    },
+  );
+
+  it("does not restore a conflict over edits made after it was resolved", async () => {
+    const f = await fixture();
+    const path = "two.txt";
+    const { resolved } = await f.choose(path, "current");
+    await writeFile(join(f.directory, path), "my own text\n");
+
+    await expect(
+      f.service.restore({
+        ...f.scope,
+        path,
+        revision: resolved[0]?.revision ?? "",
+      }),
+    ).rejects.toMatchObject({ reason: "Stale" });
+    expect(await f.content(path)).toBe("my own text\n");
+  });
+
+  it.each([
+    { choice: "current", kept: ["moved-here.txt"] },
+    { choice: "incoming", kept: ["moved-there.txt"] },
+    { choice: "both", kept: ["moved-here.txt", "moved-there.txt"] },
+  ] as const)(
+    "resolves a file renamed on both sides with $choice and restores it",
+    async ({ choice, kept }) => {
+      const f = await fixture();
+      const { renames } = await f.list();
+      expect(renames).toEqual([
+        {
+          from: "moved.txt",
+          current: "moved-here.txt",
+          incoming: "moved-there.txt",
+          revision: expect.any(String),
+        },
+      ]);
+      const path = "moved.txt";
+      const revision = renames[0]?.revision ?? "";
+
+      const chosen = await f.service.chooseRename({
+        ...f.scope,
+        path,
+        revision,
+        choice,
+      });
+
+      expect(chosen.renames).toEqual([]);
+      expect(await git(f.directory, "ls-files", "--stage", "moved*")).toBe(
+        (
+          await Promise.all(
+            kept.map(
+              async (name) =>
+                `100644 ${await git(f.directory, "hash-object", name)} 0\t${name}`,
+            ),
+          )
+        ).join("\n"),
+      );
+      const restored = await f.service.restore({
+        ...f.scope,
+        path,
+        revision: chosen.resolved[0]?.revision ?? "",
+      });
+      expect(restored.renames).toMatchObject([
+        { from: path, current: "moved-here.txt", incoming: "moved-there.txt" },
+      ]);
+      expect(await f.content("moved-there.txt")).toBe(
+        await f.content("moved-here.txt"),
+      );
+    },
+  );
+
+  it("keeps a renamed file in conflict when both sides also changed the same line", async () => {
+    const f = await fixture(async (parent) => {
+      const { directory, git: run } = await createDivergedRepository(parent);
+      const lines = Array.from({ length: 20 }, (_, line) => `line ${line}\n`);
+      const save = async (path: string, first: string) => {
+        await writeFile(
+          join(directory, path),
+          [first, ...lines.slice(1)].join(""),
+        );
+        await run("add", "--all");
+        await run("commit", "-m", path);
+      };
+      await save("old.txt", "base\n");
+      await run("switch", "-C", "topic");
+      await run("mv", "old.txt", "theirs.txt");
+      await save("theirs.txt", "incoming\n");
+      await run("switch", "main");
+      await run("mv", "old.txt", "ours.txt");
+      await save("ours.txt", "current\n");
+      await startConflict(run, "merge");
+      return directory;
+    });
+    const { renames } = await f.list();
+
+    const list = await f.service.chooseRename({
+      ...f.scope,
+      path: "old.txt",
+      revision: renames[0]?.revision ?? "",
+      choice: "current",
+    });
+
+    expect(list.files).toMatchObject([
+      { path: "ours.txt", kind: "both-modified", openRegions: 1 },
+    ]);
+    expect(await f.content("ours.txt")).toMatch(
+      /^<<<<<<< .*\ncurrent\n=======\nincoming\n>>>>>>> .*\nline 1\n/,
+    );
+    await expect(f.content("theirs.txt")).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+
+  it("sends each version of a conflicted image", async () => {
+    const images = { base: "\0base", current: "\0ours", incoming: "\0theirs" };
+    const f = await fixture(async (parent) => {
+      const { directory, git: run } = await createDivergedRepository(parent);
+      const save = async (content: string) => {
+        await writeFile(join(directory, "logo.png"), content);
+        await run("add", "logo.png");
+        await run("commit", "-m", "logo");
+      };
+      await save(images.base);
+      await run("switch", "-C", "topic");
+      await save(images.incoming);
+      await run("switch", "main");
+      await save(images.current);
+      await startConflict(run, "merge");
+      return directory;
+    });
+
+    await expect(
+      f.service.images({ ...f.scope, path: "logo.png" }),
+    ).resolves.toEqual({
+      mime: "image/png",
+      sides: (["base", "current", "incoming"] as const).map((side) => ({
+        side,
+        content: Buffer.from(images[side]).toString("base64"),
+      })),
+    });
+  });
 });

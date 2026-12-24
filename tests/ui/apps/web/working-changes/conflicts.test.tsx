@@ -108,6 +108,8 @@ async function fixture({
     files: files
       .filter((file) => unresolved.has(file.path))
       .map((file) => (file.path === conflicted ? saved.file : file)),
+    renames: [],
+    resolved: [],
   });
   const document = (path: string) => {
     if (path !== conflicted)

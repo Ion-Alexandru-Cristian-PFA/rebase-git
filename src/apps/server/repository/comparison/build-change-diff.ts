@@ -187,7 +187,8 @@ function equalWithoutWhitespace(left: string, right: string) {
 export function binary(content: Buffer | null) {
   return content !== null && (content.includes(0) || !isUtf8(content));
 }
-function imageMime(path: string) {
+
+export function imageMime(path: string) {
   const extension = path.split(".").at(-1)?.toLowerCase();
   const types: Record<string, string> = {
     png: "image/png",

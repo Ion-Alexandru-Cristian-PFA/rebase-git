@@ -12,6 +12,11 @@ import {
   readConflictFiles,
   readUnmergedEntries,
 } from "#server/features/repository-conflicts/git/conflict-files.ts";
+import {
+  findRenames,
+  renameRevision,
+} from "#server/features/repository-conflicts/git/conflict-renames.ts";
+import { readResolvedConflicts } from "#server/features/repository-conflicts/git/restore-conflict.ts";
 import type { RepositoryCoordination } from "#server/repository/repository-coordination.ts";
 
 export async function readConflictList(
@@ -19,15 +24,41 @@ export async function readConflictList(
   coordination: RepositoryCoordination,
   directory: string,
 ) {
-  const operation = await coordination.operation(directory);
-  const [unmerged, sides] = await Promise.all([
-    readUnmergedEntries(git, directory),
-    readConflictSides(git, directory, operation),
+  const { operation, sides } = await readConflictOrigin(
+    git,
+    coordination,
+    directory,
+  );
+  const unmerged = await readUnmergedEntries(git, directory);
+  const [files, renames, { resolved }] = await Promise.all([
+    readConflictFiles(git, directory, unmerged),
+    findRenames(git, directory, unmerged, sides),
+    readResolvedConflicts(git, directory, operation, sides),
   ]);
+  const revisions = new Map(files.map((file) => [file.path, file.revision]));
   return {
     sides,
-    files: await readConflictFiles(git, directory, unmerged),
+    files,
+    renames: renames.map((rename) => ({
+      ...rename,
+      revision: renameRevision(
+        [rename.from, rename.current, rename.incoming].map(
+          (path) => revisions.get(path) ?? "",
+        ),
+      ),
+    })),
+    resolved: resolved.map(({ path, revision }) => ({ path, revision })),
   } satisfies ConflictList;
+}
+
+export async function readConflictOrigin(
+  git: GitCommandRunner,
+  coordination: RepositoryCoordination,
+  directory: string,
+) {
+  const operation = await coordination.operation(directory);
+  const sides = await readConflictSides(git, directory, operation);
+  return { operation, sides };
 }
 
 async function readConflictSides(
