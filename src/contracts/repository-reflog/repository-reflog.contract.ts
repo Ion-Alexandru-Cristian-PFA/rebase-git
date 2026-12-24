@@ -75,6 +75,7 @@ export const ResetToCommit = z.object({
   target: ObjectId,
   mode: ResetMode,
   expectedHead: ObjectId,
+  expectedCheckout: z.string().optional(),
   discard: z.string().max(128).optional(),
 });
 export type ResetToCommit = z.infer<typeof ResetToCommit>;

@@ -1,13 +1,19 @@
+import { stripVTControlCharacters } from "node:util";
 import {
   CommandProgressApi,
   type CommandProgressUpdate,
+  type CommandReport,
+  commandOutputLine,
 } from "#contracts/command-progress/command-progress.contract.ts";
+import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   type EnvironmentFeature,
   stream,
 } from "#server/adapters/environment-transport/environment-routes.ts";
 
-type ProgressListener = (update: CommandProgressUpdate) => void;
+type ProgressListener = (update: CommandReport) => void;
+
+const routesShowingOutput = new Set<string>([RepositoryChangesApi.commit._tag]);
 
 const phases: Readonly<Record<string, readonly [number, number]>> = {
   "Counting objects": [0, 5],
@@ -33,7 +39,9 @@ export function createCommandProgress() {
     `${repositoryId}\0${route}`;
   return {
     reporter: (repositoryIds: Iterable<string>, route: string) => {
-      const read = readGitProgress();
+      const read = routesShowingOutput.has(route)
+        ? readLastLine()
+        : readGitProgress();
       return (output: string) => {
         const update = read(output);
         if (update === undefined) return;
@@ -79,6 +87,18 @@ export function readGitProgress() {
   };
 }
 
+function readLastLine() {
+  let rest = "";
+  return (output: string) => {
+    const lines = `${rest}${output}`.split(/[\r\n]/);
+    rest = lines.pop() ?? "";
+    const line = lines
+      .map((text) => stripVTControlCharacters(text).trim())
+      .findLast((text) => text !== "");
+    return line === undefined ? undefined : commandOutputLine(line);
+  };
+}
+
 function lineProgress(line: string): CommandProgressUpdate | undefined {
   const rebasing = rebaseLine.exec(line);
   if (rebasing !== null)
@@ -120,7 +140,7 @@ async function* latestProgress(
   route: string,
   signal: AbortSignal,
 ) {
-  let latest: CommandProgressUpdate | undefined;
+  let latest: CommandReport | undefined;
   let wake: (() => void) | undefined;
   const awake = () => wake?.();
   const unsubscribe = progress.subscribe(repositoryId, route, (update) => {

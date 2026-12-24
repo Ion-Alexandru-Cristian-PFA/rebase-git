@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
-import type { CommandProgressUpdate } from "#contracts/command-progress/command-progress.contract.ts";
+import type { CommandReport } from "#contracts/command-progress/command-progress.contract.ts";
 import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { RepositoryLfsApi } from "#contracts/repository-lfs/repository-lfs.contract.ts";
@@ -30,7 +30,7 @@ async function fixture({
   const repositoryId = (await environment.remember(local)).id;
   const scope = { repositoryId, worktreePath: local };
   const progress = (route: string) => {
-    const updates: CommandProgressUpdate[] = [];
+    const updates: CommandReport[] = [];
     environment.progress.subscribe(repositoryId, route, (update) =>
       updates.push(update),
     );

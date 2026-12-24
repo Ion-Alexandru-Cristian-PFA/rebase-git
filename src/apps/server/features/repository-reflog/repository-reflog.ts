@@ -31,6 +31,7 @@ import {
   contentIdentity,
   fingerprint,
 } from "#server/repository/comparison/fingerprint.ts";
+import { readCheckout } from "#server/repository/read-head.ts";
 import {
   atRebaseEditStop,
   type RepositoryWritePolicy,
@@ -129,8 +130,13 @@ async function readOrphaned(
 
 async function resetToCommit(git: GitCommandRunner, command: ResetToCommit) {
   const { worktreePath, target, mode, expectedHead, discard } = command;
+  const { expectedCheckout } = command;
   const head = await readRefTarget(git, worktreePath, "HEAD");
-  if (head !== expectedHead)
+  if (
+    head !== expectedHead ||
+    (expectedCheckout !== undefined &&
+      (await readCheckout(git, worktreePath)) !== expectedCheckout)
+  )
     throw { _tag: "HeadMoved", head: head ?? null } satisfies HeadMoved;
   const commit = await readRefTarget(git, worktreePath, `${target}^{commit}`);
   if (commit === undefined)

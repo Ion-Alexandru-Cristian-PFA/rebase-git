@@ -157,6 +157,29 @@ describe("repository reflog", () => {
     expect(await readFile(join(path, "cache/other"), "utf8")).toBe("keep");
   });
 
+  it("refuses to reset another branch that is at the same commit", async () => {
+    const path = await temporaryRepository();
+    const first = await commitFile(path, "one\n");
+    const second = await commitFile(path, "two\n");
+    await git(path, "switch", "-c", "topic");
+    const reflog = await reflogClient(path);
+    const reset = (expectedCheckout: string) =>
+      reflog.reset({
+        target: first,
+        mode: "soft",
+        expectedHead: second,
+        expectedCheckout,
+      });
+
+    await expect(reset("refs/heads/main")).rejects.toEqual({
+      _tag: "HeadMoved",
+      head: second,
+    });
+    expect(await git(path, "rev-parse", "HEAD")).toBe(second);
+    await reset("refs/heads/topic");
+    expect(await git(path, "rev-parse", "HEAD")).toBe(first);
+  });
+
   it("refuses a stale head and a reset during a rebase", async () => {
     const path = await temporaryRepository();
     const first = await commitFile(path, "one\n");

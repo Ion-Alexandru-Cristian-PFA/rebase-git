@@ -9,7 +9,10 @@ import {
 } from "@tanstack/react-query";
 import { useRef } from "react";
 import { z } from "zod";
-import type { CommandProgressUpdate } from "#contracts/command-progress/command-progress.contract.ts";
+import type {
+  CommandProgressUpdate,
+  CommandReport,
+} from "#contracts/command-progress/command-progress.contract.ts";
 import type {
   EnvironmentRoute,
   RouteFailure,
@@ -68,6 +71,7 @@ export interface CommandOptions<Route extends EnvironmentRoute> {
   readonly rereads?: boolean;
   readonly before?: (input: RouteInput<Route>) => Promise<boolean>;
   readonly progress?: (update: CommandProgressUpdate) => void;
+  readonly output?: (line: string) => void;
   readonly answers?: (
     value: RouteSuccess<Route>,
     input: RouteInput<Route>,
@@ -107,6 +111,7 @@ export function useCommand<Route extends EnvironmentRoute>(
     rereads = true,
     before,
     progress,
+    output,
     answers,
   }: CommandOptions<Route> = {},
 ) {
@@ -138,7 +143,10 @@ export function useCommand<Route extends EnvironmentRoute>(
         route,
         input,
         controller,
-        progress,
+        progress === undefined && output === undefined
+          ? undefined
+          : (report) =>
+              "line" in report ? output?.(report.line) : progress?.(report),
       );
       if (started.current === controller) started.current = undefined;
       if (running.get(keyHash) === controller) running.delete(keyHash);
@@ -234,7 +242,7 @@ async function request<Route extends EnvironmentRoute>(
   route: Route,
   input: RouteInput<Route>,
   controller: AbortController,
-  progress: ((update: CommandProgressUpdate) => void) | undefined,
+  progress: ((report: CommandReport) => void) | undefined,
 ): Promise<CommandResult<Route>> {
   try {
     const value = await requests(route, input, {
