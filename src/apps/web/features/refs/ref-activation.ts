@@ -7,6 +7,7 @@ import {
   type RevisionTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
+  onceTrue,
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
@@ -133,8 +134,10 @@ export function useRefActivation({
             },
             show,
           ],
-      ({ stashes }) =>
-        stashes === undefined || stashes.some(({ oid }) => oid === stash.oid),
+      onceTrue(
+        ({ stashes }) =>
+          stashes === undefined || stashes.some(({ oid }) => oid === stash.oid),
+      ),
       `They don't fit there and are saved in Stashes.`,
     );
   };

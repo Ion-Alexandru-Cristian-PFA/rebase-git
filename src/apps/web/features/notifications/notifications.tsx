@@ -128,7 +128,7 @@ type ProgressOptions = {
   readonly percent?: number;
 };
 
-function onceTrue(applies: StillApplies): StillApplies {
+export function onceTrue(applies: StillApplies): StillApplies {
   let seen = false;
   return (situation) => {
     const now = applies(situation);

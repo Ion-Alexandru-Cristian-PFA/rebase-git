@@ -11,7 +11,10 @@ import {
   type RevisionTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryTagsApi } from "#contracts/repository-refs/repository-tags.contract.ts";
-import { RepositoryStashesApi } from "#contracts/repository-stashes/repository-stashes.contract.ts";
+import {
+  type RepositoryStash,
+  RepositoryStashesApi,
+} from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import { SignatureVerificationApi } from "#contracts/signature-verification/signature-verification.contract.ts";
 import { BranchesSidebarFixture } from "#tests-support/branches-sidebar-fixture.tsx";
 import {
@@ -31,6 +34,7 @@ import {
   repositoryOperation,
   repositoryRefs,
   repositoryScope,
+  repositoryStash,
   tagAnnotation,
   topicPath,
   upstream,
@@ -45,9 +49,11 @@ import {
   revisionName,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
+import { useStashList } from "#web/features/stashes/stashes.ts";
 import {
   type RepositoryScope,
   RepositoryScopeProvider,
+  useRepositoryScope,
 } from "#web/platform/query/repository-scope.tsx";
 
 describe("branches sidebar", () => {
@@ -935,6 +941,34 @@ describe("branches sidebar", () => {
       .toBeVisible();
   });
 
+  it("keeps offering changes left behind until a list that had their stash loses it", async () => {
+    const left = repositoryStash({ oid: commitId, name: "Left behind" });
+    let stashes = [] as readonly RepositoryStash[];
+    const { screen, publish } = await renderSidebar({
+      stash: { oid: commitId, outcome: "IndexConflict" },
+      routes: [
+        respond(RepositoryStashesApi.list, async () => ({
+          stashes,
+          truncated: false,
+        })),
+      ],
+    });
+    const offer = screen.getByText("Checked out feature without your changes");
+    await screen.getByRole("treeitem", { name: "feature" }).dblClick();
+    await expect.element(offer).toBeVisible();
+
+    stashes = [left];
+    publish(refs());
+    await expect
+      .element(screen.getByRole("treeitem", { name: "Stashes (1)" }))
+      .toBeVisible();
+    await expect.element(offer).toBeVisible();
+    stashes = [];
+    publish(refs());
+
+    await expect.element(offer).not.toBeInTheDocument();
+  });
+
   it("reports conflicts and the retained stash even when checkout fails", async () => {
     const { screen } = await renderSidebar({
       routes: [
@@ -1152,9 +1186,8 @@ async function renderBehind(routes: readonly FakeRoute[] = []) {
 
 function Offers() {
   const { refs } = useScopedRepositoryRefs();
-  useOffersThatStillApply(
-    refs && { refs, worktreePath: mainPath, stashes: undefined },
-  );
+  const stashes = useStashList(useRepositoryScope());
+  useOffersThatStillApply(refs && { refs, worktreePath: mainPath, stashes });
   return null;
 }
 
