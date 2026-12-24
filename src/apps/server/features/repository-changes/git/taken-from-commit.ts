@@ -8,6 +8,7 @@ import type {
 import type { GitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
 import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
 import {
+  applySharedEdits,
   blockedPaths,
   type MergedEntry,
   mergeEntries,
@@ -116,20 +117,18 @@ async function linesPutBack(
     readonly discarding: boolean;
   },
 ) {
+  if (!discarding) {
+    if (committed === null) return now;
+    const to = await applySharedEdits(git, directory, was, committed, now);
+    const left = await mergeEntries(git, directory, was, to, wasLeft, "theirs");
+    return left === "conflict" ? wasLeft : left;
+  }
   const merge = (base: MergedEntry, ours: MergedEntry, theirs: MergedEntry) =>
-    mergeEntries(
-      git,
-      directory,
-      base,
-      ours,
-      theirs,
-      discarding ? "ours" : "conflict",
-    );
+    mergeEntries(git, directory, base, ours, theirs, "ours");
   const kept = await merge(was, committed, now);
   const to = await merge(kept, now, committed);
   const left = await merge(was, to, wasLeft);
-  if (left !== "conflict") return left;
-  return discarding || committed === null ? now : wasLeft;
+  return left === "conflict" ? now : left;
 }
 
 export async function putBackTaken(

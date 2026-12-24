@@ -1347,6 +1347,46 @@ describe("taking changes out of the last commit through Git", () => {
 
     expect(await f.index()).toBe(numbered({ ...committed, 28: "LATER" }));
   });
+  it("leaves a fresh line unstaged when it was unstaged together with a newer edit of a committed line", async () => {
+    const f = await amendFixture();
+    await f.stage({ ...committed, 15: "NEWER", 19: "FRESH" });
+    await f.lines("unstage", [15, 19]);
+    expect(await f.index()).toBe(numbered({ 2: "FIRST" }));
+
+    await f.leaveAmend();
+
+    expect(await f.index()).toBe(numbered({ ...committed, 15: "NEWER" }));
+  });
+  it("keeps a fresh staged line that touches the re-edited committed line that was unstaged", async () => {
+    const f = await amendFixture();
+    await f.stage({ ...committed, 15: "NEWER", 16: "FRESH" });
+    await f.lines("unstage", 15);
+
+    await f.leaveAmend();
+
+    expect(await f.index()).toBe(
+      numbered({ ...committed, 15: "NEWER", 16: "FRESH" }),
+    );
+  });
+  it("keeps the missing final newline and carriage returns of a file with overlapping lines", async () => {
+    const f = await amendFixture();
+    const text = (edits: Readonly<Record<number, string>>) =>
+      numbered(edits).replaceAll("\n", "\r\n").slice(0, -2);
+    const store = async (edits: Readonly<Record<number, string>>) => {
+      await writeFile(f.file, text(edits));
+      await f.git("add", "file.txt");
+    };
+    await store({});
+    await f.git("commit", "-m", "Parent");
+    await store({ 15: "SECOND", 30: "LAST" });
+    await f.git("commit", "-m", "Head");
+    await store({ 15: "SECOND", 30: "NEWER", 19: "FRESH" });
+    await f.lines("unstage", [19, 30]);
+
+    await f.leaveAmend();
+
+    expect(await f.index()).toBe(text({ 15: "SECOND", 30: "NEWER" }));
+  });
   it("keeps a staged revert of other committed lines", async () => {
     const f = await amendFixture();
     await f.stage({ 2: "FIRST" });
