@@ -6,3 +6,7 @@ export function formatCacheSize(bytes: number | undefined): string {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
+
+export function formatCommitCount(count: number) {
+  return `${count.toLocaleString()} ${count === 1 ? "commit" : "commits"}`;
+}

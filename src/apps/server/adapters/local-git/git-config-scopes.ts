@@ -68,7 +68,15 @@ export function scopedValue<Key extends string>(
   scope: ConfigScope,
   key: Key,
 ) {
-  return winner(values, scope, key)?.value.trim() || undefined;
+  return writtenValue(values, scope, key) || undefined;
+}
+
+export function writtenValue<Key extends string>(
+  values: ScopedConfig<Key>,
+  scope: ConfigScope,
+  key: Key,
+) {
+  return winner(values, scope, key)?.value.trim();
 }
 
 export async function saveScopedConfig<Key extends string>(

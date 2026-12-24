@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { createEnvironmentFilesystem } from "#server/features/environment-filesystem/environment-filesystem.ts";
-import { createRepository } from "#tests-support/git.ts";
+import { createRepository, git } from "#tests-support/git.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 
 const directories = new Set<string>();
@@ -24,14 +24,28 @@ describe("Environment filesystem", () => {
     const filesystem = createEnvironmentFilesystem(root);
 
     const home = await filesystem.listDirectory();
-    const inside = await filesystem.listDirectory(join(root, "storefront"));
+    const inside = await filesystem.listDirectory(
+      join(root, "storefront", "src"),
+    );
 
-    expect(home.repository).toBe(false);
+    expect(home.repositoryPath).toBeUndefined();
     expect(home.entries.map(({ kind, name }) => ({ kind, name }))).toEqual([
       { kind: "Folder", name: "notes" },
       { kind: "Repository", name: "storefront" },
     ]);
-    expect(inside.repository).toBe(true);
+    expect(inside.repositoryPath).toBe(join(root, "storefront"));
+  });
+
+  it("tells a bare repository from a folder", async () => {
+    const root = await createTemporaryDirectory();
+    await git(root, "init", "--bare", "upstream.git");
+    const filesystem = createEnvironmentFilesystem(root);
+
+    const { entries } = await filesystem.listDirectory();
+
+    expect(entries.map(({ kind, name }) => ({ kind, name }))).toEqual([
+      { kind: "Bare repository", name: "upstream.git" },
+    ]);
   });
 
   it("lists the configured home with folders first and plain file kinds", async () => {

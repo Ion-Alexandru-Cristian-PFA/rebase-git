@@ -72,6 +72,7 @@ const errorTitles = {
   skip: "Couldn't skip the commit",
   abort: "Couldn't abort the operation",
   openRepository: "Couldn't open the repository",
+  clone: "Couldn't clone the repository",
   revealRepository: "Couldn't reveal the repository",
   removeRepository: "Couldn't remove the repository",
   saveHistoryOrder: "Couldn't save the history order",
@@ -180,11 +181,14 @@ function useActionToasts() {
   };
 }
 
-const OpenGitSettings = createContext<() => void>(() => {});
+const OpenGitSettings = createContext<(repositoryId?: string) => void>(
+  () => {},
+);
 
 export function useErrorToast() {
   const toasts = useActionToasts();
   const openGitSettings = useContext(OpenGitSettings);
+  const repositoryId = useRepositoryScope()?.repositoryId;
   const show = (
     action: ErrorAction,
     description?: string,
@@ -213,7 +217,15 @@ export function useErrorToast() {
         action,
         describeFailure(result, messages),
         fixedInSettings(result)
-          ? { label: "Open settings", run: openGitSettings }
+          ? {
+              label: "Open settings",
+              run: () =>
+                openGitSettings(
+                  rejectionReason(result) === "IdentityBlank"
+                    ? repositoryId
+                    : undefined,
+                ),
+            }
           : undo === undefined
             ? undefined
             : { label: "Undo", run: undo },
@@ -243,11 +255,16 @@ export function useStatusToast() {
       });
     },
     advance: toasts.advance,
-    success: (action: ErrorAction, title: string, undo?: () => void) =>
+    success: (
+      action: ErrorAction,
+      title: string,
+      run?: () => void,
+      label = "Undo",
+    ) =>
       toasts.put(action, {
         type: "success",
         title,
-        ...(undo === undefined ? {} : { action: { label: "Undo", run: undo } }),
+        ...(run === undefined ? {} : { action: { label, run } }),
       }),
     warning: (
       action: ErrorAction,
@@ -288,7 +305,7 @@ export function NotificationsProvider({
   readonly repositories: readonly NotifiedRepository[];
   readonly currentRepositoryId: string | undefined;
   readonly openRepository: (repositoryId: string) => void;
-  readonly openGitSettings: () => void;
+  readonly openGitSettings: (repositoryId?: string) => void;
   readonly children: ReactNode;
 }) {
   const [outlet, setOutlet] = useState<HTMLDivElement | null>(null);
@@ -309,12 +326,19 @@ export function NotificationsProvider({
   );
 }
 
+const reasonsFixedInSettings = new Set<unknown>([
+  "IdentityMissing",
+  "IdentityBlank",
+  "SigningUnavailable",
+]);
+
 function fixedInSettings(result: RequestFailure<TaggedFailure>) {
+  return reasonsFixedInSettings.has(rejectionReason(result));
+}
+
+function rejectionReason(result: RequestFailure<TaggedFailure>) {
   const failure = rejection(result);
-  return (
-    failure?._tag === "RepositoryRejected" &&
-    "reason" in failure &&
-    (failure.reason === "IdentityMissing" ||
-      failure.reason === "SigningUnavailable")
-  );
+  return failure?._tag === "RepositoryRejected" && "reason" in failure
+    ? failure.reason
+    : undefined;
 }

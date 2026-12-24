@@ -38,7 +38,7 @@ export const DiagnosticsFootprint = z.object({
   cpuPeak: Percent.nullable(),
   memory: Count.nullable(),
   memoryPeak: Count.nullable(),
-  processes: Count,
+  processes: Count.nullable(),
   gitRuns: Count,
   gitFailures: Count,
 });

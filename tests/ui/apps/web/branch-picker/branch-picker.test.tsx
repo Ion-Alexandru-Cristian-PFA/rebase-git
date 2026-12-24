@@ -22,6 +22,7 @@ import {
 } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { BranchPicker } from "#web/features/branch-picker/branch-picker.tsx";
+import { createEnvironmentQueryClient } from "#web/platform/query/environment-query.ts";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 describe("branch picker", () => {
@@ -65,6 +66,25 @@ describe("branch picker", () => {
     await expect.element(f.search).not.toBeInTheDocument();
   });
 
+  it("switches worktrees but checks nothing out while the server is offline", async () => {
+    const f = await fixture([{ name: "release", remote: "origin" }], true);
+
+    await expect
+      .element(page.getByRole("option", { name: "origin/release" }))
+      .toBeDisabled();
+    await expect
+      .element(page.getByText("Reconnect to switch branches."))
+      .toBeVisible();
+    await f.search.fill("release");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(f.search).toBeVisible();
+    await f.search.fill("topic");
+    await userEvent.keyboard("{Enter}");
+
+    await expect.poll(() => f.switched).toHaveBeenCalledWith(topicPath);
+    expect(f.checkedOut).not.toHaveBeenCalled();
+  });
+
   it("offers a fork's branch when the local one follows another remote", async () => {
     const f = await fixture([
       { name: "main", remote: "origin" },
@@ -81,7 +101,10 @@ describe("branch picker", () => {
   });
 });
 
-async function fixture(remoteBranches: RepositoryRefs["remoteBranches"] = []) {
+async function fixture(
+  remoteBranches: RepositoryRefs["remoteBranches"] = [],
+  serverStops = false,
+) {
   const created = vi.fn<(command: CreateRepositoryBranch) => void>();
   const checkedOut = vi.fn<(branch: string) => void>();
   const switched = vi.fn<(path: string) => void>();
@@ -104,15 +127,25 @@ async function fixture(remoteBranches: RepositoryRefs["remoteBranches"] = []) {
       };
     }),
   );
-  await render(
-    <RepositoryScopeProvider
-      scope={repositoryScope({ switchWorktree: switched })}
-    >
-      <BranchPicker minWidth="16rem" repositoryName="rebase-test" />
-    </RepositoryScopeProvider>,
-    { environment: { requests } },
-  );
-  await page.getByRole("button", { name: "Branch main" }).click();
+  const queryClient = createEnvironmentQueryClient();
+  const environmentId = crypto.randomUUID();
+  const renderPicker = (connected: boolean) =>
+    render(
+      <RepositoryScopeProvider
+        scope={repositoryScope({ switchWorktree: switched, connected })}
+      >
+        <BranchPicker minWidth="16rem" repositoryName="rebase-test" />
+      </RepositoryScopeProvider>,
+      { queryClient, environment: { environmentId, requests, connected } },
+    );
+  const screen = await renderPicker(true);
+  const trigger = page.getByRole("button", { name: "Branch main" });
+  await expect.element(trigger).toBeEnabled();
+  if (serverStops) {
+    await screen.unmount();
+    await renderPicker(false);
+  }
+  await trigger.click();
   const search = page.getByRole("combobox", {
     name: "Find or create a branch",
   });

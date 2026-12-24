@@ -5,7 +5,8 @@ import {
   IconSearch,
   IconX,
 } from "@tabler/icons-react";
-import type { JSX, ReactNode } from "react";
+import { type JSX, type KeyboardEvent, type ReactNode, useRef } from "react";
+import type { EnvironmentDirectoryEntry } from "#contracts/environment-filesystem/environment-filesystem.contract.ts";
 import type { RepositoryCatalogEntry } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import {
@@ -16,7 +17,12 @@ import {
   DialogTitle,
 } from "#web/components/ui/dialog.tsx";
 import { Input } from "#web/components/ui/input.tsx";
-import { RepositoryDirectoryList } from "#web/features/repository-folder-picker/repository-directory-list.tsx";
+import {
+  directoryOptionId,
+  isRepository,
+  listedDirectories,
+  RepositoryDirectoryList,
+} from "#web/features/repository-folder-picker/repository-directory-list.tsx";
 import { folderName } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 import {
   type FolderAction,
@@ -50,9 +56,53 @@ export function RepositoryFolderBrowser({
   readonly purpose: FolderPickerPurpose;
 }): JSX.Element {
   const browser = useFolderBrowser(environment, purpose);
-  const { directory, loading, navigate, query } = browser;
+  const { directory, loading, query } = browser;
+  const filterRef = useRef<HTMLInputElement>(null);
+  const directories = listedDirectories(browser.entries);
+  const selectedIndex = directories.findIndex(
+    ({ path }) => path === browser.selectedPath,
+  );
+  const enterEntry =
+    directories[selectedIndex] ??
+    (query.trim() === "" ? undefined : directories[0]);
+  const navigate = (path: string) => {
+    browser.navigate(path);
+    filterRef.current?.focus();
+  };
   const openParent = () => {
     if (directory?.parentPath !== undefined) navigate(directory.parentPath);
+  };
+
+  const activate = (entry: EnvironmentDirectoryEntry) => {
+    if (purpose._tag === "Open" && isRepository(entry))
+      browser.open(entry.path);
+    else navigate(entry.path);
+  };
+  const moveSelection = (direction: -1 | 1) => {
+    const nextIndex =
+      selectedIndex < 0
+        ? direction > 0
+          ? 0
+          : directories.length - 1
+        : (selectedIndex + direction + directories.length) % directories.length;
+    const next = directories[nextIndex];
+    if (next === undefined) return;
+    browser.select(next.path);
+    requestAnimationFrame(() =>
+      document.getElementById(directoryOptionId(nextIndex))?.focus(),
+    );
+  };
+  const handleFilterKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "ArrowDown") moveSelection(1);
+    else if (event.key === "ArrowUp") moveSelection(-1);
+    else if (event.key === "Enter" && enterEntry !== undefined)
+      activate(enterEntry);
+    else if (event.key === "Escape" && query !== "") {
+      event.stopPropagation();
+      browser.filter("");
+    } else return;
+    event.preventDefault();
   };
 
   return (
@@ -101,6 +151,11 @@ export function RepositoryFolderBrowser({
                 className="rounded-control px-1.5 py-1 outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-[current=page]:hover:bg-transparent"
                 disabled={breadcrumb.path === directory.path || loading}
                 onClick={() => navigate(breadcrumb.path)}
+                ref={
+                  breadcrumb.path === directory.path
+                    ? scrollIntoReach
+                    : undefined
+                }
                 type="button"
               >
                 {breadcrumb.name}
@@ -115,22 +170,31 @@ export function RepositoryFolderBrowser({
           />
           <Input
             aria-label="Filter current directory"
+            autoFocus
             className="h-8 pl-8 text-control sm:h-8"
             onChange={(event) => browser.filter(event.target.value)}
+            onKeyDown={handleFilterKeyDown}
             placeholder="Filter"
+            ref={filterRef}
             value={query}
           />
         </div>
       </div>
 
       <RepositoryDirectoryList
+        enterPath={enterEntry?.path}
         entries={browser.entries}
         error={browser.directoryError}
         filtering={query.trim() !== ""}
         loading={loading}
         newFolder={browser.newFolder}
-        onCancelNewFolder={browser.cancelNewFolder}
+        onActivate={activate}
+        onCancelNewFolder={() => {
+          browser.cancelNewFolder();
+          filterRef.current?.focus();
+        }}
         onEnter={navigate}
+        onMove={moveSelection}
         onNameNewFolder={browser.nameNewFolder}
         onParent={openParent}
         onSelect={browser.select}
@@ -145,7 +209,7 @@ export function RepositoryFolderBrowser({
             className="text-control"
             disabled={
               directory === undefined ||
-              directory.repository ||
+              directory.repositoryPath !== undefined ||
               browser.newFolder !== undefined
             }
             onClick={() => browser.nameNewFolder("")}
@@ -183,7 +247,7 @@ export function RepositoryFolderBrowser({
         <Button
           className="h-8 max-w-64 px-3 text-control sm:h-8"
           disabled={
-            browser.selectedPath === undefined ||
+            browser.targetPath === undefined ||
             browser.running ||
             loading ||
             (browser.action === "Initialize" && browser.branch.trim() === "")
@@ -194,14 +258,18 @@ export function RepositoryFolderBrowser({
           <span className="truncate">
             {browser.running
               ? runningLabels[browser.action]
-              : browser.selectedPath === undefined
+              : browser.targetPath === undefined
                 ? actionLabels[browser.action]
-                : `${browser.action} ${folderName(browser.selectedPath)}`}
+                : `${browser.action} ${folderName(browser.targetPath)}`}
           </span>
         </Button>
       </footer>
     </>
   );
+}
+
+function scrollIntoReach(element: HTMLElement | null) {
+  element?.scrollIntoView({ block: "nearest", inline: "end" });
 }
 
 export function RepositoryFolderPicker({

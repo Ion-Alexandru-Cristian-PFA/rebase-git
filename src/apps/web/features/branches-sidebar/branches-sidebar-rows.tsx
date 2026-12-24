@@ -110,7 +110,7 @@ export function SectionRow({
       ) : (
         <>
           <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="min-w-0 truncate first-letter:uppercase">
+          <span className="min-w-0 truncate">
             {row.title} ({row.count}
             {row.truncated ? "+" : ""})
           </span>

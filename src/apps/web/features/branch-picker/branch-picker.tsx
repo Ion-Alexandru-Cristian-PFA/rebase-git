@@ -158,6 +158,7 @@ function BranchList({
       if (creatable) void createBranch();
       return;
     }
+    if (activation.offline(choice.target)) return;
     activation.select(choice.target);
     onClose();
   };
@@ -218,6 +219,7 @@ function BranchList({
             aria-current={isCurrent(choice, active) || undefined}
             aria-selected={index === highlighted}
             className={optionClass(index)}
+            disabled={activation.offline(choice.target)}
             id={optionId(index)}
             key={`${choice.target._tag}:${choice.id}`}
             onClick={() => activate(index)}
@@ -263,6 +265,11 @@ function BranchList({
           role="status"
         >
           {problem}
+        </p>
+      )}
+      {create.canRun ? null : (
+        <p className="px-2 pb-1 text-meta text-muted-foreground" role="status">
+          Reconnect to switch branches.
         </p>
       )}
       {matches.length > shownBranches ? (

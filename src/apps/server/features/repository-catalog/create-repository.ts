@@ -145,9 +145,16 @@ export function createRepositoryCreation({
     initialize: async ({ path, branch }: InitializeRepository) => {
       const target = await destination(path);
       if (target === "File") throw notCreated("MalformedPath");
-      const inside = await insideRepository(
+      const validBranch = await succeeds(git, dirname(path), [
+        "check-ref-format",
+        "--branch",
+        branch,
+      ]);
+      if (!validBranch) throw notCreated("InvalidBranch");
+      const inside = await succeeds(
         git,
         target === "Missing" ? dirname(path) : path,
+        ["rev-parse", "--git-dir"],
       );
       if (inside) throw notCreated("InsideRepository");
       const output = await git
@@ -197,9 +204,13 @@ async function destination(path: string): Promise<Destination> {
   }
 }
 
-async function insideRepository(git: GitCommandRunner, directory: string) {
+async function succeeds(
+  git: GitCommandRunner,
+  directory: string,
+  command: readonly string[],
+) {
   const { exitCode } = await git
-    .run({ directory, arguments: ["rev-parse", "--show-toplevel"] })
+    .run({ directory, arguments: command })
     .catch(rejectAsNotCreated);
   return exitCode === 0;
 }

@@ -12,6 +12,7 @@ export const RepositoryRejected = z.object({
     "Incompatible",
     "GitFailed",
     "IdentityMissing",
+    "IdentityBlank",
     "LfsMissing",
     "SigningUnavailable",
     "SigningLocked",

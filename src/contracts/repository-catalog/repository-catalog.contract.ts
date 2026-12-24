@@ -96,6 +96,7 @@ export const RepositoryNotCreated = z.object({
     "MalformedPath",
     "DestinationNotEmpty",
     "InsideRepository",
+    "InvalidBranch",
     "GitFailed",
   ]),
   detail: z.string().max(2_048).exactOptional(),

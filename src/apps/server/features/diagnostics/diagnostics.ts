@@ -142,7 +142,7 @@ export function acquireDiagnosticsFeature({
         cpuPeak: peak(recent.map(({ cpu }) => cpu)),
         memory: current?.memory ?? null,
         memoryPeak: peak(recent.map(({ memory }) => memory)),
-        processes: latest?.processes.length ?? 0,
+        processes: latest?.processes.length ?? null,
         gitRuns: git.runs,
         gitFailures: git.failures,
       },

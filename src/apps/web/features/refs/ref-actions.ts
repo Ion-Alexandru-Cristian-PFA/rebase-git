@@ -144,6 +144,7 @@ export function refActions(
               holder === undefined
                 ? "Checkout"
                 : `Switch to ${worktreeName(holder)}`,
+            reason: holder === undefined ? readOnly : undefined,
             run: () => checkout(target),
           }),
         ]),

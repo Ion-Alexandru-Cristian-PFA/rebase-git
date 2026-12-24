@@ -5,7 +5,11 @@ import {
   type InitializeRepository,
   RepositoryCatalogApi,
 } from "#contracts/repository-catalog/repository-catalog.contract.ts";
-import { fakeRequests, respond } from "#tests-support/fake-requests.ts";
+import {
+  fakeRequests,
+  rejected,
+  respond,
+} from "#tests-support/fake-requests.ts";
 import { catalogEntry } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { RepositoryFolderPicker } from "#web/features/repository-folder-picker/repository-folder-browser.tsx";
@@ -83,10 +87,125 @@ describe("repository folder picker", () => {
       .element(picker.getByRole("button", { name: "Open repository" }))
       .toBeDisabled();
   });
+
+  it("opens the first match with Enter and keeps the keyboard in the filter between folders", async () => {
+    const { opened, remembered } = await renderPicker();
+    const picker = page.getByRole("dialog", { name: "Choose repository" });
+    const filter = picker.getByRole("textbox", {
+      name: "Filter current directory",
+    });
+    await expect.element(filter).toHaveFocus();
+
+    await userEvent.keyboard("notes{ArrowDown}{Enter}");
+    await expect
+      .element(picker.getByText("This folder is empty"))
+      .toBeVisible();
+    await expect.element(filter).toHaveFocus();
+    await picker.getByRole("button", { name: "Parent directory" }).click();
+    await expect.element(filter).toHaveFocus();
+
+    await userEvent.keyboard("nothing{Escape}");
+    await expect.element(filter).toHaveValue("");
+    await userEvent.keyboard("store{Enter}");
+    await expect.poll(() => opened.mock.calls.length).toBe(1);
+    expect(remembered).toEqual(["/home/alex/code/storefront"]);
+  });
+
+  it("names the repository it opens when a folder inside it is selected", async () => {
+    const { remembered } = await renderPicker();
+    const picker = page.getByRole("dialog", { name: "Choose repository" });
+
+    await picker
+      .getByRole("button", { name: /^storefront Repository/ })
+      .dblClick();
+    await picker.getByRole("button", { name: /^src Folder/ }).click();
+    await picker.getByRole("button", { name: "Open storefront" }).click();
+
+    await expect.poll(() => remembered).toEqual(["/home/alex/code/storefront"]);
+  });
+
+  it("explains a bare repository instead of offering to initialize it", async () => {
+    await renderPicker();
+    const picker = page.getByRole("dialog", { name: "Choose repository" });
+
+    await picker
+      .getByRole("button", { name: /^upstream\.git Bare repository/ })
+      .click();
+
+    await expect
+      .element(
+        picker.getByText("This is a bare repository. It has no files to open."),
+      )
+      .toBeVisible();
+    await expect
+      .element(picker.getByRole("button", { name: "Open repository" }))
+      .toBeDisabled();
+  });
+
+  it("clears a refused branch name's error once the name changes", async () => {
+    await renderPicker();
+    const picker = page.getByRole("dialog", { name: "Choose repository" });
+    const problem = picker.getByText("This isn't a valid branch name.");
+
+    await picker.getByRole("button", { name: /^notes-app Folder/ }).click();
+    const branch = picker.getByRole("textbox", { name: "Initial branch" });
+    await branch.fill("bad name");
+    await picker.getByRole("button", { name: "Initialize notes-app" }).click();
+    await expect.element(problem).toBeVisible();
+    await branch.fill("main");
+
+    await expect.element(problem).not.toBeInTheDocument();
+  });
+
+  it("keeps the current folder in view at the end of a long path", async () => {
+    await renderPicker();
+    const picker = page.getByRole("dialog", { name: "Choose repository" });
+
+    await picker.getByRole("button", { name: /^notes-app Folder/ }).dblClick();
+
+    await expect
+      .element(picker.getByRole("button", { name: "notes-app", exact: true }))
+      .toBeInViewport({ ratio: 1 });
+  });
 });
+
+const codeFolder = "/home/alex/code";
+const longPath = Array.from({ length: 12 }, (_, index) => ({
+  name: `a-long-folder-${index}`,
+  path: `/long-${index}`,
+}));
+
+function listing(path: string) {
+  const folder = (name: string, kind = "Folder") => ({
+    kind,
+    name,
+    path: `${path}/${name}`,
+    type: "directory" as const,
+  });
+  return {
+    path,
+    parentPath: codeFolder,
+    breadcrumbs: [...longPath, { name: path.split("/").at(-1) ?? path, path }],
+    entries:
+      path === codeFolder
+        ? [
+            folder("notes-app"),
+            folder("storefront", "Repository"),
+            folder("upstream.git", "Bare repository"),
+          ]
+        : path === `${codeFolder}/storefront`
+          ? [folder("src")]
+          : [],
+    ...(path.startsWith(`${codeFolder}/storefront`)
+      ? { repositoryPath: `${codeFolder}/storefront` }
+      : {}),
+    truncated: false,
+  };
+}
 
 async function renderPicker() {
   const initialized: InitializeRepository[] = [];
+  const remembered: string[] = [];
   const opened = vi.fn();
   await render(
     <RepositoryFolderPicker
@@ -97,34 +216,23 @@ async function renderPicker() {
     {
       environment: {
         requests: fakeRequests(
-          respond(EnvironmentFilesystemApi.listDirectory, ({ path }) => ({
-            path: path ?? "/home/alex/code",
-            breadcrumbs: [{ name: "code", path: "/home/alex/code" }],
-            entries:
-              path === undefined
-                ? [
-                    {
-                      kind: "Folder",
-                      name: "notes-app",
-                      path: "/home/alex/code/notes-app",
-                      type: "directory" as const,
-                    },
-                    {
-                      kind: "Repository",
-                      name: "storefront",
-                      path: "/home/alex/code/storefront",
-                      type: "directory" as const,
-                    },
-                  ]
-                : [],
-            repository: false,
-            truncated: false,
-          })),
+          respond(EnvironmentFilesystemApi.listDirectory, ({ path }) =>
+            listing(path ?? codeFolder),
+          ),
           respond(RepositoryCatalogApi.defaults, () => ({
             cloneFolder: "/home/alex/code",
             initialBranch: "trunk",
           })),
+          respond(RepositoryCatalogApi.remember, ({ path }) => {
+            remembered.push(path);
+            return catalogEntry({ name: "storefront", path });
+          }),
           respond(RepositoryCatalogApi.initialize, (input) => {
+            if (input.branch.includes(" "))
+              throw rejected({
+                _tag: "RepositoryNotCreated",
+                reason: "InvalidBranch",
+              });
             initialized.push(input);
             return catalogEntry({ name: "notes-app", path: input.path });
           }),
@@ -132,5 +240,5 @@ async function renderPicker() {
       },
     },
   );
-  return { initialized, opened };
+  return { initialized, opened, remembered };
 }

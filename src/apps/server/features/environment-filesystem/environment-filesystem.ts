@@ -47,9 +47,9 @@ async function listEnvironmentDirectory(
   if (!validPath(requestedPath)) throw directoryRejected("MalformedPath");
   const path = await canonicalizeDirectory(requestedPath);
   const directoryEntries = await readDirectory(path, includeHidden);
-  const [inspectedEntries, repository] = await Promise.all([
+  const [inspectedEntries, repositoryPath] = await Promise.all([
     inspectEntries(path, directoryEntries.slice(0, maximumEntries)),
-    insideRepository(path),
+    containingRepository(path),
   ]);
   const parent = dirname(path);
   return {
@@ -57,7 +57,7 @@ async function listEnvironmentDirectory(
     entries: inspectedEntries,
     ...(parent === path ? {} : { parentPath: parent }),
     path,
-    repository,
+    ...(repositoryPath === undefined ? {} : { repositoryPath }),
     truncated: directoryEntries.length > inspectedEntries.length,
   };
 }
@@ -110,7 +110,9 @@ async function inspectEntries(
             ? fileKind(entry.name)
             : (await holdsRepository(path))
               ? "Repository"
-              : "Folder",
+              : (await isBareRepository(path))
+                ? "Bare repository"
+                : "Folder",
         ...(metadata === undefined
           ? {}
           : { modifiedAt: metadata.mtime.toISOString() }),
@@ -122,10 +124,19 @@ async function inspectEntries(
   );
 }
 
-async function insideRepository(path: string): Promise<boolean> {
-  if (await holdsRepository(path)) return true;
+async function containingRepository(path: string): Promise<string | undefined> {
+  if (await holdsRepository(path)) return path;
   const parent = dirname(path);
-  return parent !== path && insideRepository(parent);
+  return parent === path ? undefined : containingRepository(parent);
+}
+
+function isBareRepository(path: string) {
+  return Promise.all(
+    ["HEAD", "objects", "refs"].map((name) => access(join(path, name))),
+  ).then(
+    () => true,
+    () => false,
+  );
 }
 
 function holdsRepository(path: string) {

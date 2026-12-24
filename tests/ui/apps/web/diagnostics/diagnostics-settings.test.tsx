@@ -88,7 +88,7 @@ describe("diagnostics settings", () => {
       .toEqual([{ period: "15m" }, { period: "1h" }]);
   });
 
-  it("explains a missing process monitor in place of the process tree", async () => {
+  it("shows no figures the missing process monitor would have measured", async () => {
     renderDiagnostics([
       diagnosticsSample({
         monitor: {
@@ -102,14 +102,21 @@ describe("diagnostics settings", () => {
           memory: null,
           cpuPeak: null,
           memoryPeak: null,
-          processes: 0,
+          processes: null,
         },
+        timeline: { ...diagnosticsSample().timeline, cpu: [null, null] },
       }),
     ]);
 
     await expect
       .element(page.getByRole("status"))
       .toHaveTextContent("The process monitor isn't included in this build.");
+    await expect
+      .element(page.getByRole("region", { name: "Footprint" }))
+      .toMatchTextContent(/Processor—Memory—Processes—Git runs/);
+    await expect
+      .element(page.getByRole("region", { name: "Timeline" }))
+      .toMatchTextContent(/Processor—Git runs/);
   });
 
   it("says when a process could not be stopped or a watcher not restarted", async () => {

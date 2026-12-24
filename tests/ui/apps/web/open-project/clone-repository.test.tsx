@@ -41,7 +41,7 @@ describe("cloning from the open project screen", () => {
     );
 
     await userEvent.type(search(), "check");
-    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await userEvent.keyboard("{Enter}");
     await expect
       .element(page.getByRole("textbox", { name: "Clone into" }))
       .toHaveValue("/home/alex/code/checkout-service");
@@ -81,7 +81,7 @@ describe("cloning from the open project screen", () => {
       search(),
       "https://alex:secret@git.example.com/acme/legacy.git",
     );
-    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await userEvent.keyboard("{Enter}");
     await expect
       .element(page.getByRole("textbox", { name: "Clone into" }))
       .toHaveValue("/home/alex/code/legacy");
@@ -97,6 +97,64 @@ describe("cloning from the open project screen", () => {
       .toBeVisible();
     expect(page.getByText(/secret/).elements()).toHaveLength(0);
     expect(requested[0]?.path).toBe("/home/alex/code/legacy");
+
+    await page.getByRole("textbox", { name: "Clone into" }).fill("/tmp/legacy");
+    await expect
+      .element(page.getByText("This folder already exists and isn't empty."))
+      .not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(search()).toHaveFocus();
+  });
+
+  it("reports a clone that ends after its line closed and opens it only when asked", async () => {
+    const endings: (() => void)[] = [];
+    const opened = vi.fn();
+    await renderScreen(
+      respond(
+        RepositoryCatalogApi.clone,
+        (input) =>
+          new Promise((resolve, reject) => {
+            endings.push(
+              input.url.endsWith("one.git")
+                ? () =>
+                    resolve(
+                      catalogEntry({ id: input.repositoryId, name: "one" }),
+                    )
+                : () =>
+                    reject(
+                      rejected({
+                        _tag: "RepositoryNotCreated",
+                        reason: "GitFailed",
+                        detail: "Repository not found.",
+                      }),
+                    ),
+            );
+          }),
+      ),
+      opened,
+    );
+    const cloneAndLeave = async (url: string) => {
+      const started = endings.length;
+      await search().fill(url);
+      await userEvent.keyboard("{Enter}");
+      await expect
+        .element(page.getByRole("textbox", { name: "Clone into" }))
+        .toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+      await expect.poll(() => endings.length).toBe(started + 1);
+      await search().fill("");
+      endings[started]?.();
+    };
+
+    await cloneAndLeave("https://git.example.com/acme/two.git");
+    await expect.element(page.getByText("Couldn't clone two")).toBeVisible();
+    await expect.element(page.getByText("Repository not found.")).toBeVisible();
+
+    await cloneAndLeave("https://git.example.com/acme/one.git");
+    await expect.element(page.getByText("Cloned one")).toBeVisible();
+    expect(opened).not.toHaveBeenCalled();
+    await page.getByRole("button", { name: "Open", exact: true }).click();
+    expect(opened.mock.calls[0]?.[0]).toMatchObject({ name: "one" });
   });
 
   it("moves the caret inside a pasted URL with the arrow keys", async () => {

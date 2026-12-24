@@ -192,7 +192,7 @@ describe("ref actions", () => {
 
   it("disables every write without repository write access", () => {
     expect(reasons("feature", false)).toEqual({
-      checkout: undefined,
+      checkout: "Read only",
       deleteLocal: "Read only",
       newBranch: "Read only",
       newWorktree: "Read only",

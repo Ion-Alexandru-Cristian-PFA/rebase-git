@@ -85,8 +85,12 @@ export function RepositoryIdentityRow({
     { repositoryId },
     GitIdentityApi.saveRepository,
   );
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<boolean>();
   const data = identity.data;
+  const blank = [
+    ...(data?.local.name === "" ? ["name"] : []),
+    ...(data?.local.email === "" ? ["email"] : []),
+  ];
   const overridden =
     data !== undefined &&
     (data.local.name !== undefined || data.local.email !== undefined);
@@ -97,8 +101,9 @@ export function RepositoryIdentityRow({
       description={
         identity.error !== undefined ? (
           identity.error
-        ) : effective === undefined ? undefined : effective.name ===
-            undefined || effective.email === undefined ? (
+        ) : effective === undefined ? undefined : blank.length > 0 ? (
+          `This repository sets a blank ${blank.join(" and ")}.`
+        ) : effective.name === undefined || effective.email === undefined ? (
           "Add your name and email to commit."
         ) : (
           <>
@@ -112,7 +117,7 @@ export function RepositoryIdentityRow({
         : {
             details: {
               label: "Repository identity",
-              open,
+              open: open ?? blank.length > 0,
               onOpenChange: (next: boolean) => {
                 identity.reset();
                 setOpen(next);
@@ -137,6 +142,7 @@ export function RepositoryIdentityRow({
           className="size-4.5 text-muted-foreground"
         />
       }
+      {...(blank.length > 0 ? { status: "attention" } : {})}
       title="Identity"
     />
   );

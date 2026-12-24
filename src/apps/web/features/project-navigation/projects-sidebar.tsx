@@ -175,7 +175,7 @@ function ExpandedProjectsSidebar({
           <ul aria-label="Open projects">
             {projects.map((repository) => (
               <li
-                className={`group relative grid h-11 w-full min-w-0 grid-cols-[minmax(0,1fr)_1.875rem_1.875rem] items-center rounded-control pr-1.5 pl-2.5 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground ${navigation.selectedRepositoryId === repository.id ? "bg-sidebar-accent text-sidebar-accent-foreground" : ""}`}
+                className={`group relative grid h-11 w-full min-w-0 grid-cols-[minmax(0,1fr)_1.875rem_1.875rem] items-center rounded-control pr-1.5 pl-2.5 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground ${isCurrentProject(navigation, repository.id) ? "bg-sidebar-accent text-sidebar-accent-foreground" : ""}`}
                 key={repository.id}
               >
                 <button
@@ -274,7 +274,7 @@ function CollapsedProjectsSidebar({
                 isCurrentProject(navigation, repository.id) ? "page" : undefined
               }
               aria-label={repository.name}
-              className={`rounded-control outline-none hover:brightness-125 focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 disabled:pointer-events-none disabled:opacity-40 ${navigation.selectedRepositoryId === repository.id ? "ring-[1.5px] ring-sidebar-accent-foreground ring-offset-2 ring-offset-sidebar" : ""}`}
+              className={`rounded-control outline-none hover:brightness-125 focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 disabled:pointer-events-none disabled:opacity-40 ${isCurrentProject(navigation, repository.id) ? "ring-[1.5px] ring-sidebar-accent-foreground ring-offset-2 ring-offset-sidebar" : ""}`}
               disabled={environmentStatus.availability === "unavailable"}
               onClick={() => selectRepository(repository)}
               type="button"

@@ -34,6 +34,7 @@ export type RepositoryRefActivation =
 
 export interface RefActivation {
   readonly select: (target: RepositoryRefTarget) => void;
+  readonly offline: (target: RepositoryRefTarget) => boolean;
   readonly checkingOut: boolean;
 }
 
@@ -135,12 +136,18 @@ export function useRefActivation({
   const errorToast = useErrorToast();
   const { run } = checkout;
   const checkingOut = useRef(false);
+  const offline = (target: RepositoryRefTarget) =>
+    !checkout.canRun &&
+    scope !== undefined &&
+    refs !== undefined &&
+    resolveRefActivation(refs, scope.worktreePath, target)._tag === "Checkout";
   const select = (target: RepositoryRefTarget) => {
     if (
       scope === undefined ||
       refs === undefined ||
       restored ||
-      checkingOut.current
+      checkingOut.current ||
+      offline(target)
     )
       return;
     const activation = resolveRefActivation(refs, scope.worktreePath, target);
@@ -174,7 +181,7 @@ export function useRefActivation({
         });
     }
   };
-  return { select, checkingOut: checkout.running };
+  return { select, offline, checkingOut: checkout.running };
 }
 
 export function resolveRefActivation(

@@ -1,7 +1,10 @@
 import { ConfirmDialog } from "#web/components/ui/alert-dialog.tsx";
 import { Button } from "#web/components/ui/button.tsx";
 import { SettingsRow } from "#web/components/ui/settings-layout.tsx";
-import { formatCacheSize } from "#web/features/history-storage/format-cache-size.ts";
+import {
+  formatCacheSize,
+  formatCommitCount,
+} from "#web/features/history-storage/format-cache-size.ts";
 import {
   historyCacheActions,
   useHistoryCacheManagement,
@@ -31,7 +34,7 @@ export function RepositoryCacheSettings(
             ? cache.diagnostics === undefined
               ? "Reading storage…"
               : "No cached history"
-            : `${current.commitCount.toLocaleString()} commits`
+            : formatCommitCount(current.commitCount)
         }
         {...(current === undefined
           ? {}
@@ -89,8 +92,8 @@ export function RepositoryCacheSettings(
           role="status"
           className="px-3 py-3 text-meta text-muted-foreground sm:px-4"
         >
-          Synchronizing history · {cache.snapshot.commitCount.toLocaleString()}{" "}
-          commits stored
+          Synchronizing history ·{" "}
+          {formatCommitCount(cache.snapshot.commitCount)} stored
         </p>
       ) : null}
       {cache.error === undefined ? null : (

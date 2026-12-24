@@ -14,7 +14,10 @@ import {
 } from "#server/adapters/local-git/git-commands.ts";
 import type { CommandProgress } from "#server/features/command-progress/command-progress.ts";
 import type { GitLfs } from "#server/features/repository-lfs/git-lfs.ts";
-import { rejectionFromGit } from "#server/repository/git-rejection.ts";
+import {
+  blankIdentityRejection,
+  rejectionFromGit,
+} from "#server/repository/git-rejection.ts";
 import type { RepositoryAccess } from "#server/repository/repository-access.ts";
 import type {
   RepositoryCoordination,
@@ -238,10 +241,24 @@ export function repositoryRoutes({
                 run: (command) => git.run({ ...command, progress: report }),
                 stream: git.stream,
               }),
-            ),
+            ).catch(async (error: unknown) => {
+              throw isIdentityMissing(error)
+                ? ((await blankIdentityRejection(git, input.worktreePath)) ??
+                    error)
+                : error;
+            }),
         );
       }),
   };
+}
+
+function isIdentityMissing(error: unknown) {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "reason" in error &&
+    error.reason === "IdentityMissing"
+  );
 }
 
 async function rejectingGitFailures<Value>(run: () => Promise<Value>) {

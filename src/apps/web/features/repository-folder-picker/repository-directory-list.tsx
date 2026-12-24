@@ -13,12 +13,15 @@ import { cn } from "#web/lib/utils.ts";
 
 export function RepositoryDirectoryList({
   entries,
+  enterPath,
   error,
   filtering,
   loading,
   newFolder,
+  onActivate,
   onCancelNewFolder,
   onEnter,
+  onMove,
   onNameNewFolder,
   onParent,
   onSelect,
@@ -27,12 +30,15 @@ export function RepositoryDirectoryList({
   truncated,
 }: {
   readonly entries: readonly EnvironmentDirectoryEntry[];
+  readonly enterPath: string | undefined;
   readonly error: string | undefined;
   readonly filtering: boolean;
   readonly loading: boolean;
   readonly newFolder: string | undefined;
+  readonly onActivate: (entry: EnvironmentDirectoryEntry) => void;
   readonly onCancelNewFolder: () => void;
   readonly onEnter: (path: string) => void;
+  readonly onMove: (direction: -1 | 1) => void;
   readonly onNameNewFolder: (name: string) => void;
   readonly onSubmitNewFolder: () => void;
   readonly onParent: () => void;
@@ -41,40 +47,17 @@ export function RepositoryDirectoryList({
   readonly truncated: boolean;
 }): JSX.Element {
   const now = useNow();
-  const repositories = entries.filter(isRepository);
+  const directories = listedDirectories(entries);
+  const repositories = directories.filter(isRepository);
   const folders = [
-    ...entries.filter(
-      (entry) => entry.type === "directory" && !isRepository(entry),
-    ),
+    ...directories.filter((entry) => !isRepository(entry)),
     ...entries.filter((entry) => entry.type === "file"),
   ];
-  const directories = [...repositories, ...folders].filter(
-    (entry) => entry.type === "directory",
-  );
   const newFolderRef = useRef<HTMLInputElement>(null);
   const naming = newFolder !== undefined;
   useEffect(() => {
     if (naming) newFolderRef.current?.focus();
   }, [naming]);
-
-  const moveSelection = (direction: -1 | 1) => {
-    if (directories.length === 0) return;
-    const selectedIndex = directories.findIndex(
-      (entry) => entry.path === selectedPath,
-    );
-    const nextIndex =
-      selectedIndex < 0
-        ? direction > 0
-          ? 0
-          : directories.length - 1
-        : (selectedIndex + direction + directories.length) % directories.length;
-    const next = directories[nextIndex];
-    if (next === undefined) return;
-    onSelect(next.path);
-    requestAnimationFrame(() =>
-      document.getElementById(directoryOptionId(nextIndex))?.focus(),
-    );
-  };
 
   const row = (entry: EnvironmentDirectoryEntry) => {
     const date = (
@@ -97,7 +80,10 @@ export function RepositoryDirectoryList({
     return (
       <button
         aria-pressed={selected}
-        className={rowClassName(selected)}
+        className={cn(
+          rowClassName(selected),
+          entry.path === enterPath && "bg-foreground/[.05]",
+        )}
         id={directoryOptionId(directories.indexOf(entry))}
         key={entry.path}
         onClick={() => onSelect(entry.path)}
@@ -105,7 +91,7 @@ export function RepositoryDirectoryList({
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
-            moveSelection(event.key === "ArrowDown" ? 1 : -1);
+            onMove(event.key === "ArrowDown" ? 1 : -1);
             return;
           }
           if (event.key === "ArrowLeft") {
@@ -113,12 +99,13 @@ export function RepositoryDirectoryList({
             onParent();
             return;
           }
-          if (
-            event.key === "ArrowRight" ||
-            (event.key === "Enter" && !event.ctrlKey && !event.metaKey)
-          ) {
+          if (event.key === "ArrowRight") {
             event.preventDefault();
             onEnter(entry.path);
+          }
+          if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
+            event.preventDefault();
+            onActivate(entry);
           }
         }}
         type="button"
@@ -189,11 +176,21 @@ export function RepositoryDirectoryList({
   );
 }
 
-function isRepository(entry: EnvironmentDirectoryEntry) {
+export function listedDirectories(
+  entries: readonly EnvironmentDirectoryEntry[],
+) {
+  const directories = entries.filter(({ type }) => type === "directory");
+  return [
+    ...directories.filter(isRepository),
+    ...directories.filter((entry) => !isRepository(entry)),
+  ];
+}
+
+export function isRepository(entry: EnvironmentDirectoryEntry) {
   return entry.type === "directory" && entry.kind === "Repository";
 }
 
-function directoryOptionId(index: number) {
+export function directoryOptionId(index: number) {
   return `repository-directory-option-${index}`;
 }
 

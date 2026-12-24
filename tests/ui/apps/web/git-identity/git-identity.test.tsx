@@ -110,6 +110,31 @@ describe("Git identity", () => {
       .not.toBeInTheDocument();
     expect(saved).toEqual([{ repositoryId, value: {} }]);
   });
+
+  it("opens the repository identity when it blanks the inherited name", async () => {
+    await render(
+      <SettingsSection title="Git">
+        <RepositoryIdentityRow repositoryId={repositoryId} />
+      </SettingsSection>,
+      {
+        environment: {
+          requests: fakeRequests(
+            respond(GitIdentityApi.readRepository, async () => ({
+              local: { name: "" },
+              inherited: { name: "Ada Lovelace", email: "ada@example.com" },
+            })),
+          ),
+        },
+      },
+    );
+
+    await expect
+      .element(page.getByText("This repository sets a blank name."))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Remove override" }))
+      .toBeEnabled();
+  });
 });
 
 function renderServerIdentity(...routes: readonly FakeRoute[]) {

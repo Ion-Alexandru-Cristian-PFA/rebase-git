@@ -107,7 +107,7 @@ export function TerminalSplit({
 }
 
 function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
-  const { active, collapsed, focusing, open, opening } = terminals;
+  const { active, collapsed, focusing, open } = terminals;
   return (
     <Tabs
       orientation="vertical"
@@ -178,7 +178,7 @@ function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
             variant="ghost"
             size="icon-sm"
             className="text-muted-foreground"
-            disabled={opening}
+            disabled={!terminals.canCreate}
             onClick={terminals.create}
           >
             <IconPlus aria-hidden="true" />
@@ -188,7 +188,7 @@ function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
             variant="ghost"
             size="sm"
             className="justify-start gap-2 px-2 font-normal text-muted-foreground"
-            disabled={opening}
+            disabled={!terminals.canCreate}
             onClick={terminals.create}
           >
             <IconPlus aria-hidden="true" className="size-3.5" />
@@ -254,7 +254,7 @@ export function TerminalToggle({
   readonly terminals: Terminals;
 }) {
   const button = useRef<HTMLButtonElement>(null);
-  const { toggle, open, opening } = terminals;
+  const { toggle, open, opening, active, canCreate } = terminals;
   const wasOpen = useRef(open);
   useLayoutEffect(() => {
     if (wasOpen.current && !open) {
@@ -286,7 +286,7 @@ export function TerminalToggle({
       variant="ghost"
       size="icon-sm"
       className="border-0 bg-transparent shadow-none aria-expanded:bg-transparent data-disabled:opacity-40"
-      disabled={opening}
+      disabled={opening || (!open && active === undefined && !canCreate)}
       focusableWhenDisabled
       onClick={toggle}
     >

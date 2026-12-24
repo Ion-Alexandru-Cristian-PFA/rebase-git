@@ -30,7 +30,11 @@ const storage: HistoryStorage = {
       repositoryId: "forgotten",
       commitCount: 1_230,
     }),
-    historyCache({ repositoryId: "api-server", commitCount: 40 }),
+    historyCache({
+      repositoryId: "api-server",
+      commitCount: 1,
+      lastOpenedAt: Date.now() - 3.5 * 60 * 60_000,
+    }),
     historyCache({
       environmentId,
       repositoryId: "never-synced",
@@ -96,7 +100,11 @@ describe("history storage breakdown", () => {
       .element(page.getByText(/^No longer in your projects · 1,230 commits/))
       .toBeVisible();
     await expect
-      .element(page.getByText(/^From another environment · 40 commits/))
+      .element(
+        page.getByText(
+          "From another environment · 1 commit · Last opened 3 h ago",
+        ),
+      )
       .toBeVisible();
   });
 

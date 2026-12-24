@@ -1,6 +1,11 @@
 import { useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import {
+  type RepositoryRejected,
+  repositoryRejected,
+} from "#contracts/git/git-failures.contract.ts";
+import { rejected } from "#tests-support/fake-requests.ts";
 import { repositoryScope } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import {
@@ -257,6 +262,24 @@ describe("notifications", () => {
     expect(openRepository).toHaveBeenCalledWith("api");
   });
 
+  it.each([
+    ["IdentityMissing", undefined],
+    ["IdentityBlank", "api"],
+  ] as const)("opens the settings that fix %s", async (reason, settingsOf) => {
+    const openGitSettings = vi.fn();
+    await render(
+      <RepositoryScopeProvider scope={repositoryScope({ repositoryId: "api" })}>
+        <FailedCommit reason={reason} />
+      </RepositoryScopeProvider>,
+      { notifications: { openGitSettings } },
+    );
+
+    await page.getByRole("button", { name: "Commit" }).click();
+    await page.getByRole("button", { name: "Open settings" }).click();
+
+    expect(openGitSettings).toHaveBeenCalledExactlyOnceWith(settingsOf);
+  });
+
   it("sends a system notification with the first line of a result that arrives in the background", async () => {
     const shown =
       vi.fn<(title: string, options: NotificationOptions) => void>();
@@ -427,6 +450,27 @@ function Undoable({ undo }: { readonly undo: () => void }) {
       }
     >
       Delete
+    </button>
+  );
+}
+
+function FailedCommit({
+  reason,
+}: {
+  readonly reason: RepositoryRejected["reason"];
+}) {
+  const errorToast = useErrorToast();
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        errorToast.failure(
+          "commit",
+          rejected(repositoryRejected(reason, "No identity.")),
+        )
+      }
+    >
+      Commit
     </button>
   );
 }
