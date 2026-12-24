@@ -15,7 +15,10 @@ import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
-import { useActiveHead } from "#web/features/refs/repository-refs.ts";
+import {
+  useActiveHead,
+  useScopedRepositoryRefs,
+} from "#web/features/refs/repository-refs.ts";
 import { remoteMoved } from "#web/features/remote-sync/push-target.ts";
 import { useStashCommands } from "#web/features/stashes/stashes.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
@@ -67,6 +70,39 @@ function useFetch() {
   };
 }
 
+export function useBranchNotice(action: "pull" | "push") {
+  const statusToast = useStatusToast();
+  const worktreePath = useRepositoryScope()?.worktreePath;
+  const { refs } = useScopedRepositoryRefs();
+  const placeOf = (branch: string) =>
+    JSON.stringify([
+      worktreePath,
+      refs?.worktrees.find(({ head }) => head.branch === branch)?.path,
+    ]);
+  const currentPlaceOf = useRef(placeOf);
+  const followed = useRef<{ readonly branch: string; readonly place: string }>(
+    undefined,
+  );
+  useEffect(() => {
+    currentPlaceOf.current = placeOf;
+    const notice = followed.current;
+    if (notice === undefined || notice.place === placeOf(notice.branch)) return;
+    followed.current = undefined;
+    statusToast.close(action);
+  });
+  return {
+    follow: (branch: string) => {
+      const place = placeOf(branch);
+      if (currentPlaceOf.current(branch) !== place) return false;
+      followed.current = { branch, place };
+      return true;
+    },
+    settle: () => {
+      followed.current = undefined;
+    },
+  };
+}
+
 export function usePull() {
   const scope = useRepositoryScope();
   const fetch = useFetch();
@@ -108,13 +144,7 @@ export function usePull() {
   const { run, canRun } = command;
   const worktreePath = scope?.worktreePath;
   const head = useActiveHead();
-  const checkedOut = JSON.stringify([worktreePath, head?.branch]);
-  const asked = useRef<string>(undefined);
-  useEffect(() => {
-    if (asked.current === undefined || asked.current === checkedOut) return;
-    asked.current = undefined;
-    statusToast.close("pull");
-  });
+  const question = useBranchNotice("pull");
 
   const applyStash = ({ oid, worktreePath }: PullStash) => ({
     label: "Apply",
@@ -132,7 +162,7 @@ export function usePull() {
     askedBefore = false,
   ): Promise<void> => {
     if (!canRun || pulling) return;
-    asked.current = undefined;
+    question.settle();
     statusToast.progress("pull", "Fetching", { percent: 0 });
     const result = await run({
       branch,
@@ -150,12 +180,12 @@ export function usePull() {
     )
       statusToast.close("push");
     if (failure?._tag === "PullDiverged") {
+      if (!question.follow(branch)) return statusToast.close("pull");
       const choice = (kind: PullChoice["kind"], label: string) => ({
         label,
         run: () =>
           void pull(branch, { kind, upstream: failure.upstreamCommit }),
       });
-      asked.current = checkedOut;
       statusToast.choose(
         "pull",
         `${branch} has diverged${askedBefore ? " further" : ""}`,

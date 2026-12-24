@@ -9,7 +9,10 @@ import {
   type RepositoryFetchStatus,
   RepositoryPullApi,
 } from "#contracts/repository-pull/repository-pull.contract.ts";
-import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
+import {
+  RepositoryRefsApi,
+  type RepositoryWorktree,
+} from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryStashesApi } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import {
   CommitGraphFixture,
@@ -29,10 +32,12 @@ import {
   remoteSyncRefs,
   repositoryId,
   repositoryScope,
+  worktree,
 } from "#tests-support/fixtures.ts";
-import { render } from "#tests-support/render.tsx";
+import { render, testChanges } from "#tests-support/render.tsx";
 import { useOperation } from "#web/features/operation-recovery/use-operation.ts";
 import { RemoteSync } from "#web/features/remote-sync/remote-sync.tsx";
+import { usePull } from "#web/features/remote-sync/use-pull.ts";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 const status = fetchStatus();
@@ -312,6 +317,23 @@ describe("repository pull", () => {
     await expect.element(question).not.toBeInTheDocument();
   });
 
+  it("drops the diverged question when the other worktree leaves the pulled branch", async () => {
+    const f = await fixture({
+      failure: {
+        _tag: "PullDiverged",
+        upstream: "origin/topic",
+        upstreamCommit: "b".repeat(40),
+      },
+    });
+    await page.getByRole("button", { name: "Update topic" }).click();
+    const question = page.getByText("topic has diverged");
+    await expect.element(question).toBeVisible();
+
+    f.moveWorktrees([worktree("/repo", "main"), worktree("/topic", "other")]);
+
+    await expect.element(question).not.toBeInTheDocument();
+  });
+
   it("says a copy of local changes is in Stashes when they conflict with the pull", async () => {
     await fixture({ pulled: { outcome: "FastForwarded", stashKept: true } });
     await page.getByRole("button", { name: "Pull" }).click();
@@ -460,11 +482,14 @@ async function fixture({
   });
   const requested = vi.fn();
   const applied = vi.fn();
+  const { queryClient, publish } = testChanges();
+  let refs = {
+    ...remoteSyncRefs("main", { behind: 0 }),
+    worktrees: [worktree("/repo", "main"), worktree("/topic", "topic")],
+  };
   const requests = fakeRequests(
     idleOperation,
-    respond(RepositoryRefsApi.read, async () =>
-      remoteSyncRefs("main", { behind: 0 }),
-    ),
+    respond(RepositoryRefsApi.read, async () => refs),
     respond(RepositoryPullApi.fetchStatus, async () => status),
     respond(RepositoryPullApi.fetch, fetch),
     respond(RepositoryPullApi.pull, async (command) => {
@@ -483,17 +508,34 @@ async function fixture({
       scope={repositoryScope({ repositoryId, worktreePath })}
     >
       <RemoteSync>{(actions) => actions}</RemoteSync>
+      <PullTopic />
       <OperationProbe />
     </RepositoryScopeProvider>
   );
-  const view = await render(tree("/repo"), { environment: { requests } });
+  const view = await render(tree("/repo"), {
+    environment: { requests },
+    queryClient,
+  });
   return {
     fetch,
     requested,
     applied,
+    moveWorktrees: (worktrees: RepositoryWorktree[]) => {
+      refs = { ...refs, worktrees };
+      publish([repositoryId], "Refs");
+    },
     switchWorktree: (worktreePath: string) => view.rerender(tree(worktreePath)),
     pull: () => page.getByRole("button", { name: "Pull" }).click(),
   };
+}
+
+function PullTopic() {
+  const { pull } = usePull();
+  return (
+    <button onClick={() => void pull("topic")} type="button">
+      Update topic
+    </button>
+  );
 }
 
 function OperationProbe() {
