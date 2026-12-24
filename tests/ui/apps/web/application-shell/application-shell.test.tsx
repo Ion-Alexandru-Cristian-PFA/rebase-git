@@ -370,8 +370,8 @@ describe("application shell", () => {
 
     const maximumWidth = width();
     expect(maximumWidth).toBeGreaterThan(initialWidth);
-    expect(maximumWidth).toBeGreaterThanOrEqual(415);
-    expect(maximumWidth).toBeLessThanOrEqual(417);
+    expect(maximumWidth).toBeGreaterThanOrEqual(639);
+    expect(maximumWidth).toBeLessThanOrEqual(641);
 
     await userEvent.keyboard("{ArrowLeft>60}");
 
