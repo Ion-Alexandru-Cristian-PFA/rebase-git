@@ -154,7 +154,7 @@ export function OperationHeader({ scope }: { readonly scope: WorktreeScope }) {
     .filter((part) => part)
     .join(" · ");
   const reason =
-    operation.phase === "ready"
+    operation.phase === "ready" || operation.phase === "edit"
       ? operation.actions.find(({ action }) => action === "continue")?.reason
       : null;
   return (

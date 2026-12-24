@@ -65,7 +65,7 @@ async function fixture(initial = snapshot()) {
   return { view, tree, execute, review, refresh, dismiss };
 }
 
-it("hides cached recovery actions until Git answers when the header reopens", async () => {
+it("hides cached recovery actions until Git answers when the header reopens, then says why a stopped rebase can't continue", async () => {
   const scope = repositoryScope();
   const next = Promise.withResolvers<RepositoryOperation>();
   const read = vi
@@ -86,10 +86,16 @@ it("hides cached recovery actions until Git answers when the header reopens", as
   await view.rerender(null);
   await view.rerender(header);
   expect(resume.query()).toBeNull();
-  next.resolve(conflictedRebase({ kind: "merge", progress: null }));
-  await expect
-    .element(page.getByRole("heading", { name: /Merge · 1 conflict/ }))
-    .toBeVisible();
+  const reason = "Commit or turn off Amend first.";
+  next.resolve(
+    conflictedRebase({
+      phase: "edit",
+      unresolvedPaths: [],
+      actions: [{ action: "continue", enabled: false, reason }],
+    }),
+  );
+  await expect.element(resume).toBeDisabled();
+  await expect.element(page.getByText(reason)).toBeVisible();
 });
 
 describe("operation recovery toast", () => {
