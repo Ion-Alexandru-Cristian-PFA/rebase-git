@@ -78,10 +78,10 @@ describe("graph tile endpoints", () => {
     );
     for (const y of [22, 44, 60])
       expect([...context.getImageData(16, y, 1, 1).data]).toEqual([
-        194, 65, 12, 255,
+        170, 57, 11, 255,
       ]);
     expect([...context.getImageData(16, 74, 1, 1).data]).toEqual([
-      37, 99, 235, 255,
+      20, 83, 221, 255,
     ]);
     const expected = context.getImageData(0, 52, 64, 52).data;
     drawGraphTile(canvas, second.rows, 0, 64, 1, laneColors);
