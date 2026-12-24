@@ -138,7 +138,10 @@ describe("sync button", () => {
   });
 
   it("adds a remote and then offers to publish to it", async () => {
-    const published = remoteSyncRefs("topic");
+    const published: RepositoryRefs = {
+      ...remoteSyncRefs("topic"),
+      remoteProviders: [{ remote: "origin", provider: "git" }],
+    };
     let refs: RepositoryRefs = { ...published, remoteProviders: [] };
     const urls: string[] = [];
     await render(
@@ -177,7 +180,7 @@ describe("sync button", () => {
     await userEvent.keyboard("{Enter}");
 
     await expect
-      .element(page.getByRole("button", { name: "Publish topic" }))
+      .element(page.getByRole("button", { name: "Publish to origin/topic" }))
       .toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "More sync actions" }))

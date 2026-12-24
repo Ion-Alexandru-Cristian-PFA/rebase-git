@@ -591,26 +591,32 @@ describe("changes screen", () => {
     },
   );
 
-  it("undoes the commit it confirms and gives the message back", async () => {
-    const f = await fixture();
-    const subject = page.getByRole("textbox", { name: "Commit subject" });
-    await subject.fill("note");
-    await page.getByRole("button", { name: "Commit 1 file" }).click();
-    await expect.element(page.getByText("Committed dddddddd")).toBeVisible();
-    await expect.element(subject).toHaveValue("");
+  it.each([
+    { on: "a branch", checkout: "refs/heads/main", branch: "main" },
+    { on: "a detached HEAD", checkout: "a".repeat(40), branch: null },
+  ])(
+    "undoes the commit it confirms on $on and gives the message back",
+    async ({ checkout, branch }) => {
+      const f = await fixture({ checkout });
+      const subject = page.getByRole("textbox", { name: "Commit subject" });
+      await subject.fill("note");
+      await page.getByRole("button", { name: "Commit 1 file" }).click();
+      await expect.element(page.getByText("Committed dddddddd")).toBeVisible();
+      await expect.element(subject).toHaveValue("");
 
-    await page.getByRole("button", { name: "Undo" }).click();
+      await page.getByRole("button", { name: "Undo" }).click();
 
-    await expect.element(subject).toHaveValue("note");
-    expect(f.commitUndone).toHaveBeenCalledWith(
-      expect.objectContaining({
-        mode: "soft",
-        branch: "main",
-        from: "a".repeat(40),
-        to: committedOid,
-      }),
-    );
-  });
+      await expect.element(subject).toHaveValue("note");
+      expect(f.commitUndone).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mode: "soft",
+          branch,
+          from: "a".repeat(40),
+          to: committedOid,
+        }),
+      );
+    },
+  );
 
   it("asks for a missing identity, then commits and pushes", async () => {
     const f = await fixture({
@@ -724,6 +730,7 @@ async function fixture({
   stagedPaths = [] as readonly string[],
   landsWhenCancelled = false,
   head = "a".repeat(40) as string | null,
+  checkout = "refs/heads/main",
   diff = {} as Partial<ChangeDiff>,
   height = 700,
   outcome = undefined as OperationStarted["outcome"] | undefined,
@@ -744,6 +751,7 @@ async function fixture({
   let diffGate = Promise.resolve();
   let changes = repositoryChanges({
     head,
+    checkout,
     unstaged: [path, ...otherPaths].map((path) => changedFile(path)),
     staged: [
       ...stagedPaths,
