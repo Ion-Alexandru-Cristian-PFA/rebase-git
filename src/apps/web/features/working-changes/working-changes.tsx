@@ -77,7 +77,6 @@ export function WorkingChanges({
   >(null);
   const { selection } = view;
   const root = useRef<HTMLElement>(null);
-  const clicked = useRef<Element>(null);
   const resolving = view.conflicts.rows.length > 0;
   useEffect(() => {
     if (!resolving && focusWasLost()) root.current?.focus();
@@ -161,16 +160,6 @@ export function WorkingChanges({
       className="@container-size/changes flex h-full min-h-0 flex-col outline-none"
       aria-label="Working changes"
       aria-busy={view.busy}
-      onClickCapture={(event) => {
-        const button =
-          event.target instanceof Element
-            ? event.target.closest("button")
-            : null;
-        if (event.detail > 1 && button !== clicked.current) {
-          event.preventDefault();
-          event.stopPropagation();
-        } else clicked.current = button;
-      }}
     >
       <OperationHeader scope={target} />
       {view.active && view.amendNotice && (

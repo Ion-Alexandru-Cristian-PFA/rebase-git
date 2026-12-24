@@ -1495,17 +1495,14 @@ describe("working changes", () => {
         name: `Discard unstaged ${name}`,
         exact: true,
       });
-    const stage = page.getByRole("button", {
-      name: `Stage ${path}`,
-      exact: true,
-    });
     await page.getByRole("button", { name: `Stage src/second.ts` }).click();
     await expect.element(discard("src/third.ts")).toBeEnabled();
-    const again = () =>
-      new MouseEvent("click", { bubbles: true, cancelable: true, detail: 2 });
 
-    discard("src/third.ts").element().dispatchEvent(again());
-    stage.element().dispatchEvent(again());
+    discard("src/third.ts")
+      .element()
+      .dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, detail: 2 }),
+      );
     await discard("src/third.ts").click();
 
     await expect
