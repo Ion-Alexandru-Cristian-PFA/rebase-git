@@ -48,11 +48,9 @@ async function signedNodeChecksums(release: string) {
   const [checksums, signature, key] = await Promise.all([
     fetchBytes(`${release}/SHASUMS256.txt`),
     fetchBytes(`${release}/SHASUMS256.txt.sig`),
-    fetchBytes(
-      `https://raw.githubusercontent.com/nodejs/release-keys/55afc97b126f104b8d265b4501f0b945230a33f0/keys/${nodeSigner}.asc`,
-    ),
+    readFile("packaging/node-release-key.asc", "utf8"),
   ]);
-  const signer = await readKey({ armoredKey: key.toString("utf8") });
+  const signer = await readKey({ armoredKey: key });
   if (signer.getFingerprint().toUpperCase() !== nodeSigner)
     throw new Error("Unexpected Node.js release signing key.");
   await verify({
