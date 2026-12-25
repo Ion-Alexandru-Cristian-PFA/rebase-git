@@ -241,6 +241,9 @@ async function fixture(
     notifications: { openGitSettings },
   });
   await diffReady();
+  await expect
+    .element(page.getByRole("button", { name: /^(Uns|S)taged / }).first())
+    .toBeVisible();
   return {
     view,
     switchWorktree: (worktreePath: string) => view.rerender(tree(worktreePath)),
@@ -1462,7 +1465,13 @@ describe("working changes", () => {
         .toHaveAttribute("aria-current", "true");
     const at = (hunk: string) =>
       expect.element(page.getByText(hunk, { exact: true })).toBeVisible();
-    await at("2 hunks");
+    await expect
+      .element(
+        page
+          .getByRole("region", { name: `Diff of ${path}` })
+          .getByText("2 hunks", { exact: true }),
+      )
+      .toBeVisible();
     await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
     await at("Hunk 1/2");
     await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
@@ -1494,7 +1503,11 @@ describe("working changes", () => {
     const row = (name: string) =>
       page.getByRole("button", { name: `Unstaged ${name}`, exact: true });
     await expect
-      .element(page.getByText("2 hunks", { exact: true }))
+      .element(
+        page
+          .getByRole("region", { name: `Diff of ${path}` })
+          .getByText("2 hunks", { exact: true }),
+      )
       .toBeVisible();
     await row(path).click();
     await userEvent.keyboard("{Alt>}{ArrowUp}{ArrowDown}{/Alt}");
