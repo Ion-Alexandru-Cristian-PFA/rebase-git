@@ -1096,6 +1096,30 @@ describe("history search controls", () => {
     expect(runs.at(-1)?.input).toMatchObject({ roots: [commit(3).oid] });
   });
 
+  it("keeps the mode menu open when its click closes the results", async () => {
+    await render(
+      <RepositoryHistorySearchControls
+        history={searchable(vi.fn<Search>(async () => result([commit(1)])))}
+        snapshot={snapshot}
+        onNavigate={async () => {}}
+        onClear={vi.fn()}
+      />,
+    );
+    await page.getByRole("searchbox").fill("history");
+    const results = page.getByRole("dialog", {
+      name: "History search results",
+    });
+    await expect.element(results).toBeVisible();
+    await page
+      .getByRole("button", { name: /^Search mode/ })
+      .click({ delay: 150 });
+
+    await expect.element(results).not.toBeInTheDocument();
+    await expect.element(page.getByRole("searchbox")).not.toHaveFocus();
+    await page.getByRole("menuitemradio", { name: "Changed lines" }).click();
+    await expect.element(page.getByRole("searchbox")).toHaveFocus();
+  });
+
   it("replaces a whole field query and forgets the path when the mode changes", async () => {
     const { runs, subscribe } = codeSearches();
     await render(
