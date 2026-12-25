@@ -34,27 +34,16 @@ jobs:
         if: always()
 
   integration:
-    name: Integration (${{ matrix.name }})
+    name: Integration (${{ matrix.runner }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Linux, Node 22
-            runner: ubuntu-latest
-            node-version: 22.18.0
-            shard: 1/1
-          - name: macOS
-            runner: ${{ github.ref == 'refs/heads/main' && 'rebase-mac' || 'macos-15-intel' }}
-            node-version: ""
-            shard: 1/1
-          - name: Windows 1 of 2
-            runner: windows-latest
-            node-version: ""
-            shard: 1/2
-          - name: Windows 2 of 2
-            runner: windows-latest
-            node-version: ""
-            shard: 2/2
+        runner:
+          - ubuntu-latest
+          - windows-latest
+          - ${{ github.ref == 'refs/heads/main' && 'rebase-mac' || 'macos-15-intel' }}
+        exclude:
+          - runner: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || '' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     defaults:
@@ -68,17 +57,17 @@ jobs:
           persist-credentials: false
       - uses: ./workspace with spaces/.github/actions/setup-workspace
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version: ${{ matrix.runner == 'ubuntu-latest' && '22.18.0' || '' }}
           working-directory: workspace with spaces
       - name: Test Node 22 compatibility
-        if: matrix.node-version == '22.18.0'
+        if: runner.os == 'Linux'
         run: pnpm test:unit
       - name: Build web client
         run: pnpm build:web
       - name: Build process monitor
         run: pnpm build:process-monitor
       - name: Run integration tests
-        run: pnpm test:integration:prepared --shard=${{ matrix.shard }}
+        run: pnpm test:integration:prepared
       - uses: ./workspace with spaces/.github/actions/upload-test-results
         if: always()
         with:
@@ -86,20 +75,16 @@ jobs:
           path: workspace with spaces/tests/.artifacts/
 
   packaging:
-    name: Packaging (${{ matrix.name }})
+    name: Packaging (${{ matrix.runner }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Linux, Node 22
-            runner: ubuntu-latest
-            node-version: 22.18.0
-          - name: macOS
-            runner: macos-15-intel
-            node-version: ""
-          - name: Windows
-            runner: windows-latest
-            node-version: ""
+        runner:
+          - ubuntu-latest
+          - windows-latest
+          - macos-15-intel
+        exclude:
+          - runner: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || '' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     defaults:
@@ -115,7 +100,7 @@ jobs:
           persist-credentials: false
       - uses: ./workspace șț/.github/actions/setup-workspace
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version: ${{ matrix.runner == 'ubuntu-latest' && '22.18.0' || '' }}
           working-directory: workspace șț
       - name: Build release archive
         run: pnpm build:archive

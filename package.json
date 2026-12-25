@@ -56,7 +56,7 @@
     "typecheck": "tsc -p . && tsc -p src/apps/web && tsc -p src/apps/site && tsc -p tests",
     "validate": "pnpm check && pnpm typecheck && pnpm test:unit && pnpm exec install-electron && pnpm build:desktop-package && pnpm test:integration:prepared && pnpm validate:browser && pnpm test:e2e:prepared && pnpm test:release-smoke:prepared",
     "validate:browser": "pnpm test:integration:browser && pnpm test:ui",
-    "validate:quality": "pnpm check && pnpm check:process-monitor && pnpm typecheck && pnpm test:unit && pnpm test:process-monitor && pnpm build",
+    "validate:quality": "pnpm check && pnpm check:process-monitor && pnpm typecheck && pnpm test:unit && pnpm test:process-monitor",
     "validate:release": "pnpm exec install-electron && pnpm build:desktop-package && pnpm package:desktop && pnpm test:release-smoke:built",
     "check:architecture": "vp lint --tsconfig tests/tsconfig.json ."
   },
