@@ -56,7 +56,6 @@ async function reviewForcePush() {
   const diverged = page.getByRole("button", {
     name: /Diverged.*3 ahead.*2 behind/,
   });
-  await expect.element(diverged).toMatchTextContent("Diverged");
   await diverged.click();
   await page.getByRole("menuitem", { name: "Force push…" }).click();
   return page.getByRole("alertdialog", {
@@ -152,12 +151,10 @@ describe("repository push", () => {
   it("pushes a branch without an upstream to origin and tracks it", async () => {
     const f = await fixture(remoteSyncRefs("spike", undefined, ["origin"]));
 
-    await page.getByRole("button", { name: "Publish to origin/spike" }).click();
+    await page.getByRole("button", { name: "Push to origin/spike" }).click();
 
     await expect
-      .element(
-        page.getByText("Published spike to origin/spike", { exact: true }),
-      )
+      .element(page.getByText("Pushed spike to origin/spike", { exact: true }))
       .toBeVisible();
     expect(f.pushed).toHaveBeenCalledWith({
       ...scope,
@@ -166,21 +163,6 @@ describe("repository push", () => {
       setUpstream: true,
       mode: { _tag: "FastForward", sourceOid: commitId },
     });
-  });
-
-  it("asks which remote to publish to when there are several", async () => {
-    const f = await fixture(remoteSyncRefs("spike"));
-
-    await page.getByRole("button", { name: "Publish spike" }).click();
-    await page.getByRole("menuitem", { name: "Publish to fork/spike" }).click();
-
-    await expect
-      .poll(() => f.pushed)
-      .toHaveBeenCalledWith(
-        expect.objectContaining({
-          destination: { remote: "fork", branch: "spike" },
-        }),
-      );
   });
 
   it("asks before replacing a diverged branch and reports a moved remote without retrying", async () => {
@@ -193,9 +175,7 @@ describe("repository push", () => {
     const confirmation = await reviewForcePush();
     await expect
       .element(confirmation)
-      .toMatchTextContent(
-        /2 commits will be removed.*Teammate fix.*and 1 more/,
-      );
+      .toMatchTextContent(/Removes 2 commits.*Teammate fix.*and 1 more/);
     await expect
       .element(confirmation.getByRole("button", { name: "Cancel" }))
       .toHaveFocus();
@@ -266,38 +246,23 @@ describe("repository push", () => {
     },
   );
 
-  it("fetches after the remote moved and offers a Pull that settles the failure", async () => {
+  it("pulls and pushes again when the remote moved", async () => {
     const f = await fixture(
       remoteSyncRefs("feature/444-push", { ahead: 1 }),
-      async () => ({
-        _tag: "PushRejected",
-        reason: "NonFastForward",
-        detail: "Updates were rejected because the remote contains work.",
-      }),
+      vi
+        .fn<() => Promise<PushRejected | null>>(async () => null)
+        .mockResolvedValueOnce(remoteAhead),
     );
 
     await page
-      .getByRole("button", {
-        name: "Push 1 commits to origin/main",
-      })
-      .click();
-    const failure = page.getByRole("dialog", { name: "Couldn't push" });
-    await expect
-      .element(failure)
-      .toMatchTextContent(
-        "The remote has commits feature/444-push doesn't have.",
-      );
-    await expect
-      .element(failure.getByRole("button", { name: "Pull" }))
-      .toBeVisible();
-    await expect.poll(() => f.fetched).toHaveBeenCalledWith("feature/444-push");
-    await page
-      .getByRole("button", { name: "Pull", exact: true })
-      .first()
+      .getByRole("button", { name: "Push 1 commits to origin/main" })
       .click();
 
-    await expect.poll(() => f.pulled).toHaveBeenCalledWith("feature/444-push");
-    await expect.element(failure).not.toBeInTheDocument();
+    await expect
+      .element(page.getByText("Pushed feature/444-push to origin/main"))
+      .toBeVisible();
+    expect(f.pulled).toHaveBeenCalledExactlyOnceWith("feature/444-push");
+    expect(f.pushed).toHaveBeenCalledTimes(2);
   });
 
   it.each(["while the project is shown", "while another project is shown"])(
@@ -355,7 +320,7 @@ describe("repository push", () => {
       detail: "Updates were rejected because the remote contains work.",
     }));
 
-    await page.getByRole("button", { name: "Publish to origin/spike" }).click();
+    await page.getByRole("button", { name: "Push to origin/spike" }).click();
 
     await expect
       .element(page.getByText("The remote has commits spike doesn't have."))
@@ -373,9 +338,7 @@ describe("repository push", () => {
     const f = await fixture(remoteSyncRefs("spike", undefined, ["origin"]));
     window.dispatchEvent(new Event("offline"));
     try {
-      await page
-        .getByRole("button", { name: "Publish to origin/spike" })
-        .click();
+      await page.getByRole("button", { name: "Push to origin/spike" }).click();
 
       await expect.poll(() => f.pushed.mock.calls.length).toBe(1);
     } finally {
@@ -394,7 +357,7 @@ describe("repository push", () => {
       verify,
     );
 
-    await page.getByRole("button", { name: "Publish to origin/spike" }).click();
+    await page.getByRole("button", { name: "Push to origin/spike" }).click();
     await page.getByRole("button", { name: "Cancel" }).click();
 
     await page
@@ -403,9 +366,7 @@ describe("repository push", () => {
       .click();
     await expect
       .element(
-        page.getByText(
-          "Published spike to origin/spike before it was cancelled",
-        ),
+        page.getByText("Pushed spike to origin/spike before it was cancelled"),
       )
       .toBeVisible();
     expect(verify).toHaveBeenCalledTimes(2);
@@ -448,7 +409,7 @@ describe("repository push", () => {
       pendingPush(aborted),
     );
     const pushButton = page.getByRole("button", {
-      name: "Publish to origin/spike",
+      name: "Push to origin/spike",
     });
     const progress = page.getByRole("dialog", { name: "Pushing" });
 

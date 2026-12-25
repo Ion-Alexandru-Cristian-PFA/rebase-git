@@ -52,7 +52,7 @@ export function WorktreeForm({
   };
   const field = {
     "aria-describedby": `${id}-hint`,
-    className: "h-7 text-control sm:h-7",
+    className: "h-7 text-body sm:h-7",
     id: `${id}-branch`,
     ref: branchRef,
   };
@@ -134,7 +134,7 @@ export function WorktreeForm({
           <span className="text-meta text-muted-foreground">Folder</span>
           <textarea
             autoComplete="off"
-            className="max-h-40 min-h-7 w-full min-w-0 resize-none rounded-control border border-input bg-field px-[calc(--spacing(3)-1px)] py-1 text-control leading-snug break-all outline-none field-sizing-content focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="max-h-40 min-h-7 w-full min-w-0 resize-none rounded-control border border-field-border bg-field px-[calc(--spacing(3)-1px)] py-1 text-body leading-snug break-all outline-none field-sizing-content focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
             id={`${id}-folder`}
             onChange={(event) => {
               setFolder(event.target.value.replaceAll(/[\r\n]+/g, ""));

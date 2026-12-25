@@ -91,8 +91,18 @@ export function operationCommit({ commit, subject }: RepositoryOperation) {
   return subject === null ? commit?.slice(0, 8) : quotedSubject(subject);
 }
 
-export function conflictedFiles(count: number) {
+function conflictedFiles(count: number) {
   return `${count} ${count === 1 ? "file" : "files"} with conflicts`;
+}
+
+export function pausedLabel({
+  kind,
+  conflicts,
+}: {
+  readonly kind: RepositoryOperation["kind"];
+  readonly conflicts: number;
+}) {
+  return `${operationKindLabel(kind)}${conflicts ? ` · ${conflictedFiles(conflicts)}` : " paused"}`;
 }
 
 export function operationHeading(state: OperationRecoveryState) {
@@ -107,7 +117,10 @@ export function operationHeading(state: OperationRecoveryState) {
   if (state.busy) return { title, status: "Working…" };
   if (state.checking) return { title, status: "Checking…" };
   const { progress, phase, actions, unresolvedPaths } = operation;
-  const step = progress ? ` · ${progress.current}/${progress.total}` : "";
+  const step =
+    progress !== null && progress.total > 1
+      ? ` · ${progress.current}/${progress.total}`
+      : "";
   const ready = actions.some(
     ({ action, enabled }) => action === "continue" && enabled,
   );

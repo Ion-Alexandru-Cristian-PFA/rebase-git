@@ -22,7 +22,7 @@ export function RangeRow({
       aria-selected={selected}
       className={`flex h-6 w-(--blame-row) cursor-default items-center gap-2 border-border/70 border-t pr-1 pl-2 font-sans text-meta select-none ${
         selected
-          ? "bg-primary/15 text-foreground"
+          ? "bg-(--cursor) text-foreground"
           : "bg-(--repository) text-muted-foreground"
       }`}
       data-range={index}

@@ -1,16 +1,23 @@
 import { IconCopy } from "@tabler/icons-react";
 import type { JSX } from "react";
 import { CliUpdatesApi } from "#contracts/cli-updates/cli-updates.contract.ts";
-import type { DesktopUpdates } from "#contracts/desktop-updates/desktop-updates.contract.ts";
-import { Button, buttonVariants } from "#web/components/ui/button.tsx";
 import {
+  type Editor,
+  editors,
+} from "#contracts/desktop-host/editors.contract.ts";
+import type { DesktopUpdates } from "#contracts/desktop-updates/desktop-updates.contract.ts";
+import { buttonVariants } from "#web/components/ui/button.tsx";
+import {
+  SettingsLink,
   SettingsPage,
   SettingsRow,
   SettingsSection,
 } from "#web/components/ui/settings-layout.tsx";
 import { SettingsSelect } from "#web/components/ui/settings-select.tsx";
 import { CopyPill } from "#web/features/clipboard/copy-pill.tsx";
+import { filesAreLocal, useEditor } from "#web/features/file-paths/editor.ts";
 import { DesktopUpdateRows } from "#web/features/settings/desktop-update-rows.tsx";
+import { VersionNumber } from "#web/features/settings/setting-rows.tsx";
 import type { SettingsSectionId } from "#web/features/settings/settings-section-id.ts";
 import {
   saveThemePreference,
@@ -29,6 +36,10 @@ const themeOptions = themePreferences.map((value) => ({
   label: themeLabels[value],
   value,
 }));
+const editorOptions = (Object.keys(editors) as Editor[]).map((value) => ({
+  label: editors[value],
+  value,
+}));
 
 export function settingsOpenerId(section: SettingsSectionId) {
   return `open-settings-${section}`;
@@ -44,9 +55,10 @@ export function GeneralSettings({
   readonly selectSection: (section: "licenses" | "diagnostics") => void;
 }): JSX.Element {
   const themePreference = useThemePreference();
+  const [editor, chooseEditor] = useEditor();
   return (
     <SettingsPage title="General">
-      <SettingsSection title="Appearance">
+      <SettingsSection>
         <SettingsRow title="Theme">
           <SettingsSelect
             label="Theme"
@@ -55,8 +67,18 @@ export function GeneralSettings({
             value={themePreference}
           />
         </SettingsRow>
+        {filesAreLocal() ? (
+          <SettingsRow title="Editor">
+            <SettingsSelect
+              label="Editor"
+              onValueChange={chooseEditor}
+              options={editorOptions}
+              value={editor}
+            />
+          </SettingsRow>
+        ) : null}
       </SettingsSection>
-      <SettingsSection title="Rebase">
+      <SettingsSection>
         {desktopUpdates === undefined ? (
           <CliVersionRow productVersion={productVersion} />
         ) : (
@@ -65,26 +87,16 @@ export function GeneralSettings({
             productVersion={productVersion}
           />
         )}
-        <SettingsRow title="Open source licenses">
-          <Button
-            id={settingsOpenerId("licenses")}
-            onClick={() => selectSection("licenses")}
-            size="sm"
-            variant="outline"
-          >
-            View licenses
-          </Button>
-        </SettingsRow>
-        <SettingsRow title="Diagnostics">
-          <Button
-            id={settingsOpenerId("diagnostics")}
-            onClick={() => selectSection("diagnostics")}
-            size="sm"
-            variant="outline"
-          >
-            View diagnostics
-          </Button>
-        </SettingsRow>
+        <SettingsLink
+          id={settingsOpenerId("licenses")}
+          onOpen={() => selectSection("licenses")}
+          title="Open source licenses"
+        />
+        <SettingsLink
+          id={settingsOpenerId("diagnostics")}
+          onOpen={() => selectSection("diagnostics")}
+          title="Diagnostics"
+        />
       </SettingsSection>
     </SettingsPage>
   );
@@ -101,15 +113,16 @@ function CliVersionRow({
     refetchOnWindowFocus: false,
   });
   if (!update.data || update.isError)
-    return <SettingsRow title="Version" value={productVersion} />;
+    return (
+      <SettingsRow title="Version">
+        <VersionNumber version={productVersion} />
+      </SettingsRow>
+    );
 
   const command = "rebase update";
   return (
-    <SettingsRow
-      title="Version"
-      value={productVersion}
-      badge={`${update.data.version} available`}
-    >
+    <SettingsRow title="Version" badge={`${update.data.version} available`}>
+      <VersionNumber version={productVersion} />
       <CopyPill
         value={command}
         className={buttonVariants({ variant: "outline", size: "sm" })}

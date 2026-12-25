@@ -79,6 +79,12 @@ export const SaveStash = z.object({
 });
 export type SaveStash = z.infer<typeof SaveStash>;
 
+export const RestoreStash = z.object({
+  ...StashTarget.shape,
+  subject: StashText,
+});
+export type RestoreStash = z.infer<typeof RestoreStash>;
+
 export const StashMissing = z.object({ _tag: z.literal("StashMissing") });
 export type StashMissing = z.infer<typeof StashMissing>;
 
@@ -105,8 +111,12 @@ export const RepositoryStashesApi = {
   }),
   drop: repositoryCommand("repositories/stashes/drop", {
     request: StashTarget,
-    success: z.object({}),
+    success: z.object({ subject: StashText }),
     failure: StashMissing,
+  }),
+  restore: repositoryCommand("repositories/stashes/restore", {
+    request: RestoreStash,
+    success: z.object({}),
   }),
   save: repositoryCommand("repositories/stashes/save", {
     request: SaveStash,

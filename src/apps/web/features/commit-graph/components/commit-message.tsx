@@ -11,7 +11,9 @@ import {
 } from "#web/components/ui/popover.tsx";
 import { CommitRefLabels } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
 import { graphMetadataWidth } from "#web/features/commit-graph/layout/graph-geometry.ts";
+import { splitPullRequest } from "#web/features/pull-requests/pull-requests.tsx";
 import { maximumFoldedCommits } from "#web/features/repository-history/history-worker-protocol.ts";
+import { cn } from "#web/lib/utils.ts";
 
 export function CommitMessage({
   subject,
@@ -24,6 +26,7 @@ export function CommitMessage({
   readonly order: number;
   readonly foldedCommits: number | undefined;
 }) {
+  const [title, pullRequest] = splitPullRequest(subject);
   const { viewport, content, edges, measure, scroll } = useHorizontalScroll();
   return (
     <>
@@ -37,34 +40,36 @@ export function CommitMessage({
           data-commit-message
           tabIndex={-1}
         >
-          <div className="flex h-full w-full items-center gap-2 whitespace-nowrap">
+          <div className="flex h-full w-full items-center gap-2 whitespace-nowrap pr-1.5">
             {order > 0 ? (
-              <span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-control bg-primary/25 px-1 font-mono text-badge font-semibold">
+              <span className="grid h-4 min-w-4 shrink-0 place-items-center rounded-control bg-foreground/15 px-1 font-mono text-badge font-semibold">
                 {order}
               </span>
             ) : null}
-            <span
-              className={
-                labels.length === 0 && foldedCommits === undefined
-                  ? "shrink-0"
-                  : "truncate"
-              }
-            >
-              {subject}
+            <span className="flex min-w-0 whitespace-pre @max-[760px]/graph:block @max-[760px]/graph:overflow-hidden @max-[760px]/graph:text-ellipsis">
+              <span className="truncate">{title}</span>
+              <span className="shrink-0 self-center text-meta text-muted-foreground @max-[760px]/graph:inline-block">
+                {pullRequest}
+              </span>
             </span>
-            <div ref={content} className="flex max-w-3/5 shrink-0 gap-2">
+            <div
+              ref={content}
+              className={cn(
+                "flex max-w-3/5 shrink-0 gap-2 @max-[520px]/graph:max-w-[45%]",
+                foldedCommits === undefined && labels.length === 0 && "hidden",
+              )}
+            >
               {foldedCommits === undefined ? null : (
                 <span
-                  className="shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
+                  className="shrink-0 cursor-pointer text-meta text-muted-foreground hover:text-foreground"
                   data-merge-toggle
                 >
                   {foldedCommits === maximumFoldedCommits
-                    ? `${foldedCommits}+ commits`
-                    : `+${foldedCommits} ${foldedCommits === 1 ? "commit" : "commits"}`}
+                    ? `${foldedCommits}+ folded`
+                    : `${foldedCommits} folded`}
                 </span>
               )}
               <CommitRefLabels labels={labels} />
-              <span className="w-4 shrink-0" />
             </div>
           </div>
         </section>

@@ -33,6 +33,7 @@ type BranchTreeNode<Ref extends TreeRef> =
       readonly children: Map<string, BranchTreeNode<Ref>>;
     };
 
+const openFoldersUpTo = 20;
 const labelOrder = new Intl.Collator(undefined, { numeric: true });
 
 interface TreeOrder {
@@ -50,7 +51,11 @@ export function buildBranchTree<Ref extends TreeRef>(
   for (const row of refs) if (row !== pinned) insertBranch(root, row);
   const first = refs[0];
   if (first === undefined) return [];
-  return flattenBranchTree(root, pinned, first.sectionId, folders, order);
+  const openAtFirst = refs.length <= openFoldersUpTo;
+  return flattenBranchTree(root, pinned, first.sectionId, folders, {
+    ...order,
+    openAtFirst,
+  });
 }
 
 function insertBranch<Ref extends TreeRef>(
@@ -86,7 +91,11 @@ function flattenBranchTree<Ref extends TreeRef>(
   pinned: Ref | undefined,
   sectionId: string,
   folders: ReadonlyMap<string, boolean>,
-  { searching, keepOrder }: TreeOrder,
+  {
+    searching,
+    keepOrder,
+    openAtFirst,
+  }: TreeOrder & { readonly openAtFirst: boolean },
 ): readonly (Ref | BranchesSidebarFolderRow)[] {
   const rows: (Ref | BranchesSidebarFolderRow)[] = [];
   const parentId = `section:${sectionId}`;
@@ -124,7 +133,7 @@ function flattenBranchTree<Ref extends TreeRef>(
         continue;
       }
       const id = `folder:${sectionId}:${node.path}`;
-      const expanded = searching || folders.get(id) === true;
+      const expanded = searching || (folders.get(id) ?? openAtFirst);
       const folder: BranchesSidebarFolderRow = {
         ...hierarchy,
         id,

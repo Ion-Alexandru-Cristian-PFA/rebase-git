@@ -38,7 +38,6 @@ export function CloneFolderRow(): JSX.Element {
       <Button
         disabled={!save.canRun || save.running || folder === undefined}
         onClick={() => setChoosing(true)}
-        size="sm"
         variant="outline"
       >
         <IconFolder aria-hidden="true" />

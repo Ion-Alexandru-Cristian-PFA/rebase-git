@@ -87,7 +87,7 @@ export function OperationRecoveryToast({
           )}
           {!writable && active && state.connected && (
             <p className="px-3 pb-3 text-body text-muted-foreground">
-              Repository write access is required to recover this operation.
+              This project is read-only.
             </p>
           )}
           <OperationControls

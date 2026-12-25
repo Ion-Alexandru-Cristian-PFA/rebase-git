@@ -18,7 +18,9 @@ import {
   mainPath,
   repositoryRefs,
   repositoryScope,
+  upstream,
 } from "#tests-support/fixtures.ts";
+import { fakeRepositoryHistory } from "#tests-support/history.ts";
 import { render } from "#tests-support/render.tsx";
 import { refIntents } from "#web/features/refs/ref-intents.ts";
 import {
@@ -57,9 +59,7 @@ describe("commit graph commands", () => {
       .click({ button: "right" });
     await expect
       .element(screen.getByRole("menu"))
-      .toHaveTextContent(
-        "Open detailsEnterCreate branch here…Create worktree here…Create tag here…Copy",
-      );
+      .toMatchTextContent(/CreateCopy$/);
     await userEvent.keyboard("{Escape}");
 
     await screen.rerender(
@@ -74,11 +74,71 @@ describe("commit graph commands", () => {
       .click({ button: "right" });
     await expect
       .element(screen.getByRole("menu"))
-      .toHaveTextContent("Open detailsEnterCopy");
+      .toMatchTextContent(/^Open detailsEnterCopy$/);
     await expect
-      .element(screen.getByRole("menuitem", { name: "Create tag here…" }))
+      .element(screen.getByRole("menuitem", { name: "Create" }))
       .not.toBeInTheDocument();
   });
+
+  it.each([
+    { mark: "not pushed", local: 0, remote: 2, counts: { ahead: 2 } },
+    { mark: "not pulled", local: 2, remote: 0, counts: { behind: 2 } },
+  ])(
+    "marks the commits that are $mark",
+    async ({ mark, local, remote: tip, counts }) => {
+      const remote = {
+        name: "origin/main",
+        oid: historyOid(tip),
+        type: "remote-branch" as const,
+      };
+      const reader = fakeRepositoryHistory({
+        commits: history(4),
+        refTargets: [remote],
+      });
+      const screen = await render(
+        <ScopedGraph reader={reader} scope={repositoryScope()} />,
+        {
+          environment: {
+            requests: fakeRequests(
+              idleOperation,
+              respond(RepositoryRefsApi.read, async () =>
+                repositoryRefs({
+                  branches: [
+                    {
+                      name: "main",
+                      target: historyOid(local),
+                      upstream: upstream("origin/main", counts),
+                      worktreePath: mainPath,
+                    },
+                  ],
+                  worktrees: [
+                    {
+                      path: mainPath,
+                      main: true,
+                      head: { branch: "main", commit: historyOid(local) },
+                    },
+                  ],
+                }),
+              ),
+            ),
+          },
+        },
+      );
+      const grid = screen.getByRole("grid");
+      const row = (index: number) =>
+        grid.getByRole("row", { name: new RegExp(`^Commit ${index},`) });
+
+      await expect
+        .element(row(0))
+        .toHaveAccessibleName(expect.stringContaining(mark));
+      await expect
+        .element(row(1))
+        .toHaveAccessibleName(expect.stringContaining(mark));
+      await expect
+        .element(row(2))
+        .not.toHaveAccessibleName(expect.stringContaining(mark));
+    },
+  );
 
   it("marks the checked out commit and offers to check out any other", async () => {
     const reader = historyReader({ commits: history(3), status: "ready" });
@@ -112,7 +172,7 @@ describe("commit graph commands", () => {
       .element(screen.getByRole("menuitem", { name: "Open details" }))
       .toBeVisible();
     await expect
-      .element(screen.getByRole("menuitem", { name: "Checkout commit" }))
+      .element(screen.getByRole("menuitem", { name: "Checkout" }))
       .not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
 
@@ -121,7 +181,7 @@ describe("commit graph commands", () => {
     await grid
       .getByRole("row", { name: /^Commit 2,/ })
       .click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Checkout commit" }).click();
+    await screen.getByRole("menuitem", { name: "Checkout" }).click();
     stop();
     expect(intents).toHaveBeenCalledExactlyOnceWith({
       _tag: "Checkout",
@@ -159,8 +219,8 @@ describe("commit graph commands", () => {
       .click({ button: "right" });
     await expect
       .element(screen.getByRole("menu"))
-      .toMatchTextContent(/^Copy 3 SHAs(Ctrl\+C|⌘C)$/);
-    await screen.getByRole("menuitem", { name: /^Copy 3 SHAs/ }).click();
+      .toMatchTextContent(/^Copy SHAs(Ctrl\+C|⌘C)$/);
+    await screen.getByRole("menuitem", { name: /^Copy SHAs/ }).click();
     await expect
       .poll(() => copy)
       .toHaveBeenCalledWith([0, 1, 2].map(historyOid).join("\n"));

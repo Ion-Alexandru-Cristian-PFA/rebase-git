@@ -20,7 +20,10 @@ import {
 import { refFailureMessages } from "#web/features/refs/ref-kinds.ts";
 import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
 import { useSwitchWorktree } from "#web/features/workspace-panel/api.ts";
-import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
+import {
+  worktreeName,
+  worktreeNames,
+} from "#web/features/worktrees/worktree-draft.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import {
@@ -51,16 +54,19 @@ export function worktreeRows(
   activePath: string,
   status: RepositoryWorktreeStatus | undefined,
 ): readonly WorktreeRow[] {
+  const names = worktreeNames(refs.worktrees);
   return refs.worktrees.map((worktree) => {
     const counts = status?.worktrees.find(({ path }) => path === worktree.path);
     return {
       worktree,
-      name: worktreeName(worktree.path),
+      name: worktree.main
+        ? "Main worktree"
+        : (names.get(worktree.path) ?? worktreeName(worktree.path)),
       detail:
         worktree.missing === true
           ? "Folder missing"
           : (worktree.head.branch ??
-            `Detached at ${worktree.head.commit.slice(0, 7)}`),
+            `Detached at ${worktree.head.commit.slice(0, 8)}`),
       unstaged: counts?.unstaged ?? 0,
       staged: counts?.staged ?? 0,
       active: worktree.path === activePath,
@@ -89,6 +95,7 @@ function useWorktreeQueries(enabled: boolean) {
   return {
     status: status.data,
     counting: status.isLoading,
+    uncounted: status.isError && status.data === undefined,
     folder: folder.data,
   };
 }
@@ -99,7 +106,7 @@ export function useWorktrees(wanted: boolean) {
   const scope = useRepositoryScope();
   const switchWorktree = useSwitchWorktree();
   const { refs } = useScopedRepositoryRefs();
-  const { status, counting, folder } = useWorktreeQueries(wanted);
+  const { status, counting, uncounted, folder } = useWorktreeQueries(wanted);
   const activePath = scope?.worktreePath ?? "";
   const rows = refs === undefined ? [] : worktreeRows(refs, activePath, status);
   const anchor = rows.find(
@@ -117,7 +124,6 @@ export function useWorktrees(wanted: boolean) {
   const [confirming, setConfirming] = useState<{
     readonly row: WorktreeRow;
     readonly review?: WorktreeChanged;
-    readonly changed?: boolean;
   }>();
   const removeNow = async (row: WorktreeRow, confirmation?: string) => {
     const missing = row.worktree.missing === true;
@@ -129,9 +135,7 @@ export function useWorktrees(wanted: boolean) {
     const changed = result._tag === "Ok" ? undefined : rejection(result);
     if (changed?._tag === "WorktreeChanged") {
       setConfirming((current) =>
-        current?.row === row || missing
-          ? { row, review: changed, changed: confirmation !== undefined }
-          : current,
+        current?.row === row || missing ? { row, review: changed } : current,
       );
       return;
     }
@@ -147,6 +151,7 @@ export function useWorktrees(wanted: boolean) {
     refs,
     rows,
     counting,
+    uncounted,
     folder,
     activePath,
     writable: (scope?.writable ?? false) && create.canRun,
@@ -177,7 +182,6 @@ export function useWorktrees(wanted: boolean) {
           ({ worktree }) => worktree.path === confirming?.row.worktree.path,
         ) ?? confirming?.row,
       review: confirming?.review,
-      changed: confirming?.changed,
       busy: confirming?.review !== undefined && remove.running,
       confirm: () => {
         if (confirming?.review !== undefined)
@@ -204,9 +208,9 @@ function rejectionMessage(reason: WorktreeRejected["reason"]) {
     case "Main":
       return "The main worktree can't be removed.";
     case "Current":
-      return "Switch to another worktree first.";
+      return "This worktree is open.";
     case "Unsaved":
-      return "Its commits aren't on any branch. Create a branch first.";
+      return "Its commits aren't on any branch.";
   }
 }
 

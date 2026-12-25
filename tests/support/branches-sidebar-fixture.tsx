@@ -26,6 +26,7 @@ export function BranchesSidebarFixture(
       onShowReflog={ignored}
       onOpenCommit={ignored}
       onOpenStash={ignored}
+      stashShown
       onShowTip={ignored}
       removableHistoryRefKeys={new Set()}
       selectedHistoryRefKeys={new Set()}

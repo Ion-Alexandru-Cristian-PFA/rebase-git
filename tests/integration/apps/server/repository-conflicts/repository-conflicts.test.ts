@@ -35,9 +35,8 @@ async function fixture(
     choose: async (path: string, choice: "current" | "incoming" | "delete") =>
       service.choose({
         ...scope,
-        path,
+        files: [{ path, revision: (await file(path)).revision }],
         choice,
-        revision: (await file(path)).revision,
       }),
     content: (path: string) => readFile(join(directory, path), "utf8"),
     unmerged: (path: string) =>
@@ -329,8 +328,7 @@ describe("repository conflicts", () => {
     await expect(
       f.service.choose({
         ...f.scope,
-        path: "two.txt",
-        revision: loaded.file.revision,
+        files: [{ path: "two.txt", revision: loaded.file.revision }],
         choice: "incoming",
       }),
     ).rejects.toMatchObject({ reason: "Stale" });
@@ -419,6 +417,34 @@ describe("repository conflicts", () => {
       );
     },
   );
+
+  it("takes one side of several files, or of none when one of them changed", async () => {
+    const f = await fixture();
+    const files = await Promise.all(
+      ["two.txt", "image.bin"].map(async (path) => ({
+        path,
+        revision: (await f.file(path)).revision,
+      })),
+    );
+    const paths = async () => (await f.list()).files.map(({ path }) => path);
+    const before = await paths();
+
+    await expect(
+      f.service.choose({
+        ...f.scope,
+        files: files.map((file, index) =>
+          index === 0 ? file : { ...file, revision: "older" },
+        ),
+        choice: "incoming",
+      }),
+    ).rejects.toMatchObject({ reason: "Stale" });
+    expect(await paths()).toEqual(before);
+
+    await f.service.choose({ ...f.scope, files, choice: "incoming" });
+    expect(await paths()).toEqual(
+      before.filter((path) => !files.some((file) => file.path === path)),
+    );
+  });
 
   it("deletes or keeps a file removed on one side", async () => {
     const f = await fixture();

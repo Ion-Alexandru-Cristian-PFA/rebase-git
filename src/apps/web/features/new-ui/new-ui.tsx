@@ -24,11 +24,8 @@ export function ExperimentalSettings() {
   const newUi = useNewUi();
   return (
     <SettingsPage title="Experimental">
-      <SettingsSection title="Interface">
-        <SettingsRow
-          title="New UI"
-          description="Changes and Commits on their own screens, with one sync button."
-        >
+      <SettingsSection>
+        <SettingsRow title="New UI">
           <Switch
             aria-label="New UI"
             checked={newUi}

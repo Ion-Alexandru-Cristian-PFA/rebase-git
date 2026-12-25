@@ -22,10 +22,7 @@ import {
   refNameProblem,
 } from "#web/features/refs/ref-kinds.ts";
 import { upstreamLabel } from "#web/features/refs/repository-refs.ts";
-import {
-  isShortcut,
-  shortcutLabel,
-} from "#web/features/shortcuts/shortcuts.tsx";
+import { isShortcut } from "#web/features/shortcuts/shortcuts.tsx";
 
 function RefNameField({
   canSwitch = false,
@@ -102,7 +99,7 @@ function RefNameField({
     "aria-describedby": message === undefined ? undefined : messageId,
     "aria-invalid": message !== undefined,
     "aria-label": label,
-    className: "h-7 text-control sm:h-7",
+    className: "h-7 text-body sm:h-7",
     onKeyDown: (event: KeyboardEvent) => {
       if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
       event.preventDefault();
@@ -154,7 +151,7 @@ function RefNameField({
       {tagging ? (
         <textarea
           aria-label="Tag message"
-          className="min-h-14 w-full min-w-0 resize-none rounded-control border border-input bg-field px-[calc(--spacing(3)-1px)] py-1 text-control leading-snug outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+          className="min-h-14 w-full min-w-0 resize-none rounded-control border border-field-border bg-field px-[calc(--spacing(3)-1px)] py-1 text-body leading-snug outline-none placeholder:text-placeholder focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
           onChange={(event) => {
             setAnnotation(event.target.value);
             setFailure(undefined);
@@ -173,18 +170,13 @@ function RefNameField({
         />
       ) : null}
       {creating !== undefined && message === undefined ? (
-        <p className="flex justify-between gap-2 px-1 text-meta leading-4 text-muted-foreground">
-          <span className="min-w-0 wrap-anywhere">
-            {tagging ? (annotated ? "Annotated" : "Lightweight") : "New"}{" "}
-            {refKinds[creating.ref].noun}{" "}
-            {name === "" ? null : (
-              <span className="font-medium text-foreground">{name} </span>
-            )}
-            {tagging ? "on" : "from"} {creating.startPoint.label}
-          </span>
-          {tagging ? (
-            <span>{annotated ? shortcutLabel("submit") : "Enter"}</span>
-          ) : null}
+        <p className="px-1 text-meta leading-4 text-muted-foreground wrap-anywhere">
+          {tagging ? (annotated ? "Annotated" : "Lightweight") : "New"}{" "}
+          {refKinds[creating.ref].noun}{" "}
+          {name === "" ? null : (
+            <span className="font-medium text-foreground">{name} </span>
+          )}
+          {tagging ? "on" : "from"} {creating.startPoint.label}
         </p>
       ) : null}
       {message === undefined ? null : (

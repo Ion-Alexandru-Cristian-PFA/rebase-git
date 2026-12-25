@@ -1,6 +1,11 @@
 import { useEffect, useEffectEvent } from "react";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
 import type { ConflictFile } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
+import type { Action } from "#web/components/ui/action-menu.tsx";
+import {
+  ExpandToggle,
+  FilesPaneToggle,
+} from "#web/features/file-diff/diff-pane.tsx";
 import { ConflictMerge } from "#web/features/working-changes/conflicts/conflict-merge.tsx";
 import {
   ConflictVersions,
@@ -16,10 +21,12 @@ export function ConflictViewer({
   view,
   scope,
   writable,
+  fileMenu,
 }: {
   readonly view: ConflictView;
   readonly scope: WorktreeScope;
   readonly writable: boolean;
+  readonly fileMenu: () => readonly Action[];
 }) {
   const { conflicts } = view;
   const { path, file, rename } = conflicts.selected ?? {};
@@ -34,6 +41,7 @@ export function ConflictViewer({
         input={{ ...scope, path: document.file.path }}
         document={document}
         writable={writable}
+        fileMenu={fileMenu}
       />
     );
   if (rename !== undefined)
@@ -51,14 +59,18 @@ export function ConflictViewer({
       className="flex h-full min-h-0 min-w-0 flex-col bg-background"
       aria-label="Conflict"
     >
-      <div className="flex shrink-0 justify-end border-border border-b p-2">
+      <div className="flex shrink-0 items-center gap-2 border-border border-b p-2">
+        <span className="min-w-0 flex-1 truncate px-1 text-meta font-medium">
+          {file?.path}
+        </span>
+        <FilesPaneToggle />
+        <ExpandToggle />
         {file ? (
           <WholeFileMenu
-            key={file.revision}
             file={file}
             sides={conflicts.sides}
             disabled={!writable || view.busy || view.loading}
-            onChoose={(choice) => conflicts.choose(file.path, choice)}
+            onChoose={(choice) => conflicts.choose([file.path], choice)}
           />
         ) : null}
       </div>

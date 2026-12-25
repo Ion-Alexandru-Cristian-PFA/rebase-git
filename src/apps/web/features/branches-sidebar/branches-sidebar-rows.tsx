@@ -1,4 +1,6 @@
 import {
+  IconArrowDown,
+  IconArrowUp,
   IconChevronDown,
   IconCloud,
   IconCloudOff,
@@ -6,7 +8,6 @@ import {
   IconEye,
   IconEyePlus,
   IconFolder,
-  IconFolderOpen,
   IconGitBranch,
   IconGitBranchDeleted,
   IconPlus,
@@ -26,6 +27,7 @@ import {
   ContextMenuTrigger,
 } from "#web/components/ui/context-menu.tsx";
 import { MiddleCutName } from "#web/components/ui/middle-cut-name.tsx";
+import { SectionTitle } from "#web/components/ui/section-title.tsx";
 import {
   type BranchCardHandle,
   BranchCardTrigger,
@@ -44,46 +46,43 @@ import {
 } from "#web/features/pull-requests/pull-requests.tsx";
 import type { RefAction } from "#web/features/refs/ref-actions.ts";
 import { upstreamLabel } from "#web/features/refs/repository-refs.ts";
-import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { compactCount } from "#web/lib/compact-count.ts";
 
 export function rowElementId(rowId: string): string {
   return `branches-row-${rowId}`;
 }
 
+export const asideRow =
+  "group-focus-within/branches:ring-1 group-focus-within/branches:ring-sidebar-ring group-focus-within/branches:ring-inset";
+const focusedRow =
+  "hover:bg-sidebar-accent/75 group-focus-within/branches:bg-sidebar-accent data-popup-open:bg-sidebar-accent";
+
 const sectionLooks = {
-  local: {
-    Icon: IconGitBranch,
-    className: "text-primary",
-  },
-  settled: {
-    Icon: IconGitBranchDeleted,
-    className: "text-muted-foreground",
-  },
-  remote: { Icon: IconCloud, className: "text-info" },
-  tags: { Icon: IconTag, className: "text-warning" },
-  stashes: {
-    Icon: IconStack2,
-    className: "text-special",
-  },
+  local: { Icon: IconGitBranch },
+  settled: { Icon: IconGitBranchDeleted },
+  remote: { Icon: IconCloud },
+  tags: { Icon: IconTag },
+  stashes: { Icon: IconStack2 },
 } as const;
 
 export function SectionRow({
   actions,
   active,
+  aside,
   onActivate,
   onToggle,
   row,
 }: {
   readonly actions: () => readonly Action[];
   readonly active: boolean;
+  readonly aside: boolean;
   readonly onActivate: () => void;
   readonly onToggle: () => void;
   readonly row: BranchesSidebarSectionRow | BranchesSidebarFolderRow;
 }) {
   const folder = row.kind === "folder";
   const look = folder ? undefined : sectionLooks[row.scope];
-  const Icon = look?.Icon ?? (row.expanded ? IconFolderOpen : IconFolder);
+  const Icon = look?.Icon;
   const item = (
     <button
       aria-expanded={row.expanded}
@@ -113,43 +112,49 @@ export function SectionRow({
             aria-hidden="true"
             className={`size-3.5 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${row.expanded ? "" : "-rotate-90"}`}
           />
-          <Icon aria-hidden="true" className="size-3.5 shrink-0" />
           <span className="min-w-0 truncate">{row.label}/</span>
         </>
       ) : (
         <>
-          <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="min-w-0 truncate">
-            {row.title} ({row.count}
-            {row.truncated ? "+" : ""})
-          </span>
-          <span
-            aria-hidden="true"
-            className="h-px min-w-3 flex-1 bg-current opacity-40"
+          {Icon === undefined ? null : (
+            <Icon
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-muted-foreground"
+            />
+          )}
+          <SectionTitle
+            empty={row.count === 0}
+            title={row.title}
+            count={
+              row.count === 0 || row.expanded
+                ? undefined
+                : `${row.count.toLocaleString()}${row.truncated ? "+" : ""}`
+            }
           />
-          <IconChevronDown
-            aria-hidden="true"
-            className={`size-3.5 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${row.expanded ? "rotate-180" : ""}`}
-          />
+          {row.count === 0 ? null : (
+            <IconChevronDown
+              aria-hidden="true"
+              className={`size-3.5 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${row.expanded ? (active ? "" : "[@media(hover:hover)]:not-group-hover/section:not-group-focus-visible/section:opacity-0") : "-rotate-90"}`}
+            />
+          )}
         </>
       )}
     </button>
   );
   const create =
     !folder && row.scope === "local"
-      ? actions().find(({ id }) => id === "newBranch")
+      ? actions().find(({ id, enabled }) => id === "newBranch" && enabled)
       : undefined;
   return (
     <RowMenu actions={actions}>
       <div
-        className={`flex h-8 w-full items-center rounded-control text-body ${folder ? "text-sidebar-foreground hover:text-sidebar-accent-foreground" : `hover:bg-sidebar-accent/50 ${look?.className ?? ""}`} ${active ? "bg-sidebar-accent/75" : ""}`}
+        className={`group/section flex h-7 w-full items-center rounded-control text-body ${folder ? "text-sidebar-foreground hover:text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-sidebar-accent/50"} ${active ? (aside ? asideRow : focusedRow) : ""}`}
       >
         {item}
         {create === undefined ? null : (
           <button
             aria-label="New branch"
-            className="grid size-6 shrink-0 place-items-center rounded-control text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-1 focus-visible:ring-sidebar-ring disabled:opacity-40"
-            disabled={!create.enabled}
+            className="grid size-6 shrink-0 place-items-center rounded-control text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-1 focus-visible:ring-sidebar-ring"
             onClick={create.run}
             tabIndex={-1}
             type="button"
@@ -197,8 +202,10 @@ function RowMenu({
 export function RefRow({
   actions,
   active,
+  aside,
   card,
   selected,
+  several,
   onActivate,
   onToggleHistory,
   pullRequests,
@@ -208,8 +215,10 @@ export function RefRow({
 }: {
   readonly actions: () => readonly RefAction[];
   readonly active: boolean;
+  readonly aside: boolean;
   readonly card: BranchCardHandle | undefined;
   readonly selected: boolean;
+  readonly several: boolean;
   readonly onActivate: (mode: RefSelectionMode) => void;
   readonly onToggleHistory: () => void;
   readonly pullRequests: readonly PullRequest[];
@@ -224,7 +233,7 @@ export function RefRow({
         card,
         row,
         <div
-          className={`group relative flex h-8 w-full cursor-default items-center rounded-control text-body outline-none select-none hover:bg-sidebar-accent/75 hover:text-sidebar-accent-foreground ${row.current ? "font-medium text-sidebar-accent-foreground" : "text-sidebar-foreground"} ${active || selected ? "bg-sidebar-accent" : ""}`}
+          className={`group relative flex h-7 w-full cursor-default items-center rounded-control text-body outline-none text-sidebar-accent-foreground select-none ${row.current ? "font-semibold" : ""} ${several && selected ? "bg-sidebar-accent" : selected || (active && !aside) ? focusedRow : "hover:bg-sidebar-accent/75"} ${active && (several || aside) ? asideRow : ""}`}
         >
           <button
             aria-level={row.level}
@@ -232,7 +241,7 @@ export function RefRow({
             aria-setsize={row.setSize}
             aria-label={refRowLabel(row, pullRequests)}
             aria-current={row.current ? "true" : undefined}
-            aria-selected={active || selected}
+            aria-selected={selected || (active && !aside)}
             className="relative flex h-full min-w-0 flex-1 items-center gap-2 rounded-control pr-1.5 text-left outline-none"
             style={{ paddingLeft: rowIndent(row.level) }}
             id={rowElementId(row.id)}
@@ -286,7 +295,7 @@ function CurrentDot({ level }: { readonly level: number }) {
 export function DetachedRow({ label }: { readonly label: string }) {
   return (
     <div
-      className="relative flex h-8 items-center text-body font-medium text-sidebar-accent-foreground"
+      className="relative flex h-7 items-center text-body font-medium text-sidebar-accent-foreground"
       style={{ paddingLeft: rowIndent(2) }}
     >
       <CurrentDot level={2} />
@@ -328,17 +337,15 @@ function HistorySelectionButton({
   if (selected && !removable)
     return (
       <span
-        aria-label={`${row.name} is shown in history`}
-        className="grid size-6 shrink-0 place-items-center text-muted-foreground/50"
+        aria-label={`${row.name} is shown in graph`}
+        className="h-6 w-0 shrink-0"
         role="img"
-      >
-        <IconEye aria-hidden="true" className="size-3.5" />
-      </span>
+      />
     );
   const Icon = selected ? IconEye : IconEyePlus;
   return (
     <button
-      aria-label={`${selected ? "Remove" : "Add"} ${row.name} ${selected ? "from" : "to"} history`}
+      aria-label={`${selected ? "Hide" : "Show"} ${row.name} ${selected ? "from" : "in"} graph`}
       className={`grid h-6 shrink-0 place-items-center overflow-hidden rounded-control text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-1 focus-visible:ring-sidebar-ring ${selected ? "w-6" : `w-0 group-hover:w-6 group-focus-within:w-6 ${active ? "group-focus/tree:w-6" : ""}`}`}
       onClick={(event) => {
         event.stopPropagation();
@@ -386,17 +393,12 @@ function RowMarks({ row }: { readonly row: BranchesSidebarRefRow }) {
   return (
     <span className="ml-auto flex shrink-0 items-center gap-1.5 text-meta font-normal text-muted-foreground">
       {elsewhere ? (
-        <span className="flex items-center gap-1">
-          <IconFolder aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="hidden max-w-24 truncate @min-[16rem]:inline">
-            {worktreeName(row.checkout.path)}
-          </span>
-        </span>
+        <IconFolder aria-hidden="true" className="size-3.5 shrink-0" />
       ) : null}
       {Remote === undefined ? null : (
         <Remote aria-hidden="true" className="size-3.5 shrink-0" />
       )}
-      {row.upstream === undefined ? null : (
+      {row.upstream === undefined || row.current ? null : (
         <SyncCounts upstream={row.upstream} />
       )}
     </span>
@@ -410,23 +412,25 @@ function SyncCounts({
 }) {
   if (gone || (ahead === 0 && behind === 0)) return null;
   return (
-    <span className="flex items-center gap-1 tabular-nums">
-      {ahead > 0 ? (
-        <span
-          aria-label={`${ahead} commits to push`}
-          className="text-success"
-          role="img"
-        >
-          {compactCount(ahead)}↑
-        </span>
-      ) : null}
+    <span className="flex items-center gap-1.5 tabular-nums">
       {behind > 0 ? (
         <span
           aria-label={`${behind} commits to pull`}
-          className="text-destructive"
+          className="flex items-center"
           role="img"
         >
-          {compactCount(behind)}↓
+          <IconArrowDown aria-hidden="true" className="size-3" />
+          {compactCount(behind)}
+        </span>
+      ) : null}
+      {ahead > 0 ? (
+        <span
+          aria-label={`${ahead} commits to push`}
+          className="flex items-center"
+          role="img"
+        >
+          <IconArrowUp aria-hidden="true" className="size-3" />
+          {compactCount(ahead)}
         </span>
       ) : null}
     </span>

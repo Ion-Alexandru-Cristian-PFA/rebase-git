@@ -1,4 +1,4 @@
-import { IconArrowUp, IconCloudOff } from "@tabler/icons-react";
+import { IconArrowUp } from "@tabler/icons-react";
 import { useRef, useState } from "react";
 import { RepositoryPushApi } from "#contracts/repository-push/repository-push.contract.ts";
 import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
@@ -8,12 +8,11 @@ import {
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
 import {
+  activeHead,
   useActiveHead,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
-import { PublishMenu } from "#web/features/remote-sync/publish-menu.tsx";
 import {
-  asksToPublish,
   describeProgress,
   describePushed,
   destinationName,
@@ -23,11 +22,11 @@ import {
   forcePushReview,
   type PushRequest,
   type PushTarget,
-  publishChoices,
-  publishLabel,
   pushedVerb,
   pushFailureMessages,
+  pushLabel,
   remoteMoved,
+  resolvePushTarget,
 } from "#web/features/remote-sync/push-target.ts";
 import {
   type Pull,
@@ -48,7 +47,7 @@ export type Push = ReturnType<typeof usePush>;
 export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
-  const { refs } = useScopedRepositoryRefs();
+  const { refs, read } = useScopedRepositoryRefs();
   const verification = useCommand(RepositoryPushApi.verify);
   const title = useRef<string | null>(null);
   const largeFiles = useRef(false);
@@ -78,7 +77,11 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
   const [reviewedSource, setReviewedSource] = useState(source);
   if (reviewedSource !== source) {
     setReviewedSource(source);
-    if (!pushing) setReview(null);
+    if (
+      !pushing &&
+      (review?.branch !== head?.branch || review?.sourceOid !== head?.commit)
+    )
+      setReview(null);
   }
 
   const verify = async (
@@ -102,15 +105,10 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
       ...(setUpstream && target ? { publish: { branch, target } } : {}),
     });
     if (result._tag !== "Ok")
-      statusToast.warning(
-        "push",
-        `Couldn't verify ${name}`,
-        "Check the remote before pushing again.",
-        {
-          label: "Verify",
-          run: () => void verify(request, pushed),
-        },
-      );
+      statusToast.warning("push", `Couldn't verify ${name}`, undefined, {
+        label: "Verify",
+        run: () => void verify(request, pushed),
+      });
     else if (result.value === target)
       statusToast.success(
         "push",
@@ -118,12 +116,7 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
       );
     else if (result.value === previous)
       statusToast.success("push", `Push cancelled, ${name} is unchanged`);
-    else
-      statusToast.warning(
-        "push",
-        `${name} changed`,
-        "Review the branch before pushing again.",
-      );
+    else statusToast.warning("push", `${name} changed`);
   };
 
   const pushBranch = (
@@ -131,16 +124,12 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
     reviewed: boolean,
     pushed = refs,
     committed?: string,
+    pulled = false,
   ) => {
     if (!command.canRun || running) return;
     statusToast.close("commit");
     const describe = (result: CommandFailure<typeof RepositoryPushApi.push>) =>
-      [
-        describeFailure(result, pushFailureMessages(request.branch)),
-        ...(committed === undefined
-          ? []
-          : [`Commit ${committed.slice(0, 8)} is saved on ${request.branch}.`]),
-      ].join("\n\n");
+      describeFailure(result, pushFailureMessages(request.branch));
     largeFiles.current = false;
     title.current = null;
     if (reviewed) setPushing(true);
@@ -150,7 +139,16 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
         cancel: command.cancel,
       });
     }
-    void command.run(request).then((result) => {
+    void command.run(request).then(async (result) => {
+      if (
+        result._tag !== "Ok" &&
+        !reviewed &&
+        !request.setUpstream &&
+        !pulled &&
+        remoteMoved(rejection(result)) &&
+        (await checkedOut()) === request.branch
+      )
+        return pullAndPush(request);
       if (result._tag === "Ok") {
         const title = describePushed(request);
         if (reviewed) statusToast.success("push", title);
@@ -177,8 +175,32 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
     });
   };
 
+  const checkedOut = async () => {
+    const fresh = await read();
+    return fresh && activeHead(fresh, worktreePath ?? "")?.branch;
+  };
+
+  const pullAndPush = ({ branch, destination, mode }: PushRequest) => {
+    const to = destinationName(destination);
+    statusToast.close("push");
+    void pull.pull(branch, undefined, {
+      upstream: to,
+      tip: mode.sourceOid,
+      push: async (tip) => {
+        const fresh = await read();
+        const target = resolvePushTarget(fresh, branch);
+        const request = target && fastForwardRequest(target);
+        if (
+          request?.mode.sourceOid === tip &&
+          destinationName(request.destination) === to
+        )
+          pushBranch(request, false, fresh, undefined, true);
+      },
+    });
+  };
+
   const requestForcePush = (target: PushTarget) => {
-    const review = forcePushReview(target, head?.commit);
+    const review = forcePushReview(target);
     if (review === undefined || running) return;
     setReview(review);
   };
@@ -194,6 +216,10 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
     push: (target: PushTarget, pushed?: RepositoryRefs, committed?: string) => {
       const request = fastForwardRequest(target);
       if (request !== undefined) pushBranch(request, false, pushed, committed);
+    },
+    pullAndPush: (target: PushTarget) => {
+      const request = fastForwardRequest(target);
+      if (request !== undefined) pullAndPush(request);
     },
     confirm: () => {
       if (review !== null) pushBranch(forcePushRequest(review), true);
@@ -226,40 +252,15 @@ export function PushButton({
 }) {
   const upstream = target.upstream;
   const outgoing = upstream === undefined || upstream.gone ? 0 : upstream.ahead;
-  const gone = upstream?.gone === true;
-  const Icon = gone ? IconCloudOff : IconArrowUp;
-  const button = {
-    className,
-    disabled: !canPush(push, target, operationBusy),
-    focusableWhenDisabled: true,
-    children: <Icon aria-hidden="true" className="size-3.5" />,
-  };
-  if (asksToPublish(target))
-    return (
-      <PublishMenu
-        choices={publishChoices(target)}
-        onPublish={(chosen) => push.push(chosen)}
-        trigger={
-          <ToolbarButton
-            {...button}
-            aria-label={
-              push.running
-                ? "Pushing"
-                : gone
-                  ? `The remote branch of ${target.branch} was deleted`
-                  : `Publish ${target.branch}`
-            }
-          />
-        }
-      />
-    );
   return (
     <ToolbarButton
-      {...button}
-      aria-label={push.running ? "Pushing" : pushLabel(target)}
+      className={className}
+      disabled={!canPush(push, target, operationBusy)}
+      focusableWhenDisabled
+      aria-label={push.running ? "Pushing" : describePush(target)}
       onClick={() => push.push(target)}
     >
-      {button.children}
+      <IconArrowUp aria-hidden="true" className="size-3.5" />
       {push.running || outgoing === 0 ? null : (
         <span className="text-success tabular-nums">{outgoing}</span>
       )}
@@ -267,9 +268,9 @@ export function PushButton({
   );
 }
 
-function pushLabel(target: PushTarget) {
+function describePush(target: PushTarget) {
   const { branch, upstream } = target;
-  if (upstream === undefined || upstream.gone) return publishLabel(target);
+  if (upstream === undefined || upstream.gone) return pushLabel(target);
   const name = destinationName(upstream.destination);
   if (upstream.ahead === 0) return `Push ${branch} to ${name}`;
   return `Push ${upstream.ahead} commits to ${name}`;

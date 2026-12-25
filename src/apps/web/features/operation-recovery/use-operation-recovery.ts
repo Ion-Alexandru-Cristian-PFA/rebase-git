@@ -31,11 +31,10 @@ export interface OperationRecoveryState {
 type ExecuteRoute = typeof RepositoryOperationsApi.execute;
 
 const movedOn = {
-  OperationFailed: () =>
-    "The changes moved on. Review them, then continue again.",
+  OperationFailed: () => "The changes moved on.",
 };
 
-const headerPhases: ReadonlySet<RepositoryOperation["phase"]> = new Set([
+const pausedPhases: ReadonlySet<RepositoryOperation["phase"]> = new Set([
   "conflicts",
   "ready",
   "empty",
@@ -44,15 +43,17 @@ const headerPhases: ReadonlySet<RepositoryOperation["phase"]> = new Set([
 
 export function showsOperationHeader(state: OperationRecoveryState) {
   return (
-    state.connected &&
-    state.operation !== null &&
-    headerPhases.has(state.operation.phase)
+    state.connected && state.operation !== null && isPaused(state.operation)
   );
+}
+
+export function isPaused({ phase }: RepositoryOperation) {
+  return pausedPhases.has(phase);
 }
 
 export function useOperationRecovery(
   scope: WorktreeScope | undefined,
-  options: { readonly polling?: boolean } = {},
+  options: { readonly polling?: boolean; readonly showsHooks?: boolean } = {},
 ) {
   const repository = useRepositoryScope();
   const status = useWorktreeOperation(
@@ -76,7 +77,8 @@ export function useOperationRecovery(
     result: CommandResult<ExecuteRoute>,
     messages: Parameters<typeof errorToast.failure>[2] = {},
   ) => {
-    errorToast.failure(choice, result, messages);
+    if (!options.showsHooks || hookOutput(result) === undefined)
+      errorToast.failure(choice, result, messages);
     if (result._tag !== "Ok") return;
     statusToast.close("continue");
     statusToast.close("skip");
@@ -85,7 +87,7 @@ export function useOperationRecovery(
       statusToast.warning(
         choice,
         "Your uncommitted edits conflict",
-        "A copy is saved in Stashes.",
+        "Saved in Stashes.",
         openChanges(),
       );
     else if (result.value.kind === "idle") {
@@ -99,7 +101,11 @@ export function useOperationRecovery(
         });
     }
   };
-  const execute = (choice: OperationAction, revision: string) => {
+  const execute = (
+    choice: OperationAction,
+    revision: string,
+    message?: string,
+  ) => {
     if (
       matched === undefined ||
       status === null ||
@@ -110,6 +116,10 @@ export function useOperationRecovery(
       !allows(operation, choice)
     )
       return;
+    const command = {
+      action: choice,
+      ...(message === undefined ? {} : { message }),
+    };
     const continueFresh = async (stale: CommandResult<ExecuteRoute>) => {
       setRetrying(true);
       const fresh = await status.read();
@@ -117,13 +127,13 @@ export function useOperationRecovery(
         report(
           choice,
           fresh,
-          await action.run({ action: choice, revision: fresh.revision }),
+          await action.run({ ...command, revision: fresh.revision }),
         );
       else if (fresh?.kind !== "idle")
         report(choice, operation, stale, movedOn);
       setRetrying(false);
     };
-    void action.run({ action: choice, revision }).then((result) => {
+    void action.run({ ...command, revision }).then((result) => {
       if (choice === "continue" && staleRejection(result))
         void continueFresh(result);
       else report(choice, operation, result);
@@ -143,6 +153,12 @@ export function useOperationRecovery(
     execute,
     refresh: () => status?.refresh(),
   };
+}
+
+export function hookOutput(result: CommandResult<ExecuteRoute>) {
+  return result._tag === "Rejected" && result.failure.reason === "HookFailed"
+    ? result.failure.detail
+    : undefined;
 }
 
 function staleRejection(result: CommandResult<ExecuteRoute>) {

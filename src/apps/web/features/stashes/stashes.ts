@@ -1,5 +1,5 @@
 import { skipToken } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import type { RouteFailure } from "#contracts/environment-connection/environment-route.contract.ts";
 import {
   type RepositoryStash,
@@ -12,6 +12,8 @@ import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
+import { undoStack } from "#web/features/notifications/undo-stack.ts";
+import { useOperation } from "#web/features/operation-recovery/use-operation.ts";
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
@@ -109,12 +111,16 @@ export function useStashMenu(onNew: (selection: StashSelection) => void) {
     const store = (into: RepositoryStash) => {
       if (selection !== undefined) void commands.storeInto(selection, into);
     };
+    const names = stashes.map(({ name }) => name);
+    const repeated = (name: string) =>
+      names.indexOf(name) !== names.lastIndexOf(name);
     return submenu({ id: "stash", label: "Stash", group: "operation" }, [
       newStashAction(selection, commands, onNew, reason),
       ...stashesForMenu(stashes, branch).map(
         (stash): Action => ({
           id: `stash.${stash.oid}`,
-          label: stash.name,
+          label: `Add to ${stash.name}`,
+          ...(repeated(stash.name) ? { detail: stash.oid.slice(0, 8) } : {}),
           enabled,
           group: "edit",
           run: () => store(stash),
@@ -132,7 +138,7 @@ export function newStashAction(
 ): Action {
   return {
     id: "stash.new",
-    label: "New stash",
+    label: "New stash…",
     enabled: selection !== undefined && writable,
     ...(reason === undefined ? {} : { reason }),
     run: () => {
@@ -151,18 +157,28 @@ function stashesForMenu(
   ];
 }
 
+interface DroppedStash {
+  readonly oid: string;
+  readonly subject: string;
+}
+
+const useDroppedStashes = undoStack<DroppedStash>("dropStash");
+
 export type StashCommands = ReturnType<typeof useStashCommands>;
 
 export function useStashCommands() {
   const apply = useCommand(RepositoryStashesApi.apply);
   const drop = useCommand(RepositoryStashesApi.drop);
+  const putBack = useCommand(RepositoryStashesApi.restore);
   const save = useCommand(RepositoryStashesApi.save);
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
   const openChanges = useOpenChanges();
   const head = useActiveHead();
-  const [dropping, setDropping] = useState<RepositoryStash>();
-  const writable = useRepositoryScope()?.writable ?? false;
+  const scope = useRepositoryScope();
+  const { writable = false } = scope ?? {};
+  const unresolved =
+    (useOperation(scope).data?.unresolvedPaths.length ?? 0) > 0;
 
   const restore = async (
     input: CommandInput<typeof RepositoryStashesApi.apply>,
@@ -185,14 +201,11 @@ export function useStashCommands() {
           result.failure.reason === "Missing"
             ? `The ${name} worktree is no longer available.`
             : `${name} — ${describeFailure(result, stashFailureMessages)}`;
-        errorToast.show("applyStash", `${reason}\nThe stash was kept.`);
+        errorToast.show("applyStash", reason);
       } else
         errorToast.failure("applyStash", result, {
           ...stashFailureMessages,
-          StashRejected: ({ reason }) =>
-            input.drop
-              ? `${rejectionMessage(reason)}\nThe stash was kept.`
-              : rejectionMessage(reason),
+          StashRejected: ({ reason }) => rejectionMessage(reason),
         });
       return;
     }
@@ -204,18 +217,40 @@ export function useStashCommands() {
         name === undefined
           ? "Applied with conflicts"
           : `Applied with conflicts in ${name}`,
-        input.drop ? "The stash was kept." : undefined,
+        undefined,
         openChanges(worktreePath),
       );
   };
 
-  const confirmDrop = async () => {
-    if (dropping === undefined) return;
-    const result = await drop.run({ oid: dropping.oid });
-    setDropping(undefined);
-    if (result._tag !== "Ok")
+  const dropped = useDroppedStashes((stash) => void undoDrop(stash));
+  const undoDrop = async (stash: DroppedStash) => {
+    const { oid, subject } = stash;
+    const restored = await putBack.run({ oid, subject });
+    if (restored._tag === "Cancelled") return dropped.offer();
+    if (restored._tag !== "Ok") {
+      errorToast.show("restoreStash", describeFailure(restored), {
+        label: "Retry",
+        run: () => void undoDrop(stash),
+      });
+      return;
+    }
+    dropped.settle(stash);
+  };
+
+  const discard = async ({ oid, name }: RepositoryStash) => {
+    if (drop.running) return;
+    const result = await drop.run({ oid });
+    if (result._tag !== "Ok") {
       errorToast.failure("dropStash", result, stashFailureMessages);
-    else statusToast.success("dropStash", `Dropped ${dropping.name}`);
+      return;
+    }
+    const { subject } = result.value;
+    dropped.push(
+      { oid, subject },
+      `Dropped ${name}`,
+      ({ stashes }) =>
+        stashes === undefined || stashes.every((stash) => stash.oid !== oid),
+    );
   };
 
   const store = async (
@@ -254,27 +289,37 @@ export function useStashCommands() {
     const branch = head && (head.branch ?? "detached HEAD");
     const onto =
       branch === undefined || branch === stash.branch ? "" : ` to ${branch}`;
+    const blocked = apply.running
+      ? "Applying…"
+      : unresolved
+        ? "Resolve conflicts first"
+        : undefined;
     const restorable = {
-      enabled: writable && !apply.running,
-      ...(apply.running ? { reason: "Applying…" } : {}),
+      enabled: writable && blocked === undefined,
+      ...(blocked === undefined ? {} : { reason: blocked }),
     };
     const restoreAction = (id: "apply" | "pop", label: string): Action => {
       const run = (restoreIndex: boolean) => () =>
         void restore(
-          { oid: stash.oid, restoreIndex, drop: id === "pop" },
+          {
+            oid: stash.oid,
+            restoreIndex,
+            drop: id === "pop",
+            ...(head?.branch === undefined ? {} : { onlyOn: head.branch }),
+          },
           `${id === "pop" ? "Popped" : "Applied"} ${stash.name}${onto}`,
         );
       return stash.staged
         ? submenu({ id, label, group: "operation" }, [
             {
               id: `${id}.index`,
-              label: "Keep staged files staged",
+              label: "Restore staging",
               ...restorable,
               run: run(true),
             },
             {
               id: `${id}.unstaged`,
-              label: "Unstage everything",
+              label: "Restore as unstaged",
               ...restorable,
               run: run(false),
             },
@@ -292,11 +337,11 @@ export function useStashCommands() {
       restoreAction("pop", "Pop"),
       {
         id: "drop",
-        label: "Drop…",
+        label: "Drop",
         keys: shortcutKeys("delete"),
         enabled: writable,
         group: "delete",
-        run: () => setDropping(stash),
+        run: () => void discard(stash),
       },
     ];
   };
@@ -308,12 +353,6 @@ export function useStashCommands() {
     store,
     storeInto,
     saving: save.running,
-    dropping: {
-      stash: dropping,
-      busy: drop.running,
-      confirm: () => void confirmDrop(),
-      cancel: () => setDropping(undefined),
-    },
   };
 }
 
@@ -322,7 +361,7 @@ export function rejectionMessage(reason: StashRejected["reason"]) {
     case "LocalChanges":
       return "Your changes to some of these files would be overwritten. Commit or stash them first.";
     case "IndexConflict":
-      return "The staged changes can't be restored here. Try Unstage everything.";
+      return "Couldn't restore staging here. Try Restore as unstaged.";
     case "DoesNotFit":
       return "These changes overlap what that stash already holds. Nothing was stashed.";
     case "Unborn":

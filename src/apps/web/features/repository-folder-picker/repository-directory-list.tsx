@@ -5,13 +5,11 @@ import {
   IconFolderOpen,
   IconFolderPlus,
 } from "@tabler/icons-react";
-import { type JSX, type ReactNode, useId } from "react";
+import { type JSX, type KeyboardEvent, type ReactNode, useId } from "react";
 import type { EnvironmentDirectoryEntry } from "#contracts/environment-filesystem/environment-filesystem.contract.ts";
-import {
-  isRepository,
-  modifiedDateLabel,
-} from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
-import { useNow } from "#web/lib/age-label.ts";
+import { isRepository } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
+import { isPressed } from "#web/lib/keys.ts";
+import { revealHiddenOption } from "#web/lib/reveal-option.ts";
 import { cn } from "#web/lib/utils.ts";
 
 export function RepositoryDirectoryList({
@@ -49,7 +47,6 @@ export function RepositoryDirectoryList({
   readonly selectedPath: string | undefined;
   readonly truncated: boolean;
 }): JSX.Element {
-  const now = useNow();
   const directories = listedDirectories(entries);
   const repositories = directories.filter(isRepository);
   const folders = [
@@ -57,20 +54,19 @@ export function RepositoryDirectoryList({
     ...entries.filter((entry) => entry.type === "file"),
   ];
 
+  const tabStop = (
+    directories.find(({ path }) => path === (selectedPath ?? enterPath)) ??
+    directories[0]
+  )?.path;
+
   const row = (entry: EnvironmentDirectoryEntry) => {
-    const date = (
-      <span className="text-meta font-normal text-muted-foreground tabular-nums">
-        {modifiedDateLabel(entry.modifiedAt, now)}
-      </span>
-    );
     if (entry.type === "file") {
       return (
         <div
           className={cn(rowClassName(false), "hover:bg-transparent")}
           key={entry.path}
         >
-          <EntryName entry={entry} selected={false} />
-          {date}
+          <EntryName entry={entry} />
         </div>
       );
     }
@@ -85,6 +81,10 @@ export function RepositoryDirectoryList({
         id={directoryOptionId(directories.indexOf(entry))}
         key={entry.path}
         onClick={() => onSelect(entry.path)}
+        onFocus={() => {
+          if (!selected) onSelect(entry.path);
+        }}
+        tabIndex={entry.path === tabStop ? 0 : -1}
         onDoubleClick={() => onActivate(entry)}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -101,21 +101,20 @@ export function RepositoryDirectoryList({
             event.preventDefault();
             onEnter(entry);
           }
-          if (event.key === "Enter" && !event.ctrlKey && !event.metaKey) {
+          if (event.key === "Enter") {
             event.preventDefault();
-            onActivate(entry);
+            if (confirmsRow(event, event.currentTarget)) onActivate(entry);
           }
         }}
         type="button"
       >
-        <EntryName entry={entry} selected={selected} />
-        {date}
+        <EntryName entry={entry} />
       </button>
     );
   };
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+    <div className="min-h-0 flex-1 overflow-y-auto p-2">
       {loading ? (
         <DirectoryMessage>Loading directory…</DirectoryMessage>
       ) : error !== undefined ? (
@@ -137,18 +136,19 @@ export function RepositoryDirectoryList({
             <div className={cn(rowClassName(true), "mt-2")}>
               <IconFolderPlus
                 aria-hidden="true"
-                className="size-4 shrink-0 text-primary"
+                className="size-4 shrink-0 text-muted-foreground"
               />
               <input
                 aria-label="Repository name"
                 ref={focusOnMount}
-                className="h-7 w-64 min-w-0 rounded-control border border-ring bg-transparent px-2 text-control text-foreground outline-none"
+                className="h-7 w-64 min-w-0 rounded-control border border-ring bg-transparent px-2 text-body text-foreground outline-none"
                 onChange={(event) => onNameNewFolder(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing) return;
                   if (event.key === "Enter") {
                     event.preventDefault();
-                    onSubmitNewFolder();
+                    if (!event.repeat && isPressed("Enter", event))
+                      onSubmitNewFolder();
                   }
                   if (event.key === "Escape") {
                     event.preventDefault();
@@ -160,15 +160,17 @@ export function RepositoryDirectoryList({
               />
             </div>
           )}
-          <EntrySection label="Repositories">
+          <EntrySection alone={folders.length === 0} label="Repositories">
             {repositories.map(row)}
           </EntrySection>
-          <EntrySection label="Folders">{folders.map(row)}</EntrySection>
+          <EntrySection alone={repositories.length === 0} label="Folders">
+            {folders.map(row)}
+          </EntrySection>
         </>
       )}
       {truncated && !loading && error === undefined ? (
         <p className="px-3 py-2 text-meta text-muted-foreground">
-          Only part of this directory is shown.
+          Not all folders shown
         </p>
       ) : null}
     </div>
@@ -196,8 +198,10 @@ export function directoryOptionId(index: number) {
 function EntrySection({
   children,
   label,
+  alone,
 }: {
   readonly children: readonly ReactNode[];
+  readonly alone: boolean;
   readonly label: string;
 }) {
   const id = useId();
@@ -205,7 +209,11 @@ function EntrySection({
   return (
     <section aria-labelledby={id} className="mb-2">
       <h3
-        className="flex h-8 items-end px-3 pb-1.5 text-badge font-medium tracking-[.05em] text-muted-foreground uppercase"
+        className={
+          alone
+            ? "sr-only"
+            : "flex h-8 items-end px-3 pb-1.5 text-meta font-medium text-muted-foreground"
+        }
         id={id}
       >
         {label}
@@ -215,13 +223,7 @@ function EntrySection({
   );
 }
 
-function EntryName({
-  entry,
-  selected,
-}: {
-  readonly entry: EnvironmentDirectoryEntry;
-  readonly selected: boolean;
-}) {
+function EntryName({ entry }: { readonly entry: EnvironmentDirectoryEntry }) {
   const Icon = isRepository(entry)
     ? IconBrandGit
     : entry.type === "directory"
@@ -231,10 +233,7 @@ function EntryName({
     <span className="flex min-w-0 flex-1 items-center gap-2.5">
       <Icon
         aria-hidden="true"
-        className={cn(
-          "size-4 shrink-0 text-muted-foreground",
-          selected && "text-primary",
-        )}
+        className="size-4 shrink-0 text-muted-foreground"
       />
       <span
         className={cn(
@@ -259,9 +258,15 @@ function DirectoryMessage({ children }: { readonly children: ReactNode }) {
 
 function rowClassName(selected: boolean) {
   return cn(
-    "relative flex h-9 w-full items-center gap-2.5 rounded-control px-3 text-left text-body text-foreground outline-none",
-    "hover:bg-foreground/[.05] focus-visible:ring-2 focus-visible:ring-ring/30",
-    selected &&
-      "bg-primary/12 font-medium before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-primary hover:bg-primary/12",
+    "flex h-9 w-full items-center gap-2.5 rounded-control px-3 text-left text-body text-foreground outline-none",
+    "hover:bg-foreground/[.05] focus-ring",
+    selected && "menu-selected hover:bg-(--popover-selected)",
   );
+}
+
+export function confirmsRow(
+  event: KeyboardEvent<HTMLElement>,
+  row: Element | null,
+) {
+  return !event.repeat && isPressed("Enter", event) && !revealHiddenOption(row);
 }

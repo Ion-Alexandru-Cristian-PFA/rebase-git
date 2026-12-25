@@ -175,7 +175,7 @@ export function headLabel({
   branch,
   commit,
 }: RepositoryRefs["worktrees"][number]["head"]) {
-  return branch ?? `Detached at ${commit.slice(0, 7)}`;
+  return branch ?? `Detached at ${commit.slice(0, 8)}`;
 }
 
 export function upstreamLabel(upstream: BranchUpstream | undefined) {
@@ -188,7 +188,7 @@ export function headStartPoint(
   return head === undefined || isUnborn(head.commit)
     ? undefined
     : {
-        label: head.branch ?? head.commit.slice(0, 7),
+        label: head.branch ?? head.commit.slice(0, 8),
         name: "",
         oid: head.commit,
       };

@@ -1,15 +1,14 @@
 import { skipToken } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { StartRebase } from "#contracts/repository-operations/repository-operations.contract.ts";
-import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { type Action, submenu } from "#web/components/ui/action-menu.tsx";
 import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
 import { useOperationStart } from "#web/features/operation-recovery/use-operation.ts";
-import type { RebasePlanTarget } from "#web/features/rebase/rebase-plan.ts";
+import type { RebasePlanRequest } from "#web/features/rebase/rebase-plan.ts";
 import {
   type RefSource,
   type RefSourceTarget,
@@ -33,6 +32,7 @@ export interface RebaseActions {
   readonly actionFor: (
     target: RefSourceTarget,
   ) => Action<RebaseActionId> | undefined;
+  readonly fromHere: (oid: string) => Action<RebaseActionId> | undefined;
   readonly inspect: (target: RefSourceTarget) => void;
   readonly moving: (target: RefSourceTarget) => readonly string[];
 }
@@ -63,7 +63,7 @@ export function useRebaseStart() {
       statusToast.warning(
         "rebase",
         `Rebased ${head.branch ?? "HEAD"}`,
-        "Git couldn't fully restore your local changes. A copy is saved in Stashes.",
+        "Local changes not restored. Saved in Stashes.",
         openChanges(),
       );
     return result.value;
@@ -78,7 +78,7 @@ export function useRebaseStart() {
 
 export function useRebaseActions(
   history: Pick<RepositoryHistory, "ask"> | undefined,
-  openPlan?: (target: RebasePlanTarget) => void,
+  openPlan?: (plan: RebasePlanRequest) => void,
 ) {
   const scope = useRepositoryScope();
   const { refs } = useScopedRepositoryRefs();
@@ -86,33 +86,38 @@ export function useRebaseActions(
   const { head } = command;
   const branch = head?.branch ?? "HEAD";
   const [inspected, setInspected] = useState(false);
-  const [range, setRange] = useState<{
-    readonly key: string;
-    readonly value: HistoryRange | undefined;
-  }>();
-  const changed = useChangedFileCount(inspected);
-  const unpushed = unpushedCount(refs, head?.branch);
+  const [ranges, setRanges] = useState<
+    ReadonlyMap<string, HistoryRange | "failed">
+  >(new Map());
+  const changes = useChangedFiles(inspected);
+  const changed = changes.count;
   const sourceOf = (target: RefSourceTarget) =>
     refs === undefined ? undefined : refSource(refs, target);
   const rangeKey = (source: RefSource) =>
     head === undefined ? undefined : `${source.commit}:${head.commit}`;
-  const known = (source: RefSource) =>
-    range !== undefined && range.key === rangeKey(source)
-      ? range.value
-      : undefined;
+  const known = (source: RefSource) => {
+    const range = ranges.get(rangeKey(source) ?? "");
+    return range === "failed" ? undefined : range;
+  };
 
+  const asked = useRef(new Map<string, RefSourceTarget>());
   const inspect = (target: RefSourceTarget) => {
     setInspected(true);
+    if (changes.failed) changes.retry();
     const source = sourceOf(target);
     const key = source === undefined ? undefined : rangeKey(source);
+    if (source !== undefined)
+      asked.current.set(source.ref ?? source.commit, target);
     if (
       history === undefined ||
       source === undefined ||
       head === undefined ||
       key === undefined ||
-      range?.key === key
+      (ranges.get(key) ?? "failed") !== "failed"
     )
       return;
+    const learn = (value: HistoryRange | "failed") =>
+      setRanges((before) => new Map(before).set(key, value));
     void history
       .ask({
         _tag: "Range",
@@ -120,10 +125,16 @@ export function useRebaseActions(
         onto: source.commit,
       })
       .then(
-        (value) => setRange({ key, value }),
-        () => setRange({ key, value: undefined }),
+        (value) => learn(value ?? "failed"),
+        () => learn("failed"),
       );
   };
+  const inspectAgain = useEffectEvent(() => {
+    for (const target of asked.current.values()) inspect(target);
+  });
+  useEffect(() => {
+    if (head?.commit !== undefined && refs !== undefined) inspectAgain();
+  }, [head?.commit, refs]);
 
   const ontoFor = (target: RefSourceTarget): RebaseChoice | undefined => {
     const source = sourceOf(target);
@@ -135,6 +146,8 @@ export function useRebaseActions(
     )
       return undefined;
     const planned = known(source);
+    const checking =
+      history !== undefined && !ranges.has(rangeKey(source) ?? "");
     if (planned?.based && typeof target === "string") return undefined;
     const reason =
       head.branch === undefined
@@ -142,19 +155,18 @@ export function useRebaseActions(
         : (command.blocked ??
           (planned?.based
             ? "Already on it"
-            : changed === undefined
-              ? "Checking changes…"
+            : changes.failed
+              ? "Changes unavailable"
               : undefined));
+    const pending = reason === undefined && (changed === undefined || checking);
     return {
       alone: `Rebase ${branch} onto here`,
       action: {
         id: "rebase.onto",
-        label: "Onto here",
-        enabled: reason === undefined,
+        label: "Rebase",
+        enabled: reason === undefined && !pending,
         ...(reason === undefined ? {} : { reason }),
-        ...(planned !== undefined && planned.count > unpushed
-          ? { detail: "Needs a force push" }
-          : {}),
+        pending,
         run: () =>
           void command.run(head, {
             onto: { ref: source.ref, commit: source.commit },
@@ -164,7 +176,18 @@ export function useRebaseActions(
     };
   };
 
-  const interactiveFor = (
+  const interactive = (plan: RebasePlanRequest) => {
+    const reason =
+      head?.branch === undefined ? "Detached HEAD" : command.blocked;
+    return {
+      id: "rebase.interactive" as const,
+      enabled: reason === undefined,
+      ...(reason === undefined ? {} : { reason }),
+      run: () => openPlan?.(plan),
+    };
+  };
+
+  const interactiveOnto = (
     target: RefSourceTarget,
   ): RebaseChoice | undefined => {
     const source = sourceOf(target);
@@ -172,37 +195,41 @@ export function useRebaseActions(
       openPlan === undefined ||
       source === undefined ||
       head === undefined ||
-      scope?.writable !== true
+      scope?.writable !== true ||
+      isBehindHead(target) ||
+      known(source)?.count === 0
     )
       return undefined;
-    const planned = known(source);
-    const from = typeof target === "string" && planned?.based === true;
-    if (planned?.count === 0 && !from) return undefined;
-    const reason =
-      head.branch === undefined ? "Detached HEAD" : command.blocked;
-    const plan: RebasePlanTarget = {
-      ref: from ? null : source.ref,
-      commit: source.commit,
-      from,
-    };
     return {
-      alone: from
-        ? `Rebase ${branch} interactively from here`
-        : `Rebase ${branch} interactively onto here`,
+      alone: `Rebase ${branch} interactively onto here…`,
       action: {
-        id: "rebase.interactive",
-        label: from ? "Interactive from here" : "Interactive onto here",
-        enabled: reason === undefined,
-        ...(reason === undefined ? {} : { reason }),
-        run: () => openPlan(plan),
+        ...interactive({ ref: source.ref, commit: source.commit, from: false }),
+        label: "Interactively…",
       },
     };
   };
 
+  const isBehindHead = (target: RefSourceTarget) => {
+    const source = sourceOf(target);
+    return (
+      typeof target === "string" &&
+      source !== undefined &&
+      known(source)?.based === true
+    );
+  };
+
+  const fromHere = (oid: string): Action<RebaseActionId> | undefined =>
+    openPlan === undefined || scope?.writable !== true || !isBehindHead(oid)
+      ? undefined
+      : {
+          ...interactive({ ref: null, commit: oid, from: true }),
+          label: "Interactive rebase from here…",
+        };
+
   const actionFor = (
     target: RefSourceTarget,
   ): Action<RebaseActionId> | undefined => {
-    const choices = [ontoFor(target), interactiveFor(target)].filter(
+    const choices = [ontoFor(target), interactiveOnto(target)].filter(
       (choice) => choice !== undefined,
     );
     const [only] = choices;
@@ -212,7 +239,7 @@ export function useRebaseActions(
     return submenu(
       {
         id: "rebase",
-        label: `Rebase ${branch}`,
+        label: `Rebase ${branch} onto here`,
         group: "operation",
       },
       choices.map(({ action }) => action),
@@ -228,20 +255,16 @@ export function useRebaseActions(
       : planned.moving;
   };
 
-  return { actionFor, inspect, moving, submittingPlan: command.submittingPlan };
+  return {
+    actionFor,
+    fromHere,
+    inspect,
+    moving,
+    submittingPlan: command.submittingPlan,
+  };
 }
 
-export function unpushedCount(
-  refs: RepositoryRefs | undefined,
-  branch: string | undefined,
-) {
-  const upstream = refs?.branches.find(({ name }) => name === branch)?.upstream;
-  return upstream === undefined || upstream.gone
-    ? Infinity
-    : (upstream.ahead ?? 0);
-}
-
-export function useChangedFileCount(enabled: boolean) {
+export function useChangedFiles(enabled: boolean) {
   const scope = useRepositoryScope();
   const changes = useEnvironmentQuery(
     RepositoryChangesApi.read,
@@ -254,11 +277,17 @@ export function useChangedFileCount(enabled: boolean) {
         },
     { changes: "index" },
   );
-  return changes.data === undefined
-    ? undefined
-    : new Set(
-        [...changes.data.staged, ...changes.data.unstaged]
-          .filter(({ status }) => status !== "?")
-          .map(({ path }) => path),
-      ).size;
+  const count =
+    changes.data === undefined
+      ? undefined
+      : new Set(
+          [...changes.data.staged, ...changes.data.unstaged]
+            .filter(({ status }) => status !== "?")
+            .map(({ path }) => path),
+        ).size;
+  return {
+    count,
+    failed: count === undefined && changes.isError && !changes.isFetching,
+    retry: () => void changes.refetch(),
+  };
 }

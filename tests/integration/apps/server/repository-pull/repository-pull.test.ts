@@ -444,7 +444,11 @@ describe("diverged pull", () => {
 
     await expect(
       f.pull("main", { kind: "rebase", upstream: f.incoming }),
-    ).resolves.toEqual({ outcome: "Rebased", stashKept: false });
+    ).resolves.toEqual({
+      outcome: "Rebased",
+      stashKept: false,
+      moved: movedMain,
+    });
 
     expect(await git(f.repositoryPath, "rev-parse", "HEAD~1")).toBe(f.incoming);
     expect(await readFile(join(f.repositoryPath, "file.txt"), "utf8")).toBe(
@@ -465,7 +469,11 @@ describe("diverged pull", () => {
 
     await expect(
       f.pull("main", { kind: "rebase", upstream: f.incoming }),
-    ).resolves.toEqual({ outcome: "Rebased", stashKept: false });
+    ).resolves.toEqual({
+      outcome: "Rebased",
+      stashKept: false,
+      moved: movedMain,
+    });
 
     expect(await git(f.repositoryPath, "rev-list", "--merges", "HEAD")).toBe(
       "",
@@ -482,6 +490,7 @@ describe("diverged pull", () => {
     await expect(f.pull("main")).resolves.toEqual({
       outcome: "Merged",
       stashKept: false,
+      moved: { ...movedMain, from: f.local },
     });
 
     expect(await git(f.repositoryPath, "rev-parse", "HEAD^1", "HEAD^2")).toBe(
@@ -502,6 +511,16 @@ describe("diverged pull", () => {
     expect(await git(f.repositoryPath, "rev-parse", "HEAD^2")).toBe(f.incoming);
   });
 
+  it("applies a choice made for no particular commit to what was fetched", async () => {
+    const f = await divergedFixture();
+    await f.save("merge");
+
+    await expect(f.pull("main", { kind: "rebase" })).resolves.toMatchObject({
+      outcome: "Rebased",
+    });
+    expect(await git(f.repositoryPath, "rev-parse", "HEAD~1")).toBe(f.incoming);
+  });
+
   it("refuses a choice made for an upstream commit that has since moved", async () => {
     const f = await divergedFixture();
     await f.publish("main", "other.txt", "again\n");
@@ -510,6 +529,16 @@ describe("diverged pull", () => {
     await expect(
       f.pull("main", { kind: "merge", upstream: f.incoming }),
     ).rejects.toEqual({ _tag: "UpstreamMoved" });
+    expect(await git(f.repositoryPath, "rev-parse", "HEAD")).toBe(f.local);
+  });
+
+  it("leaves the branch alone when it no longer tracks what the pull was asked for", async () => {
+    const f = await divergedFixture();
+    await f.save("merge");
+
+    await expect(f.pull("main", undefined, "origin/other")).rejects.toEqual({
+      _tag: "UpstreamMoved",
+    });
     expect(await git(f.repositoryPath, "rev-parse", "HEAD")).toBe(f.local);
   });
 
@@ -535,7 +564,11 @@ describe("diverged pull", () => {
 
     await expect(
       f.pull("main", { kind: "merge", upstream: f.incoming }),
-    ).resolves.toEqual({ outcome: "Merged", stashKept: true });
+    ).resolves.toEqual({
+      outcome: "Merged",
+      stashKept: true,
+      moved: movedMain,
+    });
 
     expect(await git(f.repositoryPath, "rev-parse", "HEAD^2")).toBe(f.incoming);
     expect(await git(f.repositoryPath, "stash", "list")).not.toBe("");
@@ -559,6 +592,7 @@ describe("diverged pull", () => {
         oid: await git(f.repositoryPath, "rev-parse", "refs/stash"),
         worktreePath: f.repositoryPath,
       },
+      moved: movedMain,
     });
     expect(await git(f.repositoryPath, "rev-parse", "HEAD^2")).toBe(f.incoming);
     await expect(
@@ -661,6 +695,12 @@ function keepAutostash(message: string, landed: boolean) {
   });
 }
 
+const movedMain = {
+  branch: "main",
+  from: expect.any(String),
+  to: expect.any(String),
+};
+
 async function divergedFixture({
   incoming: incomingFile = "other.txt",
   local: localFile = "local.txt",
@@ -703,12 +743,17 @@ async function fixture(wrap?: (runner: GitCommandRunner) => GitCommandRunner) {
   const strategies = environment.routes(PullStrategyApi);
   return {
     repositoryPath,
-    pull: (branch: string, strategy?: PullBranch["strategy"]) =>
+    pull: (
+      branch: string,
+      strategy?: PullBranch["strategy"],
+      upstream?: string,
+    ) =>
       service.pull({
         repositoryId,
         worktreePath: repositoryPath,
         branch,
         ...(strategy === undefined ? {} : { strategy }),
+        ...(upstream === undefined ? {} : { upstream }),
       }),
     save: (value: "merge" | "rebase") =>
       strategies.saveRepository({ repositoryId, value }),

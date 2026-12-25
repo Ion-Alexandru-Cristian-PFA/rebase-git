@@ -1,8 +1,10 @@
 import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
 import {
   editedPlanQuestion,
+  type RebasePlanRequest,
   type RebasePlanTarget,
 } from "#web/features/rebase/rebase-plan.ts";
+import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 import { useWorktreeState } from "#web/platform/query/repository-scope.tsx";
 
@@ -10,6 +12,7 @@ export type OpenPlan = ReturnType<typeof useOpenPlan>;
 
 export function useOpenPlan() {
   const { dispatch, state, store } = useWorkspacePanel();
+  const head = useActiveHead();
   const [next, setNext] = useWorktreeState<RebasePlanTarget>();
   const question = editedPlanQuestion(state.inputs?.rebase);
   if (next !== undefined && question === undefined) setNext(undefined);
@@ -17,7 +20,9 @@ export function useOpenPlan() {
     dispatch({ type: "open", kind: "rebase", input });
   return {
     question: next === undefined ? undefined : question,
-    open: (target: RebasePlanTarget) => {
+    open: (plan: RebasePlanRequest) => {
+      if (head === undefined) return;
+      const target = { ...plan, id: crypto.randomUUID(), head };
       const edited = editedPlanQuestion(store.getSnapshot().inputs?.rebase);
       if (edited === undefined) return replace(target);
       dispatch({ type: "open", kind: "rebase" });

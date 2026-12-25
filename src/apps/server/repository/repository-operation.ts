@@ -40,6 +40,14 @@ const completesOneCommit: ReadonlySet<OperationKind> = new Set([
   "am",
 ]);
 
+const recordsMessage: ReadonlySet<OperationKind> = new Set([
+  "merge",
+  "cherry-pick",
+  "revert",
+  "rebase",
+]);
+const maximumMessage = 28_000;
+
 export interface GitDirectories {
   readonly gitDirectory: string;
   readonly commonDirectory: string;
@@ -150,7 +158,7 @@ export async function readRepositoryOperation(
           : []));
   const reason =
     phase === "empty"
-      ? (lockedReason(lock) ?? "Nothing to commit. Skip this commit.")
+      ? (lockedReason(lock) ?? "Nothing to commit")
       : (blockedReason(
           kind,
           lock,
@@ -223,6 +231,10 @@ export async function readRepositoryOperation(
     branch,
     commit,
     subject,
+    message:
+      phase === "conflicts" || phase === "ready"
+        ? preparedMessage(kind, metadata, steps)
+        : null,
     mergedBranch,
     onto,
     progress,
@@ -536,6 +548,29 @@ function branchName(headName: string | null) {
         .replace(/^ref: /, "")
         .replace(/^refs\/heads\//, "")
     : null;
+}
+
+function preparedMessage(
+  kind: OperationKind,
+  metadata: Metadata,
+  steps: readonly RebaseStep[] | null,
+) {
+  const text = metadata.MERGE_MSG;
+  const step = steps?.findLast(({ done }) => done)?.action;
+  if (
+    text === null ||
+    !recordsMessage.has(kind) ||
+    stagesOnly(metadata) ||
+    step === "squash" ||
+    step === "fixup"
+  )
+    return null;
+  const written = text
+    .replaceAll("\r\n", "\n")
+    .replace(/^[^\w\s]+ -+ >8 -+$[\s\S]*/m, "");
+  const conflicts = [...written.matchAll(/^[^\w\s]+ Conflicts:$/gm)].at(-1);
+  const message = written.slice(0, conflicts?.index).trim();
+  return message === "" || message.length > maximumMessage ? null : message;
 }
 
 function mergedBranchName(message: string | null) {

@@ -40,9 +40,7 @@ describe("branch settings", () => {
     await expect.element(deleting).toBeChecked();
     await days.fill("0");
     await userEvent.keyboard("{Enter}");
-    await expect
-      .element(page.getByRole("alert"))
-      .toHaveTextContent("Enter a whole number from 1 to 365.");
+    await expect.element(page.getByRole("alert")).toHaveTextContent("1 to 365");
     await days.fill("7");
     await userEvent.keyboard("{Enter}");
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();

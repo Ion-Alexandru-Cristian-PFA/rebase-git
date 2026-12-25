@@ -5,6 +5,7 @@ import {
   stepRow,
 } from "#web/features/branches-sidebar/branches-sidebar-state.ts";
 import { isShortcut } from "#web/features/shortcuts/shortcuts.tsx";
+import { isPressed } from "#web/lib/keys.ts";
 
 export function isTreeKey(event: KeyboardEvent<HTMLElement>) {
   const { currentTarget: tree, target } = event;
@@ -27,6 +28,10 @@ export function treeKeyAction(
     readonly clearQuery: () => void;
     readonly copy: (row: Extract<BranchesSidebarRow, { kind: "ref" }>) => void;
     readonly extend: (step: 1 | -1) => void;
+    readonly moveFocus: (step: 1 | -1) => void;
+    readonly toggle: (
+      row: Extract<BranchesSidebarRow, { kind: "ref" }>,
+    ) => void;
     readonly pageSize: number;
     readonly search: () => void;
     readonly selectSection: () => void;
@@ -35,9 +40,6 @@ export function treeKeyAction(
     readonly hasQuery: boolean;
     readonly rows: readonly BranchesSidebarRow[];
     readonly setActive: (rowId: string | undefined) => void;
-    readonly toggleHistoryRef: (
-      row: Extract<BranchesSidebarRow, { kind: "ref" }>,
-    ) => void;
   },
 ): boolean {
   const { activeRow, rows } = actions;
@@ -49,6 +51,14 @@ export function treeKeyAction(
   }
   if (isShortcut("copyName", event) && activeRow?.kind === "ref") {
     actions.copy(activeRow);
+    return true;
+  }
+  if (isShortcut("focusDown", event) || isShortcut("focusUp", event)) {
+    actions.moveFocus(key === "ArrowDown" ? 1 : -1);
+    return true;
+  }
+  if (isShortcut("toggleSelected", event) && activeRow?.kind === "ref") {
+    if (!event.repeat) actions.toggle(activeRow);
     return true;
   }
   if (event.shiftKey && activeRow?.kind === "ref")
@@ -111,13 +121,17 @@ export function treeKeyAction(
         actions.setActive(activeRow.parentId);
       return true;
     case "Enter":
-      if (activeRow === undefined) return false;
-      actions.activate(activeRow);
+      if (activeRow === undefined || !isPressed("Enter", event)) return false;
+      if (!event.repeat) actions.activate(activeRow);
       return true;
     case " ":
-      if (activeRow === undefined) return false;
-      if (activeRow.kind === "ref") actions.toggleHistoryRef(activeRow);
-      else actions.activate(activeRow);
+      if (
+        activeRow === undefined ||
+        activeRow.kind === "ref" ||
+        !isPressed(" ", event)
+      )
+        return false;
+      if (!event.repeat) actions.activate(activeRow);
       return true;
     case "Escape":
       if (!actions.hasQuery) return false;

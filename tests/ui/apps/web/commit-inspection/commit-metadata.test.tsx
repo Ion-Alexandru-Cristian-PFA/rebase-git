@@ -1,9 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import { commitInspection } from "#tests-support/fixtures.ts";
+import { PullRequestsApi } from "#contracts/pull-requests/pull-requests.contract.ts";
+import { fakeRequests, respond } from "#tests-support/fake-requests.ts";
+import {
+  commitInspection,
+  pullRequest,
+  repositoryScope,
+} from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { CommitMetadata } from "#web/features/commit-inspection/commit-metadata.tsx";
 import { RepositoryFilesystem } from "#web/features/file-paths/path-actions.ts";
+import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 const details = commitInspection({
   message: "Refresh history\n\nKeep the cache fresh.",
@@ -35,24 +42,50 @@ describe("commit metadata", () => {
       .toHaveTextContent(`Copied ${details.oid}`);
   });
 
-  it("shows the first paragraph until expanded, collapses it, and resets for another commit", async () => {
+  it("opens on the words a message search found", async () => {
+    const filler = Array.from({ length: 40 }, (_, line) => `Point ${line}.`);
+    const info = {
+      ...details,
+      message: `Refresh history\n\n${filler.join("\n\n")}\n\nNever lose\nWork again.`,
+    };
+    const metadata = (text: string) => (
+      <div className="flex flex-col" style={{ width: 400, height: 300 }}>
+        <CommitMetadata
+          {...idle}
+          details={info}
+          match={{ _tag: "Message", text }}
+        />
+      </div>
+    );
+    const screen = await render(metadata("work again"));
+    const found = () => [...(CSS.highlights.get("message-match") ?? [])];
+    await expect.poll(() => found().map(String)).toEqual(["Work again"]);
+    const header = screen.getByRole("heading").element().parentElement;
+    const place = (found()[0] as Range).getBoundingClientRect();
+    expect(place.bottom).toBeLessThanOrEqual(
+      header?.getBoundingClientRect().bottom ?? 0,
+    );
+    await screen.getByRole("button", { name: "Details", exact: true }).click();
+    expect(found()).toEqual([]);
+    await screen.rerender(metadata("Never lose"));
+    await expect.poll(() => found().map(String)).toEqual(["Never lose"]);
+  });
+
+  it("shows the message only once expanded, collapses it, and resets for another commit", async () => {
     const info = { ...details, message: `Refresh history\n\n${body}` };
     const screen = await render(
       <div style={{ width: 400 }}>
         <CommitMetadata {...idle} key={info.oid} details={info} />
       </div>,
     );
-    const more = screen.getByRole("button", { name: "More", exact: true });
+    const more = screen.getByRole("button", { name: "Details", exact: true });
     await expect.element(more).toHaveAttribute("aria-expanded", "false");
     await expect
-      .element(screen.getByText("First paragraph.", { exact: true }))
-      .toBeVisible();
-    await expect
-      .element(screen.getByText("Second paragraph", { exact: false }))
+      .element(screen.getByText("First paragraph", { exact: false }))
       .not.toBeInTheDocument();
     await more.click();
     await expect
-      .element(screen.getByRole("button", { name: "Less", exact: true }))
+      .element(screen.getByRole("button", { name: "Details", exact: true }))
       .toHaveAttribute("aria-expanded", "true");
     await expect.element(screen.getByText(body, { exact: true })).toBeVisible();
     await userEvent.keyboard("{Enter}");
@@ -68,14 +101,14 @@ describe("commit metadata", () => {
       </div>,
     );
     await expect
-      .element(screen.getByRole("button", { name: "More", exact: true }))
+      .element(screen.getByRole("button", { name: "Details", exact: true }))
       .toHaveAttribute("aria-expanded", "false");
   });
 
-  it("scrolls the whole header instead of cutting a long message off inside it", async () => {
+  it("keeps the title and its button in place while a long message scrolls", async () => {
     const lines = Array.from({ length: 40 }, (_, index) => `- point ${index}`);
     const screen = await render(
-      <div className="flex flex-col" style={{ height: 300, width: 400 }}>
+      <div className="flex flex-col" style={{ height: 300, width: 900 }}>
         <CommitMetadata
           {...idle}
           details={{
@@ -87,15 +120,18 @@ describe("commit metadata", () => {
         />
       </div>,
     );
-    await screen.getByRole("button", { name: "More", exact: true }).click();
+    await screen.getByRole("button", { name: "Details", exact: true }).click();
     const text = screen.getByText("Fixes: #42", { exact: false }).element();
-
-    expect(text.scrollHeight).toBe(text.clientHeight);
+    const scroller = text.parentElement as HTMLElement;
     const header = screen.getByRole("banner").element();
-    header.scrollTop = header.scrollHeight;
+
+    scroller.scrollTop = scroller.scrollHeight;
+
+    expect(scroller.scrollTop).toBeGreaterThan(0);
     expect(text.getBoundingClientRect().bottom).toBeLessThanOrEqual(
       header.getBoundingClientRect().bottom,
     );
+    expect(header.scrollHeight).toBe(header.clientHeight);
   });
 
   it("names the commit date when it differs from the author date", async () => {
@@ -122,7 +158,7 @@ describe("commit metadata", () => {
     await expect.element(committed).not.toBeInTheDocument();
   });
 
-  it("shows the parents with the time, and the emails once expanded", async () => {
+  it("shows the time, and the parents and emails once expanded", async () => {
     const onOpenCommit = vi.fn();
     const base = "b".repeat(40);
     const merged = "c".repeat(40);
@@ -134,18 +170,18 @@ describe("commit metadata", () => {
       />,
     );
     await expect
-      .element(screen.getByText(/^Merged/))
-      .toHaveTextContent("Merged cccccccc into bbbbbbbb");
-    await expect
       .element(screen.getByText(/2026/).first())
       .toMatchTextContent(/\d:\d\d/);
     await expect
       .element(screen.getByText(/alex@example.test/))
       .not.toBeInTheDocument();
 
+    await screen.getByRole("button", { name: "Details", exact: true }).click();
+    await expect
+      .element(screen.getByText(/^Merged/))
+      .toHaveTextContent("Merged cccccccc into bbbbbbbb");
     await screen.getByRole("button", { name: "Open commit bbbbbbbb" }).click();
     expect(onOpenCommit).toHaveBeenCalledExactlyOnceWith(base);
-    await screen.getByRole("button", { name: "More" }).click();
 
     await expect
       .element(screen.getByText("Alex <alex@example.test>", { exact: true }))
@@ -170,6 +206,7 @@ describe("commit metadata", () => {
         }}
       />,
     );
+    await screen.getByRole("button", { name: "Details", exact: true }).click();
     const links = screen.getByRole("link").elements() as HTMLAnchorElement[];
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       "https://example.test/SHOP-130",
@@ -182,6 +219,36 @@ describe("commit metadata", () => {
     await screen.getByRole("button", { name: "Open commit ddddddd" }).click();
 
     expect(onOpenCommit).toHaveBeenCalledExactlyOnceWith(reverted);
+  });
+
+  it("links pull request numbers when the repository's host is known", async () => {
+    const screen = await render(
+      <RepositoryScopeProvider scope={repositoryScope()}>
+        <CommitMetadata
+          {...idle}
+          details={{ ...details, message: "Retry twice (#1039)" }}
+        />
+      </RepositoryScopeProvider>,
+      {
+        environment: {
+          requests: fakeRequests(
+            respond(PullRequestsApi.list, async () => ({
+              kind: "PullRequest" as const,
+              branches: [
+                {
+                  branch: "feature",
+                  pullRequests: [pullRequest(7)],
+                },
+              ],
+            })),
+          ),
+        },
+      },
+    );
+
+    await expect
+      .element(screen.getByRole("link", { name: "#1039" }))
+      .toHaveAttribute("href", "https://github.com/octo/rebase/pull/1039");
   });
 
   it("links only the addresses the desktop app opens", async () => {
@@ -197,6 +264,7 @@ describe("commit metadata", () => {
         />
       </RepositoryFilesystem>,
     );
+    await screen.getByRole("button", { name: "Details", exact: true }).click();
 
     await expect
       .element(screen.getByRole("link"))
@@ -240,7 +308,7 @@ describe("commit metadata", () => {
         />
       </div>,
     );
-    await screen.getByRole("button", { name: "More", exact: true }).click();
+    await screen.getByRole("button", { name: "Details", exact: true }).click();
     await expect
       .poll(
         () =>

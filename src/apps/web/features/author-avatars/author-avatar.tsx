@@ -25,7 +25,7 @@ export function AuthorAvatar({
   return (
     <span
       aria-hidden="true"
-      className="grid size-5 shrink-0 place-items-center overflow-hidden rounded-full bg-accent text-badge font-semibold text-foreground"
+      className="grid size-5 shrink-0 place-items-center overflow-hidden rounded-full bg-foreground/8 text-badge font-medium text-muted-foreground in-aria-selected:text-foreground/80"
     >
       {image === undefined || image === null || image === failed ? (
         initialsOf(author.name)

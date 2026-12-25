@@ -16,6 +16,11 @@ import type {
   RepositoryRefs,
   RepositoryRefTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "#web/components/ui/popover.tsx";
 import { CopyPill } from "#web/features/clipboard/copy-pill.tsx";
 import { graphLaneColor } from "#web/features/commit-graph/layout/graph-colors.ts";
 import type { HistorySelection } from "#web/features/commit-graph/scope/history-scope.ts";
@@ -88,37 +93,63 @@ export function CommitRefLabels({
       ? [{ label, ...target }]
       : [];
   });
+  const shown = labels.filter(
+    (label) => !published.some((remote) => remote.label === label),
+  );
   return (
-    <span className="flex shrink-0 items-center gap-1">
-      {labels
-        .filter((label) => !published.some((remote) => remote.label === label))
-        .map((label) => (
-          <CommitRefPill
-            key={`${label.type}\0${label.name}`}
-            label={label}
-            remotes={
-              label.type === "branch"
-                ? published
-                    .filter(({ name }) => name === label.name)
-                    .map(({ remote }) => remote)
-                : undefined
-            }
-          />
-        ))}
+    <span className="group/refs flex shrink-0 items-center gap-1 @max-[520px]/graph:min-w-0 @max-[520px]/graph:shrink">
+      {shown.map((label) => (
+        <CommitRefPill
+          key={`${label.type}\0${label.name}`}
+          label={label}
+          remotes={
+            label.type === "branch"
+              ? published
+                  .filter(({ name }) => name === label.name)
+                  .map(({ remote }) => remote)
+              : undefined
+          }
+        />
+      ))}
+      {shown.length > 1 ? (
+        <Popover>
+          <PopoverTrigger
+            aria-label={`${shown.length - 1} more`}
+            className="hidden shrink-0 rounded-control text-meta text-muted-foreground tabular-nums outline-none hover:text-foreground @max-[520px]/graph:inline"
+            onClick={(event) => event.stopPropagation()}
+            tabIndex={-1}
+          >
+            +{shown.length - 1}
+          </PopoverTrigger>
+          <PopoverContent align="start" className="flex-wrap">
+            {shown.slice(1).map((label) => (
+              <CommitRefPill
+                key={`${label.type}\0${label.name}`}
+                label={label}
+              />
+            ))}
+          </PopoverContent>
+        </Popover>
+      ) : null}
     </span>
   );
 }
 
+interface RefPillOptions {
+  readonly quiet?: boolean | undefined;
+  readonly remotes?: readonly string[] | undefined;
+}
+
 export function CommitRefPill({
   label,
+  quiet,
   remotes,
   onRemove,
-}: {
+}: RefPillOptions & {
   readonly label: Pick<RepositoryHistoryRefTarget, "name" | "type">;
-  readonly remotes?: readonly string[] | undefined;
   readonly onRemove?: (() => void) | undefined;
 }) {
-  const face = useRefPillFace(label, remotes);
+  const face = useRefPillFace(label, { quiet, remotes });
   const { operations } = useGraphRefAppearance();
   if (operations === undefined && label.type !== "head")
     return (
@@ -153,7 +184,7 @@ export function RefPillLabel({
   readonly label: RefPillFace;
   readonly onRemove?: (() => void) | undefined;
 }) {
-  const face = useRefPillFace(label);
+  const face = useRefPillFace(label, { quiet: true });
   return (
     <span className={refPillClassName} style={face.style}>
       <span className={`inline-flex items-center ${refPillContentClassName}`}>
@@ -175,7 +206,7 @@ function RefPillRemove({
   return (
     <button
       type="button"
-      aria-label={`Remove ${name} from history`}
+      aria-label={`Hide ${name} from graph`}
       className="grid w-4.5 place-items-center self-stretch rounded-r-control outline-none hover:bg-current/20 focus-visible:ring-1 focus-visible:ring-primary"
       onClick={onRemove}
     >
@@ -185,11 +216,14 @@ function RefPillRemove({
 }
 
 const refPillClassName =
-  "inline-flex shrink-0 items-center rounded-control border font-sans text-body leading-none";
+  "inline-flex shrink-0 @max-[520px]/graph:min-w-0 @max-[520px]/graph:shrink @max-[520px]/graph:not-first:hidden items-center rounded-control border font-sans text-meta leading-none";
 const refPillContentClassName =
-  "gap-1 rounded-control px-1.5 py-0.5 outline-none focus-visible:ring-1 focus-visible:ring-primary";
+  "min-w-0 gap-1 rounded-control px-1.5 py-0.5 outline-none focus-visible:ring-1 focus-visible:ring-primary";
 
-function useRefPillFace(label: RefPillFace, remotes?: readonly string[]) {
+function useRefPillFace(
+  label: RefPillFace,
+  { quiet = false, remotes = [] }: RefPillOptions = {},
+) {
   const { colors, currentBranch } = useGraphRefAppearance();
   const color =
     label.type === "tag"
@@ -203,30 +237,34 @@ function useRefPillFace(label: RefPillFace, remotes?: readonly string[]) {
             ),
           ));
   const local = label.type === "branch";
+  const remote = label.type === "remote-branch";
+  const plain = remote || label.type === "tag" || label.type === "all";
   const separator =
     label.type === "remote-branch" ? label.name.indexOf("/") : -1;
-  const shownRemotes =
-    separator > 0 ? [label.name.slice(0, separator)] : (remotes ?? []);
+  const shownRemotes = separator > 0 ? [] : remotes;
   const current =
     label.type === "head" || (local && label.name === currentBranch);
   return {
-    style: {
-      color: local ? "var(--lane-foreground)" : color,
-      borderColor: local
-        ? color
-        : `color-mix(in srgb, ${color} 24%, var(--repository))`,
-      background: local
-        ? color
-        : `color-mix(in srgb, ${color} 17%, var(--repository))`,
-    },
+    style:
+      local && current && !quiet
+        ? {
+            color: "var(--lane-foreground)",
+            borderColor: color,
+            background: color,
+          }
+        : {
+            color: remote
+              ? "var(--muted-foreground)"
+              : local
+                ? "var(--foreground)"
+                : color,
+            borderColor: `color-mix(in srgb, ${color} ${remote ? 65 : plain ? 24 : 45}%, var(--repository))`,
+            background: plain
+              ? "var(--repository)"
+              : `color-mix(in srgb, ${color} 17%, var(--repository))`,
+          },
     content: (
       <>
-        {current ? (
-          <span
-            aria-hidden="true"
-            className="mr-0.5 size-1.5 rounded-full bg-current"
-          />
-        ) : null}
         {shownRemotes.map((remote) => (
           <GitProviderIcon key={remote} remote={remote} />
         ))}
@@ -236,7 +274,9 @@ function useRefPillFace(label: RefPillFace, remotes?: readonly string[]) {
         {label.type === "commit" ? (
           <IconGitCommit aria-hidden="true" className="size-3" />
         ) : null}
-        {label.name}
+        <span className="min-w-0 max-w-72 truncate [direction:rtl]">
+          <bdi dir="ltr">{label.name}</bdi>
+        </span>
       </>
     ),
   };

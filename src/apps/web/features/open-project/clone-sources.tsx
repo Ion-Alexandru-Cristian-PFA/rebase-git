@@ -8,14 +8,13 @@ import {
 } from "#web/components/ui/collapsible.tsx";
 import { HiddenText } from "#web/components/ui/hidden-text.tsx";
 import { CloneLine } from "#web/features/open-project/clone-line.tsx";
-import {
-  type CloneGroup,
-  type CloneSource,
-  formatLastOpened,
+import type {
+  CloneGroup,
+  CloneSource,
 } from "#web/features/open-project/open-project-state.ts";
 import { openProjectItemId } from "#web/features/open-project/project-list.tsx";
 import { hostDescriptors } from "#web/features/settings/source-control-settings.tsx";
-import { useNow } from "#web/lib/age-label.ts";
+import { ageLabel, useNow } from "#web/lib/age-label.ts";
 
 interface CloneSourceActions {
   readonly activeKey: string | undefined;
@@ -45,7 +44,7 @@ export function HostRepositoriesGroup({
         toggle={
           <CollapsibleTrigger
             aria-label={`${open ? "Collapse" : "Expand"} ${label} ${group.account}${where}`}
-            className="grid size-7 place-items-center rounded-control outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="grid size-7 place-items-center rounded-control outline-none hover:bg-accent hover:text-foreground focus-ring"
           >
             <IconChevronDown
               aria-hidden="true"
@@ -129,8 +128,9 @@ function CloneSourceRow({
   const slash = source.label.lastIndexOf("/");
   return (
     <div
-      className="ml-8 rounded-control pr-9.5 pl-2.5 hover:bg-accent data-[active=true]:bg-accent"
-      data-active={active || expanded}
+      className="ml-8 rounded-control pr-9.5 pl-2.5 hover:bg-accent data-[active=true]:menu-selected data-[expanded=true]:not-data-[active=true]:bg-accent"
+      data-active={active}
+      data-expanded={expanded}
     >
       <button
         aria-selected={active}
@@ -163,7 +163,7 @@ function CloneSourceRow({
         <span className="text-meta text-muted-foreground">
           {source.updatedAt === undefined
             ? null
-            : formatLastOpened(source.updatedAt, now)}
+            : ageLabel(Date.parse(source.updatedAt) / 1_000, now)}
         </span>
       </button>
       {expanded ? (

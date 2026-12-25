@@ -24,6 +24,7 @@ import {
   fetchLargeFiles,
   type GitLfs,
 } from "#server/features/repository-lfs/git-lfs.ts";
+import { movedFrom } from "#server/features/repository-operations/moved-head.ts";
 import {
   isGitLocked,
   overwrittenPaths,
@@ -57,6 +58,7 @@ interface TrackedBranch {
 export interface PullTarget {
   readonly directory: string;
   readonly branch: string;
+  readonly upstream: string | undefined;
   readonly checkedOut: boolean;
   readonly strategy: PullBranch["strategy"];
   readonly prefetched: string | undefined;
@@ -66,12 +68,12 @@ export async function prefetchUpstreamLargeFiles(
   git: GitCommandRunner,
   lfs: GitLfs,
   directory: string,
-  { branch, strategy }: PullBranch,
+  { branch, upstream, strategy }: PullBranch,
 ) {
   if (!(await lfs.installed())) return undefined;
-  const tracked = await readTrackedBranch(git, directory, branch);
+  const tracked = await readTrackedBranch(git, directory, branch, upstream);
   const upstreamTarget = await resolveUpstream(git, directory, tracked);
-  if (strategy !== undefined && strategy.upstream !== upstreamTarget)
+  if (strategy?.upstream !== undefined && strategy.upstream !== upstreamTarget)
     throw { _tag: "UpstreamMoved" } satisfies PullFailure;
   if (upstreamTarget === tracked.target) return upstreamTarget;
   const { behind } = await countDivergence(
@@ -88,13 +90,14 @@ export async function prefetchUpstreamLargeFiles(
 export async function pullBranch(
   git: GitCommandRunner,
   coordination: RepositoryCoordination,
-  { directory, branch, checkedOut, strategy, prefetched }: PullTarget,
+  { directory, branch, upstream, checkedOut, strategy, prefetched }: PullTarget,
   stored: () => Promise<PullStrategy>,
 ): Promise<BranchPulled> {
-  const tracked = await readTrackedBranch(git, directory, branch);
+  const tracked = await readTrackedBranch(git, directory, branch, upstream);
   const upstreamTarget = await resolveUpstream(git, directory, tracked);
   if (
-    (strategy !== undefined && strategy.upstream !== upstreamTarget) ||
+    (strategy?.upstream !== undefined &&
+      strategy.upstream !== upstreamTarget) ||
     (prefetched !== undefined && prefetched !== upstreamTarget)
   )
     throw { _tag: "UpstreamMoved" } satisfies PullFailure;
@@ -171,6 +174,7 @@ async function integrate(
     return {
       outcome: kind === "merge" ? "Merged" : "Rebased",
       ...(await pulledStash(git, directory, autostashConflict ?? "")),
+      ...(await movedFrom(git, directory, tracked.target)),
     };
   } catch (error) {
     if (!isIntegrationFailure(error)) throw error;
@@ -212,6 +216,7 @@ async function readTrackedBranch(
   git: GitCommandRunner,
   directory: string,
   branch: string,
+  expected: string | undefined,
 ): Promise<TrackedBranch> {
   const ref = `refs/heads/${branch}`;
   const output = await runRepositoryGit(
@@ -233,6 +238,8 @@ async function readTrackedBranch(
     throw { _tag: "BranchMissing" } satisfies PullFailure;
   if (!upstreamRef || !upstream)
     throw { _tag: "UpstreamMissing" } satisfies PullFailure;
+  if (expected !== undefined && expected !== upstream)
+    throw { _tag: "UpstreamMoved" } satisfies PullFailure;
   return {
     name: branch,
     target,

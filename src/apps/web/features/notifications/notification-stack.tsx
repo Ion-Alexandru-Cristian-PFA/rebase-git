@@ -10,11 +10,16 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "#web/components/ui/dropdown-menu.tsx";
+import type { UndoOffer } from "#web/features/notifications/action-toasts.ts";
 import {
   NoticeCard,
   NoticeIcon,
 } from "#web/features/notifications/notice-card.tsx";
+import { useUndoKey } from "#web/features/notifications/undo.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
+import { cn } from "#web/lib/utils.ts";
+import type { Store } from "#web/platform/store/store.ts";
+import { useStore } from "#web/platform/store/use-store.ts";
 
 export type NoticeChoice = {
   readonly label: string;
@@ -36,6 +41,11 @@ export type NoticeData = {
   readonly choices?: readonly [NoticeChoice, ...NoticeChoice[]];
   readonly applies?: StillApplies;
   readonly onlyHere?: "repository" | "worktree";
+  readonly undo?: {
+    readonly at: number;
+    readonly key: (() => void) | undefined;
+  };
+  readonly outdated?: (() => void) | undefined;
 };
 
 export type OpenNotified = (
@@ -69,9 +79,11 @@ export function NotificationStack({
   repositories,
   currentRepositoryId,
   currentWorktreePath,
+  undoOffers,
   openRepository,
   persistentOutlet,
 }: {
+  readonly undoOffers: Store<readonly UndoOffer[]>;
   readonly repositories: readonly NotifiedRepository[];
   readonly currentRepositoryId: string | undefined;
   readonly currentWorktreePath: string | undefined;
@@ -79,9 +91,11 @@ export function NotificationStack({
   readonly persistentOutlet: (element: HTMLDivElement | null) => void;
 }) {
   const { close, toasts } = Toast.useToastManager<NoticeData>();
-  const repositoryOf = (toast: NoticeObject) =>
+  const repositoryOf = (toast: Pick<NoticeObject, "data">) =>
     repositories.find(({ id }) => id === toast.data?.repositoryId);
-  const elsewhere = (toast: NoticeObject): NotifiedElsewhere | undefined => {
+  const elsewhere = (
+    toast: Pick<NoticeObject, "data">,
+  ): NotifiedElsewhere | undefined => {
     const repository = repositoryOf(toast);
     const worktreePath = toast.data?.worktreePath;
     if (repository === undefined) return undefined;
@@ -96,13 +110,45 @@ export function NotificationStack({
   };
   useBackgroundNotifications(toasts, repositoryOf, openRepository);
   useOffersOfClosedRepositories(toasts, repositories, close);
+  const offers = useStore(undoOffers);
+  const undo = offers
+    .filter(
+      (offer) =>
+        repositoryOf(offer)?.id === currentRepositoryId &&
+        elsewhere(offer) === undefined &&
+        (offer.data.undo?.key !== undefined ||
+          toasts.some(
+            ({ id, transitionStatus }) =>
+              id === offer.id && transitionStatus !== "ending",
+          )),
+    )
+    .reduce<UndoOffer | undefined>(
+      (latest, offer) =>
+        (offer.data.undo?.at ?? 0) > (latest?.data.undo?.at ?? 0)
+          ? offer
+          : latest,
+      undefined,
+    );
+  useUndoKey(
+    undo?.data.undo?.at,
+    () => {
+      if (undo?.data.undo?.key === undefined) return;
+      close(undo.id);
+      undoOffers.set(offers.filter((offer) => offer !== undo));
+      undo.data.undo.key();
+    },
+    undo?.data.undo?.key && undo.title,
+  );
   return (
     <Toast.Portal>
       <div
         ref={persistentOutlet}
-        className="pointer-events-none fixed top-14 right-4 z-100 flex w-[calc(100%-2rem)] max-w-90 flex-col gap-2 empty:hidden"
+        className="pointer-events-none fixed top-14 left-1/2 z-100 flex w-[calc(100%-2rem)] max-w-104 -translate-x-1/2 flex-col gap-2 empty:hidden"
       />
-      <Toast.Viewport className="notices-above-inputs pointer-events-none fixed right-4 z-100 flex w-[calc(100%-2rem)] max-w-90 flex-col-reverse gap-2 outline-none">
+      <Toast.Viewport
+        data-notices
+        className="notices-above-inputs pointer-events-none fixed right-4 z-100 flex w-[calc(100%-2rem)] max-w-90 flex-col-reverse gap-2 outline-none"
+      >
         {byImportance(toasts).map(({ toast, waiting }) => {
           const place = elsewhere(toast);
           return (
@@ -153,6 +199,16 @@ function Notice({
   readonly offers: boolean;
 }) {
   const { notice, filled } = usePacedNotice(toast);
+  const button =
+    !offers || notice.actionProps?.children === undefined ? undefined : (
+      <Button size="xs" variant="outline" {...notice.actionProps} />
+    );
+  const beside =
+    notice.type === "success" &&
+    notice.data?.undo !== undefined &&
+    elsewhere === undefined
+      ? button
+      : undefined;
   return (
     <Toast.Root
       toast={toast}
@@ -163,27 +219,38 @@ function Notice({
       <Toast.Content className="overflow-hidden px-3 py-2.5">
         <NoticeCard
           icon={
-            <NoticeIcon
-              type={notice.type}
-              percent={filled === undefined ? notice.data?.percent : 100}
-              label={String(notice.title)}
-              onFilled={filled}
-            />
+            notice.type === "success" &&
+            notice.data?.undo !== undefined &&
+            notice.data.percent === undefined ? undefined : (
+              <NoticeIcon
+                type={notice.type}
+                percent={filled === undefined ? notice.data?.percent : 100}
+                label={String(notice.title)}
+                onFilled={filled}
+              />
+            )
           }
           heading={
-            <div className="flex items-baseline gap-1.5 text-control">
-              <Toast.Title className="min-w-0 cap-centered font-medium wrap-anywhere">
+            <div
+              className={cn(
+                "flex items-baseline gap-1.5",
+                beside === undefined
+                  ? "text-control font-medium"
+                  : "text-body font-normal",
+              )}
+            >
+              <Toast.Title className="min-w-0 cap-centered wrap-anywhere">
                 {notice.title}
               </Toast.Title>
               {elsewhere === undefined ? null : (
                 <>
                   <span
                     aria-hidden="true"
-                    className="cap-centered text-muted-foreground"
+                    className="cap-centered font-normal text-muted-foreground"
                   >
                     ·
                   </span>
-                  <span className="max-w-[40%] shrink-0 cap-centered truncate text-muted-foreground">
+                  <span className="max-w-[40%] shrink-0 cap-centered truncate font-normal text-muted-foreground">
                     {elsewhere.name}
                   </span>
                 </>
@@ -212,10 +279,12 @@ function Notice({
               </Toast.Close>
             )
           }
+          beside={beside}
           actions={
-            notice.actionProps?.children === undefined &&
-            notice.data?.choices === undefined &&
-            elsewhere === undefined ? undefined : (
+            beside !== undefined ||
+            (notice.actionProps?.children === undefined &&
+              notice.data?.choices === undefined &&
+              elsewhere === undefined) ? undefined : (
               <>
                 {elsewhere === undefined ? null : (
                   <Button
@@ -227,10 +296,10 @@ function Notice({
                     Open
                   </Button>
                 )}
-                {!offers ? null : notice.data?.choices !== undefined ? (
+                {offers && notice.data?.choices !== undefined ? (
                   <SplitChoice choices={notice.data.choices} />
-                ) : notice.actionProps?.children === undefined ? null : (
-                  <Button size="xs" variant="outline" {...notice.actionProps} />
+                ) : (
+                  button
                 )}
               </>
             )
@@ -345,7 +414,9 @@ function useBackgroundNotifications(
       const version = toast.updateKey ?? 0;
       versions.set(toast.id, version);
       if (announced.current.get(toast.id) === version) continue;
-      if (toast.type === "loading" || !canNotifyFromTheBackground()) continue;
+      if (toast.type === "loading" || !inBackground()) continue;
+      if (Notification.permission === "default") askOnReturn();
+      if (Notification.permission !== "granted") continue;
       const repository = repositoryOf(toast);
       const notification = new Notification(String(toast.title), {
         body: [repository?.name, firstLine(toast.description)]
@@ -364,12 +435,16 @@ function useBackgroundNotifications(
   }, [toasts, repositoryOf, openRepository]);
 }
 
-function canNotifyFromTheBackground() {
-  return (
-    !document.hasFocus() &&
-    typeof Notification !== "undefined" &&
-    Notification.permission === "granted"
-  );
+function inBackground() {
+  return !document.hasFocus() && typeof Notification !== "undefined";
+}
+
+function askOnReturn() {
+  window.addEventListener("focus", askToNotify, { once: true });
+}
+
+function askToNotify() {
+  void Notification.requestPermission();
 }
 
 function firstLine(text: unknown) {

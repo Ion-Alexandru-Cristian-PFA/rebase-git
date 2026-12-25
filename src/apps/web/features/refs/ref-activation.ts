@@ -39,19 +39,19 @@ function leftOut({ outcome }: KeptCheckoutStash) {
   return outcome === "IndexConflict";
 }
 
-function checkoutStashMessage(stash: KeptCheckoutStash, target: string) {
-  const saved = `in Stashes → “Before checking out ${target}” (${stash.oid.slice(0, 8)}).`;
+function checkoutStashMessage(stash: KeptCheckoutStash) {
+  const saved = "Saved in Stashes.";
   switch (stash.outcome) {
     case "Backup":
-      return `Local changes restored. Backup ${saved}`;
+      return "Backup in Stashes.";
     case "IndexConflict":
-      return `Staged changes conflict. Your changes are ${saved}`;
+      return `Staged changes conflict. ${saved}`;
     case "Conflicts":
-      return `${stash.conflicts === 1 ? "1 file has" : `${stash.conflicts} files have`} conflicts. A copy is ${saved}`;
+      return `${stash.conflicts === 1 ? "1 file has" : `${stash.conflicts} files have`} conflicts. ${saved}`;
     case "NotRestored":
-      return `Couldn't fully restore local changes. Your changes are ${saved}`;
+      return `Local changes not restored. ${saved}`;
     case "SaveFailed":
-      return `Stashing failed. Check the copy ${saved}`;
+      return `Stashing failed. ${saved}`;
   }
 }
 
@@ -106,7 +106,7 @@ export function useRefActivation({
       statusToast.warning(
         "checkout",
         `Checked out ${branch}`,
-        checkoutStashMessage(stash, branch),
+        checkoutStashMessage(stash),
         reviewKept(stash),
       );
     else
@@ -138,7 +138,6 @@ export function useRefActivation({
         ({ stashes }) =>
           stashes === undefined || stashes.some(({ oid }) => oid === stash.oid),
       ),
-      `They don't fit there and are saved in Stashes.`,
     );
   };
   const offerBranch = ({
@@ -150,7 +149,7 @@ export function useRefActivation({
       commits === 1
         ? "You left 1 commit on no branch"
         : `You left ${commits.toLocaleString()} commits on no branch`,
-      `The last one is ${oid.slice(0, 8)}.`,
+      oid.slice(0, 8),
       {
         label: "Create branch",
         run: () =>
@@ -216,7 +215,7 @@ export function useRefActivation({
               statusToast.warning(
                 "checkout",
                 detached ? `HEAD detached at ${name}` : `Checked out ${name}`,
-                checkoutStashMessage(stash, name),
+                checkoutStashMessage(stash),
                 reviewKept(stash),
               );
             else if (detached)
@@ -235,7 +234,7 @@ export function useRefActivation({
           if (failure?._tag === "CheckoutStashKept")
             errorToast.show(
               "checkout",
-              checkoutStashMessage(failure.stash, name),
+              checkoutStashMessage(failure.stash),
               reviewKept(failure.stash),
             );
           else if (

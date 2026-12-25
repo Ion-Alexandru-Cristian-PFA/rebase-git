@@ -7,6 +7,7 @@ import type {
   StreamValue,
 } from "#contracts/environment-connection/environment-route.contract.ts";
 import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
+import { RepositoryPushApi } from "#contracts/repository-push/repository-push.contract.ts";
 import { repositoryOperation } from "#tests-support/fixtures.ts";
 import type {
   EnvironmentRequests,
@@ -90,6 +91,11 @@ function handles<Route extends EnvironmentRoute>(
 export const idleOperation = respond(RepositoryOperationsApi.read, async () =>
   repositoryOperation(),
 );
+
+export const branchKept = respond(RepositoryPushApi.remoteOnly, async () => ({
+  commits: [],
+  leftByBranch: false,
+}));
 
 export function cliUpdate(version?: string) {
   return respond(CliUpdatesApi.available, () => (version ? { version } : null));

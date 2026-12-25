@@ -41,13 +41,31 @@ export interface PullRequests {
 const none: readonly PullRequest[] = [];
 const pullRequestsFreshness = 60_000;
 
-export function usePullRequests(): PullRequests {
+function usePullRequestList() {
   const repositoryId = useRepositoryScope()?.repositoryId;
-  const { data } = useEnvironmentQuery(
+  return useEnvironmentQuery(
     PullRequestsApi.list,
     repositoryId === undefined ? skipToken : { repositoryId },
     { changes: "refs", staleTime: pullRequestsFreshness },
-  );
+  ).data;
+}
+
+export function usePullRequestLink() {
+  const known = usePullRequestList()?.branches.flatMap(
+    ({ pullRequests }) => pullRequests,
+  )[0]?.url;
+  return (number: number) => known?.replace(/\d+$/, String(number));
+}
+
+export function splitPullRequest(subject: string) {
+  const at = subject.search(/\s\(#\d+\)$/);
+  return at <= 0
+    ? ([subject, ""] as const)
+    : ([subject.slice(0, at), subject.slice(at)] as const);
+}
+
+export function usePullRequests(): PullRequests {
+  const data = usePullRequestList();
   const byBranch = new Map(
     data?.branches.map(({ branch, pullRequests }) => [branch, pullRequests]),
   );

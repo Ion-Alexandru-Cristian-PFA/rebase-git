@@ -201,9 +201,9 @@ export function describeHistoryFailure(failure: HistoryFailure) {
   switch (failure._tag) {
     case "Offline":
     case "Unavailable":
-      return "Commit history is unavailable while Rebase reconnects.";
+      return "History unavailable.";
     case "StorageUnavailable":
-      return "The browser blocked storage for commits. Free up disk space or leave private browsing, then retry.";
+      return "The browser's storage is full or blocked.";
     case "Rejected":
       return describeFailure(failure);
   }

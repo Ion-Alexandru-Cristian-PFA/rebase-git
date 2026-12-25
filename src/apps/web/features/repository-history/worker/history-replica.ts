@@ -17,7 +17,10 @@ import {
   writeTopology,
 } from "#web/features/repository-history/history-database.ts";
 import { HistoryGraph } from "#web/features/repository-history/history-graph.ts";
-import { searchHistory } from "#web/features/repository-history/history-search.ts";
+import {
+  scanHistory,
+  searchHistory,
+} from "#web/features/repository-history/history-search.ts";
 import {
   findInHistory,
   type HistoryScopeQuery,
@@ -26,6 +29,7 @@ import {
 import type {
   HistoryFailure,
   HistoryRows,
+  HistorySearchCount,
   HistorySearchPage,
   HistorySnapshot,
 } from "#web/features/repository-history/history-worker-protocol.ts";
@@ -217,6 +221,23 @@ export class HistoryReplica {
         record?.tips !== undefined && this.synchronization !== "syncing",
       commitCount: this.graph.size,
     };
+  }
+
+  async searchCount(
+    query: { readonly text: string; readonly cursor: string },
+    signal: AbortSignal,
+  ): Promise<HistorySearchCount> {
+    await this.loading;
+    const record = this.record;
+    if (record === undefined) return { count: 0 };
+    const { found, ...rest } = await scanHistory(
+      record.id,
+      this.graph,
+      this.refTargets,
+      query,
+      signal,
+    );
+    return { count: found.length, ...rest };
   }
 
   async relation(from: string, to: string) {

@@ -18,7 +18,7 @@ export function HiddenText({
     <button
       aria-label={shown ? hideLabel : showLabel}
       aria-pressed={shown}
-      className={`cursor-pointer rounded-control outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 ${className} ${shown ? "text-foreground/90" : "select-none"}`}
+      className={`cursor-pointer rounded-control outline-none hover:text-foreground focus-ring ${className} ${shown ? "text-foreground/90" : "select-none"}`}
       onClick={() => setShown((current) => !current)}
       type="button"
     >

@@ -1,15 +1,16 @@
 import { skipToken } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
+import { maximumMessage } from "#contracts/repository-operations/repository-operations.contract.ts";
 import type { Action } from "#web/components/ui/action-menu.tsx";
-import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
-import { quotedSubject } from "#web/features/operation-recovery/operation-messages.ts";
 import {
-  unpushedCount,
-  useChangedFileCount,
+  useChangedFiles,
   useRebaseStart,
 } from "#web/features/rebase/rebase-actions.ts";
-import { maximumPlanCommits } from "#web/features/rebase/rebase-plan.ts";
+import {
+  maximumPlanCommits,
+  type RebasePlanRequest,
+} from "#web/features/rebase/rebase-plan.ts";
 import { RewordDialog } from "#web/features/rebase/reword-dialog.tsx";
 import {
   type ReadyPlan,
@@ -17,7 +18,6 @@ import {
   type RewritePlan,
   rewritePlan,
 } from "#web/features/rebase/rewrite-plan.ts";
-import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
 import type { HistoryScopeQuery } from "#web/features/repository-history/history-view.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
@@ -26,40 +26,44 @@ import {
   useWorktreeState,
 } from "#web/platform/query/repository-scope.tsx";
 
-interface PendingRewrite {
-  readonly kind: Rewrite;
+interface Rewording {
   readonly branch: string;
   readonly plan: ReadyPlan;
-  readonly subject: string | undefined;
 }
 
 export type RewriteCommits = ReturnType<typeof useRewriteCommits>;
 
 export function useRewriteCommits(
   history: Pick<RepositoryHistory, "ask"> | undefined,
+  openPlan?: (plan: RebasePlanRequest) => void,
 ) {
   const repository = useRepositoryScope();
-  const { refs } = useScopedRepositoryRefs();
   const command = useRebaseStart();
   const { head } = command;
   const [plans, setPlans] = useState<
     Partial<Record<"drop" | "squash", RewritePlan | undefined>>
   >({});
-  const [asked, setPending] = useWorktreeState<PendingRewrite>();
+  const [unread, setUnread] = useState(0);
+  const [asked, setPending] = useWorktreeState<Rewording>();
   const pending = asked?.branch === head?.branch ? asked : undefined;
   const request = useRef(0);
-  const changed = useChangedFileCount(
+  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
+  const changes = useChangedFiles(
     plans.drop !== undefined || pending !== undefined,
   );
-  const message = useSquashMessage(plans.squash);
-  const unpushed = unpushedCount(refs, head?.branch);
+  const changed = changes.count;
+  const squashMessage = useSquashMessage(plans.squash);
+  const message = squashMessage.text;
 
   const open = (
     oids: readonly string[] | undefined,
     scope: HistoryScopeQuery | undefined,
   ) => {
     const current = ++request.current;
+    if (changes.failed) changes.retry();
+    if (squashMessage.failed) squashMessage.retry();
     setPlans({});
+    setUnread(0);
     if (
       history === undefined ||
       scope === undefined ||
@@ -69,16 +73,21 @@ export function useRewriteCommits(
     )
       return;
     const plan = (rewrite: "drop" | "squash") =>
-      rewritePlan(history, scope, head.commit, rewrite, oids, unpushed);
+      rewritePlan(history, scope, head.commit, rewrite, oids);
     void Promise.all([plan("drop"), plan("squash")]).then(
       ([drop, squash]) => {
         if (current === request.current) setPlans({ drop, squash });
       },
-      () => undefined,
+      () => {
+        if (current === request.current) setUnread(oids.length);
+      },
     );
   };
 
-  const start = async ({ branch, plan, subject }: PendingRewrite) => {
+  const start = async (
+    { branch, plan }: Rewording,
+    subject: string | undefined,
+  ) => {
     const started = await command.run(
       { commit: plan.head, branch },
       {
@@ -93,122 +102,156 @@ export function useRewriteCommits(
 
   const actions = (): readonly Action[] => {
     if (head === undefined) return [];
+    if (unread > 0)
+      return [
+        {
+          id: "rewrite",
+          label: unread === 1 ? "Reword…" : `Drop ${unread} commits`,
+          enabled: false,
+          reason: "History unavailable",
+          run: () => undefined,
+        },
+      ];
     const branch = head.branch;
-    const blocked = (plan: RewritePlan) =>
+    const planned = (plan: RewritePlan) =>
+      plan._tag === "Blocked" && openPlan !== undefined && branch !== undefined
+        ? plan.instead
+        : undefined;
+    const plansInstead = (plan: RewritePlan, action: Rewrite) => {
+      const instead = planned(plan);
+      if (instead === undefined) return false;
+      const { from: commit, commits } = instead;
+      openPlan?.({
+        ref: null,
+        commit,
+        from: true,
+        preset: { action, commits },
+      });
+      return true;
+    };
+    const reason =
       repository?.writable !== true
         ? "Read only"
         : branch === undefined
           ? "Detached HEAD"
-          : (command.blocked ??
-            (plan._tag === "Blocked"
-              ? plan.reason
-              : changed === undefined
-                ? "Checking changes…"
-                : undefined));
-    const availability = (reason: string | undefined) => ({
-      group: "operation" as const,
-      enabled: reason === undefined && command.canRun,
-      ...(reason === undefined ? {} : { reason }),
-    });
+          : command.blocked;
+    const offered = (plan: RewritePlan | undefined): plan is RewritePlan =>
+      plan !== undefined &&
+      (plan._tag === "Ready" || planned(plan) !== undefined);
+    const availability = (
+      plan: RewritePlan,
+      waiting = changed === undefined,
+      failed = changes.failed ? "Changes unavailable" : undefined,
+    ) => {
+      const blocked = reason ?? (plan._tag === "Blocked" ? undefined : failed);
+      return {
+        enabled:
+          blocked === undefined &&
+          command.canRun &&
+          (plan._tag === "Blocked" || !waiting),
+        ...(blocked === undefined ? {} : { reason: blocked }),
+      };
+    };
     const { drop, squash } = plans;
     const count = drop?.selected.length ?? 0;
     const squashed = squash?.selected.length ?? 0;
     return [
-      ...(drop === undefined || count !== 1
+      ...(!offered(drop) || count !== 1
         ? []
         : [
             {
               id: "reword",
               label: "Reword…",
-              ...availability(blocked(drop)),
+              ...availability(drop),
               run: () => {
+                if (plansInstead(drop, "reword")) return;
                 if (drop._tag === "Ready" && branch !== undefined)
-                  setPending({
-                    kind: "reword",
-                    branch,
-                    plan: drop,
-                    subject: undefined,
-                  });
+                  setPending({ branch, plan: drop });
               },
             },
           ]),
-      ...(squash === undefined
+      ...(!offered(squash)
         ? []
         : [
             {
               id: "squash",
               label: `${
-                squashed === 1
-                  ? "Squash into parent"
-                  : `Squash ${squashed} commits`
-              }${squash._tag === "Ready" && squash.pushed ? "…" : ""}`,
-              ...availability(blocked(squash) ?? message.reason),
+                squashed === 1 ? "Squash into parent" : "Squash"
+              }${squash._tag === "Blocked" ? "…" : ""}`,
+              ...availability(
+                squash,
+                changed === undefined || message === undefined,
+                squashMessage.failed ? "Message unavailable" : undefined,
+              ),
               run: () => {
-                const { text } = message;
+                if (plansInstead(squash, "squash")) return;
                 if (
                   squash._tag !== "Ready" ||
-                  text === undefined ||
+                  message === undefined ||
                   branch === undefined
                 )
                   return;
-                const rewrite: PendingRewrite = {
-                  kind: "squash",
-                  branch,
-                  subject: text.split("\n")[0],
-                  plan: {
-                    ...squash,
-                    steps: squash.steps.map((step, index) =>
-                      index === 0 ? { ...step, message: text } : step,
-                    ),
-                  },
-                };
-                if (squash.pushed) setPending(rewrite);
-                else void start(rewrite);
+                const [base] = squash.steps;
+                if (message.length > maximumMessage && base !== undefined) {
+                  openPlan?.({
+                    ref: null,
+                    commit: base.commit,
+                    from: true,
+                    preset: {
+                      action: "squash",
+                      commits: squash.steps
+                        .filter(({ action }) => action === "squash")
+                        .map(({ commit }) => commit),
+                    },
+                  });
+                  return;
+                }
+                const steps = squash.steps.map((step, index) =>
+                  index === 0 ? { ...step, message } : step,
+                );
+                void start(
+                  { branch, plan: { ...squash, steps } },
+                  message.split("\n")[0],
+                );
               },
             },
           ]),
-      ...(drop === undefined
+      ...(!offered(drop)
         ? []
         : [
             {
               id: "drop",
-              label: count === 1 ? "Drop commit…" : `Drop ${count} commits…`,
-              ...availability(blocked(drop)),
+              label: `Drop${drop._tag === "Blocked" ? "…" : ""}`,
+              danger: true,
+              ...availability(drop),
               run: () => {
+                if (plansInstead(drop, "drop")) return;
                 if (drop._tag === "Ready" && branch !== undefined)
-                  setPending({
-                    kind: "drop",
-                    branch,
-                    plan: drop,
-                    subject: drop.selected[0]?.subject,
-                  });
+                  void start({ branch, plan: drop }, drop.selected[0]?.subject);
               },
             },
           ]),
     ];
   };
 
-  const confirm = async () => {
-    if (pending === undefined) return;
-    await start(pending);
+  const reword = async ({ branch, plan }: Rewording, message: string) => {
+    const steps = plan.steps.map((step) =>
+      step.action === "drop"
+        ? { ...step, action: "reword" as const, message }
+        : step,
+    );
+    const done = await start(
+      { branch, plan: { ...plan, steps } },
+      message.split("\n")[0],
+    );
+    if (!done) return;
     setPending(undefined);
-  };
-
-  const reword = async (rewording: PendingRewrite, message: string) => {
-    const { plan } = rewording;
-    const done = await start({
-      ...rewording,
-      subject: message.split("\n")[0],
-      plan: {
-        ...plan,
-        steps: plan.steps.map((step) =>
-          step.action === "drop"
-            ? { ...step, action: "reword", message }
-            : step,
-        ),
-      },
-    });
-    if (done) setPending(undefined);
+    const reworded = plan.selected[0]?.oid;
+    setDrafts((kept) =>
+      Object.fromEntries(
+        Object.entries(kept).filter(([commit]) => commit !== reworded),
+      ),
+    );
   };
 
   return {
@@ -216,7 +259,9 @@ export function useRewriteCommits(
     actions,
     pending,
     running: command.running,
-    confirm: () => void confirm(),
+    drafts,
+    edit: (commit: string, message: string) =>
+      setDrafts({ ...drafts, [commit]: message }),
     reword,
     cancel: () => setPending(undefined),
   };
@@ -242,62 +287,30 @@ function useSquashMessage(plan: RewritePlan | undefined) {
         },
     { changes: "none" },
   );
-  return read.data !== undefined
-    ? {
-        text: read.data.map(({ message }) => message.trim()).join("\n\n"),
-        reason: undefined,
-      }
-    : {
-        text: undefined,
-        reason: read.isError ? "Message unavailable" : "Loading message…",
-      };
+  return {
+    text: read.data?.map(({ message }) => message.trim()).join("\n\n"),
+    failed: read.data === undefined && read.isError && !read.isFetching,
+    retry: () => void read.refetch(),
+  };
 }
 
-export function RewriteConfirmation({
+export function RewordCommit({
   rewrite,
 }: {
   readonly rewrite: RewriteCommits;
 }) {
   const { pending } = rewrite;
   if (pending === undefined) return null;
-  if (pending.kind === "reword")
-    return (
-      <RewordDialog
-        key={pending.plan.selected[0]?.oid}
-        commit={pending.plan.selected[0]?.oid ?? ""}
-        pushed={pending.plan.pushed}
-        running={rewrite.running}
-        reword={(message) => void rewrite.reword(pending, message)}
-        cancel={rewrite.cancel}
-      />
-    );
-  const { branch, plan } = pending;
-  const count = plan.selected.length;
-  const drops = pending.kind === "drop";
-  const verb = drops ? "Drop" : "Squash";
-  const subject = quotedSubject(plan.selected[0]?.subject ?? "");
+  const commit = pending.plan.selected[0]?.oid ?? "";
   return (
-    <ConfirmNotice
-      action={count === 1 ? `${verb} commit` : `${verb} ${count} commits`}
-      busy={rewrite.running ? (drops ? "Dropping" : "Squashing") : undefined}
-      onCancel={rewrite.cancel}
-      onConfirm={rewrite.confirm}
-      title={
-        count === 1
-          ? drops
-            ? `Drop ${subject} from ${branch}?`
-            : `Squash ${subject} into its parent?`
-          : `${verb} ${count} commits ${drops ? "from" : "on"} ${branch}?`
-      }
-    >
-      {plan.pushed ? (
-        <p>
-          {count === 1 && drops
-            ? "It was already pushed"
-            : "This changes pushed commits"}
-          , so you'll need to force-push afterwards.
-        </p>
-      ) : null}
-    </ConfirmNotice>
+    <RewordDialog
+      key={commit}
+      commit={commit}
+      edited={rewrite.drafts[commit]}
+      edit={(message) => rewrite.edit(commit, message)}
+      running={rewrite.running}
+      reword={(message) => void rewrite.reword(pending, message)}
+      cancel={rewrite.cancel}
+    />
   );
 }

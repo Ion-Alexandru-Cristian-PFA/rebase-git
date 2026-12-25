@@ -18,12 +18,14 @@ export function NoticeCard({
   heading,
   body,
   dismiss,
+  beside,
   actions,
 }: {
-  readonly icon: ReactNode;
+  readonly icon?: ReactNode;
   readonly heading: ReactNode;
   readonly body?: ReactNode;
   readonly dismiss?: ReactNode;
+  readonly beside?: ReactNode;
   readonly actions?: ReactNode;
 }) {
   return (
@@ -34,7 +36,14 @@ export function NoticeCard({
           {heading}
           {body}
         </div>
-        {dismiss}
+        {beside === undefined ? (
+          dismiss
+        ) : (
+          <div className="flex shrink-0 items-center gap-1 self-center">
+            {beside}
+            {dismiss}
+          </div>
+        )}
       </div>
       {actions === undefined ? null : (
         <div className="mt-2.5 flex justify-end gap-1.5">{actions}</div>

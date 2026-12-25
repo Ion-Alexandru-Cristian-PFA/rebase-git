@@ -109,8 +109,8 @@ describe("graph tile endpoints", () => {
     drawGraphTile(canvas, plan.rows, 0, 64, 1, laneColors);
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
     const alphas = pixels.filter((_, index) => index % 4 === 3);
-    expect(Math.max(...alphas)).toBe(102);
-    expect(context.getImageData(16, 26, 1, 1).data[3]).toBe(102);
+    expect(Math.max(...alphas)).toBe(204);
+    expect(context.getImageData(16, 26, 1, 1).data[3]).toBe(204);
   });
 
   it("paints remote rails softer and remote nodes hollow without changing their hue", () => {
@@ -132,7 +132,7 @@ describe("graph tile endpoints", () => {
     drawGraphTile(canvas, plan.rows, 0, 64, 1, laneColors);
     const remote = context.getImageData(16, 22, 1, 1).data;
     const local = context.getImageData(16, 48, 1, 1).data;
-    expect(remote[3]).toBe(102);
+    expect(remote[3]).toBe(204);
     expect(local[3]).toBe(255);
     for (const channel of [0, 1, 2])
       expect(

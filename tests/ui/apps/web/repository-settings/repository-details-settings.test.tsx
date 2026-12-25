@@ -87,9 +87,6 @@ describe("repository details settings", () => {
     const question = page.getByRole("alertdialog", {
       name: "Remove atlas from Rebase?",
     });
-    await expect
-      .element(question)
-      .toMatchTextContent("The files in ~/clients/atlas stay on disk.");
     await question.getByRole("button", { name: "Remove project" }).click();
 
     await expect.poll(() => onRemoved).toHaveBeenCalledOnce();

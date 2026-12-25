@@ -31,11 +31,9 @@ test("rebases onto main from the branch menu, resolves each conflict block in th
       .getByRole("treeitem", { name: "main", exact: true })
       .click({ button: "right" });
     await page
-      .getByRole("menuitem", { name: "Rebase topic", exact: true })
+      .getByRole("menuitem", { name: "Rebase topic onto here", exact: true })
       .click();
-    await page
-      .getByRole("menuitem", { name: "Onto here", exact: true })
-      .click();
+    await page.getByRole("menuitem", { name: "Rebase", exact: true }).click();
     const conflicts = page.getByRole("region", { name: "Conflicted files" });
     await expect(
       conflicts.getByRole("button", { name: "Conflict two.txt" }),

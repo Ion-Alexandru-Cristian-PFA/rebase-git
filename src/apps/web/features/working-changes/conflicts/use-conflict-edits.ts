@@ -10,7 +10,10 @@ import {
 } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { conflictReason } from "#web/features/working-changes/conflicts/use-conflicts.ts";
-import type { ConflictEdit } from "#web/features/working-changes/conflicts/use-merge-progress.ts";
+import type {
+  ConflictEdit,
+  KeptLines,
+} from "#web/features/working-changes/conflicts/use-merge-progress.ts";
 import { answer, useCommand } from "#web/platform/query/use-command.ts";
 
 export function useConflictEdits(input: ConflictPath) {
@@ -33,10 +36,7 @@ export function useConflictEdits(input: ConflictPath) {
         busy.current = false;
       });
     if (result._tag !== "Ok" && conflictReason(result) === "Stale")
-      errorToast.show(
-        "resolveConflict",
-        "The file changed on disk. That version was kept.",
-      );
+      errorToast.show("resolveConflict", "The file changed on disk.");
     else errorToast.failure("resolveConflict", result);
     return result._tag === "Ok" ? result.value.file.revision : undefined;
   };
@@ -53,6 +53,7 @@ export function useConflictEdits(input: ConflictPath) {
 export interface TextEdit {
   readonly edit: ConflictEdit;
   readonly undo: ConflictEdit;
+  readonly kept: readonly KeptLines[];
 }
 
 export function handEdit(
@@ -80,18 +81,44 @@ export function handEdit(
   return {
     edit: { line: first, count: removed.length, text: added.join("") },
     undo: { line: first, count: added.length, text: removed.join("") },
+    kept: [],
   };
 }
 
-export function editExcerpts(
+export function keptAfter(
+  kept: readonly KeptLines[],
+  { edit: { line, count, text }, kept: added }: TextEdit,
+): readonly KeptLines[] {
+  const moved = lines(text).length - count;
+  return [
+    ...kept.flatMap((range) =>
+      range.line >= line + count
+        ? [{ ...range, line: range.line + moved }]
+        : range.line + range.count <= line
+          ? [range]
+          : [],
+    ),
+    ...added,
+  ];
+}
+
+export function editedExcerpt(
   excerpts: readonly ConflictExcerpt[],
-  { line, count, text }: ConflictEdit,
+  { line, count }: ConflictEdit,
 ) {
-  const edited = excerpts.findIndex(
+  return excerpts.findIndex(
     (excerpt) =>
       line >= excerpt.line &&
       line + count <= excerpt.line + lines(excerpt.text).length,
   );
+}
+
+export function editExcerpts(
+  excerpts: readonly ConflictExcerpt[],
+  edit: ConflictEdit,
+) {
+  const { line, count, text } = edit;
+  const edited = editedExcerpt(excerpts, edit);
   if (edited < 0) return undefined;
   const moved = lines(text).length - count;
   return excerpts.map((excerpt, index): ConflictExcerpt => {
@@ -129,8 +156,17 @@ export function resolutionEdit(
         ? incoming
         : [...current, ...incoming];
   const line = excerpt.line + conflict.startLineIndex;
+  const keptCurrent = resolution === "incoming" ? 0 : current.length;
   return {
     edit: { line, count: block.length, text: kept.join("") },
     undo: { line, count: kept.length, text: block.join("") },
+    kept: [
+      { line, count: keptCurrent, side: "current" as const },
+      {
+        line: line + keptCurrent,
+        count: kept.length - keptCurrent,
+        side: "incoming" as const,
+      },
+    ].filter(({ count }) => count > 0),
   };
 }

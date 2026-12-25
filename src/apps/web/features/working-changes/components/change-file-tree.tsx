@@ -1,14 +1,14 @@
 import { IconX } from "@tabler/icons-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import type { ViewedChange } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   clearFilterOnEscape,
   FileListToolbar,
 } from "#web/features/file-diff/file-list-toolbar.tsx";
-import {
-  ShortcutKeys,
-  shortcutAria,
-} from "#web/features/shortcuts/shortcuts.tsx";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
+import { shortcutAria } from "#web/features/shortcuts/shortcuts.tsx";
+import { StashNameField } from "#web/features/stashes/stash-name-field.tsx";
 import {
   ChangeFileSection,
   type ChangeFileSectionView,
@@ -18,26 +18,35 @@ import {
   type ConflictFileSectionView,
 } from "#web/features/working-changes/conflicts/conflict-file-section.tsx";
 import { ResolvedFileSection } from "#web/features/working-changes/conflicts/resolved-file-section.tsx";
-import { useCheckedFiles } from "#web/features/working-changes/hooks/use-change-row-selection.ts";
+import type { CheckedFiles } from "#web/features/working-changes/hooks/use-change-row-selection.ts";
+import { useNamingStash } from "#web/features/working-changes/hooks/use-naming-stash.ts";
 import type {
   ChangeAction,
   WorkingChangesView,
 } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
+import { useRefocus } from "#web/lib/focus.ts";
 import { cn } from "#web/lib/utils.ts";
 
 type FileTreeView = ChangeFileSectionView &
   ConflictFileSectionView &
-  Pick<WorkingChangesView, "active" | "choosePreferences" | "discardNotice">;
+  Pick<
+    WorkingChangesView,
+    "active" | "choosePreferences" | "discardNotice" | "rootId"
+  >;
 
 export function ChangeFileTree({
   view,
+  read,
+  checkedFiles,
   filter,
   onFilter,
   onOpen,
   writable,
   act,
 }: {
+  readonly read: ViewedChange | null;
   readonly view: FileTreeView;
+  readonly checkedFiles: CheckedFiles;
   readonly filter: string;
   readonly onFilter: (filter: string) => void;
   readonly onOpen: () => void;
@@ -45,16 +54,37 @@ export function ChangeFileTree({
   readonly act: ChangeAction;
 }) {
   const { preferences } = view;
-  const checkedFiles = useCheckedFiles(view.changes);
+  const onlyResolved = view.conflicts.resolved.filter(
+    ({ path }) => !view.changes?.staged.some((file) => file.path === path),
+  );
   const list = useRef<HTMLElement>(null);
+  const [dock, setDock] = useState<HTMLElement | null>(null);
+  const newUi = useNewUi();
+  const stash = useNamingStash(view, writable);
+  useRefocus(stash.selection, () =>
+    (
+      list.current?.querySelector<HTMLElement>(
+        "[data-file-row][tabindex='0']",
+      ) ?? document.getElementById(view.rootId)
+    )?.focus(),
+  );
+  const unchanged =
+    view.changes?.unstaged.length === 0 && view.changes.staged.length === 0;
+  const empty = unchanged && view.conflicts.rows.length === 0;
+  const onlyConflicts = unchanged && !empty;
+  const onlyResolutions =
+    view.discardBlocked !== undefined &&
+    view.changes?.unstaged.length === 0 &&
+    view.changes.staged.length > 0;
   return (
     <section
-      className="flex h-full min-h-0 flex-col bg-sidebar"
+      className="flex h-full min-h-0 flex-col bg-background"
       aria-label="Changed files"
       ref={list}
       onKeyDown={clearFilterOnEscape(filter, onFilter)}
     >
       <FileListToolbar
+        empty={empty}
         filter={filter}
         onFilter={onFilter}
         tree={preferences.tree}
@@ -64,34 +94,75 @@ export function ChangeFileTree({
             view.select(null);
         }}
         region={list}
+        action={
+          newUi && stash.blocked === undefined && view.changes?.head != null ? (
+            <Button
+              className="text-muted-foreground"
+              disabled={!stash.everything.enabled}
+              onClick={stash.everything.run}
+              size="xs"
+              variant="ghost"
+            >
+              {stash.everything.label}
+            </Button>
+          ) : null
+        }
       />
-      <div className="flex min-h-0 flex-1 flex-col gap-1 pb-1">
+      {stash.selection === undefined ? null : (
+        <StashNameField
+          commands={stash.commands}
+          onDone={stash.done}
+          selection={stash.selection}
+        />
+      )}
+      <div
+        className={cn(
+          "flex min-h-0 flex-1 flex-col gap-1 pb-1",
+          empty && filter === "" && "pt-1",
+        )}
+      >
         <ConflictFileSection
           view={view}
           filter={filter}
           writable={writable}
           onOpen={onOpen}
         />
-        <ChangeFileSection
+        {onlyConflicts || onlyResolutions ? null : (
+          <ChangeFileSection
+            view={view}
+            section="unstaged"
+            checkedFiles={checkedFiles}
+            filter={filter}
+            stash={stash}
+            onOpen={onOpen}
+            writable={writable}
+            act={act}
+            read={read}
+            dock={dock}
+          />
+        )}
+        <ResolvedFileSection
           view={view}
-          section="unstaged"
-          checkedFiles={checkedFiles}
+          files={onlyResolved}
           filter={filter}
-          onOpen={onOpen}
           writable={writable}
-          act={act}
         />
-        <ResolvedFileSection view={view} filter={filter} writable={writable} />
-        <ChangeFileSection
-          view={view}
-          section="staged"
-          checkedFiles={checkedFiles}
-          filter={filter}
-          onOpen={onOpen}
-          writable={writable}
-          act={act}
-        />
+        {onlyConflicts ? null : (
+          <ChangeFileSection
+            view={view}
+            section="staged"
+            checkedFiles={checkedFiles}
+            filter={filter}
+            stash={stash}
+            onOpen={onOpen}
+            writable={writable}
+            act={act}
+            read={read}
+            dock={dock}
+          />
+        )}
       </div>
+      <div className="shrink-0" ref={setDock} />
       <DiscardUndo view={view} />
     </section>
   );
@@ -124,7 +195,6 @@ export function DiscardUndo({
           onClick={notice.undo}
         >
           Undo
-          {notice.last ? <ShortcutKeys name="undo" /> : null}
         </Button>
       ) : null}
       <Button

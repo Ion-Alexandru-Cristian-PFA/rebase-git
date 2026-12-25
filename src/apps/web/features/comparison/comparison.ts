@@ -69,7 +69,6 @@ export interface CompareActions {
   readonly actionFor: (
     target: ComparisonSide | string,
   ) => Action<"compare"> | undefined;
-  readonly offerFor: (oid: string) => Action<"compare"> | undefined;
   readonly pairFor: (
     oids: readonly string[],
   ) => Action<"compareTwo"> | undefined;
@@ -84,7 +83,7 @@ export function useCompareActions(
   const compare = (from: ComparisonSide, to: ComparisonSide) =>
     open({ _tag: "Compare", from, to });
   const label = `Compare with ${head?.branch ?? "HEAD"}`;
-  const actions: Pick<CompareActions, "actionFor"> = {
+  return {
     actionFor: (target) => {
       const to: ComparisonSide =
         typeof target === "string" ? { _tag: "Commit", oid: target } : target;
@@ -114,19 +113,6 @@ export function useCompareActions(
         },
       };
     },
-  };
-  return {
-    ...actions,
-    offerFor: (oid) =>
-      head === undefined
-        ? undefined
-        : (actions.actionFor(oid) ?? {
-            id: "compare",
-            label,
-            enabled: false,
-            reason: "Select another commit",
-            run: () => undefined,
-          }),
     pairFor: (oids) => {
       const [first, second] = oids;
       if (

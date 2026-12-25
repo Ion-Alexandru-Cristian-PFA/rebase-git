@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "vitest-browser-react";
 import { DiffDisplayControls } from "#web/features/file-diff/diff-display-controls.tsx";
 import {
@@ -23,39 +23,23 @@ function Controls({ width }: { readonly width: number }) {
   );
 }
 
-it("folds the display options into a menu when the diff is narrow", async () => {
+it("shows a display option in the toolbar only while it is on", async () => {
   // Arrange
-  const screen = await render(<Controls width={200} />);
-  const wrap = page.getByRole("menuitemcheckbox", { name: "Word wrap" });
+  const screen = await render(<Controls width={400} />);
+  const shown = screen.getByRole("button", { name: "Ignore whitespace" });
+  await expect.element(shown).not.toBeInTheDocument();
 
   // Act
   await screen.getByRole("button", { name: "View options" }).click();
-  await wrap.click();
+  await page
+    .getByRole("menuitemcheckbox", { name: "Ignore whitespace" })
+    .click();
+  await userEvent.keyboard("{Escape}");
 
   // Assert
-  await expect.element(wrap).toHaveAttribute("aria-checked", "true");
-  await expect
-    .element(
-      screen.getByRole("button", { name: "Word wrap", includeHidden: true }),
-    )
-    .not.toBeVisible();
-});
-
-it("shows the display options inline when the diff has room", async () => {
-  // Arrange
-  const screen = await render(<Controls width={400} />);
-  const wrap = screen.getByRole("button", { name: "Word wrap" });
-
-  // Act
-  await wrap.click();
-
-  // Assert
-  await expect.element(wrap).toHaveAttribute("aria-pressed", "true");
-  await expect
-    .element(
-      screen.getByRole("button", { name: "View options", includeHidden: true }),
-    )
-    .not.toBeVisible();
+  await expect.element(shown).toHaveAttribute("aria-pressed", "true");
+  await shown.click();
+  await expect.element(shown).not.toBeInTheDocument();
 });
 
 it("shares a changed preference with every open panel", async () => {

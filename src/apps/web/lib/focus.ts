@@ -17,6 +17,16 @@ export function focusWasLost() {
   );
 }
 
+export function focusWhenShown(
+  id: string,
+  deadline = performance.now() + 2_000,
+) {
+  const element = document.getElementById(id);
+  if (element?.checkVisibility({ visibilityProperty: true })) element.focus();
+  else if (performance.now() < deadline)
+    requestAnimationFrame(() => focusWhenShown(id, deadline));
+}
+
 export function useLostFocus(busy: boolean) {
   const [candidates, setCandidates] = useState<readonly string[]>([]);
   useEffect(() => {

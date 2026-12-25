@@ -192,6 +192,7 @@ describe("repository branches", () => {
 
     expect(deleted).toEqual({
       deleted: [{ local: { name: "merged", target: merged } }],
+      settings: [],
       unmerged: [],
     });
     await expect(
@@ -199,41 +200,66 @@ describe("repository branches", () => {
     ).resolves.toBe("");
   });
 
-  it("counts every unmerged commit while listing only the latest twenty", async () => {
-    const fixture = await createFixture();
-    await fastImport(
-      fixture.repositoryPath,
-      Array.from(
-        { length: 21 },
-        (_, index) =>
-          `commit refs/heads/long\ncommitter Rebase test <rebase@example.test> ${index} +0000\ndata 4\nlong\n${index === 0 ? "from refs/heads/main\n" : ""}\n`,
-      ).join(""),
-    );
-    const target = await git(fixture.repositoryPath, "rev-parse", "long");
+  it("restores a deleted branch with its settings after its upstream was pruned, and leaves a name taken since", async () => {
+    const { repositoryPath } = await createFixture();
+    const merged = await git(repositoryPath, "rev-parse", "merged");
+    const spike = await git(repositoryPath, "rev-parse", "spike");
+    await git(repositoryPath, "push", "-q", "-u", "origin", "merged");
+    await git(repositoryPath, "config", "branch.merged.rebase", "true");
+    await git(repositoryPath, "config", "branch.merged.description", "a\nb");
+    const settings = () =>
+      git(repositoryPath, "config", "--get-regexp", "^branch\\.merged\\.");
+    const before = await settings();
+    const targets = [
+      { name: "merged", target: merged },
+      { name: "spike", target: spike },
+    ];
 
-    const [unmerged] = await withBranches(
-      fixture,
-      ({ branches, repositoryId }) =>
-        branches.unmerged({
-          branches: [{ local: { name: "long", target } }],
-          repositoryId,
-          worktreePath: fixture.repositoryPath,
-        }),
+    const restored = await withBranches(
+      { repositoryPath },
+      async ({ branches, repositoryId }) => {
+        const scope = { repositoryId, worktreePath: repositoryPath };
+        const deleted = await branches.delete({
+          ...scope,
+          branches: targets.map((local) => ({ local })),
+          force: true,
+        });
+        await git(
+          repositoryPath,
+          "update-ref",
+          "-d",
+          "refs/remotes/origin/merged",
+        );
+        await git(repositoryPath, "branch", "spike", merged);
+        return branches.restore({
+          ...scope,
+          branches: targets.map((target) => ({
+            ...target,
+            entries:
+              deleted.settings.find(({ name }) => name === target.name)
+                ?.entries ?? [],
+          })),
+        });
+      },
     );
 
-    expect(unmerged?.count).toBe(21);
-    expect(unmerged?.commits).toHaveLength(20);
+    expect(restored).toEqual({ taken: ["spike"] });
+    await expect(
+      git(repositoryPath, "rev-parse", "merged", "spike"),
+    ).resolves.toBe(`${merged}\n${merged}`);
+    await expect(settings()).resolves.toBe(before);
   });
 
-  it("lists the commits only on an unmerged branch, before and instead of deleting it, and deletes it when forced", async () => {
+  it("lists the commits only on an unmerged branch, before and instead of deleting it, and deletes it once every one of them was reviewed", async () => {
     const fixture = await createFixture();
     const spike = await git(fixture.repositoryPath, "rev-parse", "spike");
     const branch = { local: { name: "spike", target: spike } };
-    const remove = (force: boolean) =>
+    const remove = (count: number) =>
       withBranches(fixture, ({ branches, repositoryId }) =>
         branches.delete({
           branches: [branch],
-          force,
+          force: false,
+          reviewed: [{ branch, count }],
           repositoryId,
           worktreePath: fixture.repositoryPath,
         }),
@@ -258,12 +284,13 @@ describe("repository branches", () => {
         }),
       ),
     ).resolves.toMatchObject(unmerged);
-    await expect(remove(false)).resolves.toMatchObject({
+    await expect(remove(1)).resolves.toMatchObject({
       deleted: [],
       unmerged,
     });
-    await expect(remove(true)).resolves.toEqual({
+    await expect(remove(2)).resolves.toEqual({
       deleted: [branch],
+      settings: [],
       unmerged: [],
     });
   });
@@ -313,7 +340,7 @@ describe("repository branches", () => {
       ),
     ).resolves.toBe("spike\nspike-copy");
 
-    await expect(remove(spikes, true)).resolves.toEqual({
+    await expect(remove(spikes, true)).resolves.toMatchObject({
       deleted: spikes,
       unmerged: [],
     });
@@ -415,7 +442,7 @@ describe("repository branches", () => {
       deleted: [],
       unmerged: [{ branch, count: 2 }],
     });
-    await expect(remove(true)).resolves.toEqual({
+    await expect(remove(true)).resolves.toMatchObject({
       deleted: [branch],
       unmerged: [],
     });
@@ -538,7 +565,7 @@ describe("repository branches", () => {
       }),
     );
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       deleted: [
         both,
         { remote: { name: "kept", remote: "mirror", target: main } },
@@ -594,7 +621,7 @@ describe("repository branches", () => {
           worktreePath: fixture.repositoryPath,
         }),
       ),
-    ).resolves.toEqual({ deleted: selection, unmerged: [] });
+    ).resolves.toMatchObject({ deleted: selection, unmerged: [] });
     await expect(
       git(
         fixture.repositoryPath,

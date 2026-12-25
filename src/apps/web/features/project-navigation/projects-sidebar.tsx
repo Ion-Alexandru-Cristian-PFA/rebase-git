@@ -1,5 +1,5 @@
 import {
-  IconFolderPlus,
+  IconFolderOpen,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
   IconSearch,
@@ -15,6 +15,7 @@ import {
 import type { RepositoryCatalogEntry } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { FilterInput } from "#web/components/ui/input.tsx";
+import { useCommands } from "#web/features/commands/commands.ts";
 import { useStatusToast } from "#web/features/notifications/notifications.tsx";
 import {
   type ProjectActions,
@@ -22,7 +23,10 @@ import {
   type ProjectListProps,
 } from "#web/features/project-navigation/project-list.tsx";
 import { distinctInitials } from "#web/features/repository-catalog/repository-badge.tsx";
-import { useShortcut } from "#web/features/shortcuts/shortcuts.tsx";
+import {
+  shortcutAria,
+  useShortcut,
+} from "#web/features/shortcuts/shortcuts.tsx";
 import { useRefocus } from "#web/lib/focus.ts";
 import {
   type EnvironmentStatus,
@@ -55,8 +59,8 @@ export function ProjectsSidebar({
 }: {
   readonly closeRepository: (repository: OpenRepository) => () => void;
   readonly collapsed: boolean;
-  readonly collapse: () => void;
-  readonly expand: () => void;
+  readonly collapse?: (() => void) | undefined;
+  readonly expand?: (() => void) | undefined;
   readonly moveRepository: ProjectActions["move"];
   readonly navigation: ProjectsNavigation;
   readonly openProject: () => void;
@@ -75,10 +79,23 @@ export function ProjectsSidebar({
   const toggleRef = useRef<HTMLButtonElement>(null);
   useRefocus(collapsed, () => toggleRef.current?.focus());
   const disabled = environmentStatus.availability === "unavailable";
-  useShortcut("project", toggleRef, (index) => {
+  useShortcut("project", openProjectRef, (index) => {
     const project = projects[index];
     if (project !== undefined && !disabled) selectRepository(project);
   });
+  useShortcut("openProject", openProjectRef, openProject);
+  useCommands("project", () =>
+    disabled
+      ? []
+      : projects
+          .filter(({ id }) => id !== navigation.selectedRepositoryId)
+          .map((project) => ({
+            id: `project.${project.id}`,
+            label: `Open ${project.label}`,
+            enabled: true,
+            run: () => selectRepository(project),
+          })),
+  );
   const frame = {
     environmentStatus,
     list: {
@@ -153,7 +170,7 @@ function ExpandedProjectsSidebar({
   setFilterQuery,
   toggleRef,
 }: SidebarFrame & {
-  readonly collapse: () => void;
+  readonly collapse: (() => void) | undefined;
   readonly filterQuery: string;
   readonly setFilterQuery: (query: string) => void;
 }) {
@@ -189,11 +206,12 @@ function ExpandedProjectsSidebar({
           aria-label="Open project"
           className={`!size-7.5 shrink-0 border-0 ${openingProject ? "bg-sidebar-accent text-sidebar-accent-foreground" : ""}`}
           onClick={openProject}
+          aria-keyshortcuts={shortcutAria("openProject")}
           ref={openProjectRef}
           size="icon"
           variant="ghost"
         >
-          <IconFolderPlus aria-hidden="true" />
+          <IconFolderOpen aria-hidden="true" />
         </Button>
         <Button
           aria-label="Collapse Projects sidebar"
@@ -243,28 +261,19 @@ function CollapsedProjectsSidebar({
   openingProject,
   openSettings,
   toggleRef,
-}: SidebarFrame & { readonly expand: () => void }) {
+}: SidebarFrame & { readonly expand: (() => void) | undefined }) {
   return (
     <>
       <button
         type="button"
-        aria-label="Expand Projects sidebar"
-        className={`mx-auto mt-1 grid size-10 shrink-0 place-items-center rounded-control outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 ${environmentStatus.availability === "unavailable" ? "text-destructive" : "text-muted-foreground"}`}
-        onClick={expand}
-        ref={toggleRef}
-      >
-        <IconLayoutSidebarLeftExpand aria-hidden="true" className="size-5" />
-      </button>
-
-      <button
-        type="button"
         aria-current={openingProject ? "page" : undefined}
         aria-label="Open project"
-        className={`mx-auto mt-2 grid size-10 shrink-0 place-items-center rounded-control text-sidebar-foreground outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 ${openingProject ? "bg-sidebar-accent text-sidebar-accent-foreground" : ""}`}
+        className={`mx-auto mt-1 grid size-10 shrink-0 place-items-center rounded-control text-sidebar-foreground outline-none hover:bg-sidebar-accent focus-ring ${openingProject ? "bg-sidebar-accent text-sidebar-accent-foreground" : ""}`}
         onClick={openProject}
+        aria-keyshortcuts={shortcutAria("openProject")}
         ref={openProjectRef}
       >
-        <IconFolderPlus aria-hidden="true" className="size-5" />
+        <IconFolderOpen aria-hidden="true" className="size-5" />
       </button>
 
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -273,6 +282,17 @@ function CollapsedProjectsSidebar({
         </span>
         <ProjectList {...list} collapsed />
       </div>
+      {expand === undefined ? null : (
+        <button
+          type="button"
+          aria-label="Expand Projects sidebar"
+          className={`mx-auto mb-1 grid size-10 shrink-0 place-items-center rounded-control outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-ring ${environmentStatus.availability === "unavailable" ? "text-destructive" : "text-muted-foreground"}`}
+          onClick={expand}
+          ref={toggleRef}
+        >
+          <IconLayoutSidebarLeftExpand aria-hidden="true" className="size-5" />
+        </button>
+      )}
       <SidebarSettings collapsed openSettings={openSettings} />
     </>
   );
@@ -292,12 +312,19 @@ function SidebarSettings({
   readonly collapsed?: boolean;
   readonly openSettings: () => void;
 }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useShortcut("settings", button);
+  const shortcut = {
+    ref: button,
+    "aria-keyshortcuts": shortcutAria("settings"),
+  };
   if (collapsed) {
     return (
       <button
+        {...shortcut}
         type="button"
         aria-label="Settings"
-        className="mx-auto mb-3 grid size-10 shrink-0 place-items-center rounded-control text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/40"
+        className="mx-auto mb-3 grid size-10 shrink-0 place-items-center rounded-control text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-ring"
         onClick={openSettings}
       >
         <IconSettings aria-hidden="true" className="size-5" />
@@ -306,8 +333,9 @@ function SidebarSettings({
   }
   return (
     <button
+      {...shortcut}
       type="button"
-      className="mx-2 mb-2 grid h-11 shrink-0 grid-cols-[1.875rem_minmax(0,1fr)] items-center gap-2.5 rounded-control pl-2.5 text-left text-body text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/40"
+      className="mx-2 mb-2 grid h-11 shrink-0 grid-cols-[1.875rem_minmax(0,1fr)] items-center gap-2.5 rounded-control pl-2.5 text-left text-body text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-ring"
       onClick={openSettings}
     >
       <IconSettings

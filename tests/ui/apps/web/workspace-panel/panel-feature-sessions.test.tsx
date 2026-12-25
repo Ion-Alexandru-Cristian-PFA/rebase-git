@@ -194,9 +194,7 @@ function Inspect() {
 
 async function openChanges() {
   await page.getByRole("button", { name: "Show side panel" }).click();
-  await page
-    .getByRole("button", { name: "Changes Review and commit working changes" })
-    .click();
+  await page.getByRole("button", { name: "Changes", exact: true }).click();
   await expect
     .element(page.getByRole("button", { name: "Stage first.bin", exact: true }))
     .toBeEnabled();
@@ -213,7 +211,7 @@ it("keeps the active diff, files and commit draft usable as the workspace narrow
   });
   const filter = page.getByRole("textbox", { name: "Filter changed files" });
   const subject = page.getByRole("textbox", { name: "Commit subject" });
-  const commit = page.getByRole("button", { name: "Stage all 2 files" });
+  const commit = page.getByRole("button", { name: "Stage", exact: true });
   workspace.style.width = "944px";
   await expect.poll(() => diff.element().clientWidth).toBeGreaterThan(350);
   await file.click();

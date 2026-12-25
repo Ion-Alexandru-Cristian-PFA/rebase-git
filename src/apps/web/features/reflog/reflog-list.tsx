@@ -16,8 +16,8 @@ import type { ReflogEntry } from "#contracts/repository-reflog/repository-reflog
 import {
   type Action,
   ActionMenuItems,
-  keyAction,
   runAction,
+  runKeyAction,
 } from "#web/components/ui/action-menu.tsx";
 import {
   ContextMenu,
@@ -103,13 +103,20 @@ export function ReflogList({
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (active === undefined) return;
-    const target = listKeyIndex(event.key, activeIndex, rows.length);
+    const target = listKeyIndex(event, activeIndex, rows.length);
     if (isContextMenuKey(event))
       openContextMenuAt(document.getElementById(rowElementId(active.id)));
     else if (target !== undefined) moveTo(target);
     else if (event.key === "ArrowRight") toggleGroup(active, true);
     else if (event.key === "ArrowLeft") toggleGroup(active, false);
-    else if (!runAction(keyAction(actionsFor(active), event))) return;
+    else if (
+      !runKeyAction(
+        actionsFor(active),
+        event,
+        document.getElementById(rowElementId(active.id)),
+      )
+    )
+      return;
     event.preventDefault();
   };
 
@@ -160,7 +167,7 @@ export function ReflogList({
             />
             {truncated ? (
               <p className="px-3 pt-2 text-meta text-muted-foreground">
-                Showing the newest 2,000 entries.
+                Newest 2,000
               </p>
             ) : null}
           </div>
@@ -196,7 +203,7 @@ function ReflogRows({
         {status === "pending" ? null : status === "error" ? (
           <p>The reflog could not be read.</p>
         ) : (
-          <p className="text-foreground">No reflog entries yet.</p>
+          <p className="text-foreground">No reflog entries</p>
         )}
       </div>
     );
@@ -215,7 +222,7 @@ function ReflogRows({
             {heading === undefined ? null : (
               <p
                 aria-hidden="true"
-                className="flex h-7.5 items-end px-3 pb-1 text-badge font-semibold tracking-wide text-muted-foreground uppercase"
+                className="flex h-7.5 items-end px-3 pb-1 text-meta font-medium text-muted-foreground"
               >
                 {heading}
               </p>
@@ -224,7 +231,7 @@ function ReflogRows({
               aria-expanded={row.group?.expanded}
               aria-level={row.nested ? 2 : 1}
               aria-selected={row.id === activeId}
-              className={`grid h-7 cursor-default grid-cols-[14px_5rem_minmax(0,1fr)_auto_3.75rem] items-center gap-2 pr-3 whitespace-nowrap select-none aria-selected:bg-primary/12 ${row.nested ? "pl-8 text-muted-foreground" : "pl-3"}`}
+              className={`grid h-7 cursor-default grid-cols-[14px_5rem_minmax(0,1fr)_auto_3.75rem] items-center gap-2 pr-3 whitespace-nowrap select-none aria-selected:bg-(--cursor) ${row.nested ? "pl-8 text-muted-foreground" : "pl-3"}`}
               data-row-id={row.id}
               id={rowElementId(row.id)}
               role="treeitem"

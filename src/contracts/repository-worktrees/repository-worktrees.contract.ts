@@ -82,10 +82,15 @@ export const WorktreeRejected = z.object({
 });
 export type WorktreeRejected = z.infer<typeof WorktreeRejected>;
 
+const FilesToLose = z.object({
+  paths: z.array(RepositoryPath).max(1_000).readonly(),
+  count: z.int().nonnegative(),
+});
+
 export const WorktreeChanged = z.object({
   _tag: z.literal("WorktreeChanged"),
-  paths: z.array(RepositoryPath).max(3).readonly(),
-  count: z.int().nonnegative(),
+  uncommitted: FilesToLose,
+  ignored: FilesToLose,
   fingerprint: z.hash("sha256"),
 });
 export type WorktreeChanged = z.infer<typeof WorktreeChanged>;

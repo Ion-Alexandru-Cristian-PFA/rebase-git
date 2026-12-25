@@ -301,6 +301,33 @@ describe("history scope", () => {
     ).toEqual([local("topic"), local("main")]);
   });
 
+  it("shows the branch being merged until the merge ends", () => {
+    const current = refs({
+      remoteBranches: [
+        { name: "hotfix", remote: "upstream", target: commits[2] },
+      ],
+    });
+    const merging = (mergedBranch: string | null) =>
+      resolveHistoryScope(automaticHistoryScope, current, "/repo", {
+        mergedBranch,
+      });
+    const shown = merging("release");
+    expect(shown.selections).toEqual([
+      local("topic"),
+      local("main"),
+      local("release"),
+    ]);
+    expect(shown.removableRefKeys).not.toContain(
+      historyRefKey(local("release")),
+    );
+    expect(merging("upstream/hotfix").selections).toEqual([
+      local("topic"),
+      local("main"),
+      remote("upstream", "hotfix"),
+    ]);
+    expect(merging(null).selections).toEqual([local("topic"), local("main")]);
+  });
+
   it.each([
     {
       name: "the only automatic branch",

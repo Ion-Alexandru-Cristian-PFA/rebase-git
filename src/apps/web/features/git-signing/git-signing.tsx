@@ -1,3 +1,5 @@
+import { IconKey } from "@tabler/icons-react";
+import type { ReactNode } from "react";
 import {
   GitSigningApi,
   type Signing,
@@ -24,14 +26,21 @@ type SigningOption = {
   readonly choice: SigningChoice | null;
 };
 
+const keyIcon = (
+  <IconKey aria-hidden="true" className="size-4.5 text-muted-foreground" />
+);
+
 export function ServerSigningRow() {
   const signing = useSetting(GitSigningApi.read, undefined, GitSigningApi.save);
   const errorToast = useErrorToast();
   const data = signing.data;
   if (data === undefined)
-    return <SettingsRow description={signing.error} title={title} />;
+    return (
+      <SettingsRow description={signing.error} icon={keyIcon} title={title} />
+    );
   return (
     <SigningRow
+      icon={keyIcon}
       configured={data}
       disabled={signing.busy}
       error={signing.error}
@@ -73,6 +82,7 @@ export function RepositorySigningRow({
 }
 
 function SigningRow({
+  icon,
   configured,
   error,
   inherited,
@@ -80,6 +90,7 @@ function SigningRow({
   disabled,
   onChoose,
 }: {
+  readonly icon?: ReactNode;
   readonly configured: Signing;
   readonly error: string | undefined;
   readonly inherited?: Signing;
@@ -98,11 +109,9 @@ function SigningRow({
   )
     return (
       <SettingsRow
-        description={
-          error ??
-          "No signing keys found. Create a GPG or SSH key to sign commits."
-        }
+        description={error ?? "No signing keys"}
         title={title}
+        icon={icon}
       />
     );
   const listed = keys.data ?? [];
@@ -137,6 +146,7 @@ function SigningRow({
           : undefined)
       }
       title={title}
+      icon={icon}
     >
       <SettingsSelect
         disabled={disabled}

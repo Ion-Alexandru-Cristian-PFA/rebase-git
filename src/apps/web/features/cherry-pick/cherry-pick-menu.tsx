@@ -91,28 +91,26 @@ export function useCherryPick(
     if (count > maximumCherryPickCommits)
       return {
         id: "cherryPick",
-        label: `Cherry-pick ${count} commits`,
+        label: "Cherry-pick",
         group: "operation",
         enabled: false,
         reason: `${maximumCherryPickCommits.toLocaleString("en-US")} commits at most`,
         run: () => undefined,
       };
-    if (plan === undefined || plan.commits.length !== count) return undefined;
+    if (
+      plan === undefined ||
+      plan.commits.length !== count ||
+      plan.includedIn === head.commit
+    )
+      return undefined;
     const blocked = !repository.writable
       ? "Read only"
       : !start.canRun || !repository.connected
         ? "Offline"
-        : (start.blocked ??
-          (plan.includedIn === head.commit
-            ? head.branch === undefined
-              ? "Already in HEAD"
-              : "Already on this branch"
-            : plan.merges > 1
-              ? "Several merges"
-              : undefined));
+        : (start.blocked ?? (plan.merges > 1 ? "Several merges" : undefined));
     return {
       id: "cherryPick",
-      label: count === 1 ? "Cherry-pick" : `Cherry-pick ${count} commits`,
+      label: "Cherry-pick",
       group: "operation",
       enabled: blocked === undefined,
       ...(blocked === undefined ? {} : { reason: blocked }),
@@ -148,7 +146,7 @@ async function resolvePlan(
     found.length !== oids.length ||
     found.some((commit) => row.get(commit.oid) === undefined)
   )
-    throw new Error("A selected commit is not in the loaded history.");
+    throw new Error("A selected commit isn't loaded.");
   const commits = [...found].sort(
     (left, right) => (row.get(right.oid) ?? 0) - (row.get(left.oid) ?? 0),
   );

@@ -49,7 +49,9 @@ describe("source control settings", () => {
       },
     });
 
-    await expect.element(page.getByText("git version 2.51.0")).toBeVisible();
+    await expect
+      .element(page.getByText("2.51.0", { exact: true }))
+      .toBeVisible();
     expect(page.getByText("octo", { exact: true }).elements()).toHaveLength(0);
     await page
       .getByRole("button", { name: "Show account on github.com" })
@@ -150,9 +152,7 @@ describe("source control settings", () => {
     await page.getByRole("button", { name: "Save token" }).click();
 
     await expect
-      .element(
-        page.getByText("Bitbucket did not accept this email and API token."),
-      )
+      .element(page.getByText("Bitbucket rejected this email or token."))
       .toBeVisible();
 
     await page.getByRole("textbox", { name: "API token" }).fill("api-token");

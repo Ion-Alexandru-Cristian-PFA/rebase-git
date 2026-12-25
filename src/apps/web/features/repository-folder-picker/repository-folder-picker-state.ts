@@ -65,23 +65,6 @@ export function isBareRepository(entry: EnvironmentDirectoryEntry | undefined) {
   return entry?.kind === "Bare repository";
 }
 
-export function modifiedDateLabel(
-  modifiedAt: string | undefined,
-  nowMilliseconds: number,
-) {
-  if (modifiedAt === undefined) return "—";
-  const now = new Date(nowMilliseconds);
-  const modified = new Date(modifiedAt);
-  if (modified.toDateString() === now.toDateString()) return "Today";
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (modified.toDateString() === yesterday.toDateString()) return "Yesterday";
-  return new Intl.DateTimeFormat(undefined, {
-    day: "numeric",
-    month: "short",
-  }).format(modified);
-}
-
 const pathProblems: Record<RepositoryPathRejected["reason"], string> = {
   NotRepository: "This folder is not a Git repository.",
   NotFound: "This folder no longer exists.",

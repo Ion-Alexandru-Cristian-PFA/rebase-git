@@ -23,8 +23,8 @@ import {
   TabsTrigger,
 } from "#web/components/ui/tabs.tsx";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
-import { ShortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import {
+  type CommitMenu,
   type PanelLaunch,
   WorkspacePanelLauncher,
 } from "#web/features/workspace-panel/components/workspace-panel-launcher.tsx";
@@ -53,6 +53,7 @@ export interface WorkspacePanelTabsProps {
   readonly lockedTab?: WorkspacePanelTab | undefined;
   readonly shown?: WorkspacePanelTab | null;
   readonly launch?: PanelLaunch;
+  readonly commitMenu?: CommitMenu;
 }
 
 export function WorkspacePanelTabs({
@@ -62,14 +63,19 @@ export function WorkspacePanelTabs({
   lockedTab,
   shown,
   launch,
+  commitMenu,
 }: WorkspacePanelTabsProps) {
   const panel = useWorkspacePanel();
   const newUi = useNewUi();
   const active = shown === undefined ? panel.state.active : shown;
   const tabs = newUi ? commitTabs(panel.state) : panel.state.tabs;
+  const lone =
+    newUi && tabs.length === 1 && tabs[0] !== undefined
+      ? ["commit", "stash", "rebase"].includes(tabs[0])
+      : false;
   const { tabListRef, settleFocus } = panel;
   const { viewport, content, edges, measure, scroll } = useHorizontalScroll();
-  const labels = tabLabels(panel.state);
+  const labels = tabLabels(panel.state, newUi);
   const [closing, setClosing] = useState<WorkspacePanelTab>();
   const unsaved = (tab: WorkspacePanelTab) =>
     workspacePanelDefinitions[tabKind(tab)].unsaved?.(
@@ -119,17 +125,25 @@ export function WorkspacePanelTabs({
 
   return (
     <Tabs
+      data-lone-tab={lone || undefined}
       data-workspace-panel-tabs
       value={active}
       onValueChange={(tab) => {
         if (typeof tab === "string") panel.dispatch({ type: "select", tab });
       }}
-      className="flex h-full min-h-0 flex-col bg-background text-foreground"
+      className={cn(
+        "relative flex h-full min-h-0 flex-col bg-background text-foreground",
+        lone &&
+          "-outline-offset-1 has-[[role=tab]:focus-visible]:outline has-[[role=tab]:focus-visible]:outline-ring",
+      )}
     >
       <div
         className={cn(
-          "flex shrink-0 items-center gap-1 border-border border-b pl-2",
-          newUi ? "h-8 pr-2" : "h-12 pr-26",
+          "flex shrink-0 items-center gap-1",
+          lone
+            ? "absolute top-0 right-4.5 z-10 h-10"
+            : "border-border border-b pl-2",
+          lone ? null : newUi ? "h-10 pr-4.5" : "h-12 pr-26",
         )}
       >
         <div className="relative h-full min-w-0">
@@ -153,6 +167,7 @@ export function WorkspacePanelTabs({
                       key={tab}
                       tab={tab}
                       active={tab === active}
+                      lone={lone}
                       locked={tab === lockedTab}
                       label={labels.get(tab) ?? tab}
                       close={() => close(tab)}
@@ -180,8 +195,13 @@ export function WorkspacePanelTabs({
             />
           ) : null}
         </div>
-        {tabs.length > 0 ? (
-          <WorkspacePanelLauncher active={active} launch={launch} />
+        {newUi ? <span className="flex-1" /> : null}
+        {tabs.length > 0 && (!newUi || active === "commit") ? (
+          <WorkspacePanelLauncher
+            active={active}
+            commitMenu={newUi ? commitMenu : undefined}
+            launch={launch}
+          />
         ) : null}
         <div className="ml-auto max-w-1/2 shrink-0 empty:hidden">{status}</div>
       </div>
@@ -223,12 +243,14 @@ function PanelTab({
   tab,
   label,
   active,
+  lone,
   locked,
   close,
   actions,
 }: {
   readonly tab: WorkspacePanelTab;
   readonly active: boolean;
+  readonly lone: boolean;
   readonly label: string;
   readonly locked: boolean;
   readonly close: () => void;
@@ -239,10 +261,12 @@ function PanelTab({
     <ContextMenu>
       <ContextMenuTrigger
         className={cn(
-          "group/tab flex h-6 max-w-64 shrink-0 items-center rounded-control pr-1 text-meta",
-          active
-            ? "bg-accent text-foreground"
-            : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+          "group/tab flex h-6 max-w-64 shrink-0 items-center rounded-control text-meta",
+          lone
+            ? "sr-only"
+            : active
+              ? "bg-accent pr-1 text-foreground"
+              : "pr-1 text-muted-foreground hover:bg-accent/60 hover:text-foreground",
         )}
         onMouseDown={(event) => {
           if (event.button === 1) event.preventDefault();
@@ -254,7 +278,9 @@ function PanelTab({
         <TabsTrigger
           value={tab}
           aria-label={label}
-          className="h-full min-w-0 gap-1.5 rounded-control pr-1 pl-2 text-inherit focus-visible:ring-0"
+          className={cn(
+            "h-full min-w-0 gap-1.5 rounded-control pr-1 pl-2 text-inherit focus-visible:ring-0",
+          )}
           onKeyDown={(event) => {
             if (event.key === "Delete" && !locked) {
               event.preventDefault();
@@ -265,20 +291,24 @@ function PanelTab({
           <feature.icon aria-hidden="true" className="size-3 shrink-0" />
           <TabName name={label} />
         </TabsTrigger>
-        <Button
-          aria-label={`Close ${label} tab`}
-          disabled={locked}
-          size="icon-xs"
-          tabIndex={-1}
-          variant="ghost"
-          className={cn(
-            "size-4 shrink-0 text-inherit hover:bg-muted sm:size-4 [@media(hover:none)]:opacity-100",
-            !active && "opacity-0 group-hover/tab:opacity-100",
-          )}
-          onClick={close}
-        >
-          <IconX aria-hidden="true" className="size-3" />
-        </Button>
+        {lone ? null : (
+          <Button
+            aria-label={`Close ${label} tab`}
+            disabled={locked}
+            size="icon-xs"
+            tabIndex={-1}
+            variant="ghost"
+            className={cn(
+              "shrink-0 text-inherit",
+              "size-4 hover:bg-muted sm:size-4 [@media(hover:none)]:w-4",
+              !active &&
+                "w-0 overflow-hidden group-hover/tab:w-4 group-has-[:focus-visible]/tab:w-4 sm:w-0",
+            )}
+            onClick={close}
+          >
+            <IconX aria-hidden="true" className="size-3" />
+          </Button>
+        )}
       </ContextMenuTrigger>
       <ContextMenuContent className="w-44">
         <ActionMenuItems actions={actions} />
@@ -342,10 +372,6 @@ function WorkspacePanelEmptyState({
                     className="size-2 rounded-full bg-primary"
                   />
                 ) : null}
-                {kind === "changes" ? <ShortcutKeys name="changes" /> : null}
-              </span>
-              <span className="text-badge font-normal text-muted-foreground">
-                {definition.description}
               </span>
             </Button>
           ))}
@@ -355,9 +381,10 @@ function WorkspacePanelEmptyState({
   );
 }
 
-function tabLabels(state: WorkspacePanelState) {
+function tabLabels(state: WorkspacePanelState, newUi: boolean) {
   const tabs = state.tabs.map((tab) => {
-    const { instance, label } = workspacePanelDefinitions[tabKind(tab)];
+    const { instance, label: name } = workspacePanelDefinitions[tabKind(tab)];
+    const label = newUi && tab === "commit" ? "Commit" : name;
     return { tab, names: instance?.(state.inputs?.[tab])?.names ?? [label] };
   });
   return new Map(

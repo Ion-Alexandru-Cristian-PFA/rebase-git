@@ -47,7 +47,7 @@ export function SettingsPanel({
       />
       <main
         aria-label="Settings content"
-        className="min-w-0 flex-1 overflow-y-auto rounded-none bg-repository"
+        className="min-w-0 flex-1 overflow-y-auto rounded-none bg-repository [scrollbar-gutter:stable_both-edges]"
       >
         <Content
           desktopUpdates={desktopUpdates}

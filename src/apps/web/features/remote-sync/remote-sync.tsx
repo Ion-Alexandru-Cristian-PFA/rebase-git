@@ -10,11 +10,13 @@ import {
   DropdownMenuTrigger,
 } from "#web/components/ui/dropdown-menu.tsx";
 import { ToolbarButton } from "#web/components/ui/toolbar-button.tsx";
+import { useCommands } from "#web/features/commands/commands.ts";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import {
   useOffersThatStillApply,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
+import { useOperationInProgress } from "#web/features/operation-recovery/use-operation.ts";
 import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
 import { AddRemote } from "#web/features/remote-sync/add-remote.tsx";
 import {
@@ -55,6 +57,23 @@ export function RemoteSync({
   );
   const Sync = useNewUi() ? SyncButton : SyncActions;
   const toast = useStatusToast();
+  const paused = useOperationInProgress() !== undefined;
+  useCommands("sync", () =>
+    paused && pull.ready && !pull.pulling && !pull.fetchRunning
+      ? [
+          {
+            id: "sync.fetch",
+            label: "Fetch",
+            enabled: true,
+            takesFocus: false,
+            run: () =>
+              void pull.fetch().then((fetched) => {
+                if (fetched) toast.success("pull", "Fetched");
+              }),
+          },
+        ]
+      : [],
+  );
   const skipped = pull.skippedWorktrees?.join("\n");
   const reportSkipped = useEffectEvent((paths: string) =>
     toast.warning(

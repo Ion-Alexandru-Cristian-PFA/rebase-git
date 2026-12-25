@@ -1,5 +1,6 @@
 import type { IpcMainInvokeEvent } from "electron";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { editorLink } from "#contracts/desktop-host/editors.contract.ts";
 import { setupLinks } from "#contracts/source-control/source-control.contract.ts";
 import {
   createTrustedIpcHandler,
@@ -65,6 +66,14 @@ describe("external links", () => {
     );
     expect(isExternalLink("https://git.example.com/group/rebase")).toBe(false);
     expect(isExternalLink("file:///etc/passwd")).toBe(false);
+  });
+
+  it("opens a file in a known editor and nothing else the editor can do", () => {
+    expect(isExternalLink(editorLink("vscode", "/work/a b/c#1?.ts"))).toBe(
+      true,
+    );
+    expect(isExternalLink("vscode://ms-python.python/run")).toBe(false);
+    expect(isExternalLink("ssh://file/work/a.ts")).toBe(false);
   });
 
   it("opens every setup link of the settings as the browser writes it", () => {

@@ -43,7 +43,7 @@ describe("projects on the open project screen", () => {
 
     await expect
       .element(projects.first())
-      .toMatchTextContent("~/code/project-0");
+      .toMatchTextContent(/project-0~\/code/);
     expect(projects.elements()).toHaveLength(10);
 
     await page.getByRole("button", { name: "Show all 12 projects" }).click();
@@ -91,6 +91,15 @@ describe("projects on the open project screen", () => {
     await expect
       .element(page.getByRole("option", { name: /^Open storefront/ }))
       .toBeVisible();
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        repeat: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(remembered).not.toHaveBeenCalled();
     await userEvent.keyboard("{Enter}");
 
     await expect
@@ -126,11 +135,11 @@ describe("projects on the open project screen", () => {
     );
     const search = page.getByRole("searchbox", { name: "Search repositories" });
 
-    await page.getByRole("button", { name: "Clone from a URL" }).click();
+    await page.getByRole("button", { name: "Clone a repository" }).click();
     await expect.element(search).toHaveFocus();
     await expect
       .element(search)
-      .toHaveAttribute("placeholder", "Paste a Git URL");
+      .toHaveAttribute("placeholder", "Git URL to clone");
     await expect
       .element(page.getByRole("button", { name: "Open a folder" }))
       .toBeVisible();

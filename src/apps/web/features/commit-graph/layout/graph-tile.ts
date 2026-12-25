@@ -29,6 +29,16 @@ function graphTilePaths(
     const bottom = top + graphRowHeight;
     const nodeX = commitGraphNodePosition(row) - left;
     const lanesAfter = new Map(row.lanesAfter.map((lane) => [lane.id, lane]));
+    const joined = [
+      ...row.lanesBefore.filter(
+        ({ id, far }) => far?.direction !== "down" && !lanesAfter.has(id),
+      ),
+      ...row.parentLaneIds.flatMap((id) => lanesAfter.get(id) ?? []),
+    ].map(({ slot }) => graphLaneX(slot) - left);
+    const joinStart = Math.min(nodeX, ...joined);
+    const joinEnd = Math.max(nodeX, ...joined);
+    const isCrossed = (x: number) =>
+      x !== nodeX && x > joinStart && x < joinEnd;
     for (const lane of row.lanesBefore) {
       if (lane.id === row.nodeLaneId && !row.nodeHasIncomingLane) continue;
       const x = graphLaneX(lane.slot) - left;
@@ -46,13 +56,20 @@ function graphTilePaths(
       const targetX = joinsNode ? nodeX : x;
       if (Math.max(x, targetX) < -4 || Math.min(x, targetX) > width + 4)
         continue;
-      drawLane(
-        laneStroke(strokes, lane.incomingColor ?? lane.color, lane.remote),
-        x,
-        top,
-        targetX,
-        lane.id === row.nodeLaneId || joinsNode ? center : bottom,
+      const stroke = laneStroke(
+        strokes,
+        lane.incomingColor ?? lane.color,
+        lane.remote,
       );
+      if (joinsNode) drawJoin(stroke, x, top, nodeX, center);
+      else {
+        stroke.moveTo(x, top);
+        if (isCrossed(x)) {
+          stroke.lineTo(x, center - 2);
+          stroke.moveTo(x, center + 2);
+        }
+        stroke.lineTo(x, lane.id === row.nodeLaneId ? center : bottom);
+      }
     }
     for (const id of row.parentLaneIds) {
       const parent = lanesAfter.get(id);
@@ -60,16 +77,16 @@ function graphTilePaths(
       const parentX = graphLaneX(parent.slot) - left;
       if (Math.max(parentX, nodeX) < -4 || Math.min(parentX, nodeX) > width + 4)
         continue;
-      drawLane(
+      drawJoin(
         laneStroke(
           strokes,
           parent.incomingColor ?? parent.color,
           row.nodeRemote,
         ),
-        nodeX,
-        center,
         parentX,
         bottom,
+        nodeX,
+        center,
       );
     }
     for (const lane of row.lanesAfter) {
@@ -124,19 +141,16 @@ function laneStroke(
   return stroke.path;
 }
 
-function drawLane(
+function drawJoin(
   path: Path2D,
-  fromX: number,
-  fromY: number,
-  toX: number,
-  toY: number,
+  laneX: number,
+  laneY: number,
+  nodeX: number,
+  nodeY: number,
 ) {
-  path.moveTo(fromX, fromY);
-  if (fromX === toX) path.lineTo(toX, toY);
-  else {
-    const middle = (fromY + toY) / 2;
-    path.bezierCurveTo(fromX, middle, toX, middle, toX, toY);
-  }
+  path.moveTo(laneX, laneY);
+  if (laneX !== nodeX) path.arcTo(laneX, nodeY, nodeX, nodeY, 7);
+  path.lineTo(nodeX, nodeY);
 }
 
 function drawFarArrow(path: Path2D, x: number, fromY: number, tipY: number) {

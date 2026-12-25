@@ -1,5 +1,6 @@
-import { IconCircleFilled } from "@tabler/icons-react";
-import { type ReactNode, useRef, useState } from "react";
+import { IconPlayerPauseFilled } from "@tabler/icons-react";
+import { type ReactNode, type RefObject, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
 import type {
   OperationAction,
@@ -7,6 +8,7 @@ import type {
 } from "#contracts/repository-operations/repository-operations.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { Confirmation } from "#web/components/ui/confirmation.tsx";
+import { type Listed, useCommands } from "#web/features/commands/commands.ts";
 import {
   operationCommit,
   operationHeading,
@@ -18,6 +20,12 @@ import {
   showsOperationHeader,
   useOperationRecovery,
 } from "#web/features/operation-recovery/use-operation-recovery.ts";
+import {
+  isReachable,
+  shortcutAria,
+  useShortcut,
+} from "#web/features/shortcuts/shortcuts.tsx";
+import { useShowPanel } from "#web/features/workspace-panel/api.ts";
 import { useFocusSurroundings } from "#web/lib/focus.ts";
 import { cn } from "#web/lib/utils.ts";
 
@@ -27,13 +35,21 @@ export function OperationControls({
   execute,
   refresh,
   className,
+  layout = "panel",
+  incomplete = false,
+  primaryRef,
+  version,
   children,
 }: {
   readonly state: OperationRecoveryState;
   readonly writable: boolean;
   readonly execute: (action: OperationAction, revision: string) => void;
   readonly refresh: () => void;
-  readonly className: string;
+  readonly className?: string | undefined;
+  readonly layout?: "panel" | "form";
+  readonly incomplete?: boolean;
+  readonly primaryRef?: RefObject<HTMLButtonElement | null>;
+  readonly version?: string | null;
   readonly children?: ReactNode;
 }) {
   const [confirmation, setConfirmation] = useState<{
@@ -41,9 +57,12 @@ export function OperationControls({
     readonly revision: string;
   } | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  const showChanges = useShowPanel();
   const { operation } = state;
   const active = operation !== null && operation.kind !== "idle";
   const label = operationKindLabel(operation?.kind ?? "unknown");
+  const inForm = layout === "form";
+  const note = inForm ? "pt-2" : "px-3 pb-2";
   const unavailable =
     !state.connected || state.checking || state.busy || !writable;
   const primary: OperationAction =
@@ -58,30 +77,94 @@ export function OperationControls({
     confirmation !== null && confirmation.revision === operation?.revision
       ? confirmation
       : null;
+  const primaryButton = () =>
+    root.current?.querySelector<HTMLElement>(
+      `[data-operation-action=${primary}]`,
+    ) ?? null;
+  const goOn = (paused: RepositoryOperation): readonly Listed[] => {
+    const shown = isReachable(primaryButton());
+    if (
+      !actions.some(({ action, enabled }) => action === primary && enabled) ||
+      (shown && primaryRef !== undefined)
+    )
+      return [];
+    const name =
+      primary === "continue"
+        ? continueLabel(paused)
+        : actionLabel(primary, paused);
+    return [
+      {
+        id: `operation.${primary}`,
+        label: shown ? name : `${name}…`,
+        enabled: !unavailable,
+        target: paused.revision,
+        run: () => {
+          if (shown) return execute(primary, paused.revision);
+          flushSync(() => showChanges({ type: "open", kind: "changes" }));
+          primaryButton()?.focus();
+        },
+      },
+    ];
+  };
+  useCommands("operation", () =>
+    inForm && active && operation !== undefined && pending === null
+      ? actions
+          .filter(({ action, enabled }) => action !== primary && enabled)
+          .toReversed()
+          .map(
+            ({ action }): Listed => ({
+              id: `operation.${action}`,
+              label: `${action === "abort" ? `Abort ${label.toLowerCase()}` : actionLabel(action, operation)}…`,
+              enabled: !unavailable,
+              danger: true,
+              target: operation.revision,
+              run: () => {
+                showChanges({ type: "open", kind: "changes" });
+                setConfirmation({ action, revision: operation.revision });
+              },
+            }),
+          )
+          .concat(goOn(operation))
+      : [],
+  );
+  const perform: typeof execute = (action, revision) => {
+    setConfirmation(null);
+    execute(action, revision);
+  };
   const settle = () => {
     setConfirmation(null);
     root.current?.focus();
   };
   return (
-    <div ref={root} tabIndex={-1} className="outline-none">
+    <div ref={root} tabIndex={-1} className="min-w-0 outline-none">
       {pending && operation ? (
         <Confirmation
-          title={confirmationTitle(pending.action, operation)}
-          action={pending.action === "abort" ? "Abort" : "Skip"}
+          title={question(pending.action, operation)}
+          {...(pending.action === "abort"
+            ? { action: `Abort ${label.toLowerCase()}` }
+            : { action: actionLabel(pending.action, operation) })}
           busy={state.busy}
           disabled={unavailable}
-          onCancel={settle}
+          onCancel={() => {
+            flushSync(settle);
+            root.current
+              ?.querySelector<HTMLElement>(
+                `[data-operation-action=${pending.action}]`,
+              )
+              ?.focus();
+          }}
           onConfirm={() => {
             execute(pending.action, pending.revision);
             settle();
           }}
-          className="border-t border-border p-3"
+          size={inForm ? "default" : "xs"}
+          className={inForm ? "pl-3" : "border-t border-border p-3"}
         />
       ) : (
         <>
           {confirmation !== null ? (
-            <p className="px-3 pb-2 text-meta text-muted-foreground">
-              Git state changed. Review the available actions.
+            <p className={cn(note, "text-meta text-muted-foreground")}>
+              Git state changed.
             </p>
           ) : null}
           <div className={cn("flex flex-wrap items-center gap-2", className)}>
@@ -90,10 +173,13 @@ export function OperationControls({
             operation?.lock ||
             operation?.kind === "unknown" ? (
               <Button
-                size="xs"
+                size={inForm ? "default" : "xs"}
                 variant="outline"
                 disabled={!state.connected || state.busy}
-                onClick={refresh}
+                onClick={() => {
+                  setConfirmation(null);
+                  refresh();
+                }}
               >
                 Check again
               </Button>
@@ -102,20 +188,37 @@ export function OperationControls({
               ? actions.map(({ action, enabled, reason }) => (
                   <Button
                     key={action}
-                    size="xs"
-                    variant={action === primary ? "default" : "ghost"}
+                    {...(action === primary && primaryRef !== undefined
+                      ? {
+                          ref: primaryRef,
+                          "aria-keyshortcuts": shortcutAria("submit"),
+                          "data-command-target": `${operation.revision}${version ?? ""}`,
+                        }
+                      : {})}
+                    size={inForm ? "default" : "sm"}
+                    variant={
+                      action !== primary
+                        ? "ghost"
+                        : (inForm && operation.phase === "edit") ||
+                            (action === "continue" && incomplete)
+                          ? "outline"
+                          : "default"
+                    }
                     aria-description={reason ?? undefined}
+                    data-operation-action={action}
                     disabled={unavailable || !enabled}
                     onClick={() =>
                       action === primary
-                        ? execute(action, operation.revision)
+                        ? perform(action, operation.revision)
                         : setConfirmation({
                             action,
                             revision: operation.revision,
                           })
                     }
                   >
-                    {actionLabel(action, operation)}
+                    {inForm && action === "continue"
+                      ? `${continueLabel(operation)}${incomplete ? "…" : ""}`
+                      : `${actionLabel(action, operation)}${action === primary ? "" : "…"}`}
                   </Button>
                 ))
               : null}
@@ -123,14 +226,17 @@ export function OperationControls({
         </>
       )}
       {operation?.autostash ? (
-        <p className="px-3 pb-2 text-meta text-muted-foreground">
-          Your uncommitted edits come back when the {label.toLowerCase()} ends.
+        <p className={cn(note, "text-meta text-muted-foreground")}>
+          Local changes autostashed.
         </p>
       ) : null}
       {state.error !== null ? (
         <p
           role="alert"
-          className="px-3 pb-2 whitespace-pre-wrap break-words text-meta text-destructive"
+          className={cn(
+            note,
+            "whitespace-pre-wrap break-words text-meta text-destructive",
+          )}
         >
           {state.error}
         </p>
@@ -145,25 +251,24 @@ function actionLabel(action: OperationAction, { kind }: RepositoryOperation) {
   return kind === "am" ? "Skip patch" : "Skip commit";
 }
 
-function confirmationTitle(
-  action: OperationAction,
-  operation: RepositoryOperation,
-) {
+function continueLabel({ kind }: RepositoryOperation) {
+  if (kind === "merge") return "Commit merge";
+  return kind === "am"
+    ? "Continue"
+    : `Continue ${operationKindLabel(kind).toLowerCase()}`;
+}
+
+function question(action: OperationAction, operation: RepositoryOperation) {
   if (action === "abort") {
     const title = operationTitle(operation);
-    const lost =
-      operation.phase === "edit"
-        ? "Everything done since it started"
-        : "Conflicts you resolved";
-    return `Abort ${title.charAt(0).toLowerCase()}${title.slice(1)}? ${lost} will be lost.`;
+    return `Abort ${title.charAt(0).toLowerCase()}${title.slice(1)}?`;
   }
-  const { kind, branch } = operation;
   const commit =
     operationCommit(operation) ??
-    (kind === "am" ? "this patch" : "this commit");
-  return kind === "revert"
-    ? `Skip reverting ${commit}? It stays in ${branch ?? "HEAD"}.`
-    : `Skip ${commit}? ${branch ?? "HEAD"} won't include it.`;
+    (operation.kind === "am" ? "this patch" : "this commit");
+  return operation.kind === "revert"
+    ? `Skip reverting ${commit}?`
+    : `Skip ${commit}?`;
 }
 
 export function OperationHeader({ scope }: { readonly scope: WorktreeScope }) {
@@ -172,6 +277,8 @@ export function OperationHeader({ scope }: { readonly scope: WorktreeScope }) {
   const operation = state.operation;
   const shown = operation !== null && showsOperationHeader(state);
   const section = useRef<HTMLElement>(null);
+  const continueButton = useRef<HTMLButtonElement>(null);
+  useShortcut("submit", continueButton);
   useFocusSurroundings(shown, section);
   if (!shown) return null;
   const { title, status } = operationHeading(state);
@@ -185,12 +292,16 @@ export function OperationHeader({ scope }: { readonly scope: WorktreeScope }) {
     <section
       ref={section}
       aria-label="Operation"
-      className="shrink-0 border-border border-b bg-muted"
+      className="shrink-0 border-border border-b bg-background"
     >
-      <OperationControls {...recovery} className="min-h-11 px-3 py-1.5">
-        <IconCircleFilled
+      <OperationControls
+        {...recovery}
+        className="min-h-11 py-1.5 pr-2 pl-3"
+        {...(operation.phase === "edit" ? {} : { primaryRef: continueButton })}
+      >
+        <IconPlayerPauseFilled
           aria-hidden="true"
-          className="size-2 shrink-0 text-warning"
+          className="size-3.5 shrink-0 text-warning"
         />
         <h2
           className="flex min-w-48 flex-1 flex-wrap items-baseline gap-x-2 text-meta"
@@ -204,7 +315,7 @@ export function OperationHeader({ scope }: { readonly scope: WorktreeScope }) {
             </span>
           )}
           {status === undefined ? null : (
-            <span className="shrink-0 text-muted-foreground">{status}</span>
+            <span className="shrink-0 text-warning">{status}</span>
           )}
         </h2>
       </OperationControls>

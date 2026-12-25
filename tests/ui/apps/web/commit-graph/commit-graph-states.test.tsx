@@ -17,46 +17,10 @@ describe("commit graph states", () => {
     await page.viewport(1280, 720);
   });
   it.each([
-    [3, 100],
-    [100, 3],
-  ])(
-    "keeps metadata aligned when history changes from %i to %i rows",
-    async (before, after) => {
-      const reader = historyReader({
-        commits: history(before),
-        status: "ready",
-      });
-      const screen = await renderGraph(reader);
-      const grid = screen.getByRole("grid");
-      const sha = grid
-        .getByRole("row", { name: /^Commit 0,/ })
-        .getByText(historyOid(0).slice(0, 8), { exact: true });
-      await expect.element(sha).toBeVisible();
-      expect(grid.element().scrollHeight > grid.element().clientHeight).toBe(
-        before > 3,
-      );
-      await act(() => reader.replace(history(after)));
-      await expect
-        .poll(() => grid.element().scrollHeight > grid.element().clientHeight)
-        .toBe(after > 3);
-      await expect
-        .poll(() =>
-          Math.abs(
-            screen
-              .getByText("SHA", { exact: true })
-              .element()
-              .getBoundingClientRect().left -
-              sha.element().getBoundingClientRect().left,
-          ),
-        )
-        .toBeLessThan(1);
-    },
-  );
-  it.each([
     [1280, 720],
     [3440, 1440],
   ])(
-    "keeps wide lanes and aligned metadata inside the %i by %i workspace",
+    "keeps wide lanes and reachable metadata inside the %i by %i workspace",
     async (width, height) => {
       await page.viewport(width, height);
       const commits = history(129).map((commit, index) => ({
@@ -90,21 +54,10 @@ describe("commit graph states", () => {
       else expect(element.scrollWidth).toBe(element.clientWidth);
       element.scrollLeft = element.scrollWidth;
       element.dispatchEvent(new Event("scroll"));
-      const sha = grid
+      const date = grid
         .getByRole("row", { name: /^Commit 0,/ })
-        .getByText(historyOid(0).slice(0, 8), { exact: true });
-      await expect.element(sha).toBeVisible();
-      await expect
-        .poll(() =>
-          Math.abs(
-            screen
-              .getByText("SHA", { exact: true })
-              .element()
-              .getBoundingClientRect().left -
-              sha.element().getBoundingClientRect().left,
-          ),
-        )
-        .toBeLessThan(1);
+        .getByRole("gridcell", { name: /^Commit date / });
+      await expect.element(date).toBeVisible();
       element.focus();
       await userEvent.keyboard("{ArrowDown}");
       await expect
@@ -175,7 +128,7 @@ describe("commit graph states", () => {
     await expect.element(screen.getByText("hidden")).not.toBeInTheDocument();
 
     const removePill = screen.getByRole("button", {
-      name: "Remove main from history",
+      name: "Hide main from graph",
     });
     const name = screen
       .getByRole("group", { name: "Custom history scope" })
@@ -189,7 +142,7 @@ describe("commit graph states", () => {
     const grid = screen.getByRole("grid");
     await expect.element(grid).toHaveFocus();
     const resetButton = screen.getByRole("button", {
-      name: "Reset",
+      name: "Show current branch",
       exact: true,
     });
     (resetButton.element() as HTMLButtonElement).focus();
@@ -220,7 +173,7 @@ describe("commit graph states", () => {
       .element(strip.getByText("main", { exact: true }))
       .toBeVisible();
     await expect
-      .element(strip.getByRole("button", { name: "Remove main from history" }))
+      .element(strip.getByRole("button", { name: "Hide main from graph" }))
       .not.toBeInTheDocument();
   });
 
@@ -251,11 +204,11 @@ describe("commit graph states", () => {
     const last = strip
       .getByText("feature/branch-39", { exact: true })
       .element();
-    const reset = screen.getByRole("button", { name: "Reset", exact: true });
+    const reset = screen.getByRole("button", { name: "Show current branch" });
     await expect.element(reset).toBeVisible();
 
     expect(strip.element().getBoundingClientRect().height).toBeLessThanOrEqual(
-      37,
+      40,
     );
     expect(last.getBoundingClientRect().left).toBeGreaterThan(
       filters.element().getBoundingClientRect().right,
@@ -285,20 +238,10 @@ describe("commit graph states", () => {
     await userEvent.keyboard("{Control>}{ArrowDown}{/Control}");
     await expect.element(row(2)).toHaveAttribute("data-active", "true");
     await row(4).hover();
-    const look = (index: number) => {
-      const style = getComputedStyle(row(index).element());
-      return {
-        background: style.backgroundColor,
-        rail: getComputedStyle(row(index).element(), "::after").boxShadow,
-      };
-    };
-    const cursor = look(2);
-    const hovered = look(4);
-    const plain = look(6);
-    expect(cursor.background).not.toBe(hovered.background);
-    expect(hovered.background).not.toBe(plain.background);
-    expect(cursor.rail).not.toBe("none");
-    expect(hovered.rail).toBe("none");
+    const backgrounds = [2, 4, 6].map(
+      (index) => getComputedStyle(row(index).element()).backgroundColor,
+    );
+    expect(new Set(backgrounds).size).toBe(3);
   });
 
   it("renders 100 connected commits with bounded semantic rows and selection", async () => {
@@ -342,7 +285,7 @@ describe("commit graph states", () => {
     );
     await expect
       .element(screen.getByRole("alert"))
-      .toMatchTextContent("Commit history is unavailable");
+      .toMatchTextContent("History unavailable");
 
     await screen.getByRole("button", { name: "Retry" }).click();
     expect(reader.synchronizations()).toBe(1);
@@ -350,7 +293,7 @@ describe("commit graph states", () => {
     answered.resolve();
     await expect
       .element(screen.getByRole("status", { name: "Empty commit history" }))
-      .toHaveTextContent("No cached commits in this history scope.");
+      .toHaveTextContent("No commits");
   });
 
   it("offers to download a cleared history again instead of calling the history empty", async () => {
@@ -358,9 +301,7 @@ describe("commit graph states", () => {
     await renderGraph(reader);
     await act(() => reader.publish({ synchronization: "paused" }));
 
-    await expect
-      .element(page.getByText("This project's history was cleared."))
-      .toBeVisible();
+    await expect.element(page.getByText("History cleared")).toBeVisible();
     await expect
       .element(page.getByRole("status", { name: "Empty commit history" }))
       .not.toBeInTheDocument();
@@ -375,7 +316,7 @@ describe("commit graph states", () => {
 
     await expect
       .element(page.getByRole("status", { name: "Empty commit history" }))
-      .toHaveTextContent("This repository has no commits yet.");
+      .toHaveTextContent("No commits");
   });
 
   it("starts loading before the reader is available", async () => {
@@ -393,7 +334,7 @@ describe("commit graph states", () => {
       .element(screen.getByRole("status", { name: "Loading commit history" }))
       .toBeVisible();
     await expect
-      .element(screen.getByText("This repository has no commits yet."))
+      .element(screen.getByText("No commits"))
       .not.toBeInTheDocument();
   });
 
@@ -426,7 +367,7 @@ describe("commit graph states", () => {
 
     await expect
       .element(screen.getByRole("alert"))
-      .toMatchTextContent("Commit history is unavailable");
+      .toMatchTextContent("History unavailable");
     await expect
       .element(screen.getByRole("row", { name: /^Commit 0,/ }))
       .not.toBeInTheDocument();

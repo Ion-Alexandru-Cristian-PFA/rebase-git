@@ -39,7 +39,7 @@ import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.ts
 
 type Start = RouteInput<typeof RepositoryOperationsApi.start>;
 
-const short = (index: number) => historyOid(index).slice(0, 7);
+const short = (index: number) => historyOid(index).slice(0, 8);
 
 async function fixture(
   commits: ReturnType<typeof history>,
@@ -107,9 +107,7 @@ describe("cherry-pick from the graph menu", () => {
     release.resolve();
 
     await expect
-      .element(
-        screen.getByRole("menuitem", { name: /^Cherry-pick 2500 commits/ }),
-      )
+      .element(screen.getByRole("menuitem", { name: /^Cherry-pick/ }))
       .toHaveAttribute("aria-disabled", "true");
     await userEvent.keyboard("{Escape}{Control>}{Home}{/Control}");
     await expect.element(row(1)).toHaveAttribute("aria-selected", "true");
@@ -124,9 +122,7 @@ describe("cherry-pick from the graph menu", () => {
 
     await row(0).click({ button: "right" });
 
-    await screen
-      .getByRole("menuitem", { name: "Cherry-pick 2 commits" })
-      .click();
+    await screen.getByRole("menuitem", { name: "Cherry-pick" }).click();
     await expect
       .element(screen.getByRole("list", { name: "Cherry-pick order" }))
       .toHaveTextContent(`1${short(2)}Commit 22${short(0)}Commit 0`);
@@ -158,10 +154,10 @@ describe("cherry-pick from the graph menu", () => {
     await row(0).click({ button: "right" });
 
     await expect
-      .element(screen.getByRole("menuitem", { name: /^Cherry-pick 2 commits/ }))
+      .element(screen.getByRole("menuitem", { name: /^Cherry-pick/ }))
       .toMatchTextContent("Several merges");
     await expect
-      .element(screen.getByRole("menuitem", { name: /^Cherry-pick 2 commits/ }))
+      .element(screen.getByRole("menuitem", { name: /^Cherry-pick/ }))
       .toHaveAttribute("aria-disabled", "true");
     expect(start).not.toHaveBeenCalled();
   });
@@ -174,9 +170,7 @@ describe("cherry-pick from the graph menu", () => {
     await userEvent.keyboard("{/Control}");
     await row(0).click({ button: "right" });
 
-    await screen
-      .getByRole("menuitem", { name: "Cherry-pick 2 commits" })
-      .click();
+    await screen.getByRole("menuitem", { name: "Cherry-pick" }).click();
     await screen.getByRole("menuitem", { name: "Commit", exact: true }).click();
 
     const second = screen.getByRole("menuitem", { name: /Commit 2/ });
@@ -186,26 +180,22 @@ describe("cherry-pick from the graph menu", () => {
       .toMatchTextContent("Only the merge has parent 2");
   });
 
-  it("says when the branch already has every selected commit", async () => {
+  it("offers no cherry-pick when the branch already has every selected commit", async () => {
     const { screen, row } = await fixture(mergeHistory(), {
       head: historyOid(1),
     });
 
     await row(5).click({ button: "right" });
     const cherryPick = screen.getByRole("menuitem", { name: /^Cherry-pick/ });
-    await expect
-      .element(cherryPick)
-      .toMatchTextContent("Already on this branch");
-    await expect.element(cherryPick).toHaveAttribute("aria-disabled", "true");
+    await expect.element(screen.getByRole("menu")).toBeVisible();
+    await expect.element(cherryPick).not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
 
     await userEvent.keyboard("{Control>}");
     await row(0).click();
     await userEvent.keyboard("{/Control}");
     await row(0).click({ button: "right" });
-    await expect
-      .element(cherryPick)
-      .not.toHaveAttribute("aria-disabled", "true");
+    await expect.element(cherryPick).toBeVisible();
   });
 
   it("asks which parent a reverted merge goes back to", async () => {

@@ -127,8 +127,14 @@ export function worktreeChanges(
 export function worktreeReview(
   paths: string[],
   fingerprint = "a".repeat(64),
+  ignored: string[] = [],
 ): WorktreeChanged {
-  return { _tag: "WorktreeChanged", paths, count: paths.length, fingerprint };
+  return {
+    _tag: "WorktreeChanged",
+    uncommitted: { paths, count: paths.length },
+    ignored: { paths: ignored, count: ignored.length },
+    fingerprint,
+  };
 }
 
 export function mainAndTopicWorktrees(): RepositoryWorktree[] {
@@ -293,6 +299,7 @@ export function conflictDocument(
         .slice(line - 1, (excerptStarts[index + 1] ?? lines.length + 1) - 1)
         .join(""),
     })),
+    whole: excerptStarts.length === 1 && !content.includes(">>>>>>>"),
   };
 }
 
@@ -328,8 +335,6 @@ export function resetDiscards(...paths: string[]): ResetDiscardsChanges {
     _tag: "ResetDiscardsChanges",
     paths,
     count: paths.length,
-    onlyHere: 0,
-    onUpstream: 0,
     fingerprint: "f".repeat(64),
   };
 }
@@ -350,6 +355,7 @@ export function repositoryOperation(
     commit: null,
     subject: null,
     onto: null,
+    message: null,
     mergedBranch: null,
     progress: null,
     unresolvedPaths: [],

@@ -59,9 +59,7 @@ describe("reflog panel", () => {
       )
       .toBe(2);
     await screen.getByRole("menuitem", { name: "Reset" }).click();
-    await screen
-      .getByRole("menuitem", { name: "Keep changes unstaged" })
-      .click();
+    await screen.getByRole("menuitem", { name: "Mixed" }).click();
     await vi.waitFor(() =>
       expect(reflog.resets).toEqual([
         expect.objectContaining({
@@ -103,7 +101,7 @@ describe("reflog panel", () => {
     await moved.click({ button: "right" });
     await screen
       .getByRole("menuitem", {
-        name: `Previous commit ${beforeRebase.slice(0, 7)}`,
+        name: `Previous commit ${beforeRebase.slice(0, 8)}`,
       })
       .click();
     await screen
@@ -254,7 +252,7 @@ function ResetReflogPanel({
 }: CommitHandlers & {
   readonly onShowInGraph: (oid: string) => Promise<void>;
 }) {
-  const reset = useResetActions();
+  const reset = useResetActions(undefined);
   return (
     <ReflogPanel
       {...handlers}

@@ -11,6 +11,7 @@ import type {
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { comparePaths, fileFilter } from "#web/features/file-diff/file-tree.ts";
 import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import {
   useErrorToast,
   useStatusToast,
@@ -27,7 +28,9 @@ import {
   splitConflicts,
   useConflicts,
 } from "#web/features/working-changes/conflicts/use-conflicts.ts";
+import { useCheckedFiles } from "#web/features/working-changes/hooks/use-change-row-selection.ts";
 import {
+  inFolder,
   type SelectedChange,
   useChangeSelection,
   viewedChange,
@@ -36,7 +39,10 @@ import {
   checkedOutBranch,
   useCommitDraft,
 } from "#web/features/working-changes/hooks/use-commit-draft.ts";
-import { useDiscardUndo } from "#web/features/working-changes/hooks/use-discard-undo.ts";
+import {
+  discardTitle,
+  useDiscardUndo,
+} from "#web/features/working-changes/hooks/use-discard-undo.ts";
 import {
   type Amend,
   amendOff,
@@ -67,6 +73,7 @@ export interface WorkingChangesTarget {
   readonly worktreePath: string;
   readonly draftKey: string;
   readonly active: boolean;
+  readonly current: boolean;
   readonly requested?: ShowChangeInput | undefined;
 }
 
@@ -83,6 +90,7 @@ export function useWorkingChangesView(
     worktreePath,
     draftKey,
     active,
+    current: inWorktree,
     requested,
   }: WorkingChangesTarget,
   filter: string,
@@ -90,6 +98,7 @@ export function useWorkingChangesView(
   const [amend, setAmend] = useState<Amend>(amendOff);
   const startAmend = useCallback(() => setAmend({ on: true }), []);
   const errorToast = useErrorToast();
+  const newUi = useNewUi();
   const statusToast = useStatusToast();
   const { requests } = useEnvironment();
   const undoMove = useUndoMove();
@@ -97,10 +106,12 @@ export function useWorkingChangesView(
   const read = useWorkingChanges(scope, active);
   const shown = useMemo(() => inPathOrder(read.data), [read.data]);
   const changes = read.isPlaceholderData ? undefined : shown.changes;
+  const checkedFiles = useCheckedFiles(changes, requested);
   const [selection, select] = useChangeSelection(
     shown.changes,
     shown.conflicted,
     filter,
+    checkedFiles.checked,
     changes === undefined ? undefined : requested,
   );
   const diff = useChangeDiff(scope, viewedChange(selection), changes, active);
@@ -116,6 +127,7 @@ export function useWorkingChangesView(
           : current,
       ),
     active,
+    fileFilter(filter),
   );
   const [preferences, choosePreferences] = useDiffPreferences();
   const [output, setOutput] = useState("");
@@ -133,7 +145,13 @@ export function useWorkingChangesView(
   );
   const stageFirst = useStageFirst(
     amend.on ? undefined : changes,
-    fileFilter(filter),
+    chosenPaths(
+      newUi,
+      filter,
+      selection,
+      checkedFiles.checked.unstaged,
+      changes,
+    ),
   );
   const endAmend = () => {
     setAmend(amendOff);
@@ -173,13 +191,15 @@ export function useWorkingChangesView(
   const discardUndo = useDiscardUndo(
     draftKey,
     shown.changes,
-    async (discarded) => {
+    async (discard) => {
       const result = await actions.undoDiscard.run({
         amend: scope.amend,
         ...viewing(selection),
-        discarded,
+        discarded: discard.discarded,
       });
-      errorToast.failure("undoDiscard", result);
+      if (result._tag === "Ok" && !active)
+        statusToast.success("undoDiscard", discardTitle("Restored", discard));
+      else errorToast.failure("undoDiscard", result);
       moveLostFocus([]);
       if (result._tag === "Ok") return "Restored";
       const failure = rejection(result);
@@ -187,11 +207,11 @@ export function useWorkingChangesView(
         return "Failed";
       return failure.reason === "Gone" ? "Gone" : "Changed";
     },
-    active,
+    inWorktree,
     discardBlocked,
   );
   useListener(savedStashes, () => {
-    if (active) discardUndo.otherWrite();
+    if (inWorktree) discardUndo.otherWrite();
   });
   useStashApplied({ repositoryId, worktreePath }, discardUndo.otherWrite);
   const ignore = useIgnorePaths(
@@ -323,6 +343,7 @@ export function useWorkingChangesView(
       : undefined;
 
   return {
+    checkedFiles,
     rootId,
     changes: shown.changes,
     conflicts,
@@ -370,7 +391,7 @@ export function useWorkingChangesView(
     error:
       conflicts.problem ??
       (read.isError ? describeFailure(read.error) : null) ??
-      diff.error,
+      (newUi ? null : diff.error),
     refresh: () => {
       void read.refetch();
       if (diff.error) diff.retry();
@@ -388,6 +409,26 @@ export type WorkingChangesView = ReturnType<typeof useWorkingChangesView>;
 
 type CommitResult = CommandResult<typeof RepositoryChangesApi.commit>;
 
+function chosenPaths(
+  newUi: boolean,
+  filter: string,
+  selection: SelectedChange | null,
+  checked: ReadonlySet<string>,
+  changes: RepositoryChanges | undefined,
+) {
+  const shows = fileFilter(filter);
+  const chosen = (path: string) => checked.has(path) && shows(path);
+  if (
+    newUi &&
+    checked.size > 1 &&
+    changes?.unstaged.some(({ path }) => chosen(path))
+  )
+    return chosen;
+  if (newUi && selection?.section === "unstaged" && "folder" in selection)
+    return (path: string) => inFolder(selection.folder, path) && shows(path);
+  return shows;
+}
+
 function useStageFirst(
   changes: RepositoryChanges | undefined,
   shows: (path: string) => boolean,
@@ -404,11 +445,10 @@ function useStageFirst(
           before.head === changes.head));
     setSeen({ changes, emptied });
   }
-  return (
-    changes !== undefined &&
-    changes.staged.length === 0 &&
-    (seen.emptied || !changes.unstaged.every(({ path }) => shows(path)))
-  );
+  if (changes === undefined || changes.staged.length > 0) return undefined;
+  const { unstaged } = changes;
+  const shown = unstaged.filter(({ path }) => shows(path));
+  return seen.emptied || shown.length < unstaged.length ? shown : undefined;
 }
 
 function rejectedBecause(result: CommitResult) {

@@ -117,6 +117,7 @@ function pullInCheckout(
           {
             directory,
             branch: command.branch,
+            upstream: command.upstream,
             checkedOut: checkout !== undefined,
             strategy: command.strategy,
             prefetched,

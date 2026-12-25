@@ -11,7 +11,10 @@ import {
   RepositoryPath,
   WorktreeScope,
 } from "#contracts/git/git-values.contract.ts";
-import { RepositoryOperation } from "#contracts/repository-operations/repository-operations.contract.ts";
+import {
+  MovedHead,
+  RepositoryOperation,
+} from "#contracts/repository-operations/repository-operations.contract.ts";
 import { settingRoutes } from "#contracts/settings/setting-routes.contract.ts";
 
 export const DivergedPull = z.enum(["rebase", "merge"]);
@@ -20,8 +23,9 @@ export type DivergedPull = z.infer<typeof DivergedPull>;
 export const PullBranch = z.object({
   ...WorktreeScope.shape,
   branch: RefName,
+  upstream: RefName.exactOptional(),
   strategy: z
-    .object({ kind: DivergedPull, upstream: ObjectId })
+    .object({ kind: DivergedPull, upstream: ObjectId.exactOptional() })
     .exactOptional(),
 });
 export type PullBranch = z.infer<typeof PullBranch>;
@@ -34,6 +38,7 @@ export const BranchPulled = z.union([
     outcome: z.enum(["UpToDate", "FastForwarded", "Rebased", "Merged"]),
     stashKept: z.boolean(),
     movedToStash: PullStash.exactOptional(),
+    moved: MovedHead.exactOptional(),
   }),
   z.object({
     outcome: z.literal("Stopped"),

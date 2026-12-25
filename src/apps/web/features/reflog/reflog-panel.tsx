@@ -19,7 +19,7 @@ import {
 } from "#web/features/notifications/notifications.tsx";
 import { ReflogList } from "#web/features/reflog/reflog-list.tsx";
 import { type ReflogRow, short } from "#web/features/reflog/reflog-rows.ts";
-import { createRefActions } from "#web/features/refs/ref-actions.ts";
+import { createRefMenu } from "#web/features/refs/ref-actions.ts";
 import {
   useActiveHead,
   useScopedRepositoryRefs,
@@ -237,12 +237,16 @@ function commitActions(
             ? reset
             : { ...reset, enabled: false, reason: blocked },
         ]),
-    ...createRefActions(oid, {
-      connected: scope?.connected ?? false,
-      writable: scope?.writable ?? false,
-    }).filter((action) => action.id === "branch.createHere"),
+    createRefMenu(
+      oid,
+      {
+        connected: scope?.connected ?? false,
+        writable: scope?.writable ?? false,
+      },
+      { branchOnly: true },
+    ),
     copyCommitMenu(commit, errorToast),
-  ];
+  ].filter((action) => action !== undefined);
 }
 
 function refKey(ref: ReflogRef) {

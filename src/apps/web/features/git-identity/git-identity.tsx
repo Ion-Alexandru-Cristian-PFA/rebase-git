@@ -54,13 +54,9 @@ export function ServerIdentityRow({
           : {})}
       description={
         identity.error !== undefined ? (
-          `Available · ${identity.error}`
-        ) : saved === undefined || missing ? (
-          `Available${missing ? " · Add your name and email to commit." : ""}`
-        ) : (
-          <>
-            Available · Committing as <IdentityText identity={saved} />
-          </>
+          `${identity.error}`
+        ) : saved === undefined || missing ? undefined : (
+          <IdentityText identity={saved} />
         )
       }
       {...(saved === undefined
@@ -82,7 +78,6 @@ export function ServerIdentityRow({
             },
           })}
       icon={icon}
-      status={missing || wrongEmail ? "attention" : "ready"}
       title="Git"
       value={version}
     />
@@ -117,9 +112,9 @@ export function RepositoryIdentityRow({
         identity.error !== undefined ? (
           identity.error
         ) : effective === undefined ? undefined : blank.length > 0 ? (
-          `This project sets a blank ${blank.join(" and ")}.`
+          `Blank ${blank.join(" and ")}`
         ) : effective.name === undefined || effective.email === undefined ? (
-          "Add your name and email to commit."
+          "Not set"
         ) : (
           <>
             <IdentityText identity={effective} />
@@ -367,5 +362,5 @@ function identityOf(name: string, email: string): GitIdentity {
 function emailProblem(email: string) {
   return email === "" || /^\S+@\S+$/.test(email)
     ? undefined
-    : "Enter an email address, like you@example.com.";
+    : "Not an email address.";
 }

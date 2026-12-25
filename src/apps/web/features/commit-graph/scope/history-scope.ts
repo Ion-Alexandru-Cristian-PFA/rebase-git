@@ -42,13 +42,16 @@ export function resolveHistoryScope(
   options: {
     readonly removeMissingSelections?: boolean;
     readonly revealed?: HistorySelection | undefined;
+    readonly mergedBranch?: string | null | undefined;
   } = {},
 ): ResolvedHistoryScope {
   const saved = resolveSavedScope(scope, refs, activeWorktreePath, options);
+  const merged = mergedSelection(options.mergedBranch, refs);
   const added = uniqueSelections(
     [
       hiddenCurrentBranch(saved, refs, activeWorktreePath),
       options.revealed,
+      merged,
     ].filter((selection) => selection !== undefined),
   ).filter(
     (selection) =>
@@ -69,13 +72,28 @@ export function resolveHistoryScope(
     selections: [...saved.selections, ...added],
     removableRefKeys: new Set([
       ...saved.removableRefKeys,
-      ...added.map(historyRefKey),
+      ...added.filter((selection) => selection !== merged).map(historyRefKey),
     ]),
     selectedRefKeys: new Set([
       ...saved.selectedRefKeys,
       ...added.flatMap((selection) => selectionKeys(selection, refs)),
     ]),
   };
+}
+
+function mergedSelection(
+  name: string | null | undefined,
+  refs: RepositoryRefs,
+): HistorySelection | undefined {
+  if (name == null) return undefined;
+  if (refs.branches.some((branch) => branch.name === name))
+    return { _tag: "LocalBranch", name };
+  const branch = refs.remoteBranches.find(
+    (candidate) => `${candidate.remote}/${candidate.name}` === name,
+  );
+  return (
+    branch && { _tag: "RemoteBranch", name: branch.name, remote: branch.remote }
+  );
 }
 
 function hiddenCurrentBranch(

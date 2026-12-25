@@ -33,7 +33,7 @@ export function SettingsSelect<Value extends string>({
       <Select.Trigger
         aria-describedby={describedBy}
         aria-label={label}
-        className="flex h-8 max-w-80 min-w-40 shrink-0 items-center justify-between gap-3 rounded-control border border-input bg-field px-3 text-control text-foreground outline-none hover:bg-accent data-disabled:cursor-not-allowed data-disabled:opacity-40 data-pressed:bg-accent focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+        className="flex h-8 max-w-80 min-w-40 shrink-0 items-center justify-between gap-3 rounded-control border border-field-border bg-field px-3 text-body text-foreground outline-none hover:bg-accent data-disabled:cursor-not-allowed data-disabled:opacity-40 data-pressed:bg-accent focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
       >
         <Select.Value className="truncate" />
         <Select.Icon>

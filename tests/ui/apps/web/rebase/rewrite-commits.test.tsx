@@ -36,7 +36,7 @@ import {
 } from "#tests-support/history.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import {
-  RewriteConfirmation,
+  RewordCommit,
   useRewriteCommits,
 } from "#web/features/rebase/rewrite-commits.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
@@ -58,7 +58,7 @@ const messages: Readonly<Record<string, string>> = {
 };
 
 describe("drop and squash commits from the graph", () => {
-  it("drops commits that are not next to each other after listing them", async () => {
+  it("drops commits that are not next to each other", async () => {
     const f = await renderDrop();
     await f.row("Fix typo").click();
     await userEvent.keyboard("{Control>}");
@@ -66,15 +66,7 @@ describe("drop and squash commits from the graph", () => {
     await userEvent.keyboard("{/Control}");
     await f.row("Fix typo").click({ button: "right" });
 
-    await f.screen.getByRole("menuitem", { name: "Drop 2 commits…" }).click();
-
-    const confirmation = f.screen.getByRole("alertdialog", {
-      name: "Drop 2 commits from topic?",
-    });
-    await expect
-      .element(confirmation)
-      .toMatchTextContent("you'll need to force-push afterwards");
-    await f.screen.getByRole("button", { name: "Drop 2 commits" }).click();
+    await f.screen.getByRole("menuitem", { name: "Drop" }).click();
     await expect
       .element(f.screen.getByText("Dropped 2 commits from topic"))
       .toBeVisible();
@@ -89,26 +81,24 @@ describe("drop and squash commits from the graph", () => {
     });
   });
 
-  it("keeps a pending drop with the worktree and branch it was asked for", async () => {
+  it("keeps an open reword with the worktree and branch it was asked for", async () => {
     const f = await renderDrop();
     await f.row("Fix typo").click({ button: "right" });
-    await f.screen.getByRole("menuitem", { name: "Drop commit…" }).click();
-    const confirmation = f.screen.getByRole("alertdialog", {
-      name: "Drop “Fix typo” from topic?",
+    await f.screen.getByRole("menuitem", { name: "Rewrite" }).click();
+    await f.screen.getByRole("menuitem", { name: "Reword…" }).click();
+    const dialog = f.screen.getByRole("dialog", {
+      name: /^Reword [0-9a-f]{8}$/,
     });
-    await expect.element(confirmation).toBeVisible();
+    await expect.element(dialog).toBeVisible();
 
     await f.switchWorktree(topicPath);
-    await expect.element(confirmation).not.toBeInTheDocument();
+    await expect.element(dialog).not.toBeInTheDocument();
     await f.switchWorktree(mainPath);
-    await expect.element(confirmation).toBeVisible();
+    await expect.element(dialog).toBeVisible();
     f.checkOut("release");
-    await expect.element(confirmation).not.toBeInTheDocument();
+    await expect.element(dialog).not.toBeInTheDocument();
     f.checkOut("topic");
-    await f.screen.getByRole("button", { name: "Drop commit" }).click();
-
-    await expect.poll(() => f.started).toHaveLength(1);
-    expect(f.started[0]?.worktreePath).toBe(mainPath);
+    await expect.element(dialog).toBeVisible();
   });
 
   it("counts the changed files of the worktree it switched to", async () => {
@@ -117,72 +107,42 @@ describe("drop and squash commits from the graph", () => {
       readChanges: ({ worktreePath }) =>
         worktreePath === mainPath ? repositoryChanges() : unread.promise,
     });
-    const drop = f.screen.getByRole("menuitem", { name: /^Drop commit/ });
+    const rewrite = f.screen.getByRole("menuitem", { name: "Rewrite" });
     await f.row("Fix typo").click({ button: "right" });
-    await expect.element(drop).not.toHaveAttribute("aria-disabled", "true");
+    await expect.element(rewrite).not.toHaveAttribute("aria-disabled", "true");
     await userEvent.keyboard("{Escape}");
 
     await f.switchWorktree(topicPath);
     await f.row("Fix typo").click({ button: "right" });
-    await expect.element(drop).toMatchTextContent("Checking changes…");
+    await expect.element(rewrite).toHaveAttribute("aria-disabled", "true");
   });
 
-  it("asks before dropping one commit from the keyboard", async () => {
+  it("leaves out rewrites a commit can't have", async () => {
     const f = await renderDrop();
-    await f.row("Fix typo").click();
-    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    await f.row("Base").click({ button: "right" });
+
     await expect
-      .element(f.screen.getByRole("menuitem", { name: "Drop commit…" }))
+      .element(f.screen.getByRole("menuitem", { name: "Copy" }))
       .toBeVisible();
-    await userEvent.keyboard(
-      "{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}",
-    );
     await expect
-      .element(f.screen.getByRole("menuitem", { name: "Drop commit…" }))
-      .toHaveFocus();
-    await userEvent.keyboard("{Enter}");
-
-    const confirmation = f.screen.getByRole("alertdialog", {
-      name: "Drop “Fix typo” from topic?",
-    });
-    await expect.element(confirmation).toBeVisible();
-    await expect.element(confirmation).not.toHaveTextContent("force-push");
-    await userEvent.keyboard("{Escape}");
-    await expect.element(confirmation).not.toBeInTheDocument();
-    expect(f.started).toEqual([]);
-  });
-
-  it("asks before a squash that changes a pushed commit", async () => {
-    const f = await renderDrop();
-    await f.row("Add retry").click({ button: "right" });
-    await f.screen
-      .getByRole("menuitem", { name: "Squash into parent" })
-      .click();
-
-    await expect
-      .element(
-        f.screen.getByRole("alertdialog", {
-          name: "Squash “Add retry” into its parent?",
-        }),
-      )
-      .toMatchTextContent("force-push");
-    expect(f.started).toEqual([]);
-    await f.screen.getByRole("button", { name: "Squash commit" }).click();
-    await expect.poll(() => f.started).toHaveLength(1);
+      .element(f.screen.getByRole("menuitem", { name: "Rewrite" }))
+      .not.toBeInTheDocument();
   });
 
   it("rewords a commit and undoes it", async () => {
     const moved = { branch: "topic", from: typo, to: historyOid(9) };
     const f = await renderDrop({ moved });
     await f.row("Fix typo").click({ button: "right" });
+    await f.screen.getByRole("menuitem", { name: "Rewrite" }).click();
     await f.screen.getByRole("menuitem", { name: "Reword…" }).click();
 
-    const dialog = f.screen.getByRole("dialog", { name: "Reword commit" });
+    const dialog = f.screen.getByRole("dialog", {
+      name: /^Reword [0-9a-f]{8}$/,
+    });
     const reword = dialog.getByRole("button", { name: "Reword" });
     const subject = dialog.getByRole("textbox").first();
     await expect.element(subject).toHaveValue("Fix typo");
     await expect.element(reword).toBeDisabled();
-    await expect.element(dialog).not.toHaveTextContent("force-push");
     await subject.fill("Fix the typo");
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
 
@@ -205,10 +165,61 @@ describe("drop and squash commits from the graph", () => {
     ]);
   });
 
+  it("goes from the subject to the body with Enter and keeps the draft when dismissed", async () => {
+    const f = await renderDrop();
+    await f.row("Fix typo").click({ button: "right" });
+    await f.screen.getByRole("menuitem", { name: "Rewrite" }).click();
+    await f.screen.getByRole("menuitem", { name: "Reword…" }).click();
+    const subject = f.screen.getByLabelText("Message subject");
+    await expect.element(subject).toHaveValue("Fix typo");
+    await subject.fill("Fix the typo");
+
+    await userEvent.keyboard("{Enter}");
+    const body = f.screen.getByLabelText("Message body");
+    await expect.element(body).toHaveFocus();
+    await userEvent.keyboard("Why");
+
+    await expect.element(body).toHaveValue("Why");
+    expect(f.started).toEqual([]);
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(subject).not.toBeInTheDocument();
+    await f.row("Fix typo").click({ button: "right" });
+    await f.screen.getByRole("menuitem", { name: "Rewrite" }).click();
+    await f.screen.getByRole("menuitem", { name: "Reword…" }).click();
+    await expect.element(subject).toHaveValue("Fix the typo");
+    await expect.element(body).toHaveValue("Why");
+  });
+
+  it("keeps the draft of one commit when another is reworded", async () => {
+    const f = await renderDrop({ unpushed: 3 });
+    const subject = f.screen.getByLabelText("Message subject");
+    const reword = async (name: string) => {
+      await f.row(name).click({ button: "right" });
+      await f.screen.getByRole("menuitem", { name: "Rewrite" }).click();
+      await f.screen.getByRole("menuitem", { name: "Reword…" }).click();
+    };
+    await reword("Add retry");
+    await expect
+      .element(f.screen.getByRole("dialog"))
+      .toMatchTextContent(`Reword ${retry.slice(0, 8)}`);
+    await subject.fill("Add a retry");
+    await userEvent.keyboard("{Escape}");
+    await reword("Fix typo");
+    await subject.fill("Fix the typo");
+    await f.screen.getByRole("button", { name: "Reword" }).click();
+    await expect.poll(() => f.started).toHaveLength(1);
+    await expect.element(subject).not.toBeInTheDocument();
+
+    await reword("Add retry");
+    await expect.element(subject).toHaveValue("Add a retry");
+  });
+
   it("squashes a commit into its parent without asking, keeping both messages", async () => {
     const f = await renderDrop({ unpushed: 3 });
     await f.row("Add retry").click({ button: "right" });
 
+    await f.screen.getByRole("menuitem", { name: "Rewrite" }).click();
     await f.screen
       .getByRole("menuitem", { name: "Squash into parent" })
       .click();
@@ -240,7 +251,8 @@ describe("drop and squash commits from the graph", () => {
     await userEvent.keyboard("{/Shift}");
     await f.row("Fix typo").click({ button: "right" });
 
-    await f.screen.getByRole("menuitem", { name: "Squash 2 commits" }).click();
+    await f.screen.getByRole("menuitem", { name: "Rewrite" }).click();
+    await f.screen.getByRole("menuitem", { name: "Squash" }).click();
     await expect
       .element(f.screen.getByText("Squashed into “Add retry” on topic"))
       .toBeVisible();
@@ -269,7 +281,7 @@ describe("drop and squash commits from the graph", () => {
   ])("says why it can't drop: $reason", async ({ reason, ...state }) => {
     const f = await renderDrop(state);
     await f.row("Add retry").click({ button: "right" });
-    const drop = f.screen.getByRole("menuitem", { name: /^Drop commit/ });
+    const drop = f.screen.getByRole("menuitem", { name: /^Rewrite/ });
     await expect.element(drop).toHaveAttribute("aria-disabled", "true");
     await expect.element(drop).toMatchTextContent(reason);
   });
@@ -341,7 +353,6 @@ async function renderDrop({
         }),
         respond(RepositoryOperationsApi.undo, async (input) => {
           undone.push(input);
-          return { onUpstream: 0 };
         }),
       ),
     },
@@ -374,7 +385,7 @@ function DropGraph({ history }: { readonly history: FakeRepositoryHistory }) {
         repositoryName="rebase-test"
         roots={[{ name: "topic", oid: typo, type: "branch" }]}
       />
-      <RewriteConfirmation rewrite={rewrite} />
+      <RewordCommit rewrite={rewrite} />
     </>
   );
 }

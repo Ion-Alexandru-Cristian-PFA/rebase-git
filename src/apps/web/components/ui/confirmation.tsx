@@ -9,8 +9,10 @@ import { cn } from "#web/lib/utils.ts";
 
 export function Confirmation({
   title,
+  detail,
   children,
   action,
+  size = "xs",
   busy = false,
   disabled = false,
   onConfirm,
@@ -18,8 +20,10 @@ export function Confirmation({
   className,
 }: {
   readonly title: string;
+  readonly detail?: string;
   readonly children?: ReactNode;
   readonly action: string;
+  readonly size?: "xs" | "default";
   readonly busy?: boolean;
   readonly disabled?: boolean;
   readonly onConfirm: () => void;
@@ -31,27 +35,43 @@ export function Confirmation({
     <section
       ref={root}
       aria-busy={busy}
-      aria-label={title}
+      aria-label={detail === undefined ? title : `${title} ${detail}`}
       className={cn(
-        "flex flex-wrap items-center gap-x-2 gap-y-1.5 text-meta",
+        "flex flex-wrap items-center gap-x-2 gap-y-1.5",
+        size === "default" ? "text-body" : "text-meta",
         className,
       )}
       onKeyDown={onKeyDown}
       role="alertdialog"
     >
-      <p className="min-w-0 flex-1 font-medium wrap-anywhere">{title}</p>
+      <p className="min-w-48 flex-1 font-medium wrap-anywhere">
+        {detail === undefined ? (
+          title
+        ) : (
+          <>
+            <span className="mr-1 text-body">{title}</span>{" "}
+            <span className="font-normal text-muted-foreground">{detail}</span>
+          </>
+        )}
+      </p>
       {children === undefined || children === null ? null : (
         <div className="basis-full text-muted-foreground">{children}</div>
       )}
       <div className="ml-auto flex gap-1.5">
-        <Button ref={cancel} onClick={onCancel} size="xs" variant="ghost">
+        <Button
+          ref={cancel}
+          className="focus:ring-1 focus:ring-primary"
+          onClick={onCancel}
+          size={size}
+          variant="ghost"
+        >
           Cancel
         </Button>
         <Button
           disabled={busy || disabled}
           onClick={onConfirm}
-          size="xs"
-          variant="destructive"
+          size={size}
+          variant="danger"
         >
           {action}
         </Button>
@@ -80,10 +100,23 @@ export function useConfirmation(onCancel: (() => void) | undefined) {
     root,
     cancel,
     onKeyDown: (event: KeyboardEvent) => {
+      if (event.key === "Tab") return keepFocus(event, root.current);
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
       onCancel?.();
     },
   };
+}
+
+function keepFocus(event: KeyboardEvent, root: HTMLElement | null) {
+  const buttons = [
+    ...(root?.querySelectorAll<HTMLElement>(
+      "button:not(:disabled), a[href], [tabindex='0']",
+    ) ?? []),
+  ];
+  const edge = event.shiftKey ? buttons.at(0) : buttons.at(-1);
+  if (document.activeElement !== edge) return;
+  event.preventDefault();
+  (event.shiftKey ? buttons.at(-1) : buttons.at(0))?.focus();
 }

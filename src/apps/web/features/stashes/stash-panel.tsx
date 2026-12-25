@@ -1,14 +1,19 @@
-import { IconChevronDown, IconX } from "@tabler/icons-react";
+import { IconChevronDown } from "@tabler/icons-react";
 import { skipToken } from "@tanstack/react-query";
 import {
   lazy,
+  type ReactNode,
   Suspense,
   useEffect,
   useEffectEvent,
+  useId,
   useRef,
   useState,
 } from "react";
-import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
+import {
+  CommitInspectionApi,
+  type InspectCommitDiff,
+} from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import {
   RepositoryStashesApi,
   type StashContents,
@@ -21,13 +26,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "#web/components/ui/dropdown-menu.tsx";
-import { ToolbarButton } from "#web/components/ui/toolbar-button.tsx";
 import { CommitFiles } from "#web/features/commit-inspection/commit-files.tsx";
+import { DiffLoading } from "#web/features/file-diff/diff-loading.tsx";
 import { DiffWorkerPool } from "#web/features/file-diff/diff-worker-pool.tsx";
 import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
-import { useDiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
 import { useFileHistoryAction } from "#web/features/file-history/file-history.ts";
-import { StashDropConfirmation } from "#web/features/stashes/stash-sidebar.tsx";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import {
   isStashInput,
   useStashApplied,
@@ -42,11 +46,11 @@ import { ageLabel, useNow } from "#web/lib/age-label.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { describeFailure } from "#web/platform/query/request-failure.ts";
 
-const CommitDiff = lazy(
-  () => import("#web/features/commit-inspection/commit-diff.tsx"),
+const CommitDiffs = lazy(
+  () => import("#web/features/commit-inspection/commit-diffs.tsx"),
 );
 
-export function StashPanel({ onClose }: { readonly onClose?: () => void }) {
+export function StashPanel() {
   const now = useNow();
   const feature = usePanelFeature();
   const scope = feature?.scope;
@@ -54,11 +58,16 @@ export function StashPanel({ onClose }: { readonly onClose?: () => void }) {
   const stashes = useStashList(scope);
   const stash = stashes?.find((candidate) => candidate.oid === oid);
   const commands = useStashCommands();
+  const blockedId = useId();
   const shown = useRef<string>(undefined);
-  const close = useEffectEvent(
-    onClose ?? (() => feature?.dispatch({ type: "close", tab: "stash" })),
+  const close = useEffectEvent(() =>
+    feature?.dispatch({ type: "close", tab: "stash" }),
   );
-  useStashApplied(scope, () => onClose?.());
+  const newUi = useNewUi();
+  useStashApplied(scope, () => {
+    if (newUi && feature?.active)
+      feature.dispatch({ type: "open", kind: "changes" });
+  });
   const gone = stashes !== undefined && stash === undefined;
   useEffect(() => {
     if (!gone) shown.current = oid;
@@ -77,58 +86,70 @@ export function StashPanel({ onClose }: { readonly onClose?: () => void }) {
         },
     { changes: "none", enabled },
   );
-  const closeButton =
-    onClose === undefined ? null : (
-      <Button
-        aria-label="Close stash"
-        className="ml-auto"
-        onClick={onClose}
-        size="icon-xs"
-        variant="ghost"
-      >
-        <IconX aria-hidden="true" />
-      </Button>
-    );
   if (oid === undefined || stash === undefined)
     return (
-      <div className="flex items-start p-4">
-        <p role="status" className="text-body text-muted-foreground">
-          {oid === undefined
-            ? "Select a stash in the sidebar."
-            : gone
-              ? "This stash no longer exists."
-              : "Loading stash…"}
-        </p>
-        {closeButton}
-      </div>
+      <p role="status" className="p-4 text-body text-muted-foreground">
+        {oid === undefined
+          ? "Select a stash"
+          : gone
+            ? "This stash no longer exists."
+            : "Loading stash…"}
+      </p>
     );
-  return (
-    <section aria-label="Stash" className="flex h-full min-h-0 flex-col">
-      <header className="shrink-0 border-border border-b px-4 py-3 text-meta">
-        <div className="flex items-start gap-2">
-          <h2 className="min-w-0 break-words text-heading font-medium">
-            {stash.name}
-          </h2>
-          {closeButton}
-        </div>
-        <p className="mt-2 flex flex-wrap gap-x-3 text-muted-foreground">
-          {stash.branch === null ? null : (
-            <span>
-              From{" "}
-              <span className="wrap-anywhere font-mono text-badge">
-                {stash.branch}
-              </span>
+  const actions = commands.actionsFor(stash);
+  const blocked = actions
+    .flatMap((action) => action.submenu?.actions ?? [action])
+    .find(({ group, reason }) => group !== "delete" && reason)?.reason;
+  const header = (
+    <header className="shrink-0 border-border border-b px-3 py-2 text-meta in-data-lone-tab:pt-2.5 in-data-lone-tab:pr-4.5">
+      <div className="flex items-start gap-2 in-data-lone-tab:pr-6 [&>div]:-my-0.5">
+        <h2 className="min-w-0 flex-1 break-words text-control font-semibold">
+          {stash.name}
+        </h2>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+          {blocked === undefined ? null : (
+            <span
+              className="mr-1.5 text-muted-foreground"
+              id={blockedId}
+              role="status"
+            >
+              {blocked}
             </span>
           )}
-          <span>{ageLabel(stash.recordedAt, now)}</span>
-        </p>
-        <div className="mt-2 -ml-2 flex flex-wrap gap-1">
-          {commands.actionsFor(stash).map((action) => (
-            <StashButton action={action} key={action.id} />
+          {actions.map((action, index) => (
+            <StashButton
+              action={action}
+              describedBy={
+                action.group === "delete" || blocked === undefined
+                  ? undefined
+                  : blockedId
+              }
+              key={action.id}
+              variant={
+                action.group === "delete"
+                  ? "remove"
+                  : index === 0
+                    ? "outline"
+                    : "ghost"
+              }
+            />
           ))}
         </div>
-      </header>
-      <StashDropConfirmation commands={commands} />
+      </div>
+      <p className="mt-1 flex flex-wrap gap-x-1 text-muted-foreground">
+        {stash.branch === null ? null : (
+          <span>
+            From <span className="wrap-anywhere">{stash.branch}</span> ·
+          </span>
+        )}
+        <span>{ageLabel(stash.recordedAt, now)}</span>
+      </p>
+    </header>
+  );
+  const framed = newUi && (contents.data?.files.length ?? 0) > 0;
+  return (
+    <section aria-label="Stash" className="flex h-full min-h-0 flex-col">
+      {framed ? null : header}
       {contents.isError ? (
         <p role="alert" className="p-3 text-body">
           {describeFailure(contents.error)}
@@ -141,32 +162,50 @@ export function StashPanel({ onClose }: { readonly onClose?: () => void }) {
         <DiffWorkerPool>
           {contents.data.truncated ? (
             <p role="status" className="p-3 text-meta text-muted-foreground">
-              The changed-file list is too large to show in full.
+              Not all files shown
             </p>
           ) : null}
-          <StashFiles key={oid} contents={contents.data} oid={oid} />
+          <StashFiles
+            key={oid}
+            contents={contents.data}
+            header={framed ? header : undefined}
+            oid={oid}
+          />
         </DiffWorkerPool>
       )}
     </section>
   );
 }
 
-function StashButton({ action }: { readonly action: Action }) {
+function StashButton({
+  action,
+  describedBy,
+  variant,
+}: {
+  readonly action: Action;
+  readonly describedBy: string | undefined;
+  readonly variant: "outline" | "ghost" | "remove";
+}) {
   if (action.submenu === undefined)
     return (
-      <ToolbarButton
+      <Button
+        aria-describedby={describedBy}
+        className={variant === "remove" ? "ml-2" : undefined}
         disabled={!action.enabled}
         focusableWhenDisabled
         onClick={action.run}
+        size="xs"
+        variant={variant}
       >
         {action.label}
-      </ToolbarButton>
+      </Button>
     );
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
+        aria-describedby={describedBy}
         disabled={!action.enabled}
-        render={<ToolbarButton focusableWhenDisabled />}
+        render={<Button focusableWhenDisabled size="xs" variant={variant} />}
       >
         {action.label}
         <IconChevronDown aria-hidden="true" className="size-3.5" />
@@ -188,8 +227,10 @@ function StashButton({ action }: { readonly action: Action }) {
 
 function StashFiles({
   contents,
+  header,
   oid,
 }: {
+  readonly header: ReactNode;
   readonly contents: StashContents;
   readonly oid: string;
 }) {
@@ -198,28 +239,23 @@ function StashFiles({
   const fileHistory = useFileHistoryAction();
   const [preferences, choosePreferences] = useDiffPreferences();
   const file = contents.files.find((candidate) => candidate.path === selected);
-  useShownFile(
-    file === undefined || file.untracked || file.status === "A"
+  const committed = (path: string | undefined) => {
+    const found = contents.files.find((candidate) => candidate.path === path);
+    return found === undefined || found.untracked || found.status === "A"
       ? undefined
-      : { path: file.previousPath ?? file.path, revision: contents.base },
+      : { path: found.previousPath ?? found.path, revision: contents.base };
+  };
+  const historyOf = (path: string | undefined) => {
+    const before = committed(path);
+    return before === undefined
+      ? []
+      : fileHistory([before.path], before.revision);
+  };
+  useShownFile(committed(file?.path));
+  const untracked = new Set(
+    contents.files.flatMap(({ path, untracked }) => (untracked ? [path] : [])),
   );
-  const diff = useDiffRead(
-    CommitInspectionApi.inspectDiff,
-    scope === undefined || file === undefined
-      ? skipToken
-      : {
-          repositoryId: scope.repositoryId,
-          worktreePath: scope.worktreePath,
-          path: file.path,
-          ...(file.untracked && contents.untracked !== null
-            ? { oid: contents.untracked }
-            : { oid, parentOid: contents.base }),
-          ...(file.previousPath === null
-            ? {}
-            : { previousPath: file.previousPath }),
-        },
-    { changes: "none" },
-  );
+  if (scope === undefined) return null;
   if (contents.files.length === 0)
     return (
       <p className="p-4 text-body text-muted-foreground">No file changes.</p>
@@ -227,27 +263,35 @@ function StashFiles({
   return (
     <CommitFiles
       files={contents.files}
+      header={header}
       path={selected}
       select={setSelected}
-      actionsFor={(paths) => fileHistory(paths)}
+      actionsFor={(paths) => (paths.length === 1 ? historyOf(paths[0]) : [])}
       preferences={preferences}
       choosePreferences={choosePreferences}
     >
-      {(treeToggle) => (
-        <Suspense
-          fallback={
-            <p className="p-4 text-body text-muted-foreground">
-              Loading diff viewer…
-            </p>
-          }
-        >
-          <CommitDiff
-            file={contents.files.find((file) => file.path === selected)}
-            diff={diff}
-            preview={false}
+      {(shown) => (
+        <Suspense fallback={<DiffLoading />}>
+          <CommitDiffs
+            {...shown}
+            files={contents.files}
+            path={selected}
+            source={{
+              route: CommitInspectionApi.inspectDiff,
+              inputFor: ({ path, previousPath }): InspectCommitDiff => ({
+                repositoryId: scope.repositoryId,
+                worktreePath: scope.worktreePath,
+                path,
+                ...(untracked.has(path) && contents.untracked !== null
+                  ? { oid: contents.untracked }
+                  : { oid, parentOid: contents.base }),
+                ...(previousPath === null ? {} : { previousPath }),
+              }),
+              enabled: true,
+            }}
+            menuFor={({ path }) => committed(path) && (() => historyOf(path))}
             preferences={preferences}
             choosePreferences={choosePreferences}
-            treeToggle={treeToggle}
           />
         </Suspense>
       )}

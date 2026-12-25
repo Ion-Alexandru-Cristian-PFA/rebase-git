@@ -24,18 +24,20 @@ export function BranchNameInput({
   const id = useId();
   const [open, setOpen] = useState(true);
   const [typed, setTyped] = useState(false);
-  const [highlighted, setHighlighted] = useState(-1);
+  const [highlighted, setHighlighted] = useState<string>();
   const matching = refMatcher(typed ? value : "");
   const matches = choices.filter(({ id }) => matching(id));
   const shown = open ? matches.slice(0, shownBranches) : [];
+  const at = shown.findIndex((choice) => choiceKey(choice) === highlighted);
   const optionId = (index: number) => `${id}-${index}`;
   const pick = (choice: BranchChoice) => {
     setOpen(false);
-    setHighlighted(-1);
+    setHighlighted(undefined);
     onPick(choice);
   };
   const move = (index: number) => {
-    setHighlighted(index);
+    const choice = shown[index];
+    setHighlighted(choice && choiceKey(choice));
     document
       .getElementById(optionId(index))
       ?.scrollIntoView({ block: "nearest" });
@@ -43,9 +45,7 @@ export function BranchNameInput({
   return (
     <>
       <Input
-        aria-activedescendant={
-          highlighted < 0 ? undefined : optionId(highlighted)
-        }
+        aria-activedescendant={at < 0 ? undefined : optionId(at)}
         aria-autocomplete="list"
         aria-controls={`${id}-list`}
         aria-expanded={shown.length > 0}
@@ -53,19 +53,23 @@ export function BranchNameInput({
         onChange={(event) => {
           setOpen(true);
           setTyped(true);
-          setHighlighted(-1);
+          setHighlighted(undefined);
           onValueChange(event.target.value);
         }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
-          const choice = shown[highlighted];
+          const choice = shown[at];
           if (event.key === "ArrowDown") {
             setOpen(true);
-            move(Math.min(highlighted + 1, shown.length - 1));
-          } else if (event.key === "ArrowUp")
-            move(Math.max(highlighted - 1, -1));
-          else if (event.key === "Enter" && choice !== undefined) pick(choice);
-          else {
+            move(Math.min(at + 1, shown.length - 1));
+          } else if (event.key === "ArrowUp") move(Math.max(at - 1, -1));
+          else if (
+            event.key === "Enter" &&
+            (highlighted !== undefined || event.repeat)
+          ) {
+            setHighlighted(undefined);
+            if (choice !== undefined && !event.repeat) pick(choice);
+          } else {
             onKeyDown?.(event);
             return;
           }
@@ -85,10 +89,10 @@ export function BranchNameInput({
         >
           {shown.map((choice, index) => (
             <button
-              aria-selected={index === highlighted}
-              className={branchOptionClass(index === highlighted)}
+              aria-selected={index === at}
+              className={branchOptionClass(index === at)}
               id={optionId(index)}
-              key={`${choice.target._tag}:${choice.id}`}
+              key={choiceKey(choice)}
               onClick={() => pick(choice)}
               onMouseDown={(event) => event.preventDefault()}
               role="option"
@@ -108,4 +112,8 @@ export function BranchNameInput({
       )}
     </>
   );
+}
+
+function choiceKey({ id, target }: BranchChoice) {
+  return `${target._tag}:${id}`;
 }

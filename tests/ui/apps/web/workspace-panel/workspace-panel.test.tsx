@@ -73,7 +73,7 @@ describe("workspace panel", () => {
     await expect
       .element(
         page.getByRole("button", {
-          name: "Changes uncommitted changes Review and commit working changes",
+          name: "Changes uncommitted changes",
           exact: true,
         }),
       )
@@ -182,18 +182,14 @@ describe("workspace panel", () => {
         .elements()
         .map((tab) => tab.getAttribute("aria-label"));
     await page.getByRole("tab", { name: "Reflog" }).click({ button: "middle" });
-    await expect
-      .poll(names)
-      .toEqual(["Rebase plan", "Working tree", "Changes"]);
+    await expect.poll(names).toEqual(["Rebase plan", "Files", "Changes"]);
 
-    await page
-      .getByRole("tab", { name: "Working tree" })
-      .click({ button: "right" });
+    await page.getByRole("tab", { name: "Files" }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Close others" }).click();
 
-    await expect.poll(names).toEqual(["Rebase plan", "Working tree"]);
+    await expect.poll(names).toEqual(["Rebase plan", "Files"]);
     await expect
-      .element(page.getByRole("tab", { name: "Working tree" }))
+      .element(page.getByRole("tab", { name: "Files" }))
       .toHaveAttribute("aria-selected", "true");
   });
 
@@ -304,7 +300,8 @@ describe("workspace panel", () => {
     await page.getByRole("button", { name: "Show side panel" }).click();
     await page
       .getByRole("button", {
-        name: "Changes Review and commit working changes",
+        name: "Changes",
+        exact: true,
       })
       .click();
     await expect
@@ -427,11 +424,12 @@ async function renderPanel(scope = workspacePanelScope(), width = 1600) {
 
 function editedPlan(commit: string) {
   return {
+    id: crypto.randomUUID(),
+    head: { branch: "topic", commit },
     ref: "main",
     commit,
     from: false,
     draft: {
-      head: { branch: "topic", commit },
       onto: commit,
       rows: [{ commit, action: "drop", subject: "Edited", merge: false }],
       edits: {},

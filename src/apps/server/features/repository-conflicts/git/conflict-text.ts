@@ -41,8 +41,10 @@ export function conflictExcerpts({
   const lines = starts.length - 1;
   const ranges: { from: number; to: number }[] = [];
   for (const block of blocks) {
-    const from = Math.max(0, block.start - excerptContext);
-    const to = Math.min(lines, block.end + 1 + excerptContext);
+    const above = block.start - excerptContext;
+    const below = block.end + 1 + excerptContext;
+    const from = above > excerptContext ? above : 0;
+    const to = lines - below > excerptContext ? below : lines;
     const previous = ranges.at(-1);
     if (previous !== undefined && from <= previous.to) previous.to = to;
     else ranges.push({ from, to });

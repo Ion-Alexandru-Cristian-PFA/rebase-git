@@ -19,10 +19,7 @@ export type WorkspacePanelDefinition = {
   readonly Content: ComponentType;
   readonly label: string;
   readonly icon: typeof IconCode;
-} & (
-  | { readonly launchable: true; readonly description: string }
-  | { readonly launchable: false }
-);
+} & ({ readonly launchable: true } | { readonly launchable: false });
 
 export type WorkspacePanelTab = string;
 

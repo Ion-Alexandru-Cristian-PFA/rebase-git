@@ -88,6 +88,20 @@ export async function dropEntry(
   ]);
 }
 
+export async function storeEntry(
+  git: GitCommandRunner,
+  directory: string,
+  { oid, subject }: { readonly oid: string; readonly subject: string },
+) {
+  await runRepositoryGit(git, directory, [
+    "stash",
+    "store",
+    "--message",
+    subject,
+    oid,
+  ]);
+}
+
 export function stashMissing(): StashMissing {
   return { _tag: "StashMissing" };
 }

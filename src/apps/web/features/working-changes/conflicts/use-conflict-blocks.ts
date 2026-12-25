@@ -5,6 +5,7 @@ import type { ConflictExcerpt } from "#contracts/repository-conflicts/repository
 export interface ExcerptBlock {
   readonly position: number;
   readonly line: number;
+  readonly end: number;
 }
 
 export interface ShownBlocks {
@@ -58,27 +59,54 @@ export function useConflictBlocks(
         .querySelector<HTMLElement>("[data-merge-conflict-action]")
         ?.focus({ preventScroll: true });
   };
+  const choose = (position: number) =>
+    setChosen((current) =>
+      current.position === position && !current.ahead
+        ? current
+        : { ...current, position, ahead: false },
+    );
+  const next = (direction: 1 | -1) => {
+    if (active === undefined) return undefined;
+    const ahead =
+      chosen.ahead && direction === 1 && active.position === chosen.position;
+    return blocks[active.position + (ahead ? 0 : direction)];
+  };
   return {
     count: blocks.length,
+    ahead: chosen.ahead,
+    arrive: () =>
+      setChosen((current) =>
+        current.ahead ? { ...current, ahead: false } : current,
+      ),
     active,
+    next,
     move: (direction: 1 | -1, focus = false) => {
-      const next =
-        chosen.ahead && direction === 1 && active?.position === chosen.position
-          ? chosen.position
-          : (active?.position ?? 0) + direction;
-      seek(Math.max(0, Math.min(blocks.length - 1, next)), focus);
+      const block = next(direction);
+      if (block !== undefined) seek(block.position, focus);
+      return block !== undefined;
+    },
+    first: (focus: boolean) => seek(0, focus),
+    last: (focus: boolean) => seek(blocks.length - 1, focus),
+    goTo: (line: number, focus: boolean) => {
+      const block = blocks.find((within) => within.line >= line);
+      if (block !== undefined) seek(block.position, focus);
+    },
+    show: () => {
+      if (active !== undefined) seek(active.position, false);
+    },
+    chooseAt: (excerpt: number, row: number) => {
+      const line = (excerpts[excerpt]?.line ?? 0) + row;
+      const block = byExcerpt[excerpt]?.find(
+        (within) => line >= within.line && line <= within.end,
+      );
+      if (block !== undefined) choose(block.position);
     },
     resolved: () => setChosen((current) => ({ ...current, ahead: true })),
     within: (excerpt: number): ShownBlocks => ({
       blocks: byExcerpt[excerpt] ?? [],
       active: active?.position,
       request: chosen.request,
-      choose: (position) =>
-        setChosen((current) =>
-          current.position === position && !current.ahead
-            ? current
-            : { ...current, position, ahead: false },
-        ),
+      choose,
       reached,
     }),
   };
@@ -86,13 +114,20 @@ export function useConflictBlocks(
 
 function excerptBlocks(excerpts: readonly ConflictExcerpt[]) {
   let position = 0;
-  return excerpts.map(({ line, text }) =>
-    text
-      .split("\n")
-      .flatMap((content, index): ExcerptBlock[] =>
-        /^<{7}(?:\s|$)/.test(content)
-          ? [{ position: position++, line: line + index }]
-          : [],
-      ),
-  );
+  return excerpts.map(({ line, text }) => {
+    const rows = text.split("\n");
+    return rows.flatMap((content, index): ExcerptBlock[] => {
+      if (!/^<{7}(?:\s|$)/.test(content)) return [];
+      const length = rows
+        .slice(index)
+        .findIndex((row) => /^>{7}(?:\s|$)/.test(row));
+      return [
+        {
+          position: position++,
+          line: line + index,
+          end: line + index + Math.max(length, 0),
+        },
+      ];
+    });
+  });
 }

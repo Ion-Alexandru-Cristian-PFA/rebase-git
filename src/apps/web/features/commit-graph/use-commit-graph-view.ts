@@ -265,7 +265,7 @@ export function useCommitGraphView({
     signal?.throwIfAborted();
     const intent = beginNavigation();
     if (history === undefined || scopeQuery === undefined)
-      throw new Error("This commit is outside the selected history.");
+      throw new Error("This commit isn't on the shown branches.");
     const target = await history.ask(
       { _tag: "Find", scope: scopeQuery, oid },
       signal,
@@ -273,7 +273,7 @@ export function useCommitGraphView({
     signal?.throwIfAborted();
     if (intent !== navigationIntent.current) return;
     if (target === undefined)
-      throw new Error("This commit is outside the selected history.");
+      throw new Error("This commit isn't on the shown branches.");
     const root = target.root;
     if (follow && root !== undefined) return;
     const selection = root === undefined ? undefined : historyLabelTarget(root);

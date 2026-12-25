@@ -139,6 +139,32 @@ describe("Git operation recovery", () => {
     ).toHaveLength(3);
   });
 
+  it.each(["merge", "rebase", "cherry-pick", "revert"] as const)(
+    "finishes a %s with an edited message, keeping lines that look like comments",
+    async (kind) => {
+      const f = await fixture();
+      await startConflict(f.git, kind);
+      await writeFile(join(f.directory, "file.txt"), "resolved\n");
+      await f.git("add", ".");
+      const { message, revision } = await f.read();
+      expect(message).not.toMatch(/Conflicts|^#/m);
+      expect(message).toMatch(/^\S/);
+
+      const edited = "#12 Resolve by hand\n\n# Kept as written";
+      const { kind: after } = await f.service.execute({
+        ...f.scope,
+        revision,
+        action: "continue",
+        message: edited,
+      });
+
+      expect(after).toBe("idle");
+      expect((await f.git("log", "-1", "--format=%B")).stdout.trim()).toBe(
+        edited,
+      );
+    },
+  );
+
   it("does not finish a merge while files it changed are unstaged, but allows unrelated edits", async () => {
     const f = await fixture();
     const file = (name: string) => join(f.directory, name);

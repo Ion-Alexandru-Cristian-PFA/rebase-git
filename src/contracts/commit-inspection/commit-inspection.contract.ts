@@ -89,7 +89,7 @@ export const RestoreFiles = z.object({
 export type RestoreFiles = z.infer<typeof RestoreFiles>;
 export const RestoreOverwrites = z.object({
   _tag: z.literal("RestoreOverwrites"),
-  paths: z.array(RepositoryPath).max(20).readonly(),
+  paths: z.array(RepositoryPath).max(1_000).readonly(),
   count: z.int().nonnegative(),
   fingerprint: Fingerprint,
 });

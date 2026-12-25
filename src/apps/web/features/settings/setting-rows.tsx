@@ -243,3 +243,11 @@ function SettingSelectRow<Choice extends string | boolean | null>({
 function optionKey(value: string | boolean | null) {
   return value === null ? "default" : String(value);
 }
+
+export function VersionNumber({ version }: { readonly version: string }) {
+  return (
+    <code className="text-body wrap-anywhere text-muted-foreground">
+      {version}
+    </code>
+  );
+}

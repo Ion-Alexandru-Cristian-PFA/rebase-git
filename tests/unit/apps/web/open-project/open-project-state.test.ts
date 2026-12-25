@@ -3,7 +3,6 @@ import { catalogEntry, hostRepositories } from "#tests-support/fixtures.ts";
 import {
   cloneGroups,
   folderPath,
-  formatLastOpened,
   projectItems,
   urlSource,
 } from "#web/features/open-project/open-project-state.ts";
@@ -109,13 +108,6 @@ describe("open project state", () => {
         sources.map(({ visibility }) => visibility),
       ),
     ).toEqual([undefined, undefined, undefined, undefined]);
-  });
-
-  it("formats compact recent times", () => {
-    const now = new Date("2026-08-24T15:00:00").getTime();
-
-    expect(formatLastOpened("2026-08-24T13:00:00", now)).toBe("2h");
-    expect(formatLastOpened("2026-08-23T20:00:00", now)).toBe("Yesterday");
   });
 });
 

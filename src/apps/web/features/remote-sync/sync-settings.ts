@@ -22,7 +22,7 @@ export const pullStrategySetting: SelectSetting<PullStrategy> = {
 };
 
 export const fetchPruneSetting: SelectSetting<boolean> = {
-  title: "Forget branches deleted on the remote",
+  title: "Prune on fetch",
   action: "saveFetchPrune",
   api: FetchPruneApi,
   choices: [

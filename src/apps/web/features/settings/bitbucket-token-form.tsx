@@ -37,13 +37,11 @@ const methods: Record<
     label: "Access token",
     description: () => (
       <>
-        Scoped to one repository, project or workspace. Create it in that item's
-        Bitbucket settings with{" "}
+        Needs{" "}
         <Scopes
           label="read access"
           scopes={["Repositories: Read", "Pull requests: Read"]}
         />
-        .
       </>
     ),
   },
@@ -51,14 +49,12 @@ const methods: Record<
     label: "API token",
     description: (missing) => (
       <>
-        Uses your Atlassian account, so it reaches every repository you can.
-        Create it at <WebLink url={setupLinks.atlassianTokens} /> with{" "}
+        <WebLink url={setupLinks.atlassianTokens} /> · Needs{" "}
         <Scopes
           label="four read scopes"
           missing={missing}
           scopes={bitbucketApiTokenScopes}
         />
-        .
       </>
     ),
   },
@@ -67,10 +63,10 @@ const methods: Record<
 const tokenFailures = {
   BitbucketTokenRejected: ({ reason }: { readonly reason: string }) =>
     reason === "Invalid"
-      ? "Bitbucket did not accept this email and API token."
+      ? "Bitbucket rejected this email or token."
       : reason === "MissingScope"
-        ? "This API token is missing one of the four read scopes."
-        : "Could not reach Bitbucket to check this token. Try again.",
+        ? "This token is missing a read scope."
+        : "Can't reach Bitbucket.",
 };
 
 export function BitbucketTokenForm({
@@ -218,7 +214,7 @@ function Scopes({
       <PopoverTrigger
         render={
           <button
-            className={`underline decoration-muted-foreground/70 decoration-dotted underline-offset-[3px] outline-none focus-visible:rounded-control focus-visible:ring-2 focus-visible:ring-ring/30 ${missing.length > 0 ? "text-warning" : "text-foreground/90"}`}
+            className={`underline decoration-muted-foreground/70 decoration-dotted underline-offset-[3px] outline-none focus-visible:rounded-control focus-ring ${missing.length > 0 ? "text-warning" : "text-foreground/90"}`}
             type="button"
           />
         }

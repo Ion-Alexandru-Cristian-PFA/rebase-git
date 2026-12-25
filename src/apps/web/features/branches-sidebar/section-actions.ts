@@ -107,7 +107,7 @@ function folderDeletion(
   return selectedRefActions(
     refsIn(row),
     refs,
-    { activeWorktreePath, ask: true, writable },
+    { activeWorktreePath, writable },
     handlers,
-  ).filter(({ group, id }) => group === "delete" && id !== "settle");
+  ).filter(({ group }) => group === "delete");
 }

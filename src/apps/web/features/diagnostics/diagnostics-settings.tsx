@@ -134,7 +134,6 @@ function Watchers({
               />
             }
             key={repositoryId}
-            status="ready"
             title={name}
             value="Watching"
           />
@@ -148,7 +147,6 @@ function Watchers({
               />
             }
             key={repositoryId}
-            status="attention"
             title={name}
             value="Stopped"
           >

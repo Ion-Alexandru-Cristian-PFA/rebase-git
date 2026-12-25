@@ -58,10 +58,28 @@ export const BranchDeletion = z.object({
 });
 export type BranchDeletion = z.infer<typeof BranchDeletion>;
 
+export const BranchCommitSummary = z.object({
+  oid: ObjectId,
+  subject: z.string().max(512),
+});
+export type BranchCommitSummary = z.infer<typeof BranchCommitSummary>;
+
+export const UnmergedBranch = z.object({
+  branch: BranchDeletion,
+  commits: z.array(BranchCommitSummary).max(1_000).readonly(),
+  count: z.int().nonnegative(),
+});
+export type UnmergedBranch = z.infer<typeof UnmergedBranch>;
+
 export const DeleteRepositoryBranches = z.object({
   ...WorktreeScope.shape,
   branches: z.array(BranchDeletion).min(1).max(1_000).readonly(),
   force: z.boolean(),
+  reviewed: z
+    .array(UnmergedBranch.omit({ commits: true }))
+    .max(1_000)
+    .readonly()
+    .optional(),
 });
 export type DeleteRepositoryBranches = z.infer<typeof DeleteRepositoryBranches>;
 
@@ -71,17 +89,36 @@ export const ReadUnmergedBranches = z.object({
 });
 export type ReadUnmergedBranches = z.infer<typeof ReadUnmergedBranches>;
 
+export const BranchSettings = z.object({
+  name: RefName,
+  entries: z
+    .array(
+      z.object({
+        key: z.string().regex(/^[a-z][a-z0-9-]*$/i),
+        value: z.string(),
+      }),
+    )
+    .readonly(),
+});
+export type BranchSettings = z.infer<typeof BranchSettings>;
+
+export const RestoreRepositoryBranches = z.object({
+  ...WorktreeScope.shape,
+  branches: z
+    .array(BranchSettings.extend({ target: ObjectId }))
+    .min(1)
+    .max(1_000)
+    .readonly(),
+});
+export type RestoreRepositoryBranches = z.infer<
+  typeof RestoreRepositoryBranches
+>;
+
 export const RepositoryBranchRenamed = z.object({
   branch: LocalBranch,
   previousName: RefName,
 });
 export type RepositoryBranchRenamed = z.infer<typeof RepositoryBranchRenamed>;
-
-export const BranchCommitSummary = z.object({
-  oid: ObjectId,
-  subject: z.string().max(512),
-});
-export type BranchCommitSummary = z.infer<typeof BranchCommitSummary>;
 
 export const InvalidBranchName = z.object({
   _tag: z.literal("InvalidBranchName"),
@@ -95,13 +132,6 @@ export const BranchMoved = z.object({
   _tag: z.literal("BranchMoved"),
   name: RefName,
 });
-export const UnmergedBranch = z.object({
-  branch: BranchDeletion,
-  commits: z.array(BranchCommitSummary).max(20).readonly(),
-  count: z.int().nonnegative(),
-});
-export type UnmergedBranch = z.infer<typeof UnmergedBranch>;
-
 export const RepositoryBranchesOperationFailure = z.discriminatedUnion("_tag", [
   RefMissing,
   BranchCheckedOutElsewhere,
@@ -115,6 +145,7 @@ export type RepositoryBranchesOperationFailure = z.infer<
 
 export const RepositoryBranchesDeleted = z.object({
   deleted: z.array(BranchDeletion).max(1_000).readonly(),
+  settings: z.array(BranchSettings).max(1_000).readonly(),
   unmerged: z.array(UnmergedBranch).max(1_000).readonly(),
   failure: z
     .union([RepositoryBranchesOperationFailure, RepositoryRejected])
@@ -133,6 +164,11 @@ export const RepositoryBranchesApi = {
   delete: repositoryCommand("repositories/branches/delete", {
     request: DeleteRepositoryBranches,
     success: RepositoryBranchesDeleted,
+    failure: RepositoryBranchesOperationFailure,
+  }),
+  restore: repositoryCommand("repositories/branches/restore", {
+    request: RestoreRepositoryBranches,
+    success: z.object({ taken: z.array(RefName).max(1_000).readonly() }),
     failure: RepositoryBranchesOperationFailure,
   }),
   unmerged: repositoryQuery("repositories/branches/unmerged", {

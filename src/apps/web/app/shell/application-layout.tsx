@@ -24,8 +24,8 @@ function decodeSidebar(value: unknown): z.infer<typeof savedSidebar> {
 
 export interface SidebarPanel {
   readonly collapsed: boolean;
-  readonly collapse: () => void;
-  readonly expand: () => void;
+  readonly collapse?: () => void;
+  readonly expand?: () => void;
 }
 
 export function ApplicationLayout({
@@ -41,7 +41,7 @@ export function ApplicationLayout({
 }) {
   const newUi = useNewUi();
   const saved = useStoredStore("rebase:projects-sidebar:v1", decodeSidebar);
-  const { collapsed: startsCollapsed = newUi, width } = saved.getSnapshot();
+  const { collapsed: startsCollapsed = false, width } = saved.getSnapshot();
   const [collapsed, setCollapsed] = useState(startsCollapsed);
   const sidebarRef = usePanelRef();
   const panel: SidebarPanel = {
@@ -67,6 +67,17 @@ export function ApplicationLayout({
   };
   const settingsOpen = settings !== undefined;
   const repositorySettingsOpen = repositorySettings !== undefined;
+  const repository = (
+    <>
+      <div
+        className={`h-full ${repositorySettingsOpen ? "hidden" : ""}`}
+        inert={repositorySettingsOpen}
+      >
+        {children}
+      </div>
+      {repositorySettings}
+    </>
+  );
   return (
     <div className="h-svh min-h-80 w-full overflow-hidden bg-background">
       <section
@@ -74,44 +85,46 @@ export function ApplicationLayout({
         className="h-full overflow-hidden bg-background"
       >
         <div className={`h-full ${settingsOpen ? "hidden" : ""}`}>
-          <ResizablePanelGroup
-            className="h-full min-h-0"
-            key={newUi ? "new" : "current"}
-            onLayoutChanged={(_, { isUserInteraction }) => {
-              if (isUserInteraction) saveDraggedSidebar();
-            }}
-            orientation="horizontal"
-          >
-            <ResizablePanel
-              collapsedSize={`${sidebarWidth.collapsed}rem`}
-              collapsible
-              defaultSize={`${startsCollapsed ? sidebarWidth.collapsed : width}rem`}
-              groupResizeBehavior="preserve-pixel-size"
-              id="projects"
-              maxSize={`${sidebarWidth.max}rem`}
-              minSize={`${sidebarWidth.min}rem`}
-              onResize={() =>
-                setCollapsed(sidebarRef.current?.isCollapsed() ?? false)
-              }
-              panelRef={sidebarRef}
-            >
-              {sidebar(panel)}
-            </ResizablePanel>
-            <ResizableHandle className="bg-transparent after:w-2 focus-visible:ring-primary/40" />
-            <ResizablePanel
-              className="rounded-none"
-              id="repository"
-              minSize="40%"
-            >
-              <div
-                className={`h-full ${repositorySettingsOpen ? "hidden" : ""}`}
-                inert={repositorySettingsOpen}
-              >
-                {children}
+          {newUi ? (
+            <div className="flex h-full min-h-0">
+              <div className="w-12 shrink-0">
+                {sidebar({ collapsed: true })}
               </div>
-              {repositorySettings}
-            </ResizablePanel>
-          </ResizablePanelGroup>
+              <div className="h-full min-w-0 flex-1">{repository}</div>
+            </div>
+          ) : (
+            <ResizablePanelGroup
+              className="h-full min-h-0"
+              onLayoutChanged={(_, { isUserInteraction }) => {
+                if (isUserInteraction) saveDraggedSidebar();
+              }}
+              orientation="horizontal"
+            >
+              <ResizablePanel
+                collapsedSize={`${sidebarWidth.collapsed}rem`}
+                collapsible
+                defaultSize={`${startsCollapsed ? sidebarWidth.collapsed : width}rem`}
+                groupResizeBehavior="preserve-pixel-size"
+                id="projects"
+                maxSize={`${sidebarWidth.max}rem`}
+                minSize={`${sidebarWidth.min}rem`}
+                onResize={() =>
+                  setCollapsed(sidebarRef.current?.isCollapsed() ?? false)
+                }
+                panelRef={sidebarRef}
+              >
+                {sidebar(panel)}
+              </ResizablePanel>
+              <ResizableHandle className="bg-transparent after:w-2 focus-visible:ring-primary/40" />
+              <ResizablePanel
+                className="rounded-none"
+                id="repository"
+                minSize="40%"
+              >
+                {repository}
+              </ResizablePanel>
+            </ResizablePanelGroup>
+          )}
         </div>
         {settings}
       </section>

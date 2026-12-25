@@ -20,6 +20,10 @@ import {
   worktreeHolding,
 } from "#server/features/repository-refs/git/branches/branch-git.ts";
 import {
+  readBranchSettings,
+  removeBranchSettings,
+} from "#server/features/repository-refs/git/branches/restore-branches.ts";
+import {
   isGitRejected,
   type RefTargets,
   readRefTargets,
@@ -28,7 +32,7 @@ import {
 import { deleteRemoteRefs } from "#server/features/repository-refs/git/remote-ref-deletes.ts";
 import type { RepositoryAccess } from "#server/repository/repository-access.ts";
 
-const listedCommits = 20;
+const listedCommits = 1_000;
 const unmergedChecks = 8;
 
 type LocalTarget = NonNullable<BranchDeletion["local"]>;
@@ -44,7 +48,7 @@ interface PushedDeletes {
 export async function deleteBranches(
   git: GitCommandRunner,
   access: RepositoryAccess,
-  { branches, force, worktreePath }: DeleteRepositoryBranches,
+  { branches, force, reviewed = [], worktreePath }: DeleteRepositoryBranches,
 ): Promise<RepositoryBranchesDeleted> {
   const refs = await readRefTargets(git, worktreePath);
   const worktrees = await access.worktrees(worktreePath);
@@ -55,7 +59,12 @@ export async function deleteBranches(
   if (problem !== undefined) throw problem;
   const unmerged = force
     ? []
-    : await unmergedBranches(git, worktreePath, branches, refs);
+    : (await unmergedBranches(git, worktreePath, branches, refs)).filter(
+        ({ branch, count }) =>
+          !reviewed.some(
+            (seen) => seen.count >= count && sameBranch(seen.branch, branch),
+          ),
+      );
   const deleting = branches.filter(
     (branch) => !unmerged.some((entry) => entry.branch === branch),
   );
@@ -72,14 +81,14 @@ export async function deleteBranches(
       ? undefined
       : await firstHeld(git, access, worktreePath, deleted);
   if (held !== undefined) throw held;
-  await deleteLocals(
+  const settings = await deleteLocals(
     git,
     worktreePath,
     deleted.flatMap(({ local }) => (local === undefined ? [] : [local])),
   );
-  if (remotes.failure === undefined) return { deleted, unmerged };
+  if (remotes.failure === undefined) return { deleted, settings, unmerged };
   if (deleted.length === 0) throw remotes.failure;
-  return { deleted, unmerged, failure: remotes.failure };
+  return { deleted, settings, unmerged, failure: remotes.failure };
 }
 
 async function firstHeld(
@@ -171,6 +180,7 @@ export async function unmergedBranches(
     onlyOn(branches.flatMap(targets)),
   );
   if (lost === 0) return [];
+  const listed = Math.max(20, Math.floor(listedCommits / branches.length));
   const entries: (UnmergedBranch | undefined)[] = [];
   for (let start = 0; start < branches.length; start += unmergedChecks)
     entries.push(
@@ -178,7 +188,13 @@ export async function unmergedBranches(
         branches
           .slice(start, start + unmergedChecks)
           .map((branch) =>
-            unmergedBranch(git, directory, branch, onlyOn(targets(branch))),
+            unmergedBranch(
+              git,
+              directory,
+              branch,
+              onlyOn(targets(branch)),
+              listed,
+            ),
           ),
       )),
     );
@@ -190,6 +206,7 @@ async function unmergedBranch(
   directory: string,
   branch: BranchDeletion,
   revisions: string,
+  listed: number,
 ): Promise<UnmergedBranch | undefined> {
   const commits = parseCommits(
     await runRepositoryGit(
@@ -199,7 +216,7 @@ async function unmergedBranch(
         "log",
         "--no-show-signature",
         "--format=%H%x00%s",
-        `--max-count=${listedCommits}`,
+        `--max-count=${listed}`,
         "--stdin",
       ],
       { ...refCommand, input: revisions },
@@ -207,7 +224,7 @@ async function unmergedBranch(
   );
   if (commits.length === 0) return undefined;
   const count =
-    commits.length < listedCommits
+    commits.length < listed
       ? commits.length
       : await countCommits(git, directory, revisions);
   return { branch, commits, count };
@@ -263,8 +280,8 @@ export async function deleteLocals(
   directory: string,
   locals: readonly LocalTarget[],
 ) {
-  if (locals.length === 0) return;
-  await uninterruptible(() => deleteRefsAndConfig(git, directory, locals));
+  if (locals.length === 0) return [];
+  return uninterruptible(() => deleteRefsAndConfig(git, directory, locals));
 }
 
 async function deleteRefsAndConfig(
@@ -272,6 +289,8 @@ async function deleteRefsAndConfig(
   directory: string,
   locals: readonly LocalTarget[],
 ) {
+  const names = locals.map(({ name }) => name);
+  const settings = await readBranchSettings(git, directory, names);
   try {
     await runRepositoryGit(git, directory, ["update-ref", "--stdin"], {
       ...refCommand,
@@ -289,13 +308,19 @@ async function deleteRefsAndConfig(
         "",
     } satisfies RepositoryBranchesOperationFailure;
   }
-  for (const { name } of locals)
-    await runRepositoryGit(
-      git,
-      directory,
-      ["config", "--remove-section", `branch.${name}`],
-      { ...refCommand, exitCodes: [0, 1, 128] },
-    );
+  for (const { name } of settings)
+    await removeBranchSettings(git, directory, name);
+  return settings;
+}
+
+function sameBranch(left: BranchDeletion, right: BranchDeletion) {
+  return (
+    left.local?.name === right.local?.name &&
+    left.local?.target === right.local?.target &&
+    left.remote?.remote === right.remote?.remote &&
+    left.remote?.name === right.remote?.name &&
+    left.remote?.target === right.remote?.target
+  );
 }
 
 function deletedRefs({ local, remote }: BranchDeletion) {

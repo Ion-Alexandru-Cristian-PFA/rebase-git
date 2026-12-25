@@ -171,10 +171,34 @@ function boundedPatch(
   newText: string,
   ignoreWhitespace: boolean,
 ) {
-  return createTwoFilesPatch(previousPath, path, oldText, newText, "", "", {
-    context: 3,
-    timeout: patchTimeoutMilliseconds,
-    ...(ignoreWhitespace ? { comparator: equalWithoutWhitespace } : {}),
+  const patch = createTwoFilesPatch(
+    previousPath,
+    path,
+    oldText,
+    newText,
+    "",
+    "",
+    {
+      context: 3,
+      timeout: patchTimeoutMilliseconds,
+      ...(ignoreWhitespace ? { comparator: equalWithoutWhitespace } : {}),
+    },
+  );
+  return patch && nameHunks(patch, oldText);
+}
+
+function nameHunks(patch: string, oldText: string) {
+  const lines = oldText.split("\n");
+  let searched = 0;
+  let name = "";
+  return patch.replace(/(?<=\n)@@ -(\d+)[^\n]*/g, (header, start: string) => {
+    const first = Number(start) - 1;
+    const found = lines
+      .slice(searched, Math.max(searched, first))
+      .findLast((line) => /^[\p{L}_$]/u.test(line));
+    searched = Math.max(searched, first);
+    if (found !== undefined) name = found.trimEnd().slice(0, 80);
+    return name === "" ? header : `${header} ${name}`;
   });
 }
 

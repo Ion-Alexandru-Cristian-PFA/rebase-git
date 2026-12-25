@@ -1,3 +1,4 @@
+import { IconArrowDown, IconArrowUp } from "@tabler/icons-react";
 import { memo, type ReactNode } from "react";
 import type {
   RepositoryCommit,
@@ -7,9 +8,13 @@ import { AuthorAvatar } from "#web/features/author-avatars/author-avatar.tsx";
 import { CommitMessage } from "#web/features/commit-graph/components/commit-message.tsx";
 import {
   graphAuthorCellClassName,
-  graphAuthorNameClassName,
+  graphCopiedInsteadClassName,
   graphShaCellClassName,
+  graphUncopiedDateClassName,
 } from "#web/features/commit-graph/layout/graph-geometry.ts";
+import { commitDate } from "#web/lib/age-label.ts";
+
+export type Unsynced = "not pushed" | "not pulled";
 
 export const CommitGraphCommitCells = memo(
   function CommitGraphCommitCells({
@@ -18,6 +23,7 @@ export const CommitGraphCommitCells = memo(
     graph,
     order,
     copied,
+    unsynced,
     foldedCommits,
   }: {
     readonly labels: readonly RepositoryHistoryRefTarget[];
@@ -25,13 +31,11 @@ export const CommitGraphCommitCells = memo(
     readonly graph?: ReactNode;
     readonly order: number;
     readonly copied: boolean;
+    readonly unsynced: Unsynced | undefined;
     readonly foldedCommits: number | undefined;
   }) {
     const date = new Date(commit.committer.timestampSeconds * 1_000);
     const formattedDate = dateFormatter.format(date);
-    const shownDate = (
-      date.getFullYear() === currentYear ? dayFormatter : monthFormatter
-    ).format(date);
     return (
       <>
         <td
@@ -53,36 +57,45 @@ export const CommitGraphCommitCells = memo(
         <td
           role="gridcell"
           tabIndex={-1}
-          className={`${graphAuthorCellClassName} z-[4] flex h-full min-w-0 items-center gap-1.5 bg-[var(--graph-row-background)] px-3 text-muted-foreground`}
+          className={`${graphAuthorCellClassName} z-[4] flex h-full min-w-0 items-center gap-1.5 bg-[var(--graph-row-background)] px-3 @max-[760px]/graph:gap-1 @max-[760px]/graph:pr-1 @max-[760px]/graph:pl-2 text-meta text-muted-foreground`}
           aria-label={`Author ${commit.author.name}`}
         >
           <AuthorAvatar author={commit.author} />
-          <span className={`truncate ${graphAuthorNameClassName}`}>
-            {commit.author.name}
-          </span>
+          <span className="truncate">{commit.author.name}</span>
         </td>
         <td
           role="gridcell"
           tabIndex={-1}
-          className={`${graphShaCellClassName} z-[4] flex h-full items-center bg-[var(--graph-row-background)] pr-3 font-sans text-body text-muted-foreground`}
+          className={`${graphShaCellClassName} z-[4] flex h-full items-center bg-[var(--graph-row-background)] pr-3 text-meta text-muted-foreground`}
           aria-label={`Commit SHA ${commit.oid}`}
         >
-          <span>{copied ? "✓ Copied" : shortOid(commit.oid)}</span>
+          {copied ? (
+            <span>✓ Copied</span>
+          ) : (
+            <span className="font-mono">{shortOid(commit.oid)}</span>
+          )}
         </td>
         <td
           role="gridcell"
           tabIndex={-1}
-          className="sticky right-0 z-[4] flex h-full min-w-0 items-center whitespace-nowrap bg-[var(--graph-row-background)] pr-3 text-body text-muted-foreground"
+          className="sticky right-0 z-[4] flex h-full min-w-0 items-center whitespace-nowrap bg-[var(--graph-row-background)] pr-3 text-meta text-muted-foreground"
           aria-label={`Commit date ${formattedDate}`}
         >
           {copied ? (
-            <span className="hidden @max-[760px]/graph:inline">✓ Copied</span>
+            <span className={graphCopiedInsteadClassName}>✓ Copied</span>
           ) : null}
+          <span className="w-4 shrink-0">
+            {unsynced === "not pushed" ? (
+              <IconArrowUp aria-hidden="true" className="size-3.5" />
+            ) : unsynced === "not pulled" ? (
+              <IconArrowDown aria-hidden="true" className="size-3.5" />
+            ) : null}
+          </span>
           <time
-            className={`truncate ${copied ? "@max-[760px]/graph:hidden" : ""}`}
+            className={`ml-auto truncate tabular-nums @max-[520px]/graph:sr-only ${copied ? graphUncopiedDateClassName : ""}`}
             dateTime={date.toISOString()}
           >
-            {shownDate}
+            {commitDate(commit.committer.timestampSeconds)}
           </time>
         </td>
       </>
@@ -94,23 +107,12 @@ export const CommitGraphCommitCells = memo(
     previous.graph === next.graph &&
     previous.order === next.order &&
     previous.copied === next.copied &&
+    previous.unsynced === next.unsynced &&
     previous.foldedCommits === next.foldedCommits,
 );
 
-const currentYear = new Date().getFullYear();
-
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
-  month: "short",
-  year: "numeric",
-});
-
-const dayFormatter = new Intl.DateTimeFormat(undefined, {
-  day: "numeric",
-  month: "short",
-});
-
-const monthFormatter = new Intl.DateTimeFormat(undefined, {
   month: "short",
   year: "numeric",
 });

@@ -15,6 +15,7 @@ import {
 import {
   commitMessages,
   mainPath,
+  remoteSyncRefs,
   repositoryChanges,
   repositoryOperation,
   repositoryRefs,
@@ -26,7 +27,7 @@ import {
   historyCommit,
   historyOid,
 } from "#tests-support/history.ts";
-import { render } from "#tests-support/render.tsx";
+import { render, testChanges } from "#tests-support/render.tsx";
 import {
   saveWorkspacePanel,
   TestWorkspacePanel,
@@ -39,6 +40,7 @@ import {
 } from "#web/features/rebase/open-plan.tsx";
 import { RebasePanel } from "#web/features/rebase/rebase-panel.tsx";
 import type { RebasePlanTarget } from "#web/features/rebase/rebase-plan.ts";
+import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import { PanelFeatureContext } from "#web/features/workspace-panel/api.ts";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
@@ -66,7 +68,7 @@ describe("interactive rebase tab", () => {
     await expect
       .element(
         f.screen.getByRole("heading", {
-          name: "Rebase 4 commits of topic onto main",
+          name: "Rebase topic onto main",
         }),
       )
       .toBeVisible();
@@ -83,6 +85,9 @@ describe("interactive rebase tab", () => {
     await plan.getByRole("option", { name: /wip/ }).click();
     await userEvent.keyboard("{Enter}");
     await userEvent.keyboard("{Control>}a{/Control}Add rules engine");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await expect.element(plan).toHaveFocus();
+    expect(f.started).not.toHaveBeenCalled();
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
     await expect
       .poll(() => f.started)
@@ -109,14 +114,17 @@ describe("interactive rebase tab", () => {
     expect(f.closed).toHaveBeenCalled();
   });
 
-  it("says so when the commits can't be read", async () => {
+  it("offers to read the commits again when that failed", async () => {
     const f = await fixture(undefined, 0, undefined, () =>
       Promise.reject({ _tag: "Unavailable" }),
     );
 
     await expect
-      .element(f.screen.getByText(/^The commits couldn't be read/))
+      .element(f.screen.getByText("Couldn't read the commits"))
       .toBeVisible();
+    await expect
+      .element(f.screen.getByRole("button", { name: "Retry" }))
+      .toBeEnabled();
   });
 
   it("reorders a commit by dragging it and leaves the list focused", async () => {
@@ -132,6 +140,75 @@ describe("interactive rebase tab", () => {
     await expect.element(plan).toHaveFocus();
     await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
     await expect.element(options.nth(1)).toMatchTextContent(/wip/);
+  });
+
+  it("takes a plan change back from the row menu", async () => {
+    const f = await fixture();
+    const option = f.screen
+      .getByRole("listbox", { name: "Plan" })
+      .getByRole("option")
+      .nth(1);
+    const undo = f.screen.getByRole("menuitem", { name: /^Undo/ });
+    await option.click({ button: "right" });
+    await expect
+      .element(f.screen.getByRole("menuitem", { name: /^Move up/ }))
+      .toBeVisible();
+    await expect.element(undo).not.toBeInTheDocument();
+    await f.screen.getByRole("menuitem", { name: /^Drop/ }).click();
+    await expect.element(option).toMatchTextContent(/^drop/);
+
+    await option.click({ button: "right" });
+    await undo.click();
+
+    await expect.element(option).toMatchTextContent(/^pick/);
+  });
+
+  it("changes a range at once, takes the change back and closes the untouched plan without asking", async () => {
+    const f = await fixture();
+    const plan = f.screen.getByRole("listbox", { name: "Plan" });
+    const options = plan.getByRole("option");
+    await options.nth(1).click();
+    await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}s");
+    await expect.element(options.nth(1)).toMatchTextContent(/^squash/);
+    await expect.element(options.nth(2)).toMatchTextContent(/^squash/);
+
+    await options.nth(0).click();
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await expect.element(options.nth(1)).toMatchTextContent(/^pick/);
+    await expect.element(options.nth(2)).toMatchTextContent(/^pick/);
+    for (const [index, selected] of ["false", "true", "true"].entries())
+      await expect
+        .element(options.nth(index))
+        .toHaveAttribute("aria-selected", selected);
+    await userEvent.keyboard("{Control>}{Shift>}z{/Shift}{/Control}");
+    await expect.element(options.nth(1)).toMatchTextContent(/^squash/);
+
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await expect.element(options.nth(1)).toMatchTextContent(/^pick/);
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => f.closed).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a selected range when the mouse opens its actions or drags it", async () => {
+    const f = await fixture();
+    const plan = f.screen.getByRole("listbox", { name: "Plan" });
+    const options = plan.getByRole("option");
+    await options.nth(2).click();
+    await options.nth(3).click({ modifiers: ["Shift"] });
+
+    await options.nth(2).getByRole("button").click();
+    await f.screen.getByRole("menuitem", { name: /Drop/ }).click();
+    await expect.element(options.nth(2)).toMatchTextContent(/^drop.*wip/);
+    await expect.element(options.nth(3)).toMatchTextContent(/^drop.*engine/i);
+
+    await userEvent.dragAndDrop(options.nth(3), options.nth(0));
+    await expect.element(options.nth(0)).toMatchTextContent(/^drop.*wip/);
+    await expect.element(options.nth(1)).toMatchTextContent(/^drop.*engine/i);
+
+    await options.nth(0).click();
+    await expect
+      .element(options.nth(1))
+      .toHaveAttribute("aria-selected", "false");
   });
 
   it("dismisses the menu before the untouched plan even if focus is still on the row", async () => {
@@ -151,28 +228,29 @@ describe("interactive rebase tab", () => {
     expect(f.closed).toHaveBeenCalledOnce();
   });
 
-  it("keeps an edited plan open when Escape is pressed in the list", async () => {
+  it("asks before Escape in the list drops an edited plan", async () => {
     const f = await fixture();
     const row = f.screen.getByRole("option", { name: /wip/ });
     await row.click({ button: "right" });
     await f.screen.getByRole("menuitem", { name: /Drop/ }).click();
     await expect.element(f.screen.getByRole("listbox")).toHaveFocus();
     await userEvent.keyboard("{Escape}");
+    await expect
+      .element(f.screen.getByRole("button", { name: "Discard" }))
+      .toBeVisible();
     await expect.element(row).toMatchTextContent(/^drop/);
     expect(f.closed).not.toHaveBeenCalled();
   });
 
   it("asks before another rebase replaces an edited plan", async () => {
     const scope = workspacePanelScope();
-    const target = (commit: string): RebasePlanTarget => ({
-      ref: null,
-      commit,
-      from: true,
-    });
     const edited: RebasePlanTarget = {
-      ...target(wip),
+      id: crypto.randomUUID(),
+      head: { branch: "topic", commit: fixup },
+      ref: null,
+      commit: wip,
+      from: true,
       draft: {
-        head: { branch: "topic", commit: fixup },
         onto: engine,
         rows: [{ commit: wip, action: "drop", subject: "wip", merge: false }],
         edits: {},
@@ -187,9 +265,14 @@ describe("interactive rebase tab", () => {
     function Plans() {
       const plan = useOpenPlan();
       const { state } = useWorkspacePanel();
+      const head = useActiveHead();
       return (
         <>
-          <button type="button" onClick={() => plan.open(target(tests))}>
+          <button
+            type="button"
+            disabled={head === undefined}
+            onClick={() => plan.open({ ref: null, commit: tests, from: true })}
+          >
             Rebase from tests
           </button>
           <output>{JSON.stringify(state.inputs?.rebase)}</output>
@@ -203,6 +286,13 @@ describe("interactive rebase tab", () => {
           <Plans />
         </TestWorkspacePanel>
       </RepositoryScopeProvider>,
+      {
+        environment: {
+          requests: fakeRequests(
+            respond(RepositoryRefsApi.read, async () => remoteSyncRefs("main")),
+          ),
+        },
+      },
     );
     const input = page.getByRole("status");
     const question = page.getByRole("alertdialog", {
@@ -215,8 +305,13 @@ describe("interactive rebase tab", () => {
     await other.click();
     await question.getByRole("button", { name: "Discard" }).click();
     await expect
-      .element(input)
-      .toHaveTextContent(JSON.stringify(target(tests)));
+      .poll(() => JSON.parse(input.element().textContent ?? "{}"))
+      .toMatchObject({
+        head: { branch: "main" },
+        ref: null,
+        commit: tests,
+        from: true,
+      });
     await expect.element(question).not.toBeInTheDocument();
   });
 
@@ -234,6 +329,8 @@ describe("interactive rebase tab", () => {
     await expect.element(question).not.toBeInTheDocument();
     expect(f.closed).not.toHaveBeenCalled();
     await cancel.click();
+    await expect.element(question).toBeVisible();
+    await userEvent.keyboard("{Control>}z{/Control}");
     await expect.element(question).toBeVisible();
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
     await question.getByRole("button", { name: "Discard" }).click();
@@ -281,6 +378,56 @@ describe("interactive rebase tab", () => {
     expect(stale.started).not.toHaveBeenCalled();
   });
 
+  it("keeps an untouched plan on the branch it was opened for", async () => {
+    const f = await fixture();
+    const start = f.screen.getByRole("button", { name: "Start rebase" });
+    await expect.element(start).toBeEnabled();
+
+    f.checkOut("release");
+
+    await expect
+      .element(f.screen.getByRole("alert"))
+      .toMatchTextContent("HEAD changed");
+    await expect.element(f.screen.getByText("Rebase topic")).toBeVisible();
+    await expect.element(start).toBeDisabled();
+  });
+
+  it("goes to the message that has no subject", async () => {
+    const f = await fixture();
+    await f.screen.getByRole("option", { name: /wip/ }).click();
+    await userEvent.keyboard("r");
+    const subject = f.screen.getByLabelText("Message subject");
+    await subject.fill("");
+    await expect
+      .element(f.screen.getByRole("option", { name: /wip/ }))
+      .toBeVisible();
+    await f.screen.getByRole("option", { name: /Add engine/ }).click();
+    await expect.element(subject).not.toBeInTheDocument();
+
+    await f.screen.getByRole("button", { name: /^Enter a subject/ }).click();
+
+    await expect.element(subject).toHaveFocus();
+    await subject.fill("Work");
+    await expect
+      .element(f.screen.getByRole("button", { name: "Start rebase" }))
+      .toBeEnabled();
+  });
+
+  it("selects every commit with Ctrl+A", async () => {
+    const f = await fixture();
+    await f.screen.getByRole("option", { name: /wip/ }).click();
+
+    await userEvent.keyboard("{Control>}a{/Control}");
+
+    const options = f.screen.getByRole("option");
+    await expect
+      .element(options.first())
+      .toHaveAttribute("aria-selected", "true");
+    await expect
+      .element(options.last())
+      .toHaveAttribute("aria-selected", "true");
+  });
+
   it("keeps the submitted plan and messages read-only until Git responds", async () => {
     const f = await fixture();
     const finished = Promise.withResolvers<void>();
@@ -292,6 +439,7 @@ describe("interactive rebase tab", () => {
     const body = f.screen.getByLabelText("Message body");
     await subject.fill("Submitted");
     await body.fill("Details");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
     try {
       await expect.element(f.screen.getByText("Rebasing…")).toBeVisible();
@@ -346,19 +494,57 @@ describe("interactive rebase tab", () => {
     await expect.element(first).toBeInViewport({ ratio: 1 });
   });
 
-  it("refuses to start a squash with nothing older to fold into", async () => {
+  it("reads the rest of a long subject with the arrow keys", async () => {
+    const f = await fixture(repositoryOperation(), 1);
+    const long = f.screen.getByRole("option", { name: /Extra commit 1/ });
+    await long.click();
+    const subject = long.element().querySelector("[data-subject]");
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.poll(() => subject?.scrollLeft).toBeGreaterThan(0);
+    await userEvent.keyboard("{ArrowDown}");
+    expect(subject?.scrollLeft).toBe(0);
+  });
+
+  it("shows a range scrolled out of view before a key changes it and counts its commits", async () => {
+    const f = await fixture(repositoryOperation(), 32);
+    const plan = f.screen.getByRole("listbox", { name: "Plan" });
+    const third = plan.getByRole("option").nth(2);
+    await plan.getByRole("option").first().click();
+    await userEvent.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    await expect
+      .element(f.screen.getByRole("menuitem", { name: /^Drop/ }))
+      .toBeVisible();
+    await expect
+      .element(f.screen.getByRole("menuitem", { name: /^Squash into/ }))
+      .toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(plan).toHaveFocus();
+    plan.element().scrollTop = plan.element().scrollHeight;
+    await expect
+      .poll(() => plan.getByRole("option", { name: /Add engine/ }).elements())
+      .toHaveLength(1);
+
+    await userEvent.keyboard("d");
+    await expect.element(third).toBeInViewport();
+    await expect.element(third).toMatchTextContent(/^pick/);
+
+    await userEvent.keyboard("d");
+    await expect.element(third).toMatchTextContent(/^drop/);
+  });
+
+  it("offers no squash for a commit with nothing older to fold into", async () => {
     const f = await fixture();
     await f.screen
       .getByRole("listbox", { name: "Plan" })
       .getByRole("option", { name: /Add engine/ })
       .click({ button: "right" });
-    await f.screen.getByRole("menuitem", { name: /Squash/ }).click();
     await expect
-      .element(f.screen.getByRole("alert"))
-      .toHaveTextContent("Nothing older to squash into.");
+      .element(f.screen.getByRole("menuitem", { name: /Squash/ }))
+      .toHaveAttribute("aria-disabled", "true");
     await expect
-      .element(f.screen.getByRole("button", { name: "Start rebase" }))
-      .toBeDisabled();
+      .element(f.screen.getByRole("menuitem", { name: /Reword/ }))
+      .not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("shows a failed start as a toast and keeps the plan open", async () => {
@@ -462,6 +648,8 @@ async function fixture(
   const head = historyOid(5 + extraCommits);
   const started = vi.fn<(command: StartOperation) => void | Promise<void>>();
   const closed = vi.fn();
+  const { queryClient, publish } = testChanges();
+  let branch = "topic";
   const operationReads: string[] = [];
   const history = fakeRepositoryHistory({
     commits: [
@@ -471,7 +659,7 @@ async function fixture(
           historyOid(5 + index),
           [historyOid(4 + index)],
           5 + index,
-          `Extra commit ${index}`,
+          `Extra commit ${index} with a subject that is wider than the plan`,
         );
       }),
       historyCommit(fixup, [tests], 5, "fixup! Add tests"),
@@ -493,12 +681,12 @@ async function fixture(
     respond(RepositoryRefsApi.read, async () =>
       repositoryRefs({
         branches: [
-          { name: "topic", target: head, worktreePath: mainPath },
+          { name: branch, target: head, worktreePath: mainPath },
           { name: "main", target: main },
         ],
         worktrees: [
           {
-            head: { branch: "topic", commit: head },
+            head: { branch, commit: head },
             main: true,
             path: mainPath,
           },
@@ -517,7 +705,13 @@ async function fixture(
       };
     }),
   );
-  const target: RebasePlanTarget = { ref: "main", commit: main, from: false };
+  const target: RebasePlanTarget = {
+    id: crypto.randomUUID(),
+    head: { branch: "topic", commit: head },
+    ref: "main",
+    commit: main,
+    from: false,
+  };
   const store = createWorkspacePanelStore(key);
   if (!store.getSnapshot().tabs.length)
     store.dispatch({ type: "open", kind: "rebase", input: target });
@@ -530,6 +724,7 @@ async function fixture(
           scope,
           environment: undefined,
           active: true,
+          current: true,
           input: state.inputs?.rebase,
           expanded: false,
           expand: () => {},
@@ -552,12 +747,19 @@ async function fixture(
       <ActiveOperation />
     </RepositoryScopeProvider>
   );
-  const screen = await render(tree(mainPath), { environment: { requests } });
+  const screen = await render(tree(mainPath), {
+    queryClient,
+    environment: { requests },
+  });
   return {
     screen,
     started,
     closed,
     operationReads,
+    checkOut: (next: string) => {
+      branch = next;
+      publish([scope.repositoryId], "Refs");
+    },
     showWorktree: (worktreePath: string) => screen.rerender(tree(worktreePath)),
   };
 }

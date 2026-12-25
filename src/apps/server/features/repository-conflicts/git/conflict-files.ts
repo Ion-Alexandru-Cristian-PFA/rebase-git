@@ -132,22 +132,54 @@ export async function requireConflict(
   path: string,
   revision?: string,
 ) {
-  const entries = await readUnmergedEntries(git, directory, [path]);
-  const stages = entries.get(path);
-  if (stages === undefined)
+  return onlySnapshot(
+    await requireConflicts(git, directory, [{ path, revision }]),
+  );
+}
+
+function onlySnapshot([snapshot]: readonly ConflictSnapshot[]) {
+  if (snapshot === undefined)
     throw conflictFailed("Missing", "This file is no longer in conflict.");
-  const sources = await readSnapshotSources(
+  return snapshot;
+}
+
+export async function requireConflicts(
+  git: GitCommandRunner,
+  directory: string,
+  files: readonly {
+    readonly path: string;
+    readonly revision?: string | undefined;
+  }[],
+) {
+  const [only] = files;
+  const unmerged = await readUnmergedEntries(
     git,
     directory,
-    new Map([[path, stages]]),
+    files.length === 1 && only !== undefined ? [only.path] : [],
   );
-  const snapshot = await readConflictSnapshot(directory, path, stages, sources);
-  if (revision !== undefined && snapshot.file.revision !== revision)
-    throw conflictFailed(
-      "Stale",
-      "The file changed since it was loaded. Review the refreshed conflict.",
+  const entries = new Map(
+    files.map(({ path }) => {
+      const stages = unmerged.get(path);
+      if (stages === undefined)
+        throw conflictFailed("Missing", "This file is no longer in conflict.");
+      return [path, stages];
+    }),
+  );
+  const sources = await readSnapshotSources(git, directory, entries);
+  return mapConcurrently(files, async ({ path, revision }) => {
+    const snapshot = await readConflictSnapshot(
+      directory,
+      path,
+      entries.get(path) ?? [],
+      sources,
     );
-  return snapshot;
+    if (revision !== undefined && snapshot.file.revision !== revision)
+      throw conflictFailed(
+        "Stale",
+        "The file changed since it was loaded. Review the refreshed conflict.",
+      );
+    return snapshot;
+  });
 }
 
 export async function readConflictImages(

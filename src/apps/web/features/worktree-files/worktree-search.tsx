@@ -171,7 +171,7 @@ function Highlighted({
     <>
       {start > 0 ? "…" : ""}
       {text.slice(start, index)}
-      <mark className="rounded-[3px] bg-amber-300/35 text-inherit dark:bg-amber-400/25">
+      <mark className="rounded-[3px] bg-amber-300/35 text-foreground dark:bg-amber-400/25">
         {text.slice(index, index + query.length)}
       </mark>
       {text.slice(index + query.length)}

@@ -17,17 +17,19 @@ export const noMergeActions: MergeActions = {
 
 export const noRebaseActions: RebaseActions = {
   actionFor: ignored,
+  fromHere: ignored,
   inspect: ignored,
   moving: () => [],
 };
 
-export const noResetActions: Pick<ResetActions, "actionFor"> = {
-  actionFor: ignored,
-};
+export const noResetActions: Pick<ResetActions, "actionFor" | "undoCommitFor"> =
+  {
+    actionFor: ignored,
+    undoCommitFor: ignored,
+  };
 
 export const noCompareActions: CompareActions = {
   actionFor: ignored,
-  offerFor: ignored,
   pairFor: ignored,
 };
 
@@ -57,7 +59,7 @@ export const noCommitGraphActions = {
   cherryPick: noCherryPick,
   rewrite: noRewriteCommits,
   onOpenDetails: ignored,
-  onOpenCodeMatch: ignored,
+  onOpenMatch: ignored,
   onOpenChanges: ignored,
   onActiveCommitChange: ignored,
   titleActions: null,

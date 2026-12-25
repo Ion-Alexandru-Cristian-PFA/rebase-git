@@ -32,7 +32,7 @@ export function RepositoryBadge({
         className,
       )}
       style={{
-        backgroundColor: `color-mix(in oklab, ${tint} 22%, transparent)`,
+        backgroundColor: `color-mix(in oklab, ${tint} 22%, var(--repository))`,
         color: `color-mix(in oklab, ${tint} 80%, var(--foreground))`,
       }}
     >

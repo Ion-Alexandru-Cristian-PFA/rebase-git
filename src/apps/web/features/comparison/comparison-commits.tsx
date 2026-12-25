@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import type { ComparisonCommit } from "#contracts/repository-comparison/compare-revisions.contract.ts";
+import { SectionTitle } from "#web/components/ui/section-title.tsx";
 
 const rowHeight = 32;
 
@@ -98,10 +99,9 @@ export function ComparisonCommits({
     setFocused(next);
     if (event.shiftKey) pick(next, run !== undefined);
   };
-  const count =
-    run === undefined
-      ? `${commits.length}${complete ? "" : "+"}`
-      : `${run.last - run.first + 1} of ${commits.length}${complete ? "" : "+"}`;
+  const count = open
+    ? undefined
+    : `${run === undefined ? "" : `${run.last - run.first + 1} of `}${commits.length}${complete ? "" : "+"}`;
   if (commits.length === 0) return null;
   return (
     <section aria-label="Commits" className="flex shrink-0 flex-col">
@@ -114,14 +114,10 @@ export function ComparisonCommits({
           className="relative flex h-8 w-full cursor-default items-center gap-2 rounded-control px-1.5 text-left text-body text-sidebar-foreground outline-none select-none hover:bg-sidebar-accent/50 focus-visible:ring-1 focus-visible:ring-sidebar-ring"
         >
           <IconGitCommit aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="min-w-0 truncate">Commits ({count})</span>
-          <span
-            aria-hidden="true"
-            className="h-px min-w-3 flex-1 bg-current opacity-40"
-          />
+          <SectionTitle title="Commits" count={count} />
           <IconChevronDown
             aria-hidden="true"
-            className={`size-3.5 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+            className={`size-3.5 shrink-0 transition-transform duration-150 ease-out motion-reduce:transition-none ${open ? "" : "-rotate-90"}`}
           />
         </button>
       </div>
@@ -154,7 +150,7 @@ export function ComparisonCommits({
                       run === undefined
                         ? "rounded-control hover:bg-sidebar-accent/75"
                         : picked(index)
-                          ? "border-primary border-l-2 pl-2"
+                          ? "bg-sidebar-accent"
                           : "rounded-control opacity-40 hover:opacity-100"
                     }`}
                   >

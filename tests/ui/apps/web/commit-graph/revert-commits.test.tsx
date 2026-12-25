@@ -84,7 +84,7 @@ describe("revert commits from the graph", () => {
     await userEvent.keyboard("{/Control}");
 
     await row(1).click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Revert 2 commits" }).hover();
+    await screen.getByRole("menuitem", { name: "Revert" }).hover();
 
     await expect.element(row(1)).toMatchTextContent("1Commit 1");
     await expect.element(row(3)).toMatchTextContent("2Commit 3");

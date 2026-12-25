@@ -127,12 +127,14 @@ describe("operation recovery toast", () => {
     await expect
       .element(page.getByRole("button", { name: "Skip commit" }))
       .not.toBeInTheDocument();
-    await page.getByRole("button", { name: "Abort", exact: true }).click();
+    await page.getByRole("button", { name: "Abort…", exact: true }).click();
     await expect
       .element(page.getByRole("button", { name: "Cancel", exact: true }))
       .toHaveFocus();
     expect(f.execute).not.toHaveBeenCalled();
-    await page.getByRole("button", { name: "Abort", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Abort merge", exact: true })
+      .click();
     expect(f.execute).toHaveBeenCalledExactlyOnceWith("abort", "one");
   });
 
@@ -142,7 +144,7 @@ describe("operation recovery toast", () => {
     await expect
       .element(
         page.getByRole("alertdialog", {
-          name: `Skip ${"a".repeat(8)}? topic won't include it.`,
+          name: `Skip ${"a".repeat(8)}?`,
         }),
       )
       .toBeVisible();
@@ -152,11 +154,7 @@ describe("operation recovery toast", () => {
     await expect
       .element(page.getByRole("button", { name: "Skip", exact: true }))
       .not.toBeInTheDocument();
-    await expect
-      .element(
-        page.getByText("Git state changed. Review the available actions."),
-      )
-      .toBeVisible();
+    await expect.element(page.getByText("Git state changed.")).toBeVisible();
     expect(f.execute).not.toHaveBeenCalled();
   });
 

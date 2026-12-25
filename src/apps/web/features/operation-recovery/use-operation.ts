@@ -108,6 +108,7 @@ export function useUndoMove() {
           failure?._tag === "OperationFailed" && failure.reason === "Stale"
             ? undefined
             : {
+                label: "Retry",
                 run: () => undoMove(moved, mode, restored),
                 applies: movedHeadStays(moved),
               },
@@ -115,14 +116,7 @@ export function useUndoMove() {
         return;
       }
       restored?.();
-      const branch = moved.branch ?? "HEAD";
-      const { onUpstream } = result.value;
-      statusToast.success(
-        "undoMove",
-        onUpstream === 0
-          ? `Restored ${branch}`
-          : `Restored ${branch}. ${onUpstream} undone ${onUpstream === 1 ? "commit is" : "commits are"} still on the remote branch.`,
-      );
+      statusToast.success("undoMove", `Restored ${moved.branch ?? "HEAD"}`);
     });
   return undoMove;
 }

@@ -44,8 +44,8 @@ import {
 } from "#tests-support/git.ts";
 import { openTestEnvironment } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
+import { hunkLines } from "#web/features/file-diff/diff-lines.ts";
 import { createChangeDiffModel } from "#web/features/file-diff/diff-model.ts";
-import { hunkLines } from "#web/features/working-changes/components/diff-lines.ts";
 
 const exec = promisify(execFile);
 async function fixture(

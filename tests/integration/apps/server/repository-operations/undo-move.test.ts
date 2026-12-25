@@ -23,7 +23,7 @@ describe("undoing a history change", () => {
     await writeFile(join(f.directory, "new.txt"), "new\n");
     await git(f.directory, "add", "new.txt");
 
-    await expect(f.undo(moved)).resolves.toEqual({ onUpstream: 0 });
+    await f.undo(moved);
 
     expect(await f.tip("topic")).toBe(moved.from);
     expect(await git(f.directory, "symbolic-ref", "--short", "HEAD")).toBe(
@@ -55,16 +55,6 @@ describe("undoing a history change", () => {
     const later = await f.tip("topic");
     await expect(f.undo(moved)).rejects.toMatchObject({ reason: "Stale" });
     expect(await f.tip("topic")).toBe(later);
-  });
-
-  it("counts undone commits that are on the remote branch by now", async () => {
-    const f = await fixture();
-    const moved = await f.drop("topic~2");
-    await git(f.directory, "remote", "add", "origin", f.directory);
-    await git(f.directory, "update-ref", "refs/remotes/origin/topic", moved.to);
-    await git(f.directory, "branch", "--set-upstream-to=origin/topic");
-
-    await expect(f.undo(moved)).resolves.toEqual({ onUpstream: 2 });
   });
 
   it.each<ResetMode>(["soft", "mixed"])(

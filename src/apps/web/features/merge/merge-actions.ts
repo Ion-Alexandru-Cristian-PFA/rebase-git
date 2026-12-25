@@ -47,10 +47,9 @@ export function useMergeActions(
   const { head } = command;
   const panel = useWorkspacePanel();
   const errorToast = useErrorToast();
-  const [relation, setRelation] = useState<{
-    readonly key: string;
-    readonly value: HistoryRelation | undefined;
-  }>();
+  const [relations, setRelations] = useState<
+    ReadonlyMap<string, HistoryRelation | undefined>
+  >(new Map());
   const sourceOf = (target: RefSourceTarget) =>
     refs === undefined ? undefined : refSource(refs, target);
   const relationKey = (source: RefSource) =>
@@ -64,14 +63,16 @@ export function useMergeActions(
       source === undefined ||
       head === undefined ||
       key === undefined ||
-      relation?.key === key
+      relations.has(key)
     )
       return;
+    const known = (value: HistoryRelation | undefined) =>
+      setRelations((before) => new Map(before).set(key, value));
     void history
       .ask({ _tag: "Relation", from: source.commit, to: head.commit })
       .then(
-        (value) => setRelation({ key, value }),
-        () => setRelation({ key, value: undefined }),
+        (value) => known(value),
+        () => known(undefined),
       );
   };
 
@@ -112,10 +113,8 @@ export function useMergeActions(
       source.commit === head.commit
     )
       return undefined;
-    const known =
-      relation !== undefined && relation.key === relationKey(source)
-        ? relation.value
-        : undefined;
+    const known = relations.get(relationKey(source) ?? "");
+    if (typeof target === "string" && known?.ahead === 0) return undefined;
     const reason =
       head.branch === undefined
         ? "Detached HEAD"

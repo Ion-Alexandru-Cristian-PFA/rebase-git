@@ -37,7 +37,6 @@ describe("branch card", () => {
     const opened = vi.spyOn(window, "open").mockReturnValue(null);
     const screen = await renderCard();
 
-    await screen.getByRole("treeitem", { name: "feature" }).click();
     await userEvent.hover(
       screen.getByRole("treeitem", {
         name: /^feature\/topic, linked worktree/,
@@ -68,7 +67,6 @@ describe("branch card", () => {
     const links: LinkPullRequest[] = [];
     const screen = await renderCard(links);
 
-    await screen.getByRole("treeitem", { name: "feature" }).click();
     await userEvent.hover(
       screen.getByRole("treeitem", {
         name: /^feature\/topic, linked worktree/,

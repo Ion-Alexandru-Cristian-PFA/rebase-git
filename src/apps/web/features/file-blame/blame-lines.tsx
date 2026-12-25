@@ -206,7 +206,7 @@ function BlameList({
     if (range !== undefined) open(range);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const target = listKeyIndex(event.key, selected ?? -1, ranges.length);
+    const target = listKeyIndex(event, selected ?? -1, ranges.length);
     if (target !== undefined) select(target);
     else if (event.key === "Enter" && active !== undefined) open(active);
     else if (isContextMenuKey(event) && selected !== undefined)
@@ -252,6 +252,7 @@ function BlameList({
               style={
                 {
                   "--diffs-font-family": "var(--font-mono)",
+                  "--diffs-header-font-family": "var(--font-sans)",
                   "--diffs-font-size": "var(--text-meta)",
                   "--diffs-line-height": "20px",
                 } as CSSProperties

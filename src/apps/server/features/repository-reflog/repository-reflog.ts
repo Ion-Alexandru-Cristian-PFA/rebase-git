@@ -25,10 +25,7 @@ import {
 } from "#server/features/repository-changes/git/blocking-files.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
-import {
-  leavingCommits,
-  readCheckedOut,
-} from "#server/features/repository-operations/moved-head.ts";
+import { readCheckedOut } from "#server/features/repository-operations/moved-head.ts";
 import {
   groupReflog,
   parseReflog,
@@ -45,7 +42,7 @@ import {
 import { parseWorktreeStatus } from "#server/repository/repository-operation.ts";
 
 const maximumEntries = 2_000;
-const listedDiscards = 20;
+const listedDiscards = 1_000;
 const lineFormat = "%H%x1f%gd%x1f%gs%x1f%s";
 
 const resetPolicy: RepositoryWritePolicy = {
@@ -156,37 +153,22 @@ async function resetToCommit(git: GitCommandRunner, command: ResetToCommit) {
 
 async function requireConfirmed(
   git: GitCommandRunner,
-  { worktreePath, branch, mode, expectedHead, discard }: ResetToCommit,
+  { worktreePath, mode, discard }: ResetToCommit,
   target: string,
 ) {
-  const leaving = await leavingCommits(
-    git,
-    worktreePath,
-    { commit: expectedHead, branch },
-    target,
-  );
-  const onlyHere = mode === "hard" ? leaving.onlyHere : 0;
-  const { onUpstream } = leaving;
   const { paths, content } =
     mode === "hard"
       ? await readDiscardedEdits(git, worktreePath, target)
       : mode === "mixed"
         ? await readStagedOnly(git, worktreePath)
         : { paths: [], content: "" };
-  if (paths.length === 0 && onlyHere === 0 && onUpstream === 0) return;
-  const confirmed = fingerprint(
-    mode,
-    target,
-    `${onlyHere} ${onUpstream}`,
-    content,
-  );
+  if (paths.length === 0) return;
+  const confirmed = fingerprint(mode, target, content);
   if (discard === confirmed) return;
   throw {
     _tag: "ResetDiscardsChanges",
     paths: paths.slice(0, listedDiscards),
     count: paths.length,
-    onlyHere,
-    onUpstream,
     fingerprint: confirmed,
   } satisfies ResetDiscardsChanges;
 }

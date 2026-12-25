@@ -48,7 +48,7 @@ export function RepositoryFetchSettings({
     problem: (text) =>
       /^\d+$/.test(text) && Number(text) >= 1 && Number(text) <= 86_400
         ? undefined
-        : "Enter a whole number from 1 to 86,400.",
+        : "1 to 86,400",
     save: (text) => save({ _tag: "Interval", seconds: Number(text) }),
   });
   const problem = !connected

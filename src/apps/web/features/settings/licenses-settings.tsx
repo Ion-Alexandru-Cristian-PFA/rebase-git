@@ -101,13 +101,13 @@ function LicenseRow({
   return (
     <Collapsible open={open} onOpenChange={onOpenChange}>
       <div className="flex min-h-9 items-center hover:bg-accent/40">
-        <CollapsibleTrigger className="group flex min-h-9 min-w-0 flex-1 items-center gap-2.5 px-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset sm:px-4">
+        <CollapsibleTrigger className="group flex min-h-9 min-w-0 flex-1 items-center gap-2.5 px-3 text-left outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset sm:px-4">
           <IconChevronRight
             aria-hidden="true"
             className="size-3.5 shrink-0 text-muted-foreground group-data-[panel-open]:rotate-90"
           />
           <span className="flex min-w-0 flex-1 items-baseline gap-2">
-            <span className="truncate text-control font-medium text-foreground">
+            <span className="truncate text-body font-medium text-foreground">
               {entry.name}
             </span>
             {entry.version === null ? null : (

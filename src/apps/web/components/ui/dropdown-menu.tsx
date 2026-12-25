@@ -6,7 +6,7 @@ import type { ComponentProps } from "react";
 import { cn } from "#web/lib/utils.ts";
 
 const itemClassName =
-  "flex h-8 cursor-default items-center gap-2 rounded-control px-2 text-body text-foreground/80 outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-40 data-highlighted:bg-accent data-highlighted:text-foreground [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0";
+  "flex h-7 cursor-default items-center gap-2 rounded-control px-2 text-body text-foreground outline-none select-none pointer-coarse:h-8 data-disabled:pointer-events-none data-disabled:text-(--disabled) data-highlighted:bg-accent [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0";
 
 function DropdownMenu(props: Menu.Root.Props) {
   return <Menu.Root data-slot="dropdown-menu" {...props} />;

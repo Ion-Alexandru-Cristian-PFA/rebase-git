@@ -88,10 +88,8 @@ export type HeadMoved = z.infer<typeof HeadMoved>;
 
 export const ResetDiscardsChanges = z.object({
   _tag: z.literal("ResetDiscardsChanges"),
-  paths: z.array(z.string()).max(20).readonly(),
-  count: z.int().nonnegative(),
-  onlyHere: z.int().nonnegative(),
-  onUpstream: z.int().nonnegative(),
+  paths: z.array(z.string()).max(1_000).readonly(),
+  count: z.int().positive(),
   fingerprint: z.string().max(128),
 });
 export type ResetDiscardsChanges = z.infer<typeof ResetDiscardsChanges>;

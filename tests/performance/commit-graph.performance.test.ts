@@ -97,8 +97,8 @@ async function measureCommitGraph(
     const pairingUrl = await server.waitForPairingUrl();
     await page.goto(pairingUrl);
     await expect(page.getByRole("status")).toHaveText("Available");
-    await page.getByRole("button", { name: "Browse files" }).click();
-    const picker = page.getByRole("dialog", { name: "Choose project" });
+    await page.getByRole("button", { name: "Open a folder" }).click();
+    const picker = page.getByRole("dialog", { name: "Open a folder" });
     await picker
       .getByRole("button", { name: /^rebase-performance Repository/ })
       .click();
@@ -356,12 +356,8 @@ async function measureSelectionFeedback(page: Page) {
 
 async function measureHistoryScopeFeedback(page: Page, include: boolean) {
   return page.evaluate(async (add) => {
-    const action = add
-      ? "Add feature to history"
-      : "Remove feature from history";
-    const completed = add
-      ? "Remove feature from history"
-      : "Add feature to history";
+    const action = add ? "Show feature in graph" : "Hide feature from graph";
+    const completed = add ? "Hide feature from graph" : "Show feature in graph";
     const button = document.querySelector<HTMLButtonElement>(
       `button[aria-label="${action}"]`,
     );

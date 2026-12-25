@@ -6,14 +6,17 @@ import {
 import type { Screens } from "#web/app/workspace/use-screens.ts";
 import { BranchPicker } from "#web/features/branch-picker/branch-picker.tsx";
 import type { CommitGraphHandle } from "#web/features/commit-graph/commit-graph.tsx";
-import type { CodeMatchTarget } from "#web/features/commit-inspection/commit-input.ts";
+import type { CommitMatch } from "#web/features/commit-inspection/commit-input.ts";
+import type { CompareActions } from "#web/features/comparison/comparison.ts";
 import { RepositoryHistorySearchControls } from "#web/features/history-search/repository-history-search-controls.tsx";
+import type { MergeActions } from "#web/features/merge/merge-actions.ts";
 import { OperationChip } from "#web/features/operation-recovery/operation-chip.tsx";
 import { OperationBadge } from "#web/features/operation-recovery/operation-status.tsx";
 import {
   CurrentPullRequest,
   type PullRequests,
 } from "#web/features/pull-requests/pull-requests.tsx";
+import type { RebaseActions } from "#web/features/rebase/rebase-actions.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import { TerminalToggle } from "#web/features/terminal/terminal-panel.tsx";
 import type { Terminals } from "#web/features/terminal/use-terminals.ts";
@@ -25,21 +28,30 @@ interface HistorySearchProps {
   readonly graphRef: RefObject<CommitGraphHandle | null>;
   readonly scope: RepositoryScope;
   readonly screens: Screens;
-  readonly onOpenCodeMatch: (oid: string, match: CodeMatchTarget) => void;
+  readonly onOpenMatch: (oid: string, match: CommitMatch) => void;
   readonly onClearSearch: () => void;
+  readonly focusScreen: () => void;
 }
 
 export function TopBar({
+  compare,
   history,
+  merge,
   pullRequests,
+  rebase,
+  detailsToggle,
   repositoryName,
   sidebar,
   sync,
   terminals,
   ...search
 }: HistorySearchProps & {
+  readonly compare: CompareActions;
+  readonly detailsToggle: ReactNode;
   readonly history: RepositoryHistory | undefined;
+  readonly merge: MergeActions;
   readonly pullRequests: PullRequests;
+  readonly rebase: RebaseActions;
   readonly repositoryName: string;
   readonly sidebar: BranchesPanel;
   readonly sync: ReactNode;
@@ -53,19 +65,19 @@ export function TopBar({
     >
       <BranchesToggle sidebar={sidebar} />
       <BranchPicker
+        history={history}
+        merge={merge}
+        rebase={rebase}
+        compare={compare}
         minWidth={`${sidebar.width - 3.25}rem`}
         repositoryName={repositoryName}
       />
       <WorktreeSwitcher />
       <CurrentPullRequest pullRequests={pullRequests} />
       <OperationBadge />
-      <div className="flex min-w-32 flex-1 justify-end">
-        {history === undefined ? null : (
-          <HistorySearch {...search} history={history} />
-        )}
-      </div>
+      <span className="flex-1" />
       <OperationChip
-        headerVisible={screens.screen === "changes" || screens.tab === "rebase"}
+        headerVisible={screens.screen === "changes"}
         onOpen={screens.showChanges}
         scope={{
           repositoryId: scope.repositoryId,
@@ -74,7 +86,13 @@ export function TopBar({
       >
         {sync}
       </OperationChip>
+      <div className="flex w-64 min-w-32 shrink justify-end">
+        {history === undefined ? null : (
+          <HistorySearch {...search} history={history} />
+        )}
+      </div>
       <TerminalToggle terminals={terminals} />
+      {detailsToggle}
     </header>
   );
 }
@@ -84,28 +102,22 @@ function HistorySearch({
   history,
   scope,
   screens,
-  onOpenCodeMatch,
+  onOpenMatch,
   onClearSearch,
+  focusScreen,
 }: HistorySearchProps & { readonly history: RepositoryHistory }) {
   const snapshot = useStore(history);
   return (
     <RepositoryHistorySearchControls
       history={history}
       snapshot={snapshot}
-      onNavigate={async (oid, signal, options) => {
+      onNavigate={async (oid, signal, { keepFocus, match }) => {
         screens.showCommits();
-        await graphRef.current?.navigateToOid(oid, signal, options);
+        await graphRef.current?.navigateToOid(oid, signal, { keepFocus });
+        if (match !== undefined) onOpenMatch(oid, match);
       }}
       onClear={onClearSearch}
-      code={{
-        open: async (oid, match, signal) => {
-          screens.showCommits();
-          await graphRef.current?.navigateToOid(oid, signal, {
-            keepFocus: true,
-          });
-          onOpenCodeMatch(oid, match);
-        },
-      }}
+      onLeave={focusScreen}
       offline={!scope.connected}
     />
   );

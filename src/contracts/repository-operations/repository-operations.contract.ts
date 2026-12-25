@@ -34,10 +34,11 @@ export const PlanAction = z.enum([
   "drop",
 ]);
 export type PlanAction = z.infer<typeof PlanAction>;
+export const maximumMessage = 32_000;
 export const PlanStep = z.object({
   commit: ObjectId,
   action: PlanAction,
-  message: z.string().min(1).max(32000).nullable(),
+  message: z.string().min(1).max(maximumMessage).nullable(),
 });
 export type PlanStep = z.infer<typeof PlanStep>;
 export const RebaseStep = z.object({
@@ -59,6 +60,7 @@ export const RepositoryOperation = z.object({
   branch: z.string().nullable(),
   commit: z.string().nullable(),
   subject: z.string().nullable(),
+  message: z.string().nullable(),
   mergedBranch: z.string().nullable(),
   onto: z.object({ name: z.string(), commit: ObjectId }).nullable(),
   progress: z
@@ -99,6 +101,7 @@ export const ExecuteOperation = z.object({
   ...WorktreeScope.shape,
   revision: z.string().regex(/^[a-f0-9]{64}$/),
   action: OperationAction,
+  message: z.string().min(1).max(maximumMessage).exactOptional(),
 });
 export type ExecuteOperation = z.infer<typeof ExecuteOperation>;
 export const MergeMode = z.enum(["merge", "ff-only", "no-ff", "squash"]);
@@ -204,7 +207,7 @@ export const RepositoryOperationsApi = {
   }),
   undo: repositoryCommand("repositories/operations/undo", {
     request: UndoMove,
-    success: z.object({ onUpstream: z.int().nonnegative() }),
+    success: z.void(),
     failure: OperationFailure,
   }),
 };

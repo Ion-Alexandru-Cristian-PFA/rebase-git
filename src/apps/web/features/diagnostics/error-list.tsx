@@ -38,9 +38,7 @@ export function Errors({
       title="Errors"
     >
       {errors?.length === 0 ? (
-        <p className="px-4 py-3 text-meta text-muted-foreground">
-          No errors since Rebase started.
-        </p>
+        <p className="px-4 py-3 text-meta text-muted-foreground">No errors</p>
       ) : null}
       {shown.map((error) => {
         const key = errorKey(error);
@@ -81,7 +79,7 @@ export function Errors({
                     </span>
                   ) : null}
                 </div>
-                <div className="flex min-w-0 items-center gap-1.5 text-meta text-muted-foreground/80">
+                <div className="flex min-w-0 items-center gap-1.5 text-meta text-muted-foreground">
                   <RepositoryMark repositoryId={error.repositoryId} small />
                   <span className="wrap-anywhere">
                     {place} · {ageLabel(error.lastSeen / 1_000, now)}

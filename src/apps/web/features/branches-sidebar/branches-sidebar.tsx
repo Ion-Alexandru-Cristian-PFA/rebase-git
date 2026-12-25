@@ -1,3 +1,4 @@
+import { IconHierarchy2 } from "@tabler/icons-react";
 import {
   type JSX,
   type KeyboardEvent,
@@ -10,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { BranchSettlingApi } from "#contracts/branch-settling/branch-settling.contract.ts";
 import type { PullRequest } from "#contracts/pull-requests/pull-requests.contract.ts";
 import type { RepositoryRefTarget } from "#contracts/repository-refs/repository-refs.contract.ts";
@@ -17,12 +19,13 @@ import {
   everyAction,
   keyAction,
   runAction,
+  runKeyAction,
 } from "#web/components/ui/action-menu.tsx";
 import {
   isContextMenuKey,
   openContextMenuAt,
 } from "#web/components/ui/context-menu.tsx";
-import { IconSwitch } from "#web/components/ui/icon-switch.tsx";
+import { IconToggles } from "#web/components/ui/icon-switch.tsx";
 import { ScrollTopButton } from "#web/components/ui/scroll-top-button.tsx";
 import {
   BranchCard,
@@ -58,6 +61,7 @@ import {
   settledSectionId,
   stashesSectionId,
   stashRowId,
+  stepRow,
 } from "#web/features/branches-sidebar/branches-sidebar-state.ts";
 import {
   type DockedSections,
@@ -73,7 +77,6 @@ import { sectionActions } from "#web/features/branches-sidebar/section-actions.t
 import { SidebarStatus } from "#web/features/branches-sidebar/sidebar-status.tsx";
 import {
   BranchesSidebarFilter,
-  branchViewOptions,
   useBranchesSidebarView,
   useOpenRows,
 } from "#web/features/branches-sidebar/sidebar-view-controls.tsx";
@@ -98,6 +101,7 @@ import {
   selectedRefActions,
 } from "#web/features/refs/ref-actions.ts";
 import { useRefActivation } from "#web/features/refs/ref-activation.ts";
+import { isBeingDeleted } from "#web/features/refs/ref-deletion.ts";
 import { useRefEditing } from "#web/features/refs/ref-editing.ts";
 import { RefEditingStatus } from "#web/features/refs/ref-editing-status.tsx";
 import { refIntents } from "#web/features/refs/ref-intents.ts";
@@ -119,21 +123,20 @@ import {
   TagPushConfirmation,
   useTagPush,
 } from "#web/features/refs/tag-push.tsx";
+import { usePush } from "#web/features/remote-sync/push.tsx";
 import { usePull } from "#web/features/remote-sync/use-pull.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import type { ResetActions } from "#web/features/reset/reset-actions.tsx";
 import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
-import {
-  StashDropConfirmation,
-  StashRow,
-} from "#web/features/stashes/stash-sidebar.tsx";
+import { StashRow } from "#web/features/stashes/stash-sidebar.tsx";
 import {
   savedStashes,
   useStashCommands,
   useStashes,
 } from "#web/features/stashes/stashes.ts";
-import { useRefocus } from "#web/lib/focus.ts";
+import { isPressed } from "#web/lib/keys.ts";
 import { useListener } from "#web/lib/listener-bus.ts";
+import { cn } from "#web/lib/utils.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
@@ -152,6 +155,7 @@ export function BranchesSidebar({
   onShowReflog,
   onOpenCommit,
   onOpenStash,
+  stashShown,
   onShowTip,
   removableHistoryRefKeys,
   selectedHistoryRefKeys,
@@ -170,7 +174,8 @@ export function BranchesSidebar({
   readonly onShowReflog: (branch: string) => void;
   readonly onOpenCommit: (oid: string) => void;
   readonly onOpenStash: (oid: string) => void;
-  readonly onShowTip: (oid: string) => void;
+  readonly stashShown: boolean;
+  readonly onShowTip: (oid: string, how: "opened" | "followed") => void;
   readonly removableHistoryRefKeys: ReadonlySet<string>;
   readonly selectedHistoryRefKeys: ReadonlySet<string>;
 }): JSX.Element {
@@ -179,6 +184,7 @@ export function BranchesSidebar({
   const activation = useRefActivation(repositoryRefs);
   const checkoutBlocked = useOperationInProgress();
   const pull = usePull();
+  const push = usePush(pull);
   const tagPush = useTagPush();
   const stashes = useStashes();
   const currentBranch = useCurrentBranch().name;
@@ -273,7 +279,6 @@ export function BranchesSidebar({
   const targetRowId = filterTarget(rows, filterQuery);
   const activeRowId = chosenRowId ?? targetRowId;
   const focusTree = () => treeRef.current?.focus();
-  useRefocus(stashCommands.dropping.stash, focusTree);
   const reveal = (kind: RefKind, name: string, replacedRowId?: string) => {
     const sectionId = isSettledRowId(replacedRowId)
       ? settledSectionId
@@ -292,6 +297,9 @@ export function BranchesSidebar({
     },
     onRenamed: onBranchRenamed,
   });
+  const deletion = refEditing.deletion.pending?.deletion;
+  const deleting = (target: RepositoryRefTarget) =>
+    deletion !== undefined && isBeingDeleted(deletion, target);
   const editing = {
     ...refEditing,
     draft: (kind: RefKind, startPoint: StartPoint) => {
@@ -320,14 +328,12 @@ export function BranchesSidebar({
       branchesSidebarItems(rows, draftSectionId, detailsRowId, detachedLabel),
     [rows, draftSectionId, detailsRowId, detachedLabel],
   );
-  const activeIndexRef = useRef(-1);
+  const lastShown = useRef<{ rows: typeof rows; index: number }>(undefined);
   useEffect(() => {
     const index = rows.findIndex((row) => row.id === activeRowId);
-    if (index >= 0) activeIndexRef.current = index;
+    if (index >= 0) lastShown.current = { rows, index };
     else if (activeRowId !== undefined) {
-      setChosenRowId(
-        rows[Math.min(activeIndexRef.current, rows.length - 1)]?.id,
-      );
+      setChosenRowId(rowNearest(lastShown.current, rows));
       if (document.activeElement === document.body) treeRef.current?.focus();
     }
   }, [activeRowId, rows]);
@@ -354,7 +360,7 @@ export function BranchesSidebar({
     if (shown && !removableHistoryRefKeys.has(key)) return undefined;
     return {
       id: "toggleHistory",
-      label: shown ? "Remove from history" : "Add to history",
+      label: shown ? "Hide from graph" : "Show in graph",
       enabled: true,
       keys: shortcutKeys("toggleHistory"),
       run: () => onToggleHistoryRef(target),
@@ -386,6 +392,9 @@ export function BranchesSidebar({
                   pulling: pull.pulling,
                   run: (branch) => void pull.pull(branch),
                 }
+              : undefined,
+            push: push.canRun
+              ? { pushing: push.running, run: (branch) => push.push(branch) }
               : undefined,
             pushTags: tagPush.handler,
             copyNames,
@@ -491,10 +500,13 @@ export function BranchesSidebar({
     setChosenRowId(rowId);
   };
 
-  const showTip = (row: BranchesSidebarRow | undefined) => {
+  const showTip = (
+    row: BranchesSidebarRow | undefined,
+    how: "opened" | "followed",
+  ) => {
     if (row?.kind !== "ref" || refs === undefined) return;
     const tip = refSource(refs, row.target)?.commit;
-    if (tip !== undefined) onShowTip(tip);
+    if (tip !== undefined) onShowTip(tip, how);
   };
 
   const setRowExpanded = (
@@ -527,6 +539,34 @@ export function BranchesSidebar({
     if (next !== undefined) selectRow(next, "range");
   };
 
+  const moveFocus = (step: 1 | -1) => {
+    const active = rows.find((row) => row.id === activeRowId);
+    if (selectedRows.size === 0 && active?.kind === "ref") {
+      selectionAnchor.current = active.id;
+      setSelectedRows(new Set([active.id]));
+    }
+    setChosenRowId(stepRow(rows, activeRowId, step));
+  };
+
+  const targetOf = (row: BranchesSidebarRow) =>
+    selectedRows.size === 0 || selectedRows.has(row.id)
+      ? row
+      : (rows.find(({ id }) => selectedRows.has(id)) ?? row);
+
+  const revealTarget = (row: BranchesSidebarRow) => {
+    const { id } = targetOf(row);
+    const together = selectedRows.has(id)
+      ? rows.filter((other) => selectedRows.has(other.id))
+      : [];
+    if (
+      sectionsRef.current?.revealAny([id, ...together.map(({ id }) => id)]) !==
+      true
+    )
+      return false;
+    setChosenRowId(id);
+    return true;
+  };
+
   const selectSection = () => {
     const active = rows.find((row) => row.id === activeRowId);
     const ids = sectionRefRowIds(
@@ -555,6 +595,11 @@ export function BranchesSidebar({
       setRowExpanded(row, !row.expanded);
   };
 
+  const activateShown = (row: BranchesSidebarRow) => {
+    const opens = row.kind === "ref" || row.kind === "stash";
+    if (!opens || !revealTarget(row)) activateRow(row);
+  };
+
   const firstClickedRow = useRef<string>(undefined);
   const holdDoubleClick = (event: MouseEvent<HTMLElement>) => {
     const rowId =
@@ -573,10 +618,15 @@ export function BranchesSidebar({
 
   const handleTreeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!isTreeKey(event)) return;
+    if (event.target !== event.currentTarget)
+      event.currentTarget.focus({ preventScroll: true });
     const activeRow = rows.find((row) => row.id === activeRowId);
     if (activeRow !== undefined && isContextMenuKey(event)) {
       event.preventDefault();
-      openContextMenuAt(document.getElementById(rowElementId(activeRow.id)));
+      if (revealTarget(activeRow)) return;
+      const { id } = targetOf(activeRow);
+      flushSync(() => setChosenRowId(id));
+      openContextMenuAt(document.getElementById(rowElementId(id)));
       return;
     }
     if (event.key === "Escape" && selectedRows.size > 0) {
@@ -589,8 +639,12 @@ export function BranchesSidebar({
       collapse: (row) => setRowExpanded(row, false),
       expand: (row) => setRowExpanded(row, true),
       copy: (row) =>
-        runAction(actionsFor(row).find(({ id }) => id === "copyName")),
+        runAction(
+          rowActionsFor(targetOf(row)).find(({ id }) => id === "copyName"),
+        ),
       extend: extendSelection,
+      moveFocus,
+      toggle: (row) => selectRow(row.id, "toggle"),
       hasQuery: query.length > 0,
       pageSize: Math.max(
         1,
@@ -601,21 +655,30 @@ export function BranchesSidebar({
       rows,
       setActive: (rowId) => {
         moveActive(rowId);
-        showTip(rows.find(({ id }) => id === rowId));
+        showTip(
+          rows.find(({ id }) => id === rowId),
+          "followed",
+        );
       },
-      toggleHistoryRef: (row) => onToggleHistoryRef(row.target),
-      activate: activateRow,
+      activate: (row) =>
+        activateShown(row.kind === "ref" ? targetOf(row) : row),
       clearQuery: () => setQuery(""),
     });
     if (handled) {
       event.preventDefault();
       return;
     }
-    if (
-      activeRow !== undefined &&
-      runAction(keyAction(rowActionsFor(activeRow), event))
-    )
-      event.preventDefault();
+    if (activeRow === undefined) return;
+    const target = targetOf(activeRow);
+    const actions = rowActionsFor(target);
+    if (keyAction(actions, event) === undefined) return;
+    event.preventDefault();
+    if (!revealTarget(activeRow))
+      runKeyAction(
+        actions,
+        event,
+        document.getElementById(rowElementId(target.id)),
+      );
   };
 
   const handleFilterKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -626,13 +689,15 @@ export function BranchesSidebar({
       setChosenRowId(activeRowId ?? currentRefRowId(rows) ?? rows[0]?.id);
       return;
     }
-    if (event.key === "Enter") {
+    if (isPressed("Enter", event)) {
+      if (event.repeat) return;
       const shown = query === filterQuery ? rows : rowsMatching(query);
       const rowId = chosenRowId ?? filterTarget(shown, query);
       const row = shown.find(({ id }) => id === rowId);
-      if (row?.kind === "ref") {
+      if (row?.kind === "ref" || row?.kind === "stash") {
         event.preventDefault();
-        activateRow(row);
+        if (row.id === activeRowId) activateShown(row);
+        else activateRow(row);
       }
       return;
     }
@@ -643,6 +708,13 @@ export function BranchesSidebar({
     }
   };
 
+  const filterable =
+    refs === undefined ||
+    refs.branches.length +
+      refs.remoteBranches.length +
+      refs.tags.length +
+      stashes.length >
+      1;
   const renderItem = (item: BranchesSidebarItem) => {
     if (
       item.kind === "draft" ||
@@ -669,6 +741,7 @@ export function BranchesSidebar({
         <StashRow
           actions={stashCommands.actionsFor(row.stash)}
           active={row.id === activeRowId}
+          aside={selectedRows.size > 0 || !stashShown}
           elementId={rowElementId(row.id)}
           key={row.id}
           onActivate={() => setChosenRowId(row.id)}
@@ -683,6 +756,7 @@ export function BranchesSidebar({
         <SectionRow
           actions={() => expandableActionsFor(row)}
           active={row.id === activeRowId}
+          aside={selectedRows.size > 0}
           key={row.id}
           onActivate={() => setChosenRowId(row.id)}
           onToggle={() => activateRow(row)}
@@ -693,11 +767,12 @@ export function BranchesSidebar({
       <RefRow
         actions={() => actionsFor(row)}
         active={row.id === activeRowId}
+        aside={selectedRows.size > 0 && !selectedRows.has(row.id)}
         card={row.target._tag === "LocalBranch" ? branchCard : undefined}
         key={row.id}
         onActivate={(mode) => {
           selectRow(row.id, mode);
-          if (mode === "replace") showTip(row);
+          if (mode === "replace") showTip(row, "opened");
           merge.inspect(row.target);
           rebase.inspect(row.target);
         }}
@@ -711,7 +786,8 @@ export function BranchesSidebar({
           historyRefKey(row.target),
         )}
         row={row}
-        selected={selectedRows.has(row.id)}
+        selected={selectedRows.has(row.id) || deleting(row.target)}
+        several={selectedRows.size > 1 || deleting(row.target)}
         selectedInHistory={selectedHistoryRefKeys.has(
           historyRefKey(row.target),
         )}
@@ -722,29 +798,42 @@ export function BranchesSidebar({
   return (
     <nav
       aria-label="Branches"
-      className="@container flex h-full min-h-0 flex-col overflow-hidden border-sidebar-border/50 border-r bg-sidebar text-sidebar-foreground"
+      className="group/branches @container flex h-full min-h-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground"
       onClickCapture={holdDoubleClick}
       onDoubleClick={openFirstClickedRow}
     >
-      <div className="flex h-12 shrink-0 items-center gap-2 px-3">
-        <h2 className="sr-only">Branches</h2>
-        <BranchesSidebarFilter
-          inputRef={filterRef}
-          onKeyDown={handleFilterKeyDown}
-          onQueryChange={(text) => {
-            setQuery(text);
-            moveActive(undefined);
-          }}
-          query={query}
-          targetRowId={targetRowId}
-        />
-        <ScrollTopButton className="[&.invisible]:hidden" region={treeRef} />
-        <IconSwitch
-          label="Branch view"
-          options={branchViewOptions}
-          value={view}
-          onChange={setView}
-        />
+      <h2 className="sr-only">Branches</h2>
+      <div
+        className={cn(
+          "h-2 shrink-0",
+          (filterable || query !== "") && "flex h-11 items-center gap-1 px-2",
+        )}
+      >
+        {filterable || query !== "" ? (
+          <>
+            <BranchesSidebarFilter
+              inputRef={filterRef}
+              onKeyDown={handleFilterKeyDown}
+              onQueryChange={(text) => {
+                setQuery(text);
+                moveActive(undefined);
+              }}
+              query={query}
+              targetRowId={targetRowId}
+            />
+            <ScrollTopButton region={treeRef} />
+            <IconToggles
+              toggles={[
+                {
+                  label: "Tree view",
+                  Icon: IconHierarchy2,
+                  pressed: view === "tree",
+                  onChange: (tree) => setView(tree ? "tree" : "linear"),
+                },
+              ]}
+            />
+          </>
+        ) : null}
       </div>
       <DockedTree
         activeRowId={activeRowId}
@@ -774,7 +863,28 @@ export function BranchesSidebar({
       />
       <RefEditingStatus editing={editing} onOpenCommit={onOpenCommit} />
       <TagPushConfirmation push={tagPush} />
-      <StashDropConfirmation commands={stashCommands} />
     </nav>
   );
+}
+
+function rowNearest(
+  before:
+    | {
+        readonly rows: readonly BranchesSidebarRow[];
+        readonly index: number;
+      }
+    | undefined,
+  rows: readonly BranchesSidebarRow[],
+) {
+  const parent = (row: BranchesSidebarRow | undefined) =>
+    row === undefined || row.kind === "section" ? undefined : row.parentId;
+  const { rows: earlier = [], index = 0 } = before ?? {};
+  const shown = new Set(rows.map(({ id }) => id));
+  const folder = parent(earlier[index]);
+  return (
+    [
+      ...earlier.slice(index + 1).filter((row) => parent(row) === folder),
+      ...earlier.slice(0, index).toReversed(),
+    ].find(({ id }) => shown.has(id)) ?? rows[0]
+  )?.id;
 }

@@ -55,7 +55,7 @@ export function TagDetails({
       {tag.object === undefined ? (
         <p>
           Lightweight · commit{" "}
-          <span className="font-mono">{tag.target?.slice(0, 7)}</span>
+          <span className="font-mono">{tag.target?.slice(0, 8)}</span>
         </p>
       ) : (
         <>
@@ -85,7 +85,7 @@ export function TagDetails({
             </p>
           ) : null}
           <p className="font-mono text-meta">
-            tag {tag.object.slice(0, 7)} → commit {tag.target?.slice(0, 7)}
+            tag {tag.object.slice(0, 8)} → commit {tag.target?.slice(0, 8)}
           </p>
         </>
       )}

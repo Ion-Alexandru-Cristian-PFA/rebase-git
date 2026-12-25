@@ -1,15 +1,17 @@
 import {
   IconArrowsDiagonal,
   IconArrowsDiagonalMinimize2,
-  IconGitCommit,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
+  IconLayoutSidebarRightCollapse,
+  IconLayoutSidebarRightExpand,
   IconPencil,
-  type TablerIcon,
 } from "@tabler/icons-react";
 import {
+  type KeyboardEventHandler,
   type ReactNode,
   type RefObject,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -23,46 +25,50 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "#web/components/ui/resizable.tsx";
+import type { GraphChanges } from "#web/features/commit-graph/commit-graph.tsx";
 import { type RefIntent, refIntents } from "#web/features/refs/ref-intents.ts";
 import {
-  ShortcutKeys,
+  openQuestion,
   shortcutAria,
   useShortcut,
 } from "#web/features/shortcuts/shortcuts.tsx";
 import { TerminalSplit } from "#web/features/terminal/terminal-panel.tsx";
 import type { Terminals } from "#web/features/terminal/use-terminals.ts";
 import { useChangedFileCount } from "#web/features/working-changes/hooks/use-working-changes.ts";
-import { WorkspacePanelLauncher } from "#web/features/workspace-panel/components/workspace-panel-launcher.tsx";
+import {
+  changedFilesWanted,
+  currentFileWanted,
+} from "#web/features/working-changes/show-change.ts";
 import {
   WorkspacePanelTabs,
   type WorkspacePanelTabsProps,
 } from "#web/features/workspace-panel/components/workspace-panel-tabs.tsx";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 import { PanelSessionTarget } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
-import {
-  type ScreenName,
-  widthLimits,
-} from "#web/features/workspace-panel/workspace-panel-state.ts";
+import { widthLimits } from "#web/features/workspace-panel/workspace-panel-state.ts";
 import { useListener } from "#web/lib/listener-bus.ts";
 import { rootFontSize } from "#web/lib/root-font-size.ts";
+import { useFittedPanel } from "#web/lib/use-fitted-panel.ts";
 import { cn } from "#web/lib/utils.ts";
 import { createStoredStore } from "#web/platform/store/stored-store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
 
-const detailsHeight = createStoredStore("rebase:commit-details:v1", (saved) =>
-  typeof saved === "number" && saved >= 15 && saved <= 85 ? saved : 55,
+const detailsWidth = createStoredStore("rebase:details-width:v1", (saved) =>
+  typeof saved === "number" && saved >= 25 && saved <= 80 ? saved : null,
 );
 
+const graphShare = 0.35;
+
 const { initial, min, max } = widthLimits.sidebar;
-const collapsedWidth = 3;
+const narrowWorkspace = 65;
 
 const branchesWidth = createStoredStore("rebase:branches-width:v1", (saved) =>
   typeof saved === "number" && saved >= min && saved <= max ? saved : initial,
 );
 
 const branchesHidden = createStoredStore(
-  "rebase:branches-hidden:v1",
-  (saved) => saved === true,
+  "rebase:branches-hidden:v2",
+  (saved) => saved !== false,
 );
 
 export type BranchesPanel = ReturnType<typeof useBranchesPanel>;
@@ -73,24 +79,52 @@ export function useBranchesPanel() {
   const panelRef = usePanelRef();
   const content = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const narrow = useRef(false);
+  const collapse = () => {
+    if (content.current?.contains(document.activeElement))
+      toggleRef.current?.focus();
+    panelRef.current?.collapse();
+  };
   const toggle = () => {
     if (hidden) panelRef.current?.resize(`${width}rem`);
-    else {
-      if (content.current?.contains(document.activeElement))
-        toggleRef.current?.focus();
-      panelRef.current?.collapse();
-    }
-    branchesHidden.set(!hidden);
+    else collapse();
+    if (!narrow.current) branchesHidden.set(!hidden);
   };
   useListener(refIntents, (intent) => {
     if (!hidden || !opensNameField(intent)) return;
     toggle();
     setHidden(false);
   });
-  useShortcut("branches", toggleRef);
+  const label = hidden ? "Show branches" : "Hide branches";
+  useShortcut("branches", toggleRef, undefined, label);
+  const fitWorkspace = useEffectEvent(() => {
+    if (narrow.current || branchesHidden.getSnapshot()) collapse();
+    else panelRef.current?.resize(`${width}rem`);
+  });
+  const groupRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const group = groupRef.current;
+    if (group === null) return;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      const fits = group.offsetWidth >= narrowWorkspace * rootFontSize();
+      if (group.offsetWidth === 0 || narrow.current === !fits) return;
+      narrow.current = !fits;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fitWorkspace());
+    });
+    observer.observe(group);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, []);
   return {
     content,
+    groupRef,
     hidden,
+    label,
+    narrow,
     panelRef,
     onResize: () => setHidden(panelRef.current?.isCollapsed() ?? false),
     toggle,
@@ -111,10 +145,38 @@ export function BranchesToggle({
     <Button
       aria-expanded={!sidebar.hidden}
       aria-keyshortcuts={shortcutAria("branches")}
-      aria-label={sidebar.hidden ? "Show branches" : "Hide branches"}
-      className="border-0 bg-transparent shadow-none aria-expanded:bg-transparent"
+      aria-label={sidebar.label}
+      className="border-0 bg-transparent shadow-none aria-expanded:bg-transparent aria-expanded:text-muted-foreground"
       onClick={sidebar.toggle}
       ref={sidebar.toggleRef}
+      size="icon-sm"
+      variant="ghost"
+    >
+      <Icon aria-hidden="true" />
+    </Button>
+  );
+}
+
+function DetailsToggle({
+  onToggle,
+  ref,
+  shown,
+}: {
+  readonly onToggle: () => void;
+  readonly ref: RefObject<HTMLButtonElement | null>;
+  readonly shown: boolean;
+}) {
+  const Icon = shown
+    ? IconLayoutSidebarRightCollapse
+    : IconLayoutSidebarRightExpand;
+  return (
+    <Button
+      aria-expanded={shown}
+      aria-keyshortcuts={shortcutAria("details")}
+      aria-label={shown ? "Hide details" : "Show details"}
+      className="border-0 bg-transparent shadow-none aria-expanded:bg-transparent aria-expanded:text-muted-foreground"
+      onClick={onToggle}
+      ref={ref}
       size="icon-sm"
       variant="ghost"
     >
@@ -145,39 +207,68 @@ export function ScreensLayout({
 }: {
   readonly sidebar: BranchesPanel;
   readonly screens: Screens;
-  readonly topBar: ReactNode;
+  readonly topBar: (bar: {
+    readonly focusScreen: () => void;
+    readonly detailsToggle: ReactNode;
+  }) => ReactNode;
   readonly branches: ReactNode;
   readonly focusGraph: () => void;
-  readonly graph: ReactNode;
+  readonly graph: (changes: GraphChanges) => ReactNode;
   readonly panel: WorkspacePanelTabsProps;
   readonly terminals: Terminals;
 }) {
-  const groupRef = useRef<HTMLDivElement>(null);
   const detailsRef = useRef<HTMLElement>(null);
   const focusCommits = () => {
     if (detailsRef.current?.dataset.expanded === undefined) focusGraph();
     else detailsRef.current.focus();
   };
+  const closed = screens.screen !== "changes" && screens.tab === null;
+  const detailsToggle = useRef<HTMLButtonElement>(null);
+  const changesRef = useRef<HTMLDivElement>(null);
+  const focusChanges = () => {
+    const current = () =>
+      changesRef.current?.querySelector<HTMLElement>(
+        "[data-file-row][aria-current=true]",
+      );
+    if (!current()) currentFileWanted.emit();
+    const row = current();
+    if (row?.checkVisibility() === false) changedFilesWanted.emit();
+    (row ?? changesRef.current?.querySelector<HTMLElement>("section"))?.focus();
+  };
   return (
     <div className="@container/workspace flex h-full min-h-0 flex-col">
-      {topBar}
+      {topBar({
+        focusScreen: () =>
+          screens.screen === "changes" ? focusChanges() : focusCommits(),
+        detailsToggle: (
+          <DetailsToggle
+            onToggle={screens.toggleDetails}
+            ref={detailsToggle}
+            shown={!closed}
+          />
+        ),
+      })}
       <ResizablePanelGroup
         className="min-h-0 flex-1"
-        elementRef={groupRef}
+        elementRef={sidebar.groupRef}
         onLayoutChanged={({ branches = 0 }, { isUserInteraction }) => {
-          const group = groupRef.current;
+          const group = sidebar.groupRef.current;
           if (!isUserInteraction || group === null) return;
           const width = ((branches / 100) * group.offsetWidth) / rootFontSize();
           const hidden = sidebar.panelRef.current?.isCollapsed() ?? false;
-          branchesHidden.set(hidden);
+          if (!sidebar.narrow.current) branchesHidden.set(hidden);
           if (!hidden) branchesWidth.set(Math.min(max, Math.max(min, width)));
         }}
         orientation="horizontal"
       >
         <ResizablePanel
-          collapsedSize={`${collapsedWidth}rem`}
+          collapsedSize={0}
           collapsible
-          defaultSize={`${branchesHidden.getSnapshot() ? collapsedWidth : branchesWidth.getSnapshot()}rem`}
+          defaultSize={
+            branchesHidden.getSnapshot()
+              ? 0
+              : `${branchesWidth.getSnapshot()}rem`
+          }
           groupResizeBehavior="preserve-pixel-size"
           id="branches"
           maxSize={`${max}rem`}
@@ -186,25 +277,18 @@ export function ScreensLayout({
           panelRef={sidebar.panelRef}
         >
           <div
-            className="flex h-full min-h-0 flex-col border-sidebar-border/50 bg-sidebar data-hidden:border-r"
-            data-hidden={sidebar.hidden || undefined}
+            className={cn("h-full bg-sidebar", sidebar.hidden && "hidden")}
+            ref={sidebar.content}
           >
-            <ScreenList
-              collapsed={sidebar.hidden}
-              focusCommits={focusCommits}
-              screens={screens}
-            />
-            <div
-              className={cn("min-h-0 flex-1", sidebar.hidden && "hidden")}
-              ref={sidebar.content}
-            >
-              {branches}
-            </div>
+            {branches}
           </div>
         </ResizablePanel>
         <ResizableHandle
           aria-label="Resize branches sidebar"
-          className="z-10 bg-transparent after:w-2 focus-visible:ring-primary/40"
+          className={cn(
+            "z-10 bg-sidebar-border/60 after:w-2 focus-visible:ring-primary/40",
+            sidebar.hidden && "hidden",
+          )}
         />
         <ResizablePanel id="screens" minSize="20rem">
           <TerminalSplit terminals={terminals}>
@@ -212,16 +296,17 @@ export function ScreensLayout({
               aria-label="Repository workspace"
               className="relative h-full bg-repository"
             >
-              <Screen shown={screens.screen === "commits"}>
-                <CommitsScreen
-                  detailsRef={detailsRef}
-                  graph={graph}
-                  panel={{ ...panel, shown: screens.tab }}
-                />
-              </Screen>
-              <Screen shown={screens.screen === "changes"}>
-                <ChangesScreen />
-              </Screen>
+              <Screen
+                changesRef={changesRef}
+                closed={closed}
+                detailsToggle={detailsToggle}
+                detailsRef={detailsRef}
+                focusChanges={focusChanges}
+                focusGraph={focusGraph}
+                graph={graph}
+                panel={{ ...panel, shown: screens.tab }}
+                screens={screens}
+              />
             </main>
           </TerminalSplit>
         </ResizablePanel>
@@ -231,9 +316,204 @@ export function ScreensLayout({
 }
 
 function Screen({
+  changesRef,
+  closed,
+  detailsRef,
+  detailsToggle,
+  focusChanges,
+  focusGraph,
+  graph,
+  panel,
+  screens,
+}: {
+  readonly changesRef: RefObject<HTMLDivElement | null>;
+  readonly closed: boolean;
+  readonly detailsToggle: RefObject<HTMLButtonElement | null>;
+  readonly detailsRef: RefObject<HTMLElement | null>;
+  readonly focusChanges: () => void;
+  readonly focusGraph: () => void;
+  readonly graph: (changes: GraphChanges) => ReactNode;
+  readonly panel: WorkspacePanelTabsProps;
+  readonly screens: Screens;
+}) {
+  const changing = screens.screen === "changes";
+  const { dispatch, settleFocus, store } = useWorkspacePanel();
+  const changedFiles = useChangedFileCount();
+  const { panel: details, group } = useFittedPanel(
+    (width) =>
+      width -
+      Math.min(
+        55,
+        Math.max(20, graphShare * width, width - 68, Math.min(26, width - 45)),
+      ),
+    !closed && detailsWidth.getSnapshot() === null,
+  );
+  const expanded =
+    useStore(store, (state) => state.expanded === true) &&
+    !closed &&
+    !(changing && changedFiles === 0);
+  const toggleExpanded = () =>
+    dispatch({ type: "expand", expanded: !expanded });
+  const toggle = () => {
+    const leaving = [detailsRef, changesRef].some(({ current }) =>
+      current?.contains(document.activeElement),
+    );
+    flushSync(screens.toggleDetails);
+    if (leaving) focusGraph();
+  };
+  useShortcut(
+    "details",
+    group,
+    toggle,
+    closed ? "Show details" : "Hide details",
+  );
+  const showCommits = () => {
+    const question = document.querySelector<HTMLElement>(
+      `${openQuestion} button:not(:disabled)`,
+    );
+    if (
+      question !== null &&
+      document.activeElement?.closest("[role=grid]") != null
+    )
+      return question.focus();
+    flushSync(() => {
+      screens.showCommits();
+      if (expanded) dispatch({ type: "expand", expanded: false });
+    });
+    focusGraph();
+  };
+  useShortcut("commits", group, showCommits);
+  const expandable = useRef<HTMLDivElement>(null);
+  useShortcut(
+    "expand",
+    expandable,
+    toggleExpanded,
+    expanded ? "Show commit graph" : "Expand details",
+  );
+  useShortcut("changes", group, () => {
+    flushSync(screens.showChanges);
+    focusChanges();
+  });
+  const wasClosed = useRef(closed);
+  useLayoutEffect(() => {
+    if (
+      closed &&
+      !wasClosed.current &&
+      document.activeElement === document.body
+    )
+      detailsToggle.current?.focus();
+    wasClosed.current = closed;
+  }, [closed, detailsToggle]);
+  useLayoutEffect(() => {
+    if (closed) settleFocus();
+  });
+  const changesRow = useRef<HTMLButtonElement>(null);
+  return (
+    <ResizablePanelGroup
+      className="relative"
+      elementRef={group}
+      onLayoutChanged={(_, { isUserInteraction }) => {
+        const size = details.current?.getSize().asPercentage;
+        if (isUserInteraction && size !== undefined)
+          detailsWidth.set(Math.round(size * 10) / 10);
+      }}
+      orientation="horizontal"
+    >
+      <ResizablePanel id="commit-graph" minSize="18rem">
+        <div
+          aria-hidden={expanded}
+          className="isolate flex h-full flex-col"
+          inert={expanded}
+        >
+          <div className="min-h-0 flex-1">
+            {graph({
+              elsewhere: changing || panel.shown === "stash",
+              row: (onKeyDown, scopeButton) => (
+                <ChangesRow
+                  aside={scopeButton}
+                  current={changing}
+                  onKeyDown={onKeyDown}
+                  onSelect={screens.showChanges}
+                  ref={changesRow}
+                />
+              ),
+              onLeave: showCommits,
+              onEnter: () => {
+                flushSync(screens.showChanges);
+                changesRow.current?.focus();
+              },
+            })}
+          </div>
+        </div>
+      </ResizablePanel>
+      {closed ? null : (
+        <>
+          {expanded ? null : (
+            <ResizableHandle
+              aria-label="Resize details"
+              className="z-10 after:w-2 focus-visible:ring-primary/40"
+              disableDoubleClick
+              onDoubleClick={toggleExpanded}
+            />
+          )}
+          <ResizablePanel
+            className={cn(expanded && "absolute! inset-0 z-20")}
+            defaultSize={`${detailsWidth.getSnapshot() ?? 100 - graphShare * 100}%`}
+            id="commit-details"
+            minSize="24rem"
+            panelRef={details}
+          >
+            <div className="relative h-full" ref={expandable}>
+              <Selected shown={!changing}>
+                {panel.shown === null ? null : (
+                  <aside
+                    aria-label="Details"
+                    className="h-full min-h-0 outline-none"
+                    data-expanded={expanded || undefined}
+                    ref={detailsRef}
+                    tabIndex={-1}
+                  >
+                    <WorkspacePanelTabs
+                      {...panel}
+                      status={
+                        <Button
+                          data-workspace-panel-controls
+                          aria-label={
+                            expanded ? "Show commit graph" : "Expand details"
+                          }
+                          aria-pressed={expanded}
+                          onClick={toggleExpanded}
+                          size="icon-xs"
+                          variant="ghost"
+                        >
+                          {expanded ? (
+                            <IconArrowsDiagonalMinimize2 aria-hidden="true" />
+                          ) : (
+                            <IconArrowsDiagonal aria-hidden="true" />
+                          )}
+                        </Button>
+                      }
+                    />
+                  </aside>
+                )}
+              </Selected>
+              <Selected ref={changesRef} shown={changing}>
+                <Changes />
+              </Selected>
+            </div>
+          </ResizablePanel>
+        </>
+      )}
+    </ResizablePanelGroup>
+  );
+}
+
+function Selected({
+  ref,
   shown,
   children,
 }: {
+  readonly ref?: RefObject<HTMLDivElement | null>;
   readonly shown: boolean;
   readonly children: ReactNode;
 }) {
@@ -241,13 +521,14 @@ function Screen({
     <div
       className={cn("absolute inset-0 min-w-0", !shown && "invisible")}
       inert={!shown}
+      ref={ref}
     >
       {children}
     </div>
   );
 }
 
-function ChangesScreen() {
+function Changes() {
   const { session, state } = useWorkspacePanel();
   return state.tabs.includes("changes") ? (
     <PanelSessionTarget session={session} tab="changes">
@@ -256,193 +537,45 @@ function ChangesScreen() {
   ) : null;
 }
 
-function CommitsScreen({
-  detailsRef,
-  graph,
-  panel,
+function ChangesRow({
+  aside,
+  current,
+  onKeyDown,
+  onSelect,
+  ref,
 }: {
-  readonly detailsRef: RefObject<HTMLElement | null>;
-  readonly graph: ReactNode;
-  readonly panel: WorkspacePanelTabsProps;
+  readonly aside: ReactNode;
+  readonly current: boolean;
+  readonly onKeyDown: KeyboardEventHandler;
+  readonly onSelect: () => void;
+  readonly ref: RefObject<HTMLButtonElement | null>;
 }) {
-  const details = usePanelRef();
-  const { dispatch, launcherRef, settleFocus, store } = useWorkspacePanel();
-  const closed = panel.shown === null;
-  const expanded =
-    useStore(store, (state) => state.expanded === true) && !closed;
-  const toggleExpanded = () =>
-    dispatch({ type: "expand", expanded: !expanded });
-  const wasClosed = useRef(closed);
-  useLayoutEffect(() => {
-    if (
-      closed &&
-      !wasClosed.current &&
-      document.activeElement === document.body
-    )
-      launcherRef.current?.focus();
-    wasClosed.current = closed;
-  }, [closed, launcherRef]);
-  useLayoutEffect(() => {
-    if (closed) settleFocus();
-  });
+  const count = useChangedFileCount();
   return (
-    <ResizablePanelGroup
-      className="relative"
-      onLayoutChanged={(_, { isUserInteraction }) => {
-        const height = details.current?.getSize().asPercentage;
-        if (isUserInteraction && height !== undefined)
-          detailsHeight.set(Math.round(height * 10) / 10);
-      }}
-      orientation="vertical"
-    >
-      <ResizablePanel id="commit-graph" minSize="15%">
-        <div
-          aria-hidden={expanded}
-          className="isolate flex h-full flex-col"
-          inert={expanded}
-        >
-          <div className="min-h-0 flex-1">{graph}</div>
-          {closed ? (
-            <div className="flex h-8 shrink-0 items-center border-border border-t bg-background px-2">
-              <WorkspacePanelLauncher active={null} launch={panel.launch} />
-            </div>
-          ) : null}
-        </div>
-      </ResizablePanel>
-      {closed ? null : (
-        <>
-          {expanded ? null : (
-            <ResizableHandle
-              aria-label="Resize details"
-              className="z-10 after:h-2 focus-visible:ring-primary/40"
-              disableDoubleClick
-              onDoubleClick={toggleExpanded}
-            />
-          )}
-          <ResizablePanel
-            defaultSize={`${detailsHeight.getSnapshot()}%`}
-            id="commit-details"
-            minSize="18rem"
-            panelRef={details}
-          >
-            <aside
-              aria-label="Details"
-              className="h-full min-h-0 outline-none data-expanded:absolute data-expanded:inset-0 data-expanded:z-20"
-              data-expanded={expanded || undefined}
-              ref={detailsRef}
-              tabIndex={-1}
-            >
-              <WorkspacePanelTabs
-                {...panel}
-                status={
-                  <Button
-                    data-workspace-panel-controls
-                    aria-label={expanded ? "Restore details" : "Expand details"}
-                    aria-pressed={expanded}
-                    onClick={toggleExpanded}
-                    size="icon-xs"
-                    variant="ghost"
-                  >
-                    {expanded ? (
-                      <IconArrowsDiagonalMinimize2 aria-hidden="true" />
-                    ) : (
-                      <IconArrowsDiagonal aria-hidden="true" />
-                    )}
-                  </Button>
-                }
-              />
-            </aside>
-          </ResizablePanel>
-        </>
-      )}
-    </ResizablePanelGroup>
-  );
-}
-
-function ScreenList({
-  collapsed,
-  focusCommits,
-  screens,
-}: {
-  readonly collapsed: boolean;
-  readonly focusCommits: () => void;
-  readonly screens: Screens;
-}) {
-  const changedFiles = useChangedFileCount();
-  return (
-    <nav
-      aria-label="Screens"
-      className="flex shrink-0 flex-col gap-0.5 border-sidebar-border/50 border-r border-b p-2"
-    >
-      <ScreenButton
-        collapsed={collapsed}
-        current={screens.screen === "changes"}
-        Icon={IconPencil}
-        label="Changes"
-        name="changes"
-        onSelect={screens.showChanges}
+    <div className="relative mr-2.5 shrink-0">
+      <button
+        aria-current={current ? "true" : undefined}
+        aria-keyshortcuts={shortcutAria("changes")}
+        className="flex h-8 w-full items-center gap-2 pr-1.5 pl-2.5 text-left text-body outline-none hover:bg-hover focus-ring aria-[current=true]:bg-(--selected) aria-[current=true]:[--muted-foreground:var(--popover-selected-muted)] aria-[current=true]:focus:bg-(--selected-focused)"
+        onClick={onSelect}
+        onKeyDown={onKeyDown}
+        ref={ref}
+        type="button"
       >
-        {changedFiles === 0 ? null : (
-          <span className="text-meta tabular-nums">
-            {changedFiles.toLocaleString()}
+        <IconPencil
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
+        <span className="font-medium">Changes</span>
+        {current || count === 0 ? null : (
+          <span className="text-muted-foreground tabular-nums">
+            {count.toLocaleString()}
           </span>
         )}
-      </ScreenButton>
-      <ScreenButton
-        collapsed={collapsed}
-        current={screens.screen === "commits"}
-        Icon={IconGitCommit}
-        label="Commits"
-        name="commits"
-        onSelect={screens.showCommits}
-        onShown={focusCommits}
-      />
-    </nav>
-  );
-}
-
-function ScreenButton({
-  collapsed,
-  current,
-  Icon,
-  label,
-  name,
-  onSelect,
-  onShown,
-  children,
-}: {
-  readonly collapsed: boolean;
-  readonly current: boolean;
-  readonly Icon: TablerIcon;
-  readonly label: string;
-  readonly name: ScreenName;
-  readonly onSelect: () => void;
-  readonly onShown?: () => void;
-  readonly children?: ReactNode;
-}) {
-  const button = useRef<HTMLButtonElement>(null);
-  useShortcut(name, button, () => {
-    flushSync(() => button.current?.click());
-    onShown?.();
-  });
-  return (
-    <button
-      aria-current={current ? "page" : undefined}
-      aria-keyshortcuts={shortcutAria(name)}
-      className={cn(
-        "flex h-8 items-center gap-2.5 rounded-control text-left text-body text-muted-foreground outline-none hover:bg-sidebar-accent/75 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-sidebar-accent-foreground",
-        collapsed ? "justify-center" : "px-2.5",
-      )}
-      onClick={onSelect}
-      ref={button}
-      type="button"
-    >
-      <Icon aria-hidden="true" className="size-4 shrink-0" />
-      <span className={collapsed ? "sr-only" : "contents"}>
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-        {children}
-        <ShortcutKeys name={name} />
-      </span>
-    </button>
+      </button>
+      <div className="absolute inset-y-0 right-1 flex items-center">
+        {aside}
+      </div>
+    </div>
   );
 }

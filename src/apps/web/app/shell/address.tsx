@@ -14,10 +14,8 @@ import {
 import { useRepositoryCatalog } from "#web/features/repository-catalog/use-repository-catalog.ts";
 import type { SettingsSectionId } from "#web/features/settings/settings-section-id.ts";
 import { useWorktreePanel } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
-import {
-  screenOf,
-  showScreen,
-} from "#web/features/workspace-panel/workspace-panel-state.ts";
+import { screenOf } from "#web/features/workspace-panel/workspace-panel-state.ts";
+import { showScreen } from "#web/features/workspace-panel/workspace-panel-store.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 

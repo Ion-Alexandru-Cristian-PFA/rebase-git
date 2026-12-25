@@ -182,7 +182,7 @@ function ProjectItem({
     {
       id: "close",
       label: "Close",
-      group: "delete",
+      group: "leave",
       enabled: true,
       run: () => actions.close(project),
     },
@@ -196,7 +196,7 @@ function ProjectItem({
             className={cn(
               "relative after:pointer-events-none after:absolute after:inset-x-0 after:h-0.5 data-drop:after:bg-primary data-[drop=above]:after:-top-px data-[drop=below]:after:-bottom-px",
               collapsed
-                ? "grid size-10 shrink-0"
+                ? "grid size-10 shrink-0 place-items-center"
                 : "group flex h-11 w-full min-w-0 items-center rounded-control pr-1.5 pl-2.5 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
               !collapsed &&
                 current &&
@@ -211,13 +211,13 @@ function ProjectItem({
           aria-current={current ? "page" : undefined}
           aria-label={collapsed ? label : `Open ${label}`}
           className={cn(
-            "rounded-control outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 disabled:pointer-events-none disabled:opacity-40",
+            "rounded-control outline-none focus-ring disabled:pointer-events-none disabled:opacity-40",
             collapsed
-              ? "scroll-my-3 hover:brightness-125"
+              ? "scroll-my-3 hover:brightness-95 dark:hover:brightness-125"
               : "grid h-full min-w-0 flex-1 grid-cols-[1.875rem_minmax(0,1fr)] items-center gap-2.5 text-left text-body",
             collapsed &&
               current &&
-              "ring-[1.5px] ring-sidebar-accent-foreground ring-offset-2 ring-offset-sidebar",
+              "ring-[1.5px] ring-sidebar-accent-foreground/55 ring-offset-1 ring-offset-sidebar",
           )}
           disabled={disabled}
           onClick={() => actions.select(project)}
@@ -232,7 +232,7 @@ function ProjectItem({
           <RepositoryBadge
             className={
               collapsed
-                ? "size-10 rounded-control text-control"
+                ? "size-9 rounded-control text-body"
                 : "size-7.5 rounded-control text-meta"
             }
             color={project.color}
@@ -254,7 +254,7 @@ function ProjectItem({
             />
             <button
               aria-label={`Close ${label}`}
-              className="grid size-7.5 place-items-center rounded-control text-muted-foreground outline-none hover:bg-sidebar-accent-foreground/10 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/40"
+              className="grid size-7.5 place-items-center rounded-control text-muted-foreground outline-none hover:bg-sidebar-accent-foreground/10 hover:text-sidebar-accent-foreground focus-ring"
               onClick={(event) => {
                 if (event.detail < 2) actions.close(project);
               }}
@@ -266,6 +266,11 @@ function ProjectItem({
         )}
       </ContextMenuTrigger>
       <ContextMenuContent finalFocus={button}>
+        {collapsed ? (
+          <p className="max-w-64 truncate px-2 py-1.5 text-meta font-medium text-muted-foreground">
+            {label}
+          </p>
+        ) : null}
         <ActionMenuItems actions={menu} />
       </ContextMenuContent>
     </ContextMenu>

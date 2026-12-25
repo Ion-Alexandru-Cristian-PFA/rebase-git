@@ -1,78 +1,71 @@
-import { IconList, IconListTree, IconSearch, IconX } from "@tabler/icons-react";
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  type RefObject,
-  useRef,
-} from "react";
-import { Button } from "#web/components/ui/button.tsx";
-import { IconSwitch } from "#web/components/ui/icon-switch.tsx";
-import { FilterInput } from "#web/components/ui/input.tsx";
+import { IconHierarchy2 } from "@tabler/icons-react";
+import type { KeyboardEvent, ReactNode, RefObject } from "react";
+import { IconToggles } from "#web/components/ui/icon-switch.tsx";
+import { SearchInput } from "#web/components/ui/input.tsx";
 import { ScrollTopButton } from "#web/components/ui/scroll-top-button.tsx";
-
-const viewOptions = [
-  { value: "list", label: "List view", Icon: IconList },
-  { value: "tree", label: "Tree view", Icon: IconListTree },
-] as const;
+import { FilesPaneToggle } from "#web/features/file-diff/diff-pane.tsx";
+import { cn } from "#web/lib/utils.ts";
 
 export function FileListToolbar({
+  count,
+  empty = false,
   filter,
   onFilter,
   tree,
   onTree,
   region,
+  action,
   children,
 }: {
+  readonly count?: number;
+  readonly empty?: boolean;
   readonly filter: string;
   readonly onFilter: (filter: string) => void;
   readonly tree: boolean;
   readonly onTree: (tree: boolean) => void;
   readonly region: RefObject<HTMLElement | null>;
+  readonly action?: ReactNode;
   readonly children?: ReactNode;
 }) {
-  const input = useRef<HTMLInputElement>(null);
   return (
-    <div className="flex shrink-0 items-center gap-2 p-2">
-      <div className="relative min-w-0 flex-1">
-        <IconSearch
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <FilterInput
+    <div
+      className={cn(
+        "flex h-10 shrink-0 items-center gap-1 px-2",
+        empty && filter === "" && "hidden",
+      )}
+    >
+      {count !== undefined && count <= scannableFiles && filter === "" ? (
+        <span className="flex-1" />
+      ) : (
+        <SearchInput
           aria-label="Filter changed files"
-          placeholder="Filter files"
-          className={filter === "" ? "pl-9" : "pr-8 pl-9"}
-          ref={input}
-          value={filter}
+          className="flex-1"
           onChange={(event) => onFilter(event.target.value)}
           onClear={() => onFilter("")}
+          placeholder="Filter files"
+          value={filter}
         />
-        {filter === "" ? null : (
-          <Button
-            aria-label="Clear filter"
-            className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground active:not-aria-[haspopup]:-translate-y-1/2"
-            onClick={() => {
-              onFilter("");
-              input.current?.focus();
-            }}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <IconX aria-hidden="true" />
-          </Button>
-        )}
-      </div>
+      )}
       <ScrollTopButton region={region} />
-      <IconSwitch
-        label="File view"
-        options={viewOptions}
-        value={tree ? "tree" : "list"}
-        onChange={(value) => onTree(value === "tree")}
-      />
-      {children}
+      {action}
+      {count === 1 ? null : (
+        <IconToggles
+          toggles={[
+            {
+              label: "Tree view",
+              Icon: IconHierarchy2,
+              pressed: tree,
+              onChange: onTree,
+            },
+          ]}
+        />
+      )}
+      {children ?? <FilesPaneToggle />}
     </div>
   );
 }
+
+const scannableFiles = 7;
 
 export function clearFilterOnEscape(
   filter: string,

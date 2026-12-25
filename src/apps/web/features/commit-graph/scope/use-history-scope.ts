@@ -9,6 +9,7 @@ import {
   showsHistoryRef,
   toggleHistoryRef,
 } from "#web/features/commit-graph/scope/history-scope.ts";
+import { useOperation } from "#web/features/operation-recovery/use-operation.ts";
 import type { RepositoryRefsRead } from "#web/features/refs/repository-refs.ts";
 import {
   type RepositoryScope,
@@ -19,9 +20,11 @@ import { useStore } from "#web/platform/store/use-store.ts";
 
 export function useHistoryScope(
   environmentId: string,
-  { logicalRepositoryId, worktreePath: activeWorktreePath }: RepositoryScope,
+  scope: RepositoryScope,
   { refs, restored: refsRestored }: RepositoryRefsRead,
 ) {
+  const { logicalRepositoryId, worktreePath: activeWorktreePath } = scope;
+  const mergedBranch = useOperation(scope).data?.mergedBranch;
   const store = useStoredStore(
     `rebase:history-filter:v1:${environmentId}:${logicalRepositoryId}`,
     decodeScope,
@@ -34,6 +37,7 @@ export function useHistoryScope(
       : resolveHistoryScope(historyScope, refs, activeWorktreePath, {
           removeMissingSelections: !refsRestored,
           revealed,
+          mergedBranch,
         });
   const renameBranch = (branch: {
     readonly name: string;

@@ -2,8 +2,8 @@ import { useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import type { CommitGraphHandle } from "#web/features/commit-graph/commit-graph.tsx";
 import {
-  type CodeMatchTarget,
   type CommitInput,
+  type CommitMatch,
   commitInputOid,
 } from "#web/features/commit-inspection/commit-input.ts";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
@@ -21,25 +21,27 @@ export function useCommitInspection(connected: boolean) {
   useEffect(() => {
     const leaveDetails = (event: KeyboardEvent) => {
       const { active, open, expanded } = store.getSnapshot();
-      const coversGraph = open && expanded === true;
+      const { target } = event;
       if (
         event.key !== "Escape" ||
         event.isComposing ||
         event.defaultPrevented ||
-        active !== "commit" ||
-        !(event.target instanceof Element) ||
-        (event.target.closest("[data-workspace-panel-tabs]") === null &&
-          !(
-            coversGraph &&
-            (event.target === document.body ||
-              event.target.closest("[data-workspace-panel-controls]") !== null)
-          ))
+        !(target instanceof Element)
       )
         return;
+      const coversGraph = open && expanded === true;
+      const inside =
+        target.closest("[data-workspace-panel-tabs]") !== null ||
+        (coversGraph &&
+          (target === document.body ||
+            target.closest(
+              "[data-workspace-panel-controls],#commit-details",
+            ) !== null));
+      if (!inside || (!coversGraph && active !== "commit")) return;
       event.preventDefault();
       if (coversGraph)
         flushSync(() => store.dispatch({ type: "expand", expanded: false }));
-      graphRef.current?.focusSelection();
+      if (active === "commit") graphRef.current?.focusSelection();
     };
     window.addEventListener("keydown", leaveDetails);
     return () => window.removeEventListener("keydown", leaveDetails);
@@ -61,7 +63,7 @@ export function useCommitInspection(connected: boolean) {
         ?.navigateToOid(oid, undefined, { keepFocus: true })
         .catch(() => undefined);
     },
-    openMatch: (oid: string, match: CodeMatchTarget) =>
+    openMatch: (oid: string, match: CommitMatch) =>
       dispatch({
         type: "open",
         kind: "commit",

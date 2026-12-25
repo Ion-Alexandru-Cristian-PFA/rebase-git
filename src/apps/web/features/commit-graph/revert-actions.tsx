@@ -70,13 +70,10 @@ export function useRevertActions(
       enabled: reason === undefined && start.canRun,
       ...(reason === undefined ? {} : { reason }),
       onHighlight: (on: boolean) => show(on ? commits : []),
-      ...(count > 1 && plan !== undefined && plan.merges > 0
-        ? { detail: "Merges keep their first parent" }
-        : {}),
     };
     const parent = {
       id: "revert",
-      label: count === 1 ? "Revert" : `Revert ${count} commits`,
+      label: "Revert",
       group: "operation",
     } as const;
     const stagedReason = staged ? "Staged changes" : undefined;

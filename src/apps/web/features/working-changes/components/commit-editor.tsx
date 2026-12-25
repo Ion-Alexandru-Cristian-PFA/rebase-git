@@ -1,16 +1,9 @@
 import { IconCheck } from "@tabler/icons-react";
-import { type ReactNode, useId } from "react";
+import { type KeyboardEvent, type Ref, type RefObject, useId } from "react";
 import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
-import {
-  activeHead,
-  useScopedRepositoryRefs,
-} from "#web/features/refs/repository-refs.ts";
-import { resolvePushTarget } from "#web/features/remote-sync/push-target.ts";
-import {
-  ShortcutKeys,
-  shortcutAria,
-} from "#web/features/shortcuts/shortcuts.tsx";
+import { useErrorToast } from "#web/features/notifications/notifications.tsx";
+import { shortcutAria } from "#web/features/shortcuts/shortcuts.tsx";
 import { CommitProgress } from "#web/features/working-changes/components/commit-output.tsx";
 import { draftFromMessage } from "#web/features/working-changes/hooks/use-commit-draft.ts";
 import {
@@ -21,9 +14,26 @@ import {
 import { commitSubjectId } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
 import { cn } from "#web/lib/utils.ts";
 
+const commitDescriptionId = "commit-description";
 const usualSubject = 72;
+const nearSubject = 60;
 const maximumSubject = 2_000;
-export const maximumDescription = 28_000;
+const maximumDescription = 28_000;
+export const rowSubject = "relative rounded-b-none focus-visible:z-1";
+export const joinedDescription =
+  "relative -mt-[9px] rounded-t-none focus-visible:z-1";
+export const rowDescription = `${joinedDescription} field-sizing-content max-h-[min(12rem,20cqh)] min-h-8.5 py-1.5 sm:min-h-8 sm:py-[5px]`;
+export const commitFields =
+  "flex flex-col gap-2 @min-[64rem]/commit:grid @min-[64rem]/commit:grid-cols-[minmax(0,1fr)_auto]";
+export const commitActions = "flex flex-wrap items-center gap-2";
+export const besideFields =
+  "@min-[64rem]/commit:col-start-2 @min-[64rem]/commit:row-span-2 @min-[64rem]/commit:row-start-1 @min-[64rem]/commit:mt-[15px] @min-[64rem]/commit:self-start";
+
+export type MessageForm = Pick<
+  CommitForm,
+  "draft" | "editDraft" | "fieldsReadOnly"
+> &
+  Partial<Pick<CommitForm, "onFieldKeyDown">>;
 
 export function CommitEditor({
   view,
@@ -33,7 +43,6 @@ export function CommitEditor({
   readonly writable: boolean;
 }) {
   const form = useCommitForm(view, writable);
-  const { draft, editDraft } = form;
   if (form.preparedMessage !== null)
     return <PreparedMessage>{form.preparedMessage}</PreparedMessage>;
   return (
@@ -42,27 +51,14 @@ export function CommitEditor({
       aria-label="Commit editor"
     >
       <CommitSubject form={form} placeholder="Commit message" />
-      <textarea
-        aria-label="Commit description"
-        placeholder="Description"
-        className="min-h-12 w-full flex-1 resize-none rounded-control border border-input bg-field px-[calc(--spacing(3)-1px)] py-1.5 text-control text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-        value={draft.description}
-        readOnly={form.fieldsReadOnly}
-        maxLength={maximumDescription}
-        onKeyDown={form.onFieldKeyDown}
-        onChange={(event) =>
-          editDraft({ ...draft, description: event.target.value })
-        }
-      />
+      <CommitDescription form={form} className="min-h-12 flex-1" />
       {view.committing === undefined ? (
         <AmendCheckbox form={form} view={view} label="Amend last commit" />
       ) : (
         <CommitProgress {...view.committing} />
       )}
       <LeftDraft left={view.leftDraft} />
-      <SubmitButton className="w-full shrink-0" form={form}>
-        <ShortcutKeys name="submit" />
-      </SubmitButton>
+      <SubmitButton className="w-full shrink-0" form={form} />
     </section>
   );
 }
@@ -70,29 +66,25 @@ export function CommitEditor({
 export function SubmitButton({
   form,
   className,
-  children,
+  ref,
 }: {
   readonly form: CommitForm;
   readonly className?: string;
-  readonly children: ReactNode;
+  readonly ref?: RefObject<HTMLButtonElement | null>;
 }) {
   return (
     <Button
       aria-keyshortcuts={shortcutAria("submit")}
-      className={cn(
-        "disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100",
-        className,
-      )}
-      disabled={!form.canSubmit}
-      onKeyDown={(event) => {
-        if (event.repeat && event.key === "Enter") event.preventDefault();
-      }}
+      data-command-target={form.version}
+      className={className}
+      disabled={!form.canSubmit && !form.needsSubject}
+      ref={ref}
       onClick={(event) => {
         if (event.detail <= 1) form.submit();
       }}
+      variant={form.needsSubject ? "outline" : "default"}
     >
       {form.label}
-      {children}
     </Button>
   );
 }
@@ -110,7 +102,7 @@ export function LeftDraft({
       size="xs"
       variant="ghost"
     >
-      <span className="truncate">Use draft from {left.on}</span>
+      <span className="truncate">Move draft from {left.on}</span>
     </Button>
   );
 }
@@ -119,7 +111,7 @@ export function PreparedMessage({ children }: { readonly children: string }) {
   return (
     <section
       aria-label="Commit editor"
-      className="shrink-0 border-border border-t bg-background p-3 text-control text-muted-foreground"
+      className="shrink-0 border-border border-t bg-background p-3 text-body text-muted-foreground"
     >
       {children}
     </section>
@@ -129,49 +121,76 @@ export function PreparedMessage({ children }: { readonly children: string }) {
 export function CommitSubject({
   form,
   placeholder,
-  onFocus,
+  className,
+  id = commitSubjectId,
+  descriptionId = commitDescriptionId,
+  label = "Commit subject",
+  ref,
 }: {
-  readonly form: CommitForm;
+  readonly form: MessageForm;
   readonly placeholder: string;
-  readonly onFocus?: () => void;
+  readonly className?: string;
+  readonly id?: string;
+  readonly descriptionId?: string;
+  readonly label?: string;
+  readonly ref?: Ref<HTMLInputElement> | undefined;
 }) {
   const { draft, editDraft, onFieldKeyDown } = form;
   const subjectLength = draft.subject.length;
   const showSubjectCount = subjectLength > usualSubject;
+  const nearLimit = subjectLength >= nearSubject;
   const subjectCountId = useId();
+  const errorToast = useErrorToast();
   return (
-    <div className="relative">
+    <div className="group/subject relative">
       <Input
-        id={commitSubjectId}
-        aria-label="Commit subject"
+        ref={ref}
+        id={id}
+        aria-label={label}
         aria-describedby={showSubjectCount ? subjectCountId : undefined}
         placeholder={placeholder}
-        className={showSubjectCount ? "pr-11" : undefined}
+        className={cn(
+          "font-medium placeholder:font-normal",
+          nearLimit && "pr-11",
+          className,
+        )}
         value={draft.subject}
         readOnly={form.fieldsReadOnly}
         maxLength={maximumSubject}
-        onFocus={onFocus}
-        onKeyDown={onFieldKeyDown}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Enter" && !hasModifier(event)) {
+            event.preventDefault();
+            document.getElementById(descriptionId)?.focus();
+          } else onFieldKeyDown?.(event);
+        }}
         onChange={(event) =>
           editDraft({ ...draft, subject: event.target.value })
         }
         onPaste={(event) => {
           const text = event.clipboardData.getData("text/plain").trim();
-          if (form.fieldsReadOnly || !text.includes("\n")) return;
-          event.preventDefault();
+          if (form.fieldsReadOnly) return;
           const { selectionStart, selectionEnd } = event.currentTarget;
           const pasted = draftFromMessage(text);
-          editDraft({
-            subject: (
+          const next = {
+            subject:
               draft.subject.slice(0, selectionStart ?? 0) +
               pasted.subject +
-              draft.subject.slice(selectionEnd ?? 0)
-            ).slice(0, maximumSubject),
+              draft.subject.slice(selectionEnd ?? 0),
             description: [pasted.description, draft.description]
               .filter(Boolean)
-              .join("\n\n")
-              .slice(0, maximumDescription),
-          });
+              .join("\n\n"),
+          };
+          const problem =
+            next.subject.length > maximumSubject
+              ? tooLong("Subject", maximumSubject)
+              : next.description.length > maximumDescription
+                ? tooLong("Description", maximumDescription)
+                : undefined;
+          if (problem === undefined && !text.includes("\n")) return;
+          event.preventDefault();
+          if (problem === undefined) editDraft(next);
+          else errorToast.show("pasteMessage", problem);
         }}
       />
       <span
@@ -181,18 +200,70 @@ export function CommitSubject({
         className="sr-only"
       >
         {showSubjectCount
-          ? `Subject is ${subjectLength} characters, over the usual ${usualSubject}`
+          ? `Subject is over the usual ${usualSubject} characters`
           : ""}
       </span>
-      {showSubjectCount ? (
+      {nearLimit ? (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-meta text-muted-foreground tabular-nums"
+          className={cn(
+            "pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-meta text-muted-foreground tabular-nums",
+            !showSubjectCount && "not-group-focus-within/subject:hidden",
+          )}
         >
           {subjectLength}
         </span>
       ) : null}
     </div>
+  );
+}
+
+function hasModifier(event: KeyboardEvent) {
+  return event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
+}
+
+export function CommitDescription({
+  form,
+  className,
+  id = commitDescriptionId,
+  label = "Commit description",
+}: {
+  readonly form: MessageForm;
+  readonly className: string;
+  readonly id?: string;
+  readonly label?: string;
+}) {
+  const { draft, editDraft } = form;
+  const errorToast = useErrorToast();
+  return (
+    <textarea
+      id={id}
+      aria-label={label}
+      placeholder="Description"
+      className={cn(
+        "w-full resize-none rounded-control border border-field-border bg-field px-[calc(--spacing(3)-1px)] py-1.5 text-body text-foreground outline-none placeholder:text-placeholder focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30",
+        className,
+      )}
+      value={draft.description}
+      readOnly={form.fieldsReadOnly}
+      maxLength={maximumDescription}
+      onKeyDown={form.onFieldKeyDown}
+      onChange={(event) =>
+        editDraft({ ...draft, description: event.target.value })
+      }
+      onPaste={(event) => {
+        const { selectionStart, selectionEnd, value } = event.currentTarget;
+        const text = event.clipboardData.getData("text/plain");
+        const length =
+          value.length - (selectionEnd - selectionStart) + text.length;
+        if (form.fieldsReadOnly || length <= maximumDescription) return;
+        event.preventDefault();
+        errorToast.show(
+          "pasteMessage",
+          tooLong("Description", maximumDescription),
+        );
+      }}
+    />
   );
 }
 
@@ -208,17 +279,14 @@ export function AmendCheckbox({
   >;
   readonly label: string;
 }) {
-  const pushed = useHeadPushed(view) && view.amend;
-  const pushedId = useId();
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-2">
-      <label className="flex shrink-0 items-center gap-2 py-1 text-control text-muted-foreground has-disabled:opacity-50">
+      <label className="flex shrink-0 items-center gap-2 py-1 text-body text-muted-foreground has-disabled:opacity-50">
         <span className="relative grid size-4 shrink-0 place-items-center">
           <input
             type="checkbox"
-            className="peer size-4 appearance-none rounded-[3px] border border-muted-foreground bg-field outline-none checked:border-primary checked:bg-primary focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="peer size-4 appearance-none rounded-[3px] border border-muted-foreground bg-field outline-none checked:border-primary checked:bg-primary focus-ring"
             checked={view.amend}
-            aria-describedby={pushed ? pushedId : undefined}
             disabled={!form.canAmend}
             onChange={(event) => view.toggleAmend(event.target.checked)}
           />
@@ -230,27 +298,10 @@ export function AmendCheckbox({
         </span>
         {label}
       </label>
-      {pushed ? (
-        <span id={pushedId} className="text-meta text-warning">
-          Already pushed, needs a force push
-        </span>
-      ) : null}
     </div>
   );
 }
 
-function useHeadPushed({
-  scope,
-  changes,
-}: Pick<CommitEditorView, "scope" | "changes">) {
-  const { refs } = useScopedRepositoryRefs();
-  const head = refs && activeHead(refs, scope.worktreePath);
-  const upstream = resolvePushTarget(refs, head?.branch)?.upstream;
-  return (
-    head !== undefined &&
-    head.commit === changes?.head &&
-    upstream !== undefined &&
-    !upstream.gone &&
-    upstream.ahead === 0
-  );
+function tooLong(field: string, limit: number) {
+  return `${field} exceeds ${limit.toLocaleString()} characters.`;
 }

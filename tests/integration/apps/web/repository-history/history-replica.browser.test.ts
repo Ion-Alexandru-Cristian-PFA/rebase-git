@@ -107,15 +107,15 @@ describe("history replica in browser storage", () => {
   });
 
   it("reopens, searches and switches scopes without a server", async () => {
-    const first = fixture();
-    await first.synchronize(tips(["main", "topic"]), [
+    const online = fixture();
+    await online.synchronize(tips(["main", "topic"]), [
       historyCommit("topic", ["base"], 3, "Topic change"),
       historyCommit("main", ["base"], 2, "Main change"),
       historyCommit("base", [], 1, "Base"),
     ]);
-    await first.replica.close();
+    await online.replica.close();
 
-    const reopened = fixture(first.environmentId);
+    const reopened = fixture(online.environmentId);
 
     expect(await reopened.oids(["main"])).toEqual(["main", "base"]);
     expect(await reopened.oids(["topic"])).toEqual(["topic", "base"]);
@@ -126,6 +126,17 @@ describe("history replica in browser storage", () => {
     expect(found.commits.map(({ oid }) => oid)).toEqual(["topic", "main"]);
     expect(found.complete).toBe(true);
     expect(reopened.requests).toEqual([]);
+  });
+
+  it("counts the matches after the shown page", async () => {
+    const f = fixture();
+    await f.synchronize(tips([historyOid(0)]), linearHistory(5));
+    const { signal } = new AbortController();
+    const text = linearHistory(1)[0]?.author.name ?? "";
+    const { cursor = "" } = await f.replica.search({ text, limit: 2 }, signal);
+    expect(await f.replica.searchCount({ text, cursor }, signal)).toEqual({
+      count: 3,
+    });
   });
 
   it("filters history search by author: and ref: prefixes", async () => {

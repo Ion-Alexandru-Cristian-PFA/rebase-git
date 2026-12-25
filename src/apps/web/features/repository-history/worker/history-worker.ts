@@ -285,6 +285,8 @@ async function ask(
       return replica.find(query.scope, query.oid);
     case "Search":
       return replica.search(query, signal);
+    case "SearchCount":
+      return replica.searchCount(query, signal);
     case "Commits":
       return replica.commits(query.oids);
     case "Relation":

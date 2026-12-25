@@ -15,15 +15,13 @@ import { LineCounts } from "#web/features/file-diff/file-row-name.tsx";
 import { fileFilter } from "#web/features/file-diff/file-tree.ts";
 import type { useLargeFiles } from "#web/features/large-files/large-files.tsx";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
-import {
-  changeSectionLabels,
-  focusAfterFiles,
-} from "#web/features/working-changes/components/change-file-row.tsx";
+import { focusAfterFiles } from "#web/features/working-changes/components/change-file-row.tsx";
 import {
   changeActionId,
   DiscardAndAct,
   hunkAnnotations,
   useDiffHunks,
+  usePointedHunk,
 } from "#web/features/working-changes/components/hunk-actions.tsx";
 import {
   type FolderSelection,
@@ -145,6 +143,7 @@ function FolderFile({
     [shown, file.previousPath],
   );
   const hunks = useDiffHunks(shown, metadata);
+  const pointed = usePointedHunk(hunks, shown?.revision);
   const newUi = useNewUi();
   const disabled = !writable || view.busy || view.loading || diff.outdated;
   const discardDisabled = disabled || view.discardBlocked !== undefined;
@@ -171,7 +170,6 @@ function FolderFile({
           <FileHeader
             path={file.path}
             previousPath={file.previousPath}
-            note={changeSectionLabels[section]}
             actions={<LineCounts lines={file.lines} />}
           />
         </div>
@@ -181,15 +179,17 @@ function FolderFile({
           read={diff}
           previousPath={file.previousPath}
           metadata={metadata}
-          pathNote={changeSectionLabels[section]}
           preferences={view.preferences}
+          selection={{ range: pointed.range ?? null, hunk: true }}
           headerActions={
             <DiscardAndAct
               id={fileAction(file.path)}
               section={section}
               target={file.path}
+              named="file"
               disabled={disabled}
               discardDisabled={discardDisabled}
+              discardHidden={view.discardBlocked !== undefined}
               onAct={(action) =>
                 void act(
                   action,
@@ -205,8 +205,10 @@ function FolderFile({
               ? hunkAnnotations(hunks, {
                   section,
                   path: file.path,
+                  onPoint: pointed.onPoint,
                   disabled,
                   discardDisabled,
+                  discardHidden: view.discardBlocked !== undefined,
                   run: (action, lines, focusNext) =>
                     void act(
                       action,

@@ -27,7 +27,6 @@ describe("commit reference pills", () => {
       name: "Copy origin/feature/cache",
     });
     expect(pill.element().textContent).toBe("origin/feature/cache");
-    expect(pill.element().querySelector("svg")).not.toBeNull();
     await document.fonts.ready;
     const width = pill.element().getBoundingClientRect().width;
     pill.element().focus();

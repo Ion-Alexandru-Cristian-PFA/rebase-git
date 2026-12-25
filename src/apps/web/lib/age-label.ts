@@ -5,6 +5,12 @@ const dayAndMonth = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
   month: "short",
 });
+const time = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
+const numericDate = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "numeric",
+  year: "2-digit",
+});
 const dayMonthAndYear = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
   month: "short",
@@ -26,7 +32,18 @@ export function ageLabel(seconds: number, now = Date.now()) {
   return shortDate(date, new Date(now));
 }
 
-export function shortDate(date: Date, now: Date) {
+export function commitDate(seconds: number, now = new Date()) {
+  const date = new Date(seconds * 1_000);
+  return (
+    date.toDateString() === now.toDateString()
+      ? time
+      : date.getFullYear() === now.getFullYear()
+        ? dayAndMonth
+        : numericDate
+  ).format(date);
+}
+
+function shortDate(date: Date, now: Date) {
   return (
     date.getFullYear() === now.getFullYear() ? dayAndMonth : dayMonthAndYear
   ).format(date);

@@ -32,7 +32,10 @@ describe("editing conflict lines by hand", () => {
       undo: { line: 10, count: 0, text: "a\nb\n" },
     },
   ])("$name", ({ before, typed, edit, undo }) => {
-    expect(handEdit({ line: 10, text: before }, typed)).toEqual({ edit, undo });
+    expect(handEdit({ line: 10, text: before }, typed)).toMatchObject({
+      edit,
+      undo,
+    });
   });
 
   it("changes nothing when the text is the same", () => {

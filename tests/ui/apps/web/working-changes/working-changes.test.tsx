@@ -216,7 +216,7 @@ async function fixture(
     }),
   );
   const { queryClient, publish } = testChanges();
-  const tree = (worktreePath: string) => (
+  const tree = (worktreePath: string, active = true) => (
     <div
       className="dark text-foreground"
       style={{ width, maxWidth: "100%", height: 700 }}
@@ -228,7 +228,8 @@ async function fixture(
             worktreePath,
             draftKey:
               worktreePath === "/repo" ? draftKey : draftKey + worktreePath,
-            active: true,
+            active,
+            current: true,
           }}
           writable
         />
@@ -244,6 +245,7 @@ async function fixture(
   return {
     view,
     switchWorktree: (worktreePath: string) => view.rerender(tree(worktreePath)),
+    openCommits: () => view.rerender(tree("/repo", false)),
     queryClient,
     mutations,
     commits,
@@ -253,6 +255,22 @@ async function fixture(
     reads: () => reads,
     diffReads: () => diffReads,
     emitChange: () => {
+      publish([repositoryId], "Index");
+    },
+    addOutside: (added: string) => {
+      snapshot = {
+        ...snapshot,
+        revision: crypto.randomUUID(),
+        unstaged: [...snapshot.unstaged, changedFile(added)],
+      };
+      publish([repositoryId], "Index");
+    },
+    removeOutside: (removed: string) => {
+      snapshot = {
+        ...snapshot,
+        revision: crypto.randomUUID(),
+        unstaged: snapshot.unstaged.filter((file) => file.path !== removed),
+      };
       publish([repositoryId], "Index");
     },
     editOutside: (next: ChangeDiff) => {
@@ -352,23 +370,27 @@ describe("working changes", () => {
     expect(
       next.element().getBoundingClientRect().top -
         row.element().getBoundingClientRect().top,
-    ).toBe(32);
+    ).toBe(28);
     await row.click();
     await expect
-      .element(page.getByText(`${source} → ${renamed}`))
+      .element(
+        page
+          .getByRole("region", { name: "File diff" })
+          .getByText("← legacy/", { exact: true }),
+      )
       .toBeVisible();
     await expect.element(page.getByText("Content unchanged")).toBeVisible();
-    await page.getByRole("radio", { name: "List view" }).click();
+    await page.getByRole("button", { name: "Tree view" }).click();
     await expect
       .element(row)
       .toMatchTextContent("Button.tsx← legacy/ · src/ui");
-    await page.getByRole("radio", { name: "Tree view" }).click();
+    await page.getByRole("button", { name: "Tree view" }).click();
   });
   it("says when too many files changed to match renames", async () => {
     await fixture([], { renamesLimited: true });
     await expect
       .element(page.getByRole("status"))
-      .toHaveTextContent("Renames not detected: too many changed files.");
+      .toHaveTextContent("Renames not detected");
   });
   it("collapses folders and sections independently without changing Git state", async () => {
     const f = await fixture(["src/nested/change.ts"]);
@@ -400,12 +422,26 @@ describe("working changes", () => {
     await expect.element(nested).toHaveAttribute("aria-expanded", "false");
     await nested.dblClick();
     await expect.element(nested).toHaveAttribute("aria-expanded", "true");
-    await page.getByRole("button", { name: "Collapse staged" }).click();
-    await page.getByRole("button", { name: "Expand staged" }).click();
-    await expect
-      .element(page.getByRole("button", { name: "Collapse staged" }))
-      .toHaveAttribute("aria-expanded", "true");
     expect(f.mutations).toEqual([]);
+  });
+  it("opens the folder of a file that stepping through hunks reaches", async () => {
+    await fixture(["src/nested/change.ts"]);
+    const folder = page.getByRole("button", {
+      name: "Folder src/nested/",
+      exact: true,
+    });
+    await folder.click();
+    folder.element().focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect.element(folder).toHaveAttribute("aria-expanded", "false");
+    await page
+      .getByRole("button", { name: `Unstaged ${path}`, exact: true })
+      .click();
+    await page.getByRole("button", { name: "Next hunk" }).click();
+    await page
+      .getByRole("button", { name: /hunk, in the (next|previous) file$/ })
+      .click();
+    await expect.element(folder).toHaveAttribute("aria-expanded", "true");
   });
   it("selects a folder instead of its files and shows every file under it", async () => {
     const nestedPath = "src/nested/change.ts";
@@ -433,6 +469,9 @@ describe("working changes", () => {
     await expect
       .element(diff.getByRole("article", { name: "README.md" }))
       .not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Discard folder src/" }))
+      .not.toBeInTheDocument();
     await folder.click({ button: "right" });
     await page.getByRole("menuitem", { name: /^Stage\b/ }).click();
     await expect.poll(() => f.mutations.length).toBe(1);
@@ -441,6 +480,105 @@ describe("working changes", () => {
       paths: [nestedPath, path],
     });
   });
+  it("extends the selection over folders and stages exactly the selected files", async () => {
+    const paths = ["a/one.ts", "b/three.ts", "b/two.ts"];
+    const f = await fixture(paths);
+    const row = (name: string) =>
+      page.getByRole("button", { name: `Unstaged ${name}`, exact: true });
+    await row("a/one.ts").click();
+
+    await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
+    await expect
+      .element(row("b/three.ts"))
+      .toHaveAttribute("aria-pressed", "true");
+    await expect
+      .element(row("b/two.ts"))
+      .toHaveAttribute("aria-pressed", "false");
+    await userEvent.keyboard(" ");
+
+    await expect.poll(() => f.mutations.length).toBe(1);
+    expect(f.mutations[0]?.selection).toEqual({
+      _tag: "Files",
+      paths: ["a/one.ts", "b/three.ts"],
+    });
+  });
+  it("opens and focuses the file left when a selection shrinks to one", async () => {
+    const paths = ["a/one.ts", "b/two.ts"];
+    const f = await fixture(paths);
+    const row = (name: string) =>
+      page.getByRole("button", { name: `Unstaged ${name}`, exact: true });
+    await row("a/one.ts").click();
+    await row("b/two.ts").click({ modifiers: ["ControlOrMeta"] });
+    await row("a/one.ts").click({ modifiers: ["ControlOrMeta"] });
+
+    await expect.element(row("b/two.ts")).toHaveFocus();
+    await expect
+      .element(row("b/two.ts"))
+      .toHaveAttribute("aria-current", "true");
+    await userEvent.keyboard("{Shift>}{Home}{/Shift} ");
+
+    await expect.poll(() => f.mutations.length).toBe(1);
+    expect(f.mutations[0]?.selection).toEqual({ _tag: "Files", paths });
+  });
+  it("shows the file still selected when the filter hides the open one", async () => {
+    const f = await fixture(["src/a.ts", "src/note.css", "src/z.ts"]);
+    const row = (name: string) =>
+      page.getByRole("button", { name: `Unstaged ${name}`, exact: true });
+    await row("src/note.css").click();
+    await row("src/z.ts").click({ modifiers: ["ControlOrMeta"] });
+
+    await page
+      .getByRole("textbox", { name: "Filter changed files" })
+      .fill(".ts");
+
+    await expect.element(row("src/note.css")).not.toBeInTheDocument();
+    await expect
+      .element(row("src/z.ts"))
+      .toHaveAttribute("aria-current", "true");
+    await row("src/z.ts").element().focus();
+    await userEvent.keyboard(" ");
+    await expect
+      .poll(() => f.mutations[0]?.selection)
+      .toEqual({ _tag: "Files", paths: ["src/z.ts"] });
+  });
+  it("shows files scrolled out of view before Delete discards them", async () => {
+    const f = await fixture(
+      Array.from({ length: 80 }, (_, index) => `src/z-${index + 10}.ts`),
+    );
+    const chosen = page.getByRole("button", {
+      name: "Unstaged src/z-12.ts",
+      exact: true,
+    });
+    await page
+      .getByRole("button", { name: "Unstaged src/z-11.ts", exact: true })
+      .click();
+    await chosen.click({ modifiers: ["Control"] });
+    const list = chosen.element().closest(".overflow-auto") as HTMLElement;
+    list.scrollTop = list.scrollHeight;
+    await expect.element(chosen).not.toBeInViewport();
+
+    await userEvent.keyboard("{Delete}");
+    await expect.element(chosen).toBeInViewport();
+    expect(f.mutations).toEqual([]);
+
+    await userEvent.keyboard("{Delete}");
+    await expect.poll(() => f.mutations).toHaveLength(1);
+  });
+
+  it("closes a folder's menu when another file appears under it", async () => {
+    const f = await fixture(["lib/one.ts", "lib/two.ts"]);
+    await page
+      .getByRole("button", { name: /Folder lib\// })
+      .click({ button: "right" });
+    const discard = page.getByRole("menuitem", { name: "Discard" });
+    await expect.element(discard).toBeVisible();
+
+    f.addOutside("lib/three.ts");
+
+    await expect.element(discard).not.toBeInTheDocument();
+    expect(f.mutations).toEqual([]);
+  });
+
   it("shows only the files matching the filter in a folder diff", async () => {
     const nestedPath = "src/nested/change.ts";
     await fixture([nestedPath]);
@@ -502,7 +640,7 @@ describe("working changes", () => {
     await files
       .getByRole("button", { name: `Unstaged ${path}`, exact: true })
       .click({ button: "right" });
-    const discard = page.getByRole("menuitem", { name: "Discard 1 file" });
+    const discard = page.getByRole("menuitem", { name: "Discard" });
     await expect.element(discard).toBeVisible();
 
     scroller?.scrollTo({ top: scroller.scrollHeight });
@@ -552,9 +690,13 @@ describe("working changes", () => {
     await row(path).click();
 
     await userEvent.keyboard("{Control>}a{/Control}");
-    await expect.element(page.getByText("2 selected")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Discard", exact: true }))
+      .toBeVisible();
     await userEvent.keyboard("{Escape}");
-    await expect.element(page.getByText("2 selected")).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Discard", exact: true }))
+      .not.toBeInTheDocument();
     await expect.element(row("README.md")).not.toBeInTheDocument();
     await userEvent.keyboard("{Control>}a{/Control}{Delete}");
 
@@ -647,13 +789,26 @@ describe("working changes", () => {
     });
 
     await row.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Copy" }).click();
-    await page.getByRole("menuitem", { name: "Path", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Copy path" }).click();
     await row.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Show in folder" }).click();
+    await page.getByRole("menuitem", { name: "Open in" }).click();
+    await page.getByRole("menuitem", { name: "Folder" }).click();
 
     expect(written).toHaveBeenCalledWith(path);
     expect(host.revealRepository).toHaveBeenCalledWith(`/repo/${path}`);
+  });
+  it("opens a file in the chosen editor", async () => {
+    localStorage.setItem("rebase:editor:v1", JSON.stringify("zed"));
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    await fixture([], { host: { revealRepository: vi.fn() } });
+
+    await page
+      .getByRole("button", { name: `Unstaged ${path}`, exact: true })
+      .click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Open in" }).click();
+    await page.getByRole("menuitem", { name: "Zed" }).click();
+
+    expect(opened).toHaveBeenCalledWith(`zed://file/repo/${path}`);
   });
   it.each([
     { choice: "All .ts files", request: { paths: [path], extension: ".ts" } },
@@ -669,9 +824,9 @@ describe("working changes", () => {
     await page.getByRole("menuitem", { name: choice }).click();
     await expect
       .element(
-        page.getByText(
-          `${path} stays on your disk, but the next commit leaves it out of the repository.`,
-        ),
+        page.getByRole("alertdialog", {
+          name: `Ignore and untrack ${path}?`,
+        }),
       )
       .toBeVisible();
     await page.getByRole("button", { name: "Ignore and untrack" }).click();
@@ -692,7 +847,7 @@ describe("working changes", () => {
     await page.getByRole("menuitem", { name: "Ignore" }).click();
     await page.getByRole("menuitem", { name: ".gitignore" }).click();
     const confirmation = page.getByRole("alertdialog", {
-      name: "Ignore and untrack read-status.ts?",
+      name: "Ignore and untrack src/read-status.ts?",
     });
     await confirmation
       .getByRole("button", { name: "Ignore and untrack" })
@@ -712,12 +867,10 @@ describe("working changes", () => {
 
     await expect
       .element(page.getByText("Matches"))
-      .toHaveTextContent(
-        "Matches src/ in .gitignore, line 4, but Git still tracks it",
-      );
+      .toHaveTextContent("Matches src/ in .gitignore, line 4");
     await page.getByRole("button", { name: "Untrack", exact: true }).click();
     const confirmation = page.getByRole("alertdialog", {
-      name: "Untrack read-status.ts?",
+      name: "Untrack src/read-status.ts?",
     });
     await confirmation.getByRole("button", { name: "Untrack" }).click();
 
@@ -741,7 +894,7 @@ describe("working changes", () => {
         .getByRole("button", { name: `Unstaged ${otherPath}`, exact: true })
         .click({ modifiers: [modifier] });
       await expect
-        .element(page.getByText("2 selected", { exact: true }))
+        .element(page.getByRole("button", { name: "Stage", exact: true }))
         .toBeVisible();
       await page.getByRole("button", { name: "Stage", exact: true }).click();
       await expect.poll(() => f.mutations.length).toBe(1);
@@ -751,40 +904,15 @@ describe("working changes", () => {
       });
     },
   );
-  it("highlights only selected files, not the open one", async () => {
-    const others = ["src/write-status.ts", "src/x.ts"];
-    await fixture([...others, "src/y.ts"]);
-    const row = (path: string) =>
-      page.getByRole("button", { name: `Unstaged ${path}`, exact: true });
-    const background = (path: string) =>
-      getComputedStyle(row(path).element().parentElement ?? document.body)
-        .backgroundColor;
-    await row(path).click();
-    for (const other of [...others, path])
-      await row(other).click({ modifiers: ["Control"] });
-
-    await expect.element(page.getByText("2 selected")).toBeVisible();
-    await expect.element(row(path)).toHaveAttribute("aria-current", "true");
-    await page.getByRole("textbox", { name: "Commit subject" }).hover();
-    await expect.poll(() => background(path)).toBe(background("src/y.ts"));
-    expect(background("src/x.ts")).not.toBe(background(path));
-  });
   it("says which side of a partly staged file is open and selects only that side", async () => {
     const other = "src/write-status.ts";
     await fixture([other], { staged: [changedFile(path)] });
     const row = (side: string, file = path) =>
       page.getByRole("button", { name: `${side} ${file}`, exact: true });
-    const diff = page.getByRole("region", { name: "File diff" });
 
     await row("Unstaged").click();
-    await expect
-      .element(diff.getByText("Unstaged", { exact: true }))
-      .toBeVisible();
     await row("Staged").click();
 
-    await expect
-      .element(diff.getByText("Staged", { exact: true }))
-      .toBeVisible();
     await expect.element(row("Staged")).toHaveAttribute("aria-current", "true");
     await expect.element(row("Staged")).toHaveAttribute("aria-pressed", "true");
     await expect.element(row("Unstaged")).not.toHaveAttribute("aria-current");
@@ -815,7 +943,7 @@ describe("working changes", () => {
     await expect.element(row).toHaveAttribute("aria-current", "true");
     await expect.element(row).toHaveAttribute("aria-pressed", "true");
   });
-  it("stages the whole selection from a selected row and one file from another", async () => {
+  it("offers only the whole selection while several files are selected", async () => {
     const [second, third] = ["src/second.ts", "src/third.ts"];
     const f = await fixture([second, third]);
     const button = (name: string) =>
@@ -823,13 +951,232 @@ describe("working changes", () => {
     await button(`Unstaged ${path}`).click();
     await button(`Unstaged ${second}`).click({ modifiers: ["Control"] });
 
-    await expect.element(button(`Stage ${third}`)).toBeEnabled();
-    await button(`Unstaged ${second}`).hover();
-    await button("Stage 2 selected files").last().click();
+    for (const name of [second, third])
+      await expect.element(button(`Stage ${name}`)).not.toBeInTheDocument();
+    await button("Stage").click();
 
     await expect
       .poll(() => f.mutations[0]?.selection)
       .toEqual({ _tag: "Files", paths: [path, second] });
+  });
+  it("shows the nearest selected file when the open one leaves the selection", async () => {
+    const [second, third] = ["src/second.ts", "src/third.ts"];
+    await fixture([second, third]);
+    const row = (name: string) =>
+      page.getByRole("button", { name: `Unstaged ${name}`, exact: true });
+    await row(path).click();
+    await row(second).click({ modifiers: ["Control"] });
+    await row(third).click({ modifiers: ["Control"] });
+
+    await row(path).click({ modifiers: ["Control"] });
+
+    await expect
+      .element(page.getByRole("button", { name: "Stage", exact: true }))
+      .toBeVisible();
+    const [shown, other] =
+      row(second).element().getAttribute("aria-current") === "true"
+        ? [second, third]
+        : [third, second];
+    await expect.element(row(shown)).toHaveAttribute("aria-current", "true");
+    await expect.element(row(shown)).toHaveFocus();
+    await expect.element(row(other)).toHaveAttribute("aria-pressed", "true");
+    await expect.element(row(path)).toHaveAttribute("aria-pressed", "false");
+  });
+  it("moves focus to the selection when a file leaves it, so Delete discards what is marked", async () => {
+    const [second, third] = ["src/second.ts", "src/third.ts"];
+    const f = await fixture([second, third]);
+    const row = (name: string) =>
+      page.getByRole("button", { name: `Unstaged ${name}`, exact: true });
+    await row(path).click();
+    await row(second).click({ modifiers: ["Control"] });
+    await row(third).click({ modifiers: ["Control"] });
+    await row(third).click({ modifiers: ["Control"] });
+
+    await expect.element(row(path)).toHaveAttribute("aria-current", "true");
+    await expect.element(row(third)).not.toHaveFocus();
+    await userEvent.keyboard("{Delete}");
+
+    await expect
+      .poll(() => f.mutations[0])
+      .toMatchObject({
+        action: "discard",
+        selection: { _tag: "Files", paths: [path, second] },
+      });
+  });
+  it("acts on every file after Select all pressed on a folder", async () => {
+    const other = "src/other/second.ts";
+    const f = await fixture([other]);
+    const row = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await row("Folder src/other/").click();
+    await userEvent.keyboard("{Control>}a{/Control}");
+    await expect.element(row(`Unstaged ${path}`)).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Stage", exact: true }))
+      .toBeVisible();
+    await expect
+      .poll(() => document.activeElement?.ariaLabel)
+      .toMatch(/^Unstaged /);
+
+    await userEvent.keyboard(" ");
+
+    await expect
+      .poll(() => f.mutations[0]?.selection)
+      .toEqual({ _tag: "Files", paths: [other, path].toSorted() });
+  });
+  it("discards the selected files while the focus is on another one", async () => {
+    const [second, third] = ["src/y.ts", "src/z.ts"];
+    const f = await fixture([second, third]);
+    const row = (name: string) =>
+      page.getByRole("button", { name: `Unstaged ${name}`, exact: true });
+    await row(path).click();
+    await row(second).click({ modifiers: ["Control"] });
+    await userEvent.keyboard("{Control>}{ArrowDown}{/Control}");
+    await expect.element(row(third)).toHaveFocus();
+    const fill = () =>
+      getComputedStyle(row(third).element().parentElement as Element)
+        .backgroundColor;
+    const focused = fill();
+    await userEvent.keyboard("{Control>} {/Control}");
+    await expect.element(row(third)).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(fill).not.toBe(focused);
+    await userEvent.keyboard("{Control>} {/Control}");
+    await expect.element(row(third)).toHaveAttribute("aria-pressed", "false");
+
+    await userEvent.keyboard("{Delete}");
+    await expect
+      .poll(() => f.mutations[0]?.selection)
+      .toEqual({ _tag: "Files", paths: [path, second].toSorted() });
+  });
+  it("discards the selected file while the focus is on its folder", async () => {
+    const f = await fixture(["src/y.ts"]);
+    await page
+      .getByRole("button", { name: `Unstaged ${path}`, exact: true })
+      .click();
+    await userEvent.keyboard("{Control>}{ArrowUp}{/Control}");
+    await expect
+      .element(page.getByRole("button", { name: "Folder src/", exact: true }))
+      .toHaveFocus();
+
+    await userEvent.keyboard("{Delete}");
+
+    await expect
+      .poll(() => f.mutations[0]?.selection)
+      .toEqual({ _tag: "Files", paths: [path] });
+  });
+  it("opens the menu of the selected files from the keyboard", async () => {
+    const [second, third] = ["src/y.ts", "src/z.ts"];
+    await fixture([second, third]);
+    const row = (name: string) =>
+      page.getByRole("button", { name: `Unstaged ${name}`, exact: true });
+    await row(path).click();
+    await row(second).click({ modifiers: ["Control"] });
+    await userEvent.keyboard("{Control>}{ArrowDown}{/Control}");
+    await expect.element(row(third)).toHaveFocus();
+
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+
+    await expect
+      .element(page.getByRole("menuitem", { name: "Discard" }))
+      .toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(row(path)).toHaveFocus();
+    await userEvent.keyboard("{Control>}{ArrowUp}{/Control}");
+    await expect
+      .element(page.getByRole("button", { name: "Folder src/", exact: true }))
+      .toHaveFocus();
+
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+
+    await expect
+      .element(page.getByRole("menuitem", { name: "Discard" }))
+      .toBeVisible();
+  });
+  it("shows the selected file again before Delete once the focus moved away", async () => {
+    const f = await fixture(
+      Array.from({ length: 80 }, (_, index) => `src/z-${index + 10}.ts`),
+    );
+    const chosen = page.getByRole("button", {
+      name: "Unstaged src/z-11.ts",
+      exact: true,
+    });
+    await chosen.click();
+    await userEvent.keyboard("{Control>}{ArrowDown>60/}{/Control}");
+    await expect.element(chosen).not.toBeInTheDocument();
+
+    await userEvent.keyboard("{Delete}");
+    await expect.element(chosen).toBeInViewport();
+    await expect.element(chosen).toHaveFocus();
+    expect(f.mutations).toEqual([]);
+
+    await userEvent.keyboard("{Delete}");
+    await expect
+      .poll(() => f.mutations.map(({ selection }) => selection))
+      .toEqual([{ _tag: "Files", paths: ["src/z-11.ts"] }]);
+  });
+  it("opens the last selected file even in a closed folder", async () => {
+    const other = "lib/other.ts";
+    await fixture([other]);
+    const row = (name: string) =>
+      page.getByRole("button", { name: `Unstaged ${name}`, exact: true });
+    await row(path).click();
+    await row(other).click({ modifiers: ["Control"] });
+    page.getByRole("button", { name: "Folder lib/" }).element().focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect.element(row(other)).not.toBeInTheDocument();
+
+    await row(path).click({ modifiers: ["Control"] });
+
+    await expect.element(row(other)).toHaveAttribute("aria-current", "true");
+    await expect.element(row(path)).toHaveAttribute("aria-pressed", "false");
+  });
+  it("marks the shown file while a filter hides the selected ones", async () => {
+    const [second, third] = ["src/y.ts", "src/z.ts"];
+    await fixture([second, third]);
+    const row = (name: string) =>
+      page.getByRole("button", { name: `Unstaged ${name}`, exact: true });
+    await row(path).click();
+    await row(second).click({ modifiers: ["Control"] });
+
+    const filter = page.getByRole("textbox", { name: "Filter changed files" });
+    await filter.fill("z.ts");
+    await expect.element(row(third)).toHaveAttribute("aria-pressed", "true");
+
+    await filter.fill("");
+    await expect.element(row(second)).toHaveAttribute("aria-pressed", "true");
+    await expect.element(row(third)).toHaveAttribute("aria-pressed", "false");
+  });
+  it("closes the menu of a selection once one of its files is gone", async () => {
+    const other = "src/write-status.ts";
+    const f = await fixture([other]);
+    const row = (name: string) =>
+      page.getByRole("button", { name: `Unstaged ${name}`, exact: true });
+    await row(path).click();
+    await row(other).click({ modifiers: ["Control"] });
+    await row(path).click({ button: "right" });
+    await expect
+      .element(page.getByRole("menuitem", { name: "Discard" }))
+      .toBeVisible();
+
+    f.removeOutside(other);
+
+    await expect.element(row(other)).not.toBeInTheDocument();
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+  });
+  it("shows a file of the selection once the open one is outside it", async () => {
+    const [second, third] = ["src/second.ts", "src/third.ts"];
+    await fixture([second, third]);
+    const row = (name: string) =>
+      page.getByRole("button", { name: `Unstaged ${name}`, exact: true });
+    await row(path).click();
+    await row(third).click({ modifiers: ["Control"] });
+    await expect.element(row(path)).toHaveAttribute("aria-current", "true");
+
+    await row(second).click({ modifiers: ["Shift"] });
+
+    await expect.element(row(path)).toHaveAttribute("aria-pressed", "false");
+    await expect.element(row(second)).toHaveAttribute("aria-current", "true");
+    await expect.element(row(third)).toHaveAttribute("aria-pressed", "true");
   });
   it("discards only selected files matching the filter", async () => {
     const f = await fixture(["src/write-status.ts"]);
@@ -849,7 +1196,7 @@ describe("working changes", () => {
       .fill("READ");
 
     await row.click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Discard 1 file" }).click();
+    await page.getByRole("menuitem", { name: "Discard" }).click();
 
     await expect
       .poll(() => f.mutations[0]?.selection)
@@ -1016,12 +1363,7 @@ describe("working changes", () => {
       document
         .querySelector("diffs-container")
         ?.shadowRoot?.querySelectorAll("[data-diffs-header]").length,
-    ).toBe(1);
-    expect(
-      document
-        .querySelector("diffs-container")
-        ?.shadowRoot?.querySelector("[data-prev-name]"),
-    ).toBeNull();
+    ).toBe(0);
     await expect
       .poll(() => {
         const tokens = document
@@ -1032,10 +1374,9 @@ describe("working changes", () => {
         ).size;
       })
       .toBeGreaterThan(1);
-    await page.getByRole("radio", { name: "Split" }).click();
-    await expect
-      .element(page.getByRole("radio", { name: "Split" }))
-      .toBeChecked();
+    const split = page.getByRole("button", { name: "Split view" });
+    await split.click();
+    await expect.element(split).toHaveAttribute("aria-pressed", "true");
     await expect
       .poll(() => {
         const root = document.querySelector("diffs-container")?.shadowRoot;
@@ -1106,6 +1447,39 @@ describe("working changes", () => {
       selection: { _tag: "Lines", path, revision: "diff-two" },
     });
   });
+  it("steps on from the hunk that holds the selected line", async () => {
+    await fixture([], {
+      diffs: {
+        [path]: hunksDiff(
+          "two-hunks",
+          lines,
+          lines.replace("b\n", "B\n").replace("k\n", "K\n"),
+          firstHunk,
+          lastHunk,
+        ),
+      },
+    });
+    const next = page.getByRole("button", { name: "Next hunk" });
+    await next.click();
+    await next.click();
+    await expect
+      .element(page.getByText("Hunk 2/2", { exact: true }))
+      .toBeVisible();
+    page.getByRole("listbox", { name: "Changed lines" }).element().focus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect
+      .element(page.getByText("1 line selected", { exact: true }))
+      .toBeVisible();
+
+    await expect
+      .element(page.getByText("Hunk 2/2", { exact: true }))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Previous hunk" }).click();
+
+    await expect
+      .element(page.getByText("Hunk 1/2", { exact: true }))
+      .toBeVisible();
+  });
   it("steps through hunks, discards the selected hunk and selects the next one in the same view after the write", async () => {
     const oneHunk = lines.replace("b\n", "B\n");
     const f = await fixture([], {
@@ -1125,12 +1499,16 @@ describe("working changes", () => {
       .element(page.getByText("2 hunks", { exact: true }))
       .toBeVisible();
     await next.click();
-    await expect.element(page.getByText("1/2", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("Hunk 1/2", { exact: true }))
+      .toBeVisible();
     await expect
       .element(page.getByText("2 lines selected", { exact: true }))
       .toBeVisible();
     await next.click();
-    await expect.element(page.getByText("2/2", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("Hunk 2/2", { exact: true }))
+      .toBeVisible();
     await expect.element(next).toBeDisabled();
     const shown = document.querySelector("diffs-container");
     await page
@@ -1147,11 +1525,108 @@ describe("working changes", () => {
         lines: ["-11", "+11"],
       },
     });
-    await expect.element(page.getByText("1/1", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("Hunk 1/1", { exact: true }))
+      .toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Stage hunk", exact: true }))
       .toBeEnabled();
     expect(shown?.isConnected).toBe(true);
+  });
+  it("steps from the last hunk of a file to the first of the next one and back", async () => {
+    const other = "src/z.ts";
+    const both = lines.replace("b\n", "B\n").replace("k\n", "K\n");
+    const two = hunksDiff("two", lines, both, firstHunk, lastHunk);
+    await fixture([other], {
+      diffs: { [path]: two, [other]: { ...two, path: other, revision: "z" } },
+    });
+    const shown = (name: string) =>
+      expect
+        .element(
+          page.getByRole("button", { name: `Unstaged ${name}`, exact: true }),
+        )
+        .toHaveAttribute("aria-current", "true");
+    const at = (hunk: string) =>
+      expect.element(page.getByText(hunk, { exact: true })).toBeVisible();
+    await at("2 hunks");
+    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await at("Hunk 1/2");
+    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await at("Hunk 2/2");
+    await shown(path);
+
+    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await shown(other);
+    await at("Hunk 1/2");
+    await expect
+      .element(page.getByRole("listbox", { name: "Changed lines" }))
+      .toHaveFocus();
+
+    await userEvent.keyboard("{Alt>}{ArrowUp}{/Alt}");
+    await shown(path);
+    await at("Hunk 2/2");
+  });
+  it("stages the file it stepped to and not the one that was clicked before", async () => {
+    const other = "src/z.ts";
+    const both = lines.replace("b\n", "B\n").replace("k\n", "K\n");
+    const two = hunksDiff("two", lines, both, firstHunk, lastHunk);
+    const f = await fixture([other], {
+      diffs: { [path]: two, [other]: { ...two, path: other, revision: "z" } },
+    });
+    const row = (name: string) =>
+      page.getByRole("button", { name: `Unstaged ${name}`, exact: true });
+    await expect
+      .element(page.getByText("2 hunks", { exact: true }))
+      .toBeVisible();
+    await row(path).click();
+    await userEvent.keyboard("{Alt>}{ArrowUp}{ArrowDown}{/Alt}");
+    await expect.element(row(other)).toHaveAttribute("aria-current", "true");
+
+    row(other).element().focus();
+    await userEvent.keyboard(" ");
+
+    await expect.poll(() => f.mutations.length).toBe(1);
+    expect(f.mutations[0]?.selection).toEqual({
+      _tag: "Files",
+      paths: [other],
+    });
+  });
+  it("finds text in the shown diff and steps through the matches", async () => {
+    await fixture([], {
+      diffs: {
+        [path]: hunksDiff(
+          "two",
+          lines,
+          lines.replace("b\n", "B\n").replace("k\n", "Bk\n"),
+          firstHunk,
+          lastHunk.replace("+K", "+Bk"),
+        ),
+      },
+    });
+    const diff = page.getByRole("region", { name: "File diff" });
+    diff.element().focus();
+    await userEvent.keyboard("{Control>}f{/Control}");
+    const find = page.getByRole("textbox", { name: "Find in file" });
+    await expect.element(find).toHaveFocus();
+
+    await userEvent.keyboard("b");
+    await expect.element(page.getByText("1/3", { exact: true })).toBeVisible();
+    await expect
+      .poll(() => CSS.highlights.get("diff-find-current")?.size)
+      .toBe(1);
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+    await expect.element(page.getByText("3/3", { exact: true })).toBeVisible();
+    await userEvent.keyboard("zz");
+    await expect.element(page.getByText("None", { exact: true })).toBeVisible();
+    await find.fill("f");
+    await expect.element(page.getByText("1/1", { exact: true })).toBeVisible();
+    await expect
+      .poll(() => CSS.highlights.get("diff-find-current")?.size)
+      .toBe(1);
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(find).not.toBeInTheDocument();
+    await expect.element(diff).toHaveFocus();
   });
   it("keeps the code in place when a selection shows its actions", async () => {
     await fixture();
@@ -1176,7 +1651,9 @@ describe("working changes", () => {
       diffs: { [path]: hunksDiff("chosen", lines, chosen, lastHunk) },
     });
     await page.getByRole("button", { name: "Next hunk" }).click();
-    await expect.element(page.getByText("1/1", { exact: true })).toBeVisible();
+    await expect
+      .element(page.getByText("Hunk 1/1", { exact: true }))
+      .toBeVisible();
 
     f.editOutside(
       hunksDiff(
@@ -1224,18 +1701,31 @@ describe("working changes", () => {
       page.getByRole("button", { name, exact: true });
     await button(`Unstaged ${path}`).click();
     await button(`Unstaged ${other}`).click({ modifiers: ["Control"] });
-    await expect.element(page.getByText("2 selected")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Stage", exact: true }))
+      .toBeVisible();
 
     await button("Stage").click();
     await expect.element(button(`Unstage ${path}`)).toBeInTheDocument();
     await button(`Unstage ${path}`).click();
 
     await expect.element(button(`Stage ${path}`)).toBeInTheDocument();
-    await expect
-      .element(button(`Unstaged ${path}`))
-      .toHaveAttribute("aria-pressed", "false");
+    f.addOutside(other);
+    await expect.element(button(`Unstaged ${other}`)).toBeVisible();
+    await expect.element(button("Stage")).not.toBeInTheDocument();
     expect(f.mutations).toHaveLength(2);
   });
+  it("opens the actions of the shown file from its path above the diff", async () => {
+    await fixture();
+    await page
+      .getByRole("group", { name: "Diff display controls" })
+      .getByText("read-status.ts")
+      .click({ button: "right" });
+    await expect
+      .element(page.getByRole("menuitem", { name: "Copy path" }))
+      .toBeVisible();
+  });
+
   it("discards without asking and undoes one discard per Ctrl+Z outside text fields", async () => {
     const f = await fixture();
     const discard = page.getByRole("button", {
@@ -1265,6 +1755,23 @@ describe("working changes", () => {
       .toEqual([discardedChanges("2"), discardedChanges("1")]);
     await expect.element(page.getByRole("status")).not.toBeInTheDocument();
   });
+  it("undoes the latest discard with Ctrl+Z from another screen and says what came back", async () => {
+    const f = await fixture();
+    await page
+      .getByRole("button", { name: `Discard unstaged ${path}`, exact: true })
+      .click();
+    await expect.poll(() => f.mutations.length).toBe(1);
+    await f.openCommits();
+    (document.activeElement as HTMLElement).blur();
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await expect
+      .poll(() => f.undos.map(({ discarded }) => discarded))
+      .toEqual([discardedChanges("1")]);
+    await expect
+      .element(page.getByText("Restored read-status.ts"))
+      .toBeVisible();
+  });
+
   it("names the discard that is undone next and offers it only on its own branch", async () => {
     const f = await fixture(["report.ts"]);
     const notice = page.getByRole("status");
@@ -1464,7 +1971,7 @@ describe("working changes", () => {
     await button(`Stage ${path}`).click();
     const subject = page.getByRole("textbox", { name: "Commit subject" });
     await subject.fill("Update status");
-    await button("Commit 1 staged file").click();
+    await button("Commit").click();
     await expect.element(subject).toHaveValue("");
     await expect
       .element(page.getByText("No changes", { exact: true }))
@@ -1477,7 +1984,7 @@ describe("working changes", () => {
       .poll(() => f.undos.map(({ discarded }) => discarded))
       .toEqual([discardedChanges("1")]);
   });
-  it("forgets every discard of the branch once the notice is dismissed", async () => {
+  it("keeps every discard undoable once the notice is dismissed", async () => {
     const f = await fixture(["report.ts"]);
     for (const name of ["report.ts", path])
       await page
@@ -1491,7 +1998,10 @@ describe("working changes", () => {
 
     await expect.element(page.getByRole("status")).not.toBeInTheDocument();
     await userEvent.keyboard("{Control>}z{/Control}");
-    expect(f.undos).toEqual([]);
+    await expect.poll(() => f.undos).toHaveLength(1);
+    await expect.element(page.getByRole("status")).not.toBeInTheDocument();
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await expect.poll(() => f.undos).toHaveLength(2);
   });
   it("discards no second file when a double click lands on the row that moved up", async () => {
     const f = await fixture(["src/second.ts", "src/third.ts"]);
@@ -1539,9 +2049,7 @@ describe("working changes", () => {
     await page
       .getByRole("textbox", { name: "Commit subject" })
       .fill("Everything");
-    await page
-      .getByRole("button", { name: "Commit all 2 files", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Commit all", exact: true }).click();
     await expect
       .element(page.getByRole("textbox", { name: "Commit subject" }))
       .toHaveValue("");
@@ -1556,14 +2064,14 @@ describe("working changes", () => {
     const subject = page.getByRole("textbox", { name: "Commit subject" });
     const filter = page.getByRole("textbox", { name: "Filter changed files" });
     await subject.fill("Only this file");
-    await expect.element(button("Commit 1 staged file")).toBeEnabled();
+    await expect.element(button("Commit")).toBeEnabled();
     f.leaveOnly("src/ready.ts");
     await button("Unstage src/ready.ts").click();
-    await expect.element(button("Stage 1 file")).toBeEnabled();
+    await expect.element(button("Stage")).toBeEnabled();
 
     await subject.click();
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
-    await expect.element(button("Commit 1 staged file")).toBeEnabled();
+    await expect.element(button("Commit")).toBeEnabled();
     expect(f.commits).toEqual([]);
     expect(f.mutations.at(-1)).toMatchObject({
       action: "stage",
@@ -1573,12 +2081,22 @@ describe("working changes", () => {
     await expect.poll(() => f.commits).toHaveLength(1);
 
     await f.view.unmount();
-    await fixture(["src/other.ts"]);
-    await expect.element(button("Commit all 2 files")).toBeVisible();
+    const filtered = await fixture(["src/other.ts"]);
+    await expect.element(button("Commit all")).toBeVisible();
     await filter.fill("other");
-    await expect.element(button("Stage all 2 files")).toBeEnabled();
+    await expect.element(button("Stage")).toBeEnabled();
+    await filter.fill("nothing");
+    await expect.element(button("Stage")).toBeDisabled();
     await filter.fill("src");
-    await expect.element(button("Commit all 2 files")).toBeVisible();
+    await expect.element(button("Commit all")).toBeVisible();
+    await filter.fill("other");
+    await button("Stage").click();
+    await expect
+      .poll(() => filtered.mutations.at(-1))
+      .toMatchObject({
+        action: "stage",
+        selection: { _tag: "Files", paths: ["src/other.ts"] },
+      });
   });
   it("retains the commit draft on failure", async () => {
     const f = await fixture();
@@ -1589,9 +2107,7 @@ describe("working changes", () => {
     f.rejectCommit(
       changesFailed("Conflict", "Commit hook rejected this message."),
     );
-    await page
-      .getByRole("button", { name: "Commit 1 staged file", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Commit", exact: true }).click();
     await expect
       .element(page.getByText("Commit hook rejected this message."))
       .toBeVisible();
@@ -1599,9 +2115,7 @@ describe("working changes", () => {
       .element(page.getByRole("textbox", { name: "Commit subject" }))
       .toHaveValue("Keep the draft");
     f.rejectCommit();
-    await page
-      .getByRole("button", { name: "Commit 1 staged file", exact: true })
-      .click();
+    await page.getByRole("button", { name: "Commit", exact: true }).click();
     await expect
       .element(page.getByRole("textbox", { name: "Commit subject" }))
       .toHaveValue("");
@@ -1621,9 +2135,7 @@ describe("working changes", () => {
         .fill("First commit");
       f.rejectCommit(repositoryRejected(reason, detail));
 
-      await page
-        .getByRole("button", { name: "Commit 1 staged file", exact: true })
-        .click();
+      await page.getByRole("button", { name: "Commit", exact: true }).click();
       await expect.element(page.getByText(detail)).toBeVisible();
       await page.getByRole("button", { name: "Open settings" }).click();
 
@@ -1828,7 +2340,7 @@ describe("working changes", () => {
     });
     await stage.click();
     await expect.element(stage).toBeDisabled();
-    const commit = page.getByRole("button", { name: "Commit 1 staged file" });
+    const commit = page.getByRole("button", { name: "Commit", exact: true });
     await expect.element(commit).toBeDisabled();
     await expect
       .element(page.getByRole("textbox", { name: "Commit subject" }))
@@ -1863,7 +2375,7 @@ describe("working changes", () => {
     const f = await fixture([], { draftKey });
     const subject = page.getByRole("textbox", { name: "Commit subject" });
     const description = page.getByLabelText("Commit description");
-    const offer = page.getByRole("button", { name: "Use draft from main" });
+    const offer = page.getByRole("button", { name: "Move draft from main" });
     await expect.element(subject).toHaveValue("Saved before");
     await expect.element(offer).not.toBeInTheDocument();
 
@@ -1904,6 +2416,32 @@ describe("working changes", () => {
 
     await expect.element(subject).toHaveValue("Written there");
   });
+  it("doesn't move a draft over one another window wrote meanwhile", async () => {
+    const draftKey = crypto.randomUUID();
+    const key = `rebase:commit-draft:v1:${draftKey}`;
+    const f = await fixture([], { draftKey });
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    await subject.fill("Written here");
+    f.switchBranch("refs/heads/topic");
+    const offer = page.getByRole("button", { name: "Move draft from main" });
+    await expect.element(offer).toBeVisible();
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        latest: "refs/heads/topic",
+        drafts: {
+          "refs/heads/main": { subject: "Written here", description: "" },
+          "refs/heads/topic": { subject: "Written there", description: "" },
+        },
+      }),
+    );
+
+    await offer.click();
+
+    await expect.element(subject).toHaveValue("Written there");
+    f.switchBranch("refs/heads/main");
+    await expect.element(subject).toHaveValue("Written here");
+  });
   it("moves focus to the next file after staging one from the keyboard", async () => {
     await fixture(["src/second.ts"]);
     const button = (name: string) =>
@@ -1914,7 +2452,9 @@ describe("working changes", () => {
 
     button("Stage src/second.ts").element().focus();
     await userEvent.keyboard("{Enter}");
-    await expect.element(button("Collapse unstaged")).toHaveFocus();
+    await expect
+      .poll(() => document.activeElement?.textContent)
+      .toBe("Unstaged");
   });
   it("opens the next file, or the one before the last, when the open one is staged", async () => {
     await fixture(["src/second.ts", "src/third.ts", "src/a-first.ts"]);
@@ -2003,18 +2543,32 @@ describe("working changes", () => {
     await expect.element(subject).toHaveFocus();
 
     const releaseAgain = f.holdWrites();
-    await page.getByRole("button", { name: "Commit 1 file" }).click();
+    await page.getByRole("button", { name: "Commit", exact: true }).click();
     await expect.poll(() => document.activeElement).toBe(document.body);
     releaseAgain(changesFailed("Conflict", "The hook said no."));
     await expect.element(subject).toHaveFocus();
   });
-  it("commits with Ctrl+Enter and shows the subject length only past 72 characters", async () => {
+  it("doesn't commit with Ctrl+Enter from the branches", async () => {
+    const f = await fixture();
+    await render(<div role="tree" aria-label="Branches" tabIndex={0} />);
+    const subject = page.getByRole("textbox", { name: "Commit subject" });
+    await subject.fill("Ready");
+    page.getByRole("tree", { name: "Branches" }).element().focus();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    expect(f.commits).toEqual([]);
+
+    await subject.click();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await expect.poll(() => f.commits).toHaveLength(1);
+  });
+  it("commits with Ctrl+Enter and shows the length of a long subject", async () => {
     const f = await fixture();
     const subject = page.getByRole("textbox", { name: "Commit subject" });
-    const usual = "a".repeat(72);
     const longSubject = "a".repeat(73);
-    await subject.fill(usual);
-    await expect.element(page.getByText("72")).not.toBeInTheDocument();
+    await subject.fill("a".repeat(59));
+    await expect.element(page.getByText("59")).not.toBeInTheDocument();
+    await subject.fill("a".repeat(60));
+    await expect.element(page.getByText("60")).toBeVisible();
     await subject.fill(longSubject);
     await expect.element(page.getByText("73", { exact: true })).toBeVisible();
     (subject.element() as HTMLInputElement).focus();

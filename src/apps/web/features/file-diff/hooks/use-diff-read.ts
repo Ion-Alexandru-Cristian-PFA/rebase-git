@@ -17,7 +17,7 @@ import {
   type TaggedFailure,
 } from "#web/platform/query/request-failure.ts";
 
-type DiffRoute = EnvironmentRoute<
+export type DiffRoute = EnvironmentRoute<
   string,
   z.ZodType<{
     readonly whole?: boolean | undefined;
@@ -37,14 +37,18 @@ export interface DiffRead {
   readonly expand: (expanded: boolean) => void;
   readonly loadWhole: (() => Promise<ChangeDiff>) | undefined;
   readonly showWhole: () => void;
+  readonly searchWhole: (search: boolean) => void;
+  readonly wholeFailed: boolean;
 }
 
 export function useDiffRead<Route extends DiffRoute>(
   route: Route,
   requested: RouteInput<Route> | SkipToken,
   options: EnvironmentQueryOptions<ChangeDiff>,
+  ignoreWhitespace?: boolean,
 ): DiffRead {
-  const [{ hideWhitespace }] = useDiffPreferences();
+  const [preferences] = useDiffPreferences();
+  const hideWhitespace = ignoreWhitespace ?? preferences.hideWhitespace;
   const input: RouteInput<Route> | SkipToken =
     requested === skipToken || !hideWhitespace
       ? requested
@@ -52,6 +56,7 @@ export function useDiffRead<Route extends DiffRoute>(
   const file = requested === skipToken ? null : hashKey([requested]);
   const [shownWhole, setShownWhole] = useState<string | null>(null);
   const [expandedRevision, setExpandedRevision] = useState<string | null>(null);
+  const [searching, searchWhole] = useState(false);
   const read = useEnvironmentQuery(route, input, options);
   const fetchDiff = useEnvironmentFetch(route, options);
   const revision = read.data?.revision ?? null;
@@ -60,16 +65,23 @@ export function useDiffRead<Route extends DiffRoute>(
     route,
     input !== skipToken &&
       ((file === shownWhole && read.data?.kind === "large") ||
-        (expanded && !read.isPlaceholderData && read.data?.kind === "partial"))
+        ((expanded || searching) &&
+          !read.isPlaceholderData &&
+          read.data?.kind === "partial"))
       ? { ...input, whole: true }
       : skipToken,
     options,
   );
-  const failed = whole.isError ? whole : read;
+  const partial = read.data?.kind === "partial";
+  const onlySearched = partial && !expanded;
+  const failed = whole.isError && !onlySearched ? whole : read;
+  const unusable =
+    partial && (whole.isPlaceholderData || whole.data?.kind === "large");
   return {
-    value: whole.data ?? read.data,
-    loading: read.isLoading || whole.isLoading,
-    outdated: read.isPlaceholderData || whole.isPlaceholderData,
+    value: (unusable ? undefined : whole.data) ?? read.data,
+    loading: read.isLoading || (whole.isLoading && !onlySearched),
+    outdated:
+      read.isPlaceholderData || (whole.isPlaceholderData && !onlySearched),
     error: failed.isError ? describeFailure(failed.error) : null,
     retry: () => void failed.refetch(),
     expanded,
@@ -79,5 +91,7 @@ export function useDiffRead<Route extends DiffRoute>(
         ? undefined
         : () => fetchDiff({ ...input, whole: true }),
     showWhole: () => setShownWhole(file),
+    searchWhole,
+    wholeFailed: whole.isError || whole.data?.kind === "large",
   };
 }

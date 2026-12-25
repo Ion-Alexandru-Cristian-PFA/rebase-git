@@ -52,7 +52,7 @@ export function CherryPickItems({
               {index + 1}
             </span>
             <span className="shrink-0 font-mono text-muted-foreground">
-              {commit.oid.slice(0, 7)}
+              {commit.oid.slice(0, 8)}
             </span>
             <span className="truncate">{commit.subject}</span>
           </li>
@@ -114,7 +114,7 @@ export function ResultItem({
       </ContextMenuSubmenuTrigger>
       <ContextMenuContent submenu className="w-80">
         <p className="mb-1 truncate border-border border-b px-2 pt-1 pb-1.5 font-mono text-meta text-muted-foreground">
-          Merge {merge.oid.slice(0, 7)} relative to
+          Merge {merge.oid.slice(0, 8)} relative to
         </p>
         {merge.parents.map((parent, index) => (
           <ParentItem
@@ -167,7 +167,7 @@ function ParentItem({
   return (
     <ContextMenuItem disabled={reason !== undefined} onClick={onClick}>
       <span className="shrink-0 font-mono text-meta text-muted-foreground">
-        {parent.slice(0, 7)}
+        {parent.slice(0, 8)}
       </span>
       <span className="min-w-0 flex-1 truncate">{subject}</span>
       <span className="shrink-0 text-meta text-muted-foreground">

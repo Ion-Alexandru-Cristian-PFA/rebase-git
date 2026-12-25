@@ -38,7 +38,7 @@ it("finds only complete marker blocks of the configured size", () => {
   expect(conflictText(Buffer.from(text), 7).blocks).toEqual([]);
 });
 
-it("sends each block with three lines around it and joins blocks whose context touches", () => {
+it("sends each block with three lines around it, joins blocks whose context touches and goes on to a near end of the file", () => {
   const lines = [
     ...numbered(1, 5),
     ...block("a"),
@@ -55,8 +55,8 @@ it("sends each block with three lines around it and joins blocks whose context t
 
   expect(excerpts).toEqual([
     {
-      line: 3,
-      text: `${[...numbered(3, 3), ...block("a"), ...numbered(13, 6), ...block("b"), ...numbered(26, 3)].join("\n")}\n`,
+      line: 1,
+      text: `${[...numbered(1, 5), ...block("a"), ...numbered(13, 6), ...block("b"), ...numbered(26, 3)].join("\n")}\n`,
     },
     {
       line: 30,

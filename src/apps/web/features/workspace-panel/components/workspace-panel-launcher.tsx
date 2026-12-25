@@ -1,4 +1,4 @@
-import { IconPlus } from "@tabler/icons-react";
+import { IconDots, IconPlus } from "@tabler/icons-react";
 import { useRef } from "react";
 import {
   type Action,
@@ -29,6 +29,11 @@ export type PanelLaunch = () => Partial<
   Record<WorkspacePanelKind, LaunchAction>
 >;
 
+export interface CommitMenu {
+  readonly open: () => void;
+  readonly actions: () => readonly Action[];
+}
+
 const order: readonly WorkspacePanelKind[] = [
   "changes",
   "commit",
@@ -41,9 +46,11 @@ const order: readonly WorkspacePanelKind[] = [
 
 export function WorkspacePanelLauncher({
   active,
+  commitMenu,
   launch,
 }: {
   readonly active: WorkspacePanelTab | null;
+  readonly commitMenu: CommitMenu | undefined;
   readonly launch: PanelLaunch | undefined;
 }) {
   const { session, launcherOpen, setLauncherOpen, launcherRef, dispatch } =
@@ -69,39 +76,63 @@ export function WorkspacePanelLauncher({
           }),
       ...launch?.(),
       ...fileActions(file, open),
-      files: open({ type: "open", kind: "files" }),
+      files: {
+        ...open({ type: "open", kind: "files" }),
+        label: "Browse worktree files",
+      },
       reflog: open({ type: "open", kind: "reflog" }),
     };
-    return order.flatMap((kind) => {
+    const panels = order.flatMap((kind) => {
       const { icon: Icon, label } = workspacePanelDefinitions[kind];
       const action = launched[kind];
-      return action === undefined
+      return action === undefined ||
+        (kind === "commit" && active === kind) ||
+        (commitMenu !== undefined && (kind === "compare" || kind === "reflog"))
         ? []
         : [
             {
               id: kind,
               label,
-              icon: <Icon aria-hidden="true" className="size-4 shrink-0" />,
+              ...(commitMenu === undefined
+                ? {
+                    icon: (
+                      <Icon aria-hidden="true" className="size-4 shrink-0" />
+                    ),
+                  }
+                : {}),
               ...action,
             },
           ];
     });
+    return [
+      ...(commitMenu?.actions() ?? []),
+      ...panels.map((action) => ({ ...action, group: "leave" as const })),
+    ];
   };
   return (
-    <DropdownMenu open={launcherOpen} onOpenChange={setLauncherOpen}>
+    <DropdownMenu
+      open={launcherOpen}
+      onOpenChange={(next) => {
+        if (next) commitMenu?.open();
+        setLauncherOpen(next);
+      }}
+    >
       <DropdownMenuTrigger
         render={
           <Button
             ref={launcherRef}
-            aria-label="Open tab"
+            aria-label={commitMenu ? "Commit actions" : "Open tab"}
             variant="ghost"
-            size={active === null ? "xs" : "icon-xs"}
+            size="icon-xs"
             className="text-muted-foreground"
           />
         }
       >
-        <IconPlus aria-hidden="true" className="size-3.5" />
-        {active === null ? "Open tab" : null}
+        {commitMenu ? (
+          <IconDots aria-hidden="true" className="size-3.5" />
+        ) : (
+          <IconPlus aria-hidden="true" className="size-3.5" />
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
@@ -119,8 +150,8 @@ export function WorkspacePanelLauncher({
       >
         <ActionMenuItems
           actions={actions}
-          onRun={() => {
-            openedTab.current = true;
+          onRun={({ id }) => {
+            openedTab.current = order.some((kind) => kind === id);
             setLauncherOpen(false);
           }}
         />

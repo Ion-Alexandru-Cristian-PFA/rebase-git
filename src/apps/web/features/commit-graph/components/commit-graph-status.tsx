@@ -32,7 +32,7 @@ export function CommitGraphLoading({ top }: { readonly top: number }) {
         >
           <span className="size-2 justify-self-center rounded-full bg-muted" />
           <span className="h-2 w-2/5 rounded-control bg-muted" />
-          <span className="mx-3 h-2 rounded-control bg-muted" />
+          <span className="mx-3 h-2 rounded-control bg-muted @max-[640px]/graph:hidden" />
           <span className="mr-6 h-2 rounded-control bg-muted" />
           <span className="mr-6 h-2 rounded-control bg-muted @max-[760px]/graph:hidden" />
         </div>
@@ -85,7 +85,7 @@ export function CommitGraphPaused({
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
       <p className="m-0 text-body text-muted-foreground" role="status">
-        This project's history was cleared.
+        History cleared
       </p>
       <Button
         className="text-control"

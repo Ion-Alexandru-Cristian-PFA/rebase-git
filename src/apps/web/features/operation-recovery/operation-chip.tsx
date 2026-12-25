@@ -1,7 +1,11 @@
-import { IconAlertTriangle } from "@tabler/icons-react";
+import { IconPlayerPauseFilled } from "@tabler/icons-react";
 import { type ReactNode, useRef } from "react";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
-import { operationHeading } from "#web/features/operation-recovery/operation-messages.ts";
+import { Button } from "#web/components/ui/button.tsx";
+import {
+  operationHeading,
+  pausedLabel,
+} from "#web/features/operation-recovery/operation-messages.ts";
 import {
   showsOperationHeader,
   useOperationRecovery,
@@ -26,25 +30,28 @@ export function OperationChip({
   useFocusSurroundings(shown, chip, !headerVisible);
   if (!paused) return children;
   if (!shown) return null;
-  const { title, status } = operationHeading(state);
+  const { operation } = state;
+  const label =
+    operation === null || !state.connected
+      ? operationHeading(state).title
+      : pausedLabel({
+          kind: operation.kind,
+          conflicts: operation.unresolvedPaths.length,
+        });
   return (
-    <button
+    <Button
       ref={chip}
-      type="button"
-      className="flex h-8 min-w-36 max-w-xl items-center gap-2 rounded-control border border-warning/30 bg-warning-surface px-2.5 text-control font-medium text-warning outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/30"
+      className="min-w-36 max-w-xl shrink"
       onClick={onOpen}
+      variant="outline"
     >
-      <IconAlertTriangle aria-hidden="true" className="size-4 shrink-0" />
-      <span
-        className="flex min-w-0 gap-1.5"
-        aria-live="polite"
-        aria-atomic="true"
-      >
-        <span className="truncate">{title}</span>
-        {status === undefined ? null : (
-          <span className="shrink-0">· {status}</span>
-        )}
+      <IconPlayerPauseFilled
+        aria-hidden="true"
+        className="size-3.5 shrink-0 text-warning"
+      />
+      <span className="truncate" aria-live="polite" aria-atomic="true">
+        {label}
       </span>
-    </button>
+    </Button>
   );
 }

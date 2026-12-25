@@ -37,6 +37,46 @@ describe("graph branch colors", () => {
     );
   });
 
+  it("gives every open lane its own color and leaves the first color to the trunk", () => {
+    const names = Array.from({ length: 6 }, (_, index) => `feature/${index}`);
+    const roots = ["main", ...names].map((name) => ({
+      name,
+      oid: name,
+      type: "branch" as const,
+    }));
+    const plan = appendCommitLanes(
+      createCommitLaneCheckpoint(),
+      [
+        ...roots.map(({ oid }) => ({ oid, parents: ["base"] })),
+        { oid: "base", parents: [] },
+      ],
+      graphLaneSeeds(roots, [], roots),
+    );
+    const colors = graphColors(plan.rows, roots).nodes;
+    expect(new Set(roots.map(({ oid }) => colors.get(oid))).size).toBe(7);
+    expect(colors.get("main")).toBe("var(--lane-0)");
+    expect(colors.get("base")).toBe("var(--lane-0)");
+  });
+
+  it("keeps the trunk color where the trunk passes another shown branch", () => {
+    const roots = ["main", "feature/cache"].map((name) => ({
+      name,
+      oid: name,
+      type: "branch" as const,
+    }));
+    const plan = appendCommitLanes(
+      createCommitLaneCheckpoint(),
+      [
+        { oid: "main", parents: ["feature/cache"] },
+        { oid: "feature/cache", parents: [] },
+      ],
+      graphLaneSeeds(roots, [], roots),
+    );
+    expect(graphColors(plan.rows, roots).nodes.get("feature/cache")).toBe(
+      "var(--lane-0)",
+    );
+  });
+
   it("keeps known local ancestry vivid when its only named ref is remote", () => {
     const first = appendCommitLanes(createCommitLaneCheckpoint(), [
       { oid: "local", parents: ["older"] },
@@ -162,6 +202,7 @@ describe("graph branch colors", () => {
     expect(graphLaneSeeds(refs).get("shared")).toEqual({
       color: 0,
       remote: false,
+      branch: "dev",
     });
     expect(graphLaneSeeds(refs.toReversed())).toEqual(graphLaneSeeds(refs));
   });

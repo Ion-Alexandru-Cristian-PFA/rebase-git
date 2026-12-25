@@ -5,6 +5,7 @@ import {
   useShowPanel,
 } from "#web/features/workspace-panel/api.ts";
 import type { ShownFile } from "#web/features/workspace-panel/workspace-panel-session.ts";
+import { listenerBus } from "#web/lib/listener-bus.ts";
 
 export interface ShowChangeInput {
   readonly _tag: "ShowChange";
@@ -67,3 +68,7 @@ export function useOpenChanges() {
     run: () => show({ type: "open", kind: "changes" }, worktreePath),
   });
 }
+
+export const changedFilesWanted = listenerBus<void>();
+
+export const currentFileWanted = listenerBus<void>();

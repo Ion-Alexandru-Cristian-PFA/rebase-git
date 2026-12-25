@@ -63,6 +63,7 @@ describe("ref actions", () => {
     expect(Object.keys(reasons("tracked"))).toEqual([
       "checkout",
       "showReflog",
+      "create",
       "newBranch",
       "newWorktree",
       "copyName",
@@ -230,24 +231,46 @@ describe("ref actions", () => {
     ]);
   });
 
-  it("fast-forwards a branch that is not checked out unless it has diverged", () => {
+  it("names the commits it pulls and refuses a branch that has diverged elsewhere", () => {
     expect(pullAction("main", { ahead: 1 })).toMatchObject({
-      label: "Pull",
+      label: "Pull 1 commit",
       enabled: true,
     });
     expect(pullAction("feature", { ahead: 0 })).toMatchObject({
-      label: "Fast-forward",
+      label: "Pull 1 commit",
       enabled: true,
     });
     expect(pullAction("feature", { ahead: 1 })).toMatchObject({
-      label: "Fast-forward",
+      label: "Pull 1 commit",
       enabled: false,
       reason: "Diverged",
     });
+    expect(pullAction("main", { ahead: 0, behind: 0 })?.label).toBe("Pull");
+    expect(pullAction("feature", { ahead: 0, behind: 0 })?.label).toBe(
+      "Fetch and fast-forward",
+    );
     expect(pullAction("feature", { ahead: 0, gone: true })).toMatchObject({
       enabled: false,
       reason: "Remote branch deleted",
     });
+  });
+
+  it("pushes a branch that is not checked out and one without an upstream", () => {
+    const origin = ["origin"];
+    expect(pushActions({ ahead: 2 }, origin)).toMatchObject([
+      { id: "push", label: "Push 2 commits", enabled: true },
+    ]);
+    expect(pushActions({ ahead: 2, behind: 1 }, origin)).toMatchObject([
+      { enabled: false, reason: "Diverged" },
+    ]);
+    expect(pushActions({ ahead: 0 }, origin)).toEqual([]);
+    expect(pushActions(undefined, origin)).toMatchObject([
+      { label: "Push to origin", enabled: true },
+    ]);
+    expect(
+      pushActions(undefined, ["origin", "fork"]).map(({ label }) => label),
+    ).toEqual(["Push", "To origin", "To fork"]);
+    expect(pushActions(undefined, [])).toEqual([]);
   });
 
   it("says why a checkout has to wait but still switches to another worktree", () => {
@@ -270,6 +293,7 @@ describe("ref actions", () => {
   it("disables every write without repository write access", () => {
     expect(reasons("feature", false)).toEqual({
       checkout: "Read only",
+      create: "Read only",
       deleteLocal: "Read only",
       newBranch: "Read only",
       newWorktree: "Read only",
@@ -327,9 +351,17 @@ function localTargets(
 
 function pullAction(
   name: string,
-  { ahead, gone = false }: { readonly ahead: number; readonly gone?: boolean },
+  {
+    ahead,
+    behind = 1,
+    gone = false,
+  }: {
+    readonly ahead: number;
+    readonly behind?: number;
+    readonly gone?: boolean;
+  },
 ) {
-  const tracked = upstream(`origin/${name}`, { ahead, behind: 1, gone });
+  const tracked = upstream(`origin/${name}`, { ahead, behind, gone });
   const repository = repositoryRefs({
     branches: [
       {
@@ -358,6 +390,39 @@ function pullAction(
   ).find((action) => action.id === "pull");
 }
 
+function pushActions(
+  tracking: { readonly ahead: number; readonly behind?: number } | undefined,
+  remotes: readonly string[],
+) {
+  const branch = {
+    name: "feature",
+    target: commitId,
+    ...(tracking === undefined
+      ? {}
+      : { upstream: upstream("origin/feature", tracking) }),
+  };
+  return everyAction(
+    refActions(
+      {
+        id: "feature",
+        name: "feature",
+        target: { _tag: "LocalBranch", name: "feature" },
+      },
+      repositoryRefs({
+        branches: [branch],
+        remoteProviders: remotes.map((remote) => ({ remote, provider: "git" })),
+        worktrees: mainAndTopicWorktrees(),
+      }),
+      {
+        activeWorktreePath: mainPath,
+        writable: true,
+        checkoutBlocked: undefined,
+      },
+      { ...handlers, push: { pushing: false, run: () => undefined } },
+    ),
+  ).filter(({ id }) => id.startsWith("push"));
+}
+
 const handlers: RefActionHandlers = {
   toggleHistory: () => undefined,
   checkout: () => undefined,
@@ -370,6 +435,7 @@ const handlers: RefActionHandlers = {
   settle: () => undefined,
   copyNames: () => undefined,
   pull: undefined,
+  push: undefined,
   pushTags: { pushing: false, run: () => undefined },
   editing: {
     draft: () => undefined,

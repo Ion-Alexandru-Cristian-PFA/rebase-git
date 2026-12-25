@@ -72,6 +72,7 @@ async function fixture({
             worktreePath: "/repo",
             draftKey: JSON.stringify([repositoryId, "/repo"]),
             active: true,
+            current: true,
           }}
           writable
         />
@@ -96,20 +97,21 @@ describe("large files in working changes", () => {
 
     await expect.element(page.getByText("bob")).toBeVisible();
     await row(ship.path).click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Track with LFS" }).click();
-    await page.getByRole("menuitem", { name: "*.fbx" }).click();
+    await page.getByRole("menuitem", { name: "Git LFS" }).click();
+    await page.getByRole("menuitem", { name: "Track *.fbx" }).click();
     await expect
       .poll(() => f.tracked)
       .toEqual([expect.objectContaining({ pattern: "*.fbx", tracked: true })]);
     await row(model.path).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Git LFS" }).click();
     await expect
-      .element(page.getByRole("menuitem", { name: "Stop tracking with LFS" }))
+      .element(page.getByRole("menuitem", { name: "Stop tracking *.psd" }))
       .toBeVisible();
     await page.getByRole("menuitem", { name: "Force unlock…" }).click();
     const confirmation = page.getByRole("alertdialog", {
       name: "Force unlock hero.psd?",
     });
-    await expect.element(confirmation).toMatchTextContent("bob locked it");
+    await expect.element(confirmation).toMatchTextContent("Locked by bob");
     expect(f.locked).toEqual([]);
     await confirmation.getByRole("button", { name: "Force unlock" }).click();
     await expect
@@ -157,7 +159,7 @@ describe("large files in working changes", () => {
       .toBeDisabled();
     await page.getByRole("textbox", { name: "Commit subject" }).fill("Art");
     await expect
-      .element(page.getByRole("button", { name: "Commit all 2 files" }))
+      .element(page.getByRole("button", { name: "Commit all" }))
       .toBeDisabled();
   });
 

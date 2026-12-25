@@ -197,6 +197,6 @@ export function useRefEditing({
       begin({ kind: "rename", branch, rowId }),
     startUpstream: (branch: LocalBranch, rowId: string) =>
       begin({ kind: "upstream", branch, rowId }),
-    deletion: useRefDeletion({ refs, focusTree, reveal }),
+    deletion: useRefDeletion({ focusTree, reveal }),
   };
 }

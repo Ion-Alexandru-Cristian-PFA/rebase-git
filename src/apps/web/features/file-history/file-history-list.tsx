@@ -14,8 +14,7 @@ import type { FileHistoryEntry } from "#contracts/file-history/file-history.cont
 import {
   type Action,
   ActionMenuItems,
-  keyAction,
-  runAction,
+  runKeyAction,
 } from "#web/components/ui/action-menu.tsx";
 import {
   ContextMenu,
@@ -24,6 +23,7 @@ import {
   isContextMenuKey,
   openContextMenuAt,
 } from "#web/components/ui/context-menu.tsx";
+import { SectionTitle } from "#web/components/ui/section-title.tsx";
 import { LineCounts } from "#web/features/file-diff/file-row-name.tsx";
 import { listKeyIndex } from "#web/lib/list-key-index.ts";
 import { pinnedRange } from "#web/lib/pinned-range.ts";
@@ -92,11 +92,18 @@ export function HistoryList({
     rows.scrollToIndex(index);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const target = listKeyIndex(event.key, activeIndex, entries.length);
+    const target = listKeyIndex(event, activeIndex, entries.length);
     if (isContextMenuKey(event))
       openContextMenuAt(document.getElementById(rowId(active.oid)));
     else if (target !== undefined) moveTo(target);
-    else if (!runAction(keyAction(actionsFor(active), event))) return;
+    else if (
+      !runKeyAction(
+        actionsFor(active),
+        event,
+        document.getElementById(rowId(active.oid)),
+      )
+    )
+      return;
     event.preventDefault();
   };
   const rowAt = (event: MouseEvent<HTMLElement>) => {
@@ -115,14 +122,7 @@ export function HistoryList({
     <div className="flex h-full min-h-0 flex-col bg-sidebar pb-1">
       <div className="mx-1 mt-1 flex h-8 shrink-0 items-center gap-2 px-1.5 text-body text-sidebar-foreground">
         <IconGitCommit aria-hidden="true" className="size-3.5 shrink-0" />
-        <span className="min-w-0 truncate">
-          Commits ({entries.length.toLocaleString()}
-          {complete ? "" : "+"})
-        </span>
-        <span
-          aria-hidden="true"
-          className="h-px min-w-3 flex-1 bg-current opacity-40"
-        />
+        <SectionTitle title="Commits" />
       </div>
       <ContextMenu
         onOpenChange={(open) => {
