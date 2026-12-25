@@ -13,7 +13,9 @@ import { dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
 
 const execute = promisify(execFile);
-const testIdentity = [
+const testConfiguration = [
+  "-c",
+  "maintenance.auto=false",
   "-c",
   "user.name=Rebase test",
   "-c",
@@ -30,7 +32,7 @@ export async function git(path: string, ...arguments_: string[]) {
   const { stdout } = await execute("git", [
     "-C",
     path,
-    ...testIdentity,
+    ...testConfiguration,
     ...arguments_,
   ]);
   return stdout.trim();

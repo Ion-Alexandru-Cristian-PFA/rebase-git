@@ -1,12 +1,12 @@
-import { lazy, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { ClosableScreen } from "#web/app/shell/closable-screen.tsx";
 import { Button } from "#web/components/ui/button.tsx";
-import { LazyContent } from "#web/components/ui/lazy-content.tsx";
+import { LazyContent, lazyScreen } from "#web/components/ui/lazy-content.tsx";
 import { useCatalogRepository } from "#web/features/repository-catalog/use-repository-catalog.ts";
 import { useRepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 
-const RepositorySettingsPage = lazy(() =>
+const RepositorySettingsPage = lazyScreen(() =>
   import("#web/features/repository-settings/repository-settings-page.tsx").then(
     (module) => ({ default: module.RepositorySettingsPage }),
   ),

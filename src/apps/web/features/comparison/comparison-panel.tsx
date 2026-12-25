@@ -1,6 +1,6 @@
 import { IconArrowsLeftRight } from "@tabler/icons-react";
 import { skipToken } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import type { RouteInput } from "#contracts/environment-connection/environment-route.contract.ts";
 import {
   CompareApi,
@@ -9,6 +9,7 @@ import {
 } from "#contracts/repository-comparison/compare-revisions.contract.ts";
 import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
+import { lazyScreen } from "#web/components/ui/lazy-content.tsx";
 import { QueryStatus } from "#web/components/ui/query-status.tsx";
 import { CommitFiles } from "#web/features/commit-inspection/commit-files.tsx";
 import {
@@ -36,9 +37,9 @@ import {
   useRepositoryScope,
 } from "#web/platform/query/repository-scope.tsx";
 
-const loadCommitDiffs = () =>
-  import("#web/features/commit-inspection/commit-diffs.tsx");
-const CommitDiffs = lazy(loadCommitDiffs);
+const CommitDiffs = lazyScreen(
+  () => import("#web/features/commit-inspection/commit-diffs.tsx"),
+);
 
 type History = Pick<RepositoryHistory, "ask"> | undefined;
 
@@ -99,9 +100,6 @@ function ComparisonView({
     { ...target, from: input.from, to: input.to },
     { changes: "none", enabled: active },
   );
-  useEffect(() => {
-    loadCommitDiffs().catch(() => undefined);
-  }, []);
   const { refs } = useScopedRepositoryRefs();
   const moved =
     comparison.data === undefined

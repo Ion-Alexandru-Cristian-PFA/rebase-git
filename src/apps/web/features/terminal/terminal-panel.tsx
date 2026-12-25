@@ -6,7 +6,6 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import {
-  lazy,
   type ReactNode,
   Suspense,
   useEffect,
@@ -16,6 +15,7 @@ import {
 } from "react";
 import { usePanelRef } from "react-resizable-panels";
 import { Button } from "#web/components/ui/button.tsx";
+import { lazyScreen } from "#web/components/ui/lazy-content.tsx";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -38,7 +38,7 @@ import { distinctLabels } from "#web/lib/distinct-labels.ts";
 import { useRefocus } from "#web/lib/focus.ts";
 import { cn } from "#web/lib/utils.ts";
 
-const TerminalView = lazy(() =>
+const TerminalView = lazyScreen(() =>
   import("#web/features/terminal/terminal-view.tsx").then((module) => ({
     default: module.TerminalView,
   })),

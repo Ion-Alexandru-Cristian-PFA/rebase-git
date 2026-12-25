@@ -1,5 +1,5 @@
 import { skipToken } from "@tanstack/react-query";
-import { lazy, Suspense, useState } from "react";
+import { Suspense, useState } from "react";
 import type { CommitFile } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import {
@@ -10,6 +10,7 @@ import {
   maximumFileHistory,
 } from "#contracts/file-history/file-history.contract.ts";
 import type { Action } from "#web/components/ui/action-menu.tsx";
+import { lazyScreen } from "#web/components/ui/lazy-content.tsx";
 import { QueryStatus } from "#web/components/ui/query-status.tsx";
 import { copyCommitMenu } from "#web/features/clipboard/copy-commit-menu.ts";
 import { CommitRefPill } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
@@ -41,7 +42,7 @@ import {
   useRepositoryScope,
 } from "#web/platform/query/repository-scope.tsx";
 
-const CommitDiff = lazy(
+const CommitDiff = lazyScreen(
   () => import("#web/features/commit-inspection/commit-diff.tsx"),
 );
 

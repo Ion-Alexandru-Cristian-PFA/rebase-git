@@ -27,7 +27,6 @@ import { lineCounts } from "#server/repository/comparison/line-counts.ts";
 import { submodulesDuringMerge } from "#server/repository/operation-files.ts";
 import { unlessMissing } from "#server/repository/operation-inspection.ts";
 import {
-  readCheckout,
   readHead,
   readHeadAndIndexPath,
 } from "#server/repository/read-head.ts";
@@ -50,13 +49,15 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
     ...fullListing,
     ...submodulesDuringMerge(mergeResult !== null),
   };
-  const [status, stagedDiff, index, message, checkout] = await Promise.all([
+  const [listed, stagedDiff, index, message] = await Promise.all([
     runRepositoryGit(
       git,
       directory,
       [
         "status",
         "--porcelain=v1",
+        "--branch",
+        "--no-ahead-behind",
         "--no-renames",
         "-z",
         "--untracked-files=all",
@@ -89,8 +90,10 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
           head,
         ])
       : "",
-    readCheckout(git, directory),
   ]);
+  const branchEnd = listed.indexOf("\0");
+  const checkout = checkedOutRef(listed.slice(0, branchEnd)) ?? head ?? "";
+  const status = listed.slice(branchEnd + 1);
   const taken = await readTaken(indexPath, head);
   const records = status
     .split("\0")
@@ -166,6 +169,14 @@ export async function readChanges(git: GitCommandRunner, scope: ChangesScope) {
     taken,
     files: { paths, identities },
   };
+}
+
+function checkedOutRef(header: string) {
+  if (header === "## HEAD (no branch)") return undefined;
+  const branch = header
+    .replace(/^## (?:No commits yet on )?/, "")
+    .split("...", 1)[0];
+  return `refs/heads/${branch}`;
 }
 
 export async function readComparisonBase(

@@ -57,15 +57,14 @@ async function inspectCommit(
   git: GitCommandRunner,
   command: InspectCommit,
 ): Promise<CommitInspection> {
-  const { metadata, value: files } = await withMetadata(
-    git,
-    command,
-    (parentOid) => readCommitFiles(git, command, parentOid),
-  );
-  const described = {
-    ...metadata,
-    mentions: await readMentions(git, command.worktreePath, metadata.message),
-  };
+  const reading = readCommitFiles(git, command, command.parentOid);
+  reading.catch(() => undefined);
+  const metadata = await readMetadata(git, command);
+  const [files, mentions] = await Promise.all([
+    reading,
+    readMentions(git, command.worktreePath, metadata.message),
+  ]);
+  const described = { ...metadata, mentions };
   return {
     ...described,
     ...fitFiles(files, Buffer.byteLength(JSON.stringify(described))),
@@ -139,25 +138,9 @@ async function inspectCommitDiff(
   git: GitCommandRunner,
   command: InspectCommitDiff,
 ) {
-  const { value } = await withMetadata(git, command, (parentOid) =>
-    readChangeDiff(git, command, parentOid),
-  );
-  return value;
-}
-
-async function withMetadata<Value>(
-  git: GitCommandRunner,
-  command: InspectCommit,
-  read: (parentOid: string | null) => Promise<Value>,
-) {
-  if (command.parentOid === undefined) {
-    const metadata = await readMetadata(git, command);
-    return { metadata, value: await read(metadata.parentOid) };
-  }
-  const reading = read(command.parentOid);
-  reading.catch(() => undefined);
-  const metadata = await readMetadata(git, command);
-  return { metadata, value: await reading };
+  const parentOid =
+    command.parentOid ?? (await readMetadata(git, command)).parentOid;
+  return readChangeDiff(git, command, parentOid);
 }
 
 export async function readChangeDiff(
@@ -295,7 +278,7 @@ async function readMetadata(git: GitCommandRunner, command: InspectCommit) {
 export async function readCommitFiles(
   git: GitCommandRunner,
   command: InspectCommit,
-  parentOid: string | null,
+  parentOid: string | null | undefined,
 ) {
   const compared = [
     "--root",
@@ -305,7 +288,8 @@ export async function readCommitFiles(
     "--no-ext-diff",
     "--no-textconv",
     "-M",
-    ...(parentOid === null ? [] : [parentOid]),
+    ...(parentOid === undefined ? ["--diff-merges=first-parent"] : []),
+    ...(parentOid ? [parentOid] : []),
     command.oid,
     "--",
   ];

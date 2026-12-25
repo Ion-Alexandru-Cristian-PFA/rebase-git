@@ -9,8 +9,8 @@ import {
   IconStack2,
   IconUserCode,
 } from "@tabler/icons-react";
-import { lazy } from "react";
 import { isReflogRef } from "#contracts/repository-reflog/repository-reflog.contract.ts";
+import { lazyScreen } from "#web/components/ui/lazy-content.tsx";
 import { isCommitInput } from "#web/features/commit-inspection/commit-input.ts";
 import {
   compareTab,
@@ -31,7 +31,7 @@ import type { WorkspacePanelDefinition } from "#web/features/workspace-panel/wor
 
 export const workingChangesPanel = {
   acceptsInput: isShowChangeInput,
-  Content: lazy(() =>
+  Content: lazyScreen(() =>
     import("#web/features/working-changes/working-changes.tsx").then(
       (module) => ({ default: module.WorkingChangesPanel }),
     ),
@@ -41,7 +41,7 @@ export const workingChangesPanel = {
 } satisfies WorkspacePanelDefinition;
 
 export const worktreeFilesPanel = {
-  Content: lazy(() =>
+  Content: lazyScreen(() =>
     import("#web/features/worktree-files/worktree-files-panel.tsx").then(
       (module) => ({ default: module.WorktreeFilesPanel }),
     ),
@@ -52,7 +52,7 @@ export const worktreeFilesPanel = {
 
 export const reflogPanel = {
   acceptsInput: isReflogRef,
-  Content: lazy(() =>
+  Content: lazyScreen(() =>
     import("#web/features/reflog/reflog-panel.tsx").then((module) => ({
       default: module.ReflogPanel,
     })),
@@ -64,7 +64,7 @@ export const reflogPanel = {
 export const rebasePanel = {
   acceptsInput: isRebasePlanTarget,
   unsaved: editedPlanQuestion,
-  Content: lazy(() =>
+  Content: lazyScreen(() =>
     import("#web/features/rebase/rebase-panel.tsx").then((module) => ({
       default: module.RebasePanel,
     })),
@@ -75,7 +75,7 @@ export const rebasePanel = {
 
 export const commitInspectionPanel = {
   acceptsInput: isCommitInput,
-  Content: lazy(() =>
+  Content: lazyScreen(() =>
     import("#web/features/commit-inspection/commit-inspection.tsx").then(
       (module) => ({ default: module.CommitInspectionPanel }),
     ),
@@ -86,7 +86,7 @@ export const commitInspectionPanel = {
 
 const stashPanel = {
   acceptsInput: isStashInput,
-  Content: lazy(() =>
+  Content: lazyScreen(() =>
     import("#web/features/stashes/stash-panel.tsx").then((module) => ({
       default: module.StashPanel,
     })),
@@ -98,7 +98,7 @@ const stashPanel = {
 export const fileHistoryPanel = {
   acceptsInput: isFileHistoryInput,
   instance: fileHistoryTab,
-  Content: lazy(() =>
+  Content: lazyScreen(() =>
     import("#web/features/file-history/file-history-panel.tsx").then(
       (module) => ({ default: module.FileHistoryPanel }),
     ),
@@ -110,7 +110,7 @@ export const fileHistoryPanel = {
 export const blamePanel = {
   acceptsInput: isBlameInput,
   instance: blameTab,
-  Content: lazy(() =>
+  Content: lazyScreen(() =>
     import("#web/features/file-blame/file-blame-panel.tsx").then((module) => ({
       default: module.FileBlamePanel,
     })),
@@ -122,7 +122,7 @@ export const blamePanel = {
 export const comparePanel = {
   acceptsInput: isCompareInput,
   instance: compareTab,
-  Content: lazy(() =>
+  Content: lazyScreen(() =>
     import("#web/features/comparison/comparison-panel.tsx").then((module) => ({
       default: module.ComparisonPanel,
     })),
