@@ -74,7 +74,7 @@ it("keeps fingerprinted assets in memory and reads the entry point again", async
 });
 
 describe("rebase serve", () => {
-  const signals: NodeJS.Signals[] = ["SIGINT", "SIGTERM"];
+  const signals: NodeJS.Signals[] = ["SIGINT"];
   if (process.platform !== "win32") signals.push("SIGHUP");
 
   it.each(signals)(

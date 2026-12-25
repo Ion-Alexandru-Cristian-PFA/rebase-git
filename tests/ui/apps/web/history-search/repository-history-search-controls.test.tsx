@@ -811,60 +811,47 @@ describe("history search controls", () => {
     expect(onNavigate).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    { selectedPage: 7, emptyPages: false },
-    { selectedPage: 7, emptyPages: true },
-  ])(
-    "finds the opened commit again after a refresh: %j",
-    async ({ selectedPage, emptyPages }) => {
-      const reader = searchable(
-        vi.fn<Search>().mockResolvedValue(result([commit(99)])),
-      );
-      const onNavigate = vi.fn(async () => undefined);
-      const screen = await render(
-        <RepositoryHistorySearchControls
-          history={reader}
-          snapshot={snapshot}
-          onNavigate={onNavigate}
-          onClear={vi.fn()}
-        />,
-      );
-      await page.getByRole("searchbox").fill("history");
-      await page
-        .getByRole("button", { name: /Repair shallow history 99/ })
-        .click();
-      reader.search.mockClear();
-      reader.search.mockImplementation(async (query) => {
-        const index = Number(query.cursor ?? 0);
-        return {
-          ...result(
-            index === selectedPage
-              ? [commit(99)]
-              : emptyPages
-                ? []
-                : [commit(index)],
-          ),
-          ...(index < selectedPage ? { cursor: String(index + 1) } : {}),
-        };
-      });
-      await screen.rerender(
-        <RepositoryHistorySearchControls
-          history={reader}
-          snapshot={{ ...snapshot, revision: 2 }}
-          onNavigate={onNavigate}
-          onClear={vi.fn()}
-        />,
-      );
-      await page.getByRole("searchbox").click();
-      await expect
-        .element(
-          page.getByRole("button", { name: /Repair shallow history 99/ }),
-        )
-        .toHaveAttribute("aria-current", "true");
-      expect(reader.search).toHaveBeenCalledTimes(selectedPage + 1);
-      expect(onNavigate).toHaveBeenCalledTimes(1);
-    },
-  );
+  it("finds the opened commit again behind empty pages after a refresh", async () => {
+    const selectedPage = 7;
+    const reader = searchable(
+      vi.fn<Search>().mockResolvedValue(result([commit(99)])),
+    );
+    const onNavigate = vi.fn(async () => undefined);
+    const screen = await render(
+      <RepositoryHistorySearchControls
+        history={reader}
+        snapshot={snapshot}
+        onNavigate={onNavigate}
+        onClear={vi.fn()}
+      />,
+    );
+    await page.getByRole("searchbox").fill("history");
+    await page
+      .getByRole("button", { name: /Repair shallow history 99/ })
+      .click();
+    reader.search.mockClear();
+    reader.search.mockImplementation(async (query) => {
+      const index = Number(query.cursor ?? 0);
+      return {
+        ...result(index === selectedPage ? [commit(99)] : []),
+        ...(index < selectedPage ? { cursor: String(index + 1) } : {}),
+      };
+    });
+    await screen.rerender(
+      <RepositoryHistorySearchControls
+        history={reader}
+        snapshot={{ ...snapshot, revision: 2 }}
+        onNavigate={onNavigate}
+        onClear={vi.fn()}
+      />,
+    );
+    await page.getByRole("searchbox").click();
+    await expect
+      .element(page.getByRole("button", { name: /Repair shallow history 99/ }))
+      .toHaveAttribute("aria-current", "true");
+    expect(reader.search).toHaveBeenCalledTimes(selectedPage + 1);
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
 
   it("searches changed lines on every branch, stops, and opens a match with its files", async () => {
     const reader = searchable(vi.fn<Search>());

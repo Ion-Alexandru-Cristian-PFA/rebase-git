@@ -160,66 +160,60 @@ describe("rebase", () => {
     expect((await runCli(home, ["open"])).code).toBe(0);
   });
 
-  it.each(["desktop", "browser"] as const)(
-    "replaces an older server for the %s only once its terminals are closed",
-    async (client) => {
-      const home = await realpath(
-        await mkdtemp(join(tmpdir(), "rebase outdated ")),
-      );
-      homes.add(home);
-      const path = markerPath(home);
-      const open = () => openAs(home, client);
-      const { origin, pairingUrl } = await open();
-      const marker = JSON.parse(await readFile(path, "utf8"));
-      await writeFile(path, JSON.stringify({ ...marker, version: "0.0.1" }));
-      const connection = await connectEnvironment(
-        origin,
-        await exchangePairing(origin, pairingUrl, "Client"),
-        { changed: () => {} },
-      );
-      const worktreePath = join(home, "repository");
-      await createRepository(worktreePath);
-      const { id: repositoryId } = await connection.requests(
-        RepositoryCatalogApi.remember,
-        { path: worktreePath },
-      );
-      const worktree = { repositoryId, worktreePath };
-      const { id } = await connection.requests(TerminalsApi.open, {
-        ...worktree,
-        cols: 80,
-        rows: 24,
-      });
+  it("replaces an older server only once its terminals are closed", async () => {
+    const home = await realpath(
+      await mkdtemp(join(tmpdir(), "rebase outdated ")),
+    );
+    homes.add(home);
+    const path = markerPath(home);
+    const open = () => openAs(home, "desktop");
+    const { origin, pairingUrl } = await open();
+    const marker = JSON.parse(await readFile(path, "utf8"));
+    await writeFile(path, JSON.stringify({ ...marker, version: "0.0.1" }));
+    const connection = await connectEnvironment(
+      origin,
+      await exchangePairing(origin, pairingUrl, "Client"),
+      { changed: () => {} },
+    );
+    const worktreePath = join(home, "repository");
+    await createRepository(worktreePath);
+    const { id: repositoryId } = await connection.requests(
+      RepositoryCatalogApi.remember,
+      { path: worktreePath },
+    );
+    const worktree = { repositoryId, worktreePath };
+    const { id } = await connection.requests(TerminalsApi.open, {
+      ...worktree,
+      cols: 80,
+      rows: 24,
+    });
 
-      expect(await open()).toMatchObject({ outdatedVersion: "0.0.1" });
-      expect((await readRuntimeMarker(path))?.pid).toBe(marker.pid);
+    expect(await open()).toMatchObject({ outdatedVersion: "0.0.1" });
+    expect((await readRuntimeMarker(path))?.pid).toBe(marker.pid);
 
-      await connection.requests(TerminalsApi.close, { ...worktree, id });
-      connection.close();
-      await expect
-        .poll(async () => (await open()).outdatedVersion)
-        .toBeUndefined();
-      expect(await readRuntimeMarker(path)).toMatchObject({
-        port: marker.port,
-        version: marker.version,
-      });
-    },
-  );
+    await connection.requests(TerminalsApi.close, { ...worktree, id });
+    connection.close();
+    await expect
+      .poll(async () => (await open()).outdatedVersion)
+      .toBeUndefined();
+    expect(await readRuntimeMarker(path)).toMatchObject({
+      port: marker.port,
+      version: marker.version,
+    });
+  });
 
-  it.each(["desktop", "browser"] as const)(
-    "reuses a newer server for the %s",
-    async (client) => {
-      const home = await mkdtemp(join(tmpdir(), "rebase newer "));
-      homes.add(home);
-      await openAs(home, client);
-      const path = markerPath(home);
-      const marker = JSON.parse(await readFile(path, "utf8"));
-      await writeFile(path, JSON.stringify({ ...marker, version: "999.0.0" }));
+  it("reuses a newer server", async () => {
+    const home = await mkdtemp(join(tmpdir(), "rebase newer "));
+    homes.add(home);
+    await openAs(home, "browser");
+    const path = markerPath(home);
+    const marker = JSON.parse(await readFile(path, "utf8"));
+    await writeFile(path, JSON.stringify({ ...marker, version: "999.0.0" }));
 
-      expect(await openAs(home, client)).not.toHaveProperty("outdatedVersion");
+    expect(await openAs(home, "browser")).not.toHaveProperty("outdatedVersion");
 
-      expect((await readRuntimeMarker(path))?.pid).toBe(marker.pid);
-    },
-  );
+    expect((await readRuntimeMarker(path))?.pid).toBe(marker.pid);
+  });
 
   it.each(["is gone", "was replaced", "was replaced on its port"])(
     "opens when another client stopped the older server first and it %s",

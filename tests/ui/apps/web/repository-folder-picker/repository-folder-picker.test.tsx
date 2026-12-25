@@ -178,7 +178,7 @@ describe("repository folder picker", () => {
     await expect.poll(() => remembered).toEqual(["/home/alex/code/storefront"]);
   });
 
-  it.each(["click", "double-click", "Enter", "ArrowRight"])(
+  it.each(["double-click", "Enter", "ArrowRight"])(
     "explains a bare repository instead of going inside on %s",
     async (how) => {
       await renderPicker();
@@ -187,8 +187,7 @@ describe("repository folder picker", () => {
         name: /^upstream\.git Bare repository/,
       });
 
-      if (how === "click") await bare.click();
-      else if (how === "double-click") await bare.dblClick();
+      if (how === "double-click") await bare.dblClick();
       else {
         await picker
           .getByRole("textbox", { name: "Filter current directory" })

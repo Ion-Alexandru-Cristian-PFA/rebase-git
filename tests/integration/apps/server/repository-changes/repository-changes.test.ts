@@ -266,19 +266,14 @@ describe("working changes through Git", () => {
       "replacement\n",
     );
   });
-  it.each(["text", "empty", "binary"])(
-    "discards an untracked %s file before the repository has an index",
-    async (kind) => {
-      const f = await fixture(false);
-      if (kind !== "text")
-        await writeFile(
-          join(f.directory, "file.txt"),
-          kind === "empty" ? "" : Buffer.from([0, 255, 1]),
-        );
-      await f.mutate("discard", "unstaged");
-      expect((await f.read()).unstaged).toEqual([]);
-    },
-  );
+  it("discards untracked text, empty and binary files before the repository has an index", async () => {
+    const f = await fixture(false);
+    await writeFile(join(f.directory, "empty.txt"), "");
+    await writeFile(join(f.directory, "binary.bin"), Buffer.from([0, 255, 1]));
+    expect((await f.read()).unstaged).toHaveLength(3);
+    await f.mutate("discard", "unstaged");
+    expect((await f.read()).unstaged).toEqual([]);
+  });
   it("discards untracked files and removes the folders they leave empty", async () => {
     const f = await fixture();
     await mkdir(join(f.directory, "new", "nested"), { recursive: true });
