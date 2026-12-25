@@ -46,6 +46,7 @@ import {
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 import { PanelSessionTarget } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
 import { widthLimits } from "#web/features/workspace-panel/workspace-panel-state.ts";
+import { focusWasLost, focusWhenShown } from "#web/lib/focus.ts";
 import { useListener } from "#web/lib/listener-bus.ts";
 import { rootFontSize } from "#web/lib/root-font-size.ts";
 import { useFittedPanel } from "#web/lib/use-fitted-panel.ts";
@@ -226,14 +227,21 @@ export function ScreensLayout({
   const detailsToggle = useRef<HTMLButtonElement>(null);
   const changesRef = useRef<HTMLDivElement>(null);
   const focusChanges = () => {
+    let held = document.activeElement;
     const current = () =>
       changesRef.current?.querySelector<HTMLElement>(
         "[data-file-row][aria-current=true]",
       );
-    if (!current()) currentFileWanted.emit();
-    const row = current();
-    if (row?.checkVisibility() === false) changedFilesWanted.emit();
-    (row ?? changesRef.current?.querySelector<HTMLElement>("section"))?.focus();
+    focusWhenShown(() => {
+      const section = changesRef.current?.querySelector<HTMLElement>("section");
+      const stayed = [held, section].includes(document.activeElement);
+      if (section == null || !(stayed || focusWasLost())) return;
+      if (held !== section) section.focus();
+      held = section;
+      if (!current()) currentFileWanted.emit();
+      if (current()?.checkVisibility() !== true) changedFilesWanted.emit();
+      return current();
+    });
   };
   return (
     <div className="@container/workspace flex h-full min-h-0 flex-col">

@@ -55,16 +55,6 @@ export async function restoreBranches(
     })
     .map(({ name }) => name);
   await uninterruptible(async () => {
-    for (const { name, entries } of missing) {
-      await removeBranchSettings(git, worktreePath, name);
-      for (const { key, value } of entries)
-        await runRepositoryGit(
-          git,
-          worktreePath,
-          ["config", "--local", "--add", `branch.${name}.${key}`, value],
-          refCommand,
-        );
-    }
     try {
       await runRepositoryGit(git, worktreePath, ["update-ref", "--stdin"], {
         ...refCommand,
@@ -82,6 +72,26 @@ export async function restoreBranches(
             name: lost,
           } satisfies RepositoryBranchesOperationFailure)
         : branchWriteFailed(error, first?.name ?? "");
+    }
+    try {
+      for (const { name, entries } of missing) {
+        await removeBranchSettings(git, worktreePath, name);
+        for (const { key, value } of entries)
+          await runRepositoryGit(
+            git,
+            worktreePath,
+            ["config", "--local", "--add", `branch.${name}.${key}`, value],
+            refCommand,
+          );
+      }
+    } catch (error) {
+      await runRepositoryGit(git, worktreePath, ["update-ref", "--stdin"], {
+        ...refCommand,
+        input: missing
+          .map(({ name, target }) => `delete ${branchRef(name)} ${target}\n`)
+          .join(""),
+      });
+      throw error;
     }
   });
   return { taken };

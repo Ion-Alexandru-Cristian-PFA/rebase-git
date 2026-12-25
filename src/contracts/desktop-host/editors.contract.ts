@@ -8,10 +8,10 @@ export const editors = {
 export type Editor = keyof typeof editors;
 
 export function editorLink(editor: Editor, path: string) {
-  const encoded = encodeURI(path.replaceAll("\\", "/")).replace(
-    /[?#]/g,
-    encodeURIComponent,
-  );
+  const windows = /^([a-z]:|\\)\\/i.test(path);
+  const encoded = encodeURI(
+    windows ? path.replaceAll("\\", "/") : path,
+  ).replace(/[?#]/g, encodeURIComponent);
   return `${editor}://file/${encoded.replace(/^\//, "")}`;
 }
 

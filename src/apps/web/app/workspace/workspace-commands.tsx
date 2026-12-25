@@ -53,7 +53,7 @@ export function useWorkspaceCommands({
             enabled: true,
             run: () => {
               dispatch({ type: "open", kind: "changes" });
-              focusWhenShown(commitSubjectId);
+              focusWhenShown(() => document.getElementById(commitSubjectId));
             },
           },
         ],

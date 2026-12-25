@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent } from "react";
 import type { Action } from "#web/components/ui/action-menu.tsx";
+import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 
 export const commandPrefix = ">";
 
@@ -53,8 +54,9 @@ export function useCommands(
   list: () => readonly Listed[],
   { last = false } = {},
 ) {
+  const offered = usePanelFeature()?.current !== false;
   const latest = useEffectEvent(() =>
-    list().map((action): Command => ({ ...action, group })),
+    offered ? list().map((action): Command => ({ ...action, group })) : [],
   );
   useEffect(() => {
     const source = { list: () => latest(), last };

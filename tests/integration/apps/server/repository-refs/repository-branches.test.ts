@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
@@ -248,6 +248,67 @@ describe("repository branches", () => {
       git(repositoryPath, "rev-parse", "merged", "spike"),
     ).resolves.toBe(`${merged}\n${merged}`);
     await expect(settings()).resolves.toBe(before);
+  });
+
+  it("keeps the settings of a branch it cannot restore", async () => {
+    const { repositoryPath } = await createFixture();
+    const target = await git(repositoryPath, "rev-parse", "merged");
+    await git(repositoryPath, "branch", "-D", "merged");
+    await git(repositoryPath, "branch", "merged/child", "main");
+    await git(repositoryPath, "config", "branch.merged.description", "kept");
+
+    await expect(
+      withBranches({ repositoryPath }, ({ branches, repositoryId }) =>
+        branches.restore({
+          repositoryId,
+          worktreePath: repositoryPath,
+          branches: [
+            {
+              name: "merged",
+              target,
+              entries: [{ key: "description", value: "replaced" }],
+            },
+          ],
+        }),
+      ),
+    ).rejects.toBeDefined();
+
+    await expect(
+      git(repositoryPath, "config", "--get-all", "branch.merged.description"),
+    ).resolves.toBe("kept");
+  });
+
+  it("can be asked again after another Git process held the settings", async () => {
+    const { repositoryPath } = await createFixture();
+    const target = await git(repositoryPath, "rev-parse", "merged");
+    await git(repositoryPath, "branch", "-D", "merged");
+    const lock = join(repositoryPath, ".git", "config.lock");
+
+    await withBranches(
+      { repositoryPath },
+      async ({ branches, repositoryId }) => {
+        const restore = () =>
+          branches.restore({
+            repositoryId,
+            worktreePath: repositoryPath,
+            branches: [
+              {
+                name: "merged",
+                target,
+                entries: [{ key: "description", value: "kept" }],
+              },
+            ],
+          });
+        await writeFile(lock, "");
+        await expect(restore()).rejects.toBeDefined();
+        await rm(lock);
+        await expect(restore()).resolves.toEqual({ taken: [] });
+      },
+    );
+
+    await expect(
+      git(repositoryPath, "config", "branch.merged.description"),
+    ).resolves.toBe("kept");
   });
 
   it("lists the commits only on an unmerged branch, before and instead of deleting it, and deletes it once every one of them was reviewed", async () => {

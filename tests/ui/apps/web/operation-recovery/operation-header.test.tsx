@@ -454,12 +454,11 @@ describe("paused operation in the new interface", () => {
     await expect.element(page.getByText("Resolve conflicts")).toBeVisible();
     await expect.element(header()).not.toBeInTheDocument();
 
-    f.set(merging());
+    const message = "Merge branch 'topic'\n\n    run this\n\n\nand that";
+    f.set(merging({ message }));
     f.change("Index");
     await finish.click();
-    expect(f.execute.mock.lastCall?.[0]).toMatchObject({
-      message: "Merge branch 'topic'",
-    });
+    expect(f.execute.mock.lastCall?.[0]).toMatchObject({ message });
 
     await subject().fill("");
     await page.getByRole("button", { name: "Commit merge…" }).click();
@@ -472,7 +471,7 @@ describe("paused operation in the new interface", () => {
       .toHaveBeenLastCalledWith(
         expect.objectContaining({
           action: "continue",
-          message: "Bring in topic",
+          message: expect.stringMatching(/^Bring in topic\n/),
         }),
       );
     expect(f.execute).toHaveBeenCalledTimes(2);

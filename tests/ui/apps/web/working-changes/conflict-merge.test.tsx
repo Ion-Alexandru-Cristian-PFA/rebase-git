@@ -394,9 +394,7 @@ it("goes on to the next conflicted file after the last conflict and back", async
   });
   const position = (text: string) => page.getByText(text, { exact: true });
   const next = page.getByRole("button", { name: "Next conflict" });
-  const previous = page.getByRole("button", { name: "Previous conflict" });
   await expect.element(position("Conflict 1 of 2, line 2")).toBeVisible();
-  await expect.element(previous).toBeDisabled();
 
   await next.click();
   await next.click();

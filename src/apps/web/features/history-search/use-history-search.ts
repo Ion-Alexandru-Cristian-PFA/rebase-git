@@ -95,6 +95,7 @@ export function useHistorySearch(
   const navigating = state.navigating;
   const latest = useRef(state);
   const running = useRef<AbortController | undefined>(undefined);
+  const listAgain = useRef(() => {});
   const selectedOid = useRef<string | undefined>(undefined);
   const openedResult = useRef(false);
   const navigate = useRef(onNavigate);
@@ -125,6 +126,37 @@ export function useHistorySearch(
     return controller.signal;
   }, []);
 
+  const listMatches = useCallback(
+    async (
+      matches: ReadonlyMap<string, SearchMatch>,
+      signal: AbortSignal,
+    ): Promise<Partial<HistorySearchState>> => {
+      const listed = new Set(latest.current.commits.map(({ oid }) => oid));
+      const found = await history.ask(
+        {
+          _tag: "Commits",
+          oids: [...matches.keys()].filter((oid) => !listed.has(oid)),
+        },
+        signal,
+      );
+      const known = new Map(
+        [...latest.current.commits, ...found].map((commit) => [
+          commit.oid,
+          commit,
+        ]),
+      );
+      const commits = [...matches.keys()].flatMap(
+        (oid) => known.get(oid) ?? [],
+      );
+      return {
+        commits,
+        matches,
+        selected: commits.findIndex(({ oid }) => oid === selectedOid.current),
+      };
+    },
+    [history],
+  );
+
   const searchServer = useCallback(
     (signal: AbortSignal) => {
       const { mode, text, path } = latest.current;
@@ -154,24 +186,24 @@ export function useHistorySearch(
         const found = pending;
         const reached = progress;
         pending = [];
-        if (found.length === 0) {
+        const matches = new Map(latest.current.matches);
+        for (const match of found) matches.set(match.oid, match);
+        if (matches.size === latest.current.commits.length) {
           show({ progress: reached });
           return;
         }
-        const commits = await history.ask(
-          { _tag: "Commits", oids: found.map((match) => match.oid) },
-          signal,
-        );
-        const matches = new Map(latest.current.matches);
-        for (const match of found) matches.set(match.oid, match);
-        const shown = [...latest.current.commits, ...commits];
-        show({
-          commits: shown,
-          matches,
-          progress: reached,
-          selected: shown.findIndex(({ oid }) => oid === selectedOid.current),
-        });
+        show({ ...(await listMatches(matches, signal)), progress: reached });
       };
+      const list = () => {
+        if (queued) return;
+        queued = true;
+        order = order
+          .then(() => {
+            if (!signal.aborted && !failed) return showPending();
+          })
+          .catch(() => fail(searchFailed));
+      };
+      listAgain.current = list;
       void subscribe(
         HistorySearchApi.search,
         {
@@ -190,13 +222,7 @@ export function useHistorySearch(
             pending.push(...update.matches);
             found += update.matches.length;
           }
-          if (queued) return;
-          queued = true;
-          order = order
-            .then(() => {
-              if (!signal.aborted && !failed) return showPending();
-            })
-            .catch(() => fail(searchFailed));
+          list();
         },
         AbortSignal.any([signal, stream.signal]),
       ).then(
@@ -213,7 +239,7 @@ export function useHistorySearch(
           fail(describeFailure(requestFailure<RepositoryRejected>(error))),
       );
     },
-    [history, publish],
+    [listMatches, publish],
   );
 
   const restore = useCallback(
@@ -302,6 +328,26 @@ export function useHistorySearch(
       search();
   }, [mode, opened, navigating, stopped, state.loading, roots, search]);
   useEffect(() => () => running.current?.abort(), []);
+  const unlisted =
+    mode !== "Commits" && state.matches.size > state.commits.length;
+  const listingAt = opened && unlisted && !navigating ? revision : undefined;
+  useEffect(() => {
+    if (listingAt === undefined) return;
+    if (state.loading) return listAgain.current();
+    const listing = new AbortController();
+    const { matches, commits } = latest.current;
+    void listMatches(matches, listing.signal).then(
+      (next) => {
+        if (
+          !listing.signal.aborted &&
+          (next.commits?.length ?? 0) > commits.length
+        )
+          publish({ ...latest.current, ...next });
+      },
+      () => {},
+    );
+    return () => listing.abort();
+  }, [listingAt, state.loading, listMatches, publish]);
 
   const { text, cursor, total, loading } = state;
   const shown = state.commits.length;
@@ -397,6 +443,7 @@ export function useHistorySearch(
 
   return {
     ...state,
+    complete: state.complete && !unlisted,
     setText: (value: string) => {
       const text = value.slice(0, 256);
       if (text !== latest.current.text) restart({ text });

@@ -20,8 +20,9 @@ import type { RepositoryAccess } from "#server/repository/repository-access.ts";
 
 const commitMarker = "\x1e";
 const progressMarker = "\x1f";
+const commitIdLength = 40;
 const recordStart = new RegExp(
-  `(?=${commitMarker}[0-9a-f]{40}|${progressMarker}\\d)`,
+  `(?=${commitMarker}[0-9a-f]{${commitIdLength}}|${progressMarker}\\d)`,
 );
 const matchBatch = 256;
 const wordsBefore = 40;
@@ -267,14 +268,16 @@ function createMatchParser(details: (record: string) => MatchDetails) {
   };
   return {
     accept: (chunk: string) => {
-      const start = chunk.search(recordStart);
+      const seen = Math.max(0, rest.length - commitIdLength);
+      const recent = rest.slice(seen) + chunk;
+      const start = recent.search(recordStart);
       if (start < 0) {
         rest += chunk;
         return [];
       }
       const records = [
-        `${rest}${chunk.slice(0, start)}`,
-        ...chunk.slice(start).split(recordStart),
+        `${rest.slice(0, seen)}${recent.slice(0, start)}`,
+        ...recent.slice(start).split(recordStart),
       ];
       rest = records.pop() ?? "";
       return records.flatMap(read);

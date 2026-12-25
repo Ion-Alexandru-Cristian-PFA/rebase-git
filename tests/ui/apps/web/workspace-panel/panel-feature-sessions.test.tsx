@@ -20,6 +20,7 @@ import {
   repositoryChanges,
 } from "#tests-support/fixtures.ts";
 import { reconnecting, render } from "#tests-support/render.tsx";
+import { availableCommands } from "#web/features/commands/commands.ts";
 import { LazyPanel } from "#web/features/workspace-panel/components/lazy-panel.tsx";
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
@@ -199,6 +200,20 @@ async function openChanges() {
     .element(page.getByRole("button", { name: "Stage first.bin", exact: true }))
     .toBeEnabled();
 }
+
+it("offers only the commands of the project on screen", async () => {
+  const f = await fixture();
+  await openChanges();
+  const discards = () =>
+    availableCommands().filter(({ label }) => label.startsWith("Discard"));
+  await expect.poll(() => discards().length).toBeGreaterThan(0);
+
+  await f.show(f.projectB);
+  await expect.poll(discards).toEqual([]);
+
+  await f.show(f.projectA);
+  await expect.poll(() => discards().length).toBeGreaterThan(0);
+});
 
 it("keeps the active diff, files and commit draft usable as the workspace narrows", async () => {
   await fixture();

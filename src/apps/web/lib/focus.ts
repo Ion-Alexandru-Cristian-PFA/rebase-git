@@ -18,13 +18,13 @@ export function focusWasLost() {
 }
 
 export function focusWhenShown(
-  id: string,
+  find: () => HTMLElement | null | undefined,
   deadline = performance.now() + 2_000,
 ) {
-  const element = document.getElementById(id);
+  const element = find();
   if (element?.checkVisibility({ visibilityProperty: true })) element.focus();
   else if (performance.now() < deadline)
-    requestAnimationFrame(() => focusWhenShown(id, deadline));
+    requestAnimationFrame(() => focusWhenShown(find, deadline));
 }
 
 export function useLostFocus(busy: boolean) {

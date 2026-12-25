@@ -56,7 +56,7 @@ export function OperationForm({
       ? undefined
       : hookOutput(latest.result);
   const primary = useRef<HTMLButtonElement>(null);
-  const [draft, editDraft] = useMessageDraft(edited, operation);
+  const { draft, editDraft, message } = useMessageDraft(edited, operation);
   const incomplete = draft?.subject.trim() === "";
   const submit = () => {
     if (incomplete) document.getElementById(commitSubjectId)?.focus();
@@ -64,7 +64,6 @@ export function OperationForm({
   };
   useShortcut("submit", primary, submit);
   useFocusChangesAfter(view.rootId);
-  const message = draft && commitMessage(draft);
   const { busy } = state;
   const fields = draft && {
     draft,
@@ -217,13 +216,15 @@ function useMessageDraft(
 ) {
   const edited = useStore(store);
   const of = `${kind}:${origin}:${commit}`;
-  const draft =
-    message === null
-      ? null
-      : edited?.of === of
-        ? edited.draft
-        : draftFromMessage(message);
-  return [draft, (draft: CommitDraft) => store.set({ of, draft })] as const;
+  const editDraft = (draft: CommitDraft) => store.set({ of, draft });
+  if (message === null) return { draft: null, editDraft, message };
+  if (edited?.of !== of)
+    return { draft: draftFromMessage(message), editDraft, message };
+  return {
+    draft: edited.draft,
+    editDraft,
+    message: commitMessage(edited.draft),
+  };
 }
 
 function decodeEdited(saved: unknown): EditedMessage | null {

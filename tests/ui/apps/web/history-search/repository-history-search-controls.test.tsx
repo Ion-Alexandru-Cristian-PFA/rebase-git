@@ -1012,6 +1012,64 @@ describe("history search controls", () => {
       });
   });
 
+  it("lists a match once its commit arrives in the local history, during and after the search", async () => {
+    const { runs, subscribe } = codeSearches();
+    const reader = searchable(vi.fn<Search>());
+    const ask = vi.spyOn(reader, "ask");
+    const tree = (current: HistorySnapshot) => (
+      <RepositoryScopeProvider scope={repositoryScope()}>
+        <RepositoryHistorySearchControls
+          history={reader}
+          snapshot={current}
+          onNavigate={async () => {}}
+          onClear={vi.fn()}
+        />
+      </RepositoryScopeProvider>
+    );
+    const syncing = { ...snapshot, synchronization: "syncing" as const };
+    const screen = await render(tree(syncing), { environment: { subscribe } });
+    await page.getByRole("button", { name: "Search mode, Commits" }).click();
+    await page.getByRole("menuitemradio", { name: "Full messages" }).click();
+    ask.mockResolvedValue([] as never);
+    await page
+      .getByRole("searchbox", { name: "Search full messages" })
+      .fill("needle");
+    await expect
+      .poll(() => runs.at(-1)?.input)
+      .toMatchObject({ text: "needle" });
+    act(() => {
+      runs.at(-1)?.accept({
+        _tag: "SearchMatches",
+        matches: [{ oid: commit(1).oid, paths: [], line: "Closes needle 12" }],
+      });
+    });
+    await expect
+      .poll(() => ask.mock.calls.some(([query]) => query._tag === "Commits"))
+      .toBe(true);
+
+    ask.mockResolvedValue([commit(1)] as never);
+    await screen.rerender(tree({ ...syncing, revision: 2 }));
+    await expect
+      .element(page.getByRole("button", { name: /Closes needle 12/ }))
+      .toBeVisible();
+
+    ask.mockResolvedValue([] as never);
+    act(() => {
+      runs.at(-1)?.accept({
+        _tag: "SearchMatches",
+        matches: [{ oid: commit(2).oid, paths: [], line: "Reopens needle 7" }],
+      });
+      runs.at(-1)?.finish();
+    });
+    await expect.element(page.getByRole("progressbar")).not.toBeInTheDocument();
+
+    ask.mockResolvedValue([commit(2)] as never);
+    await screen.rerender(tree({ ...snapshot, revision: 3 }));
+    await expect
+      .element(page.getByRole("button", { name: /Reopens needle 7/ }))
+      .toBeVisible();
+  });
+
   it("searches messages again when it is reopened after a branch moved", async () => {
     const { runs, subscribe } = codeSearches();
     const controls = (refTargets: HistorySnapshot["refTargets"]) => (

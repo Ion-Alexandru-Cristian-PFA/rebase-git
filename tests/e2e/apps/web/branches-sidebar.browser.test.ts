@@ -174,7 +174,7 @@ test("restores open projects and the linked worktree's Changes draft after reloa
     const linked = page.getByRole("button", { name: "Worktree linked" });
     await expect(linked).toBeVisible();
     await page.getByRole("button", { name: "Show side panel" }).click();
-    await page.getByRole("button", { name: /^Changes / }).click();
+    await page.getByRole("button", { name: "Changes", exact: true }).click();
     const subject = page.getByRole("textbox", { name: "Commit subject" });
     await subject.fill("Keep this draft");
 
