@@ -26,9 +26,10 @@ const rangeOids = 2_000;
 export class HistoryGraph {
   private readonly ids = new Map<string, number>();
   private readonly oids: string[] = [];
-  private readonly parents: number[][] = [];
-  private readonly timestamps: number[] = [];
-  private readonly ranks: number[] = [];
+  private parents: Int32Array = new Int32Array(0);
+  private offsets: Uint32Array = new Uint32Array(1);
+  private timestamps: Float64Array = new Float64Array(0);
+  private ranks: Float64Array = new Float64Array(0);
   private readonly waiting = new Map<string, number[]>();
   private readonly missing = new Map<string, string>();
   private sorted: number[] = [];
@@ -40,21 +41,17 @@ export class HistoryGraph {
 
   static fromTopology(topology: StoredTopology) {
     const graph = new HistoryGraph();
-    topology.oids.forEach((oid, index) => {
+    graph.parents = topology.parents;
+    graph.offsets = topology.offsets;
+    graph.timestamps = topology.timestamps;
+    graph.ranks = new Float64Array(topology.oids.length);
+    for (let index = 0; index < topology.oids.length; index += 1) {
+      const oid = topology.oids[index] ?? "";
       graph.ids.set(oid, index);
       graph.oids.push(oid);
-      graph.ranks.push(index);
-      graph.timestamps.push(topology.timestamps[index] ?? 0);
-      graph.parents.push(
-        Array.from(
-          topology.parents.subarray(
-            topology.offsets[index],
-            topology.offsets[index + 1],
-          ),
-        ),
-      );
+      graph.ranks[index] = index;
       graph.sorted.push(index);
-    });
+    }
     for (const [slot, oid] of topology.missing) {
       const child = upperBound(topology.offsets, slot) - 1;
       graph.wait(oid, child, slot - (topology.offsets[child] ?? 0));
@@ -78,8 +75,19 @@ export class HistoryGraph {
     return this.oids[id] ?? "";
   }
 
+  parentCount(id: number) {
+    return (this.offsets[id + 1] ?? 0) - (this.offsets[id] ?? 0);
+  }
+
+  parentId(id: number, slot: number) {
+    return this.parents[(this.offsets[id] ?? 0) + slot] ?? -1;
+  }
+
   parentIds(id: number): readonly number[] {
-    return this.parents[id] ?? [];
+    const parents: number[] = [];
+    for (let slot = 0; slot < this.parentCount(id); slot += 1)
+      parents.push(this.parentId(id, slot));
+    return parents;
   }
 
   parentOids(id: number) {
@@ -99,25 +107,29 @@ export class HistoryGraph {
       return;
     }
     const id = this.oids.length;
+    const start = this.offsets[id] ?? 0;
+    const end = start + commit.parents.length;
     this.ids.set(commit.oid, id);
     this.oids.push(commit.oid);
-    this.ranks.push(rank);
-    this.timestamps.push(commit.committer.timestampSeconds);
-    this.parents.push(
-      commit.parents.map((parent, slot) => {
-        const parentId = this.ids.get(parent);
-        if (parentId === undefined) this.wait(parent, id, slot);
-        return parentId ?? -1;
-      }),
-    );
+    this.ranks = withRoom(this.ranks, id + 1);
+    this.ranks[id] = rank;
+    this.timestamps = withRoom(this.timestamps, id + 1);
+    this.timestamps[id] = commit.committer.timestampSeconds;
+    this.offsets = withRoom(this.offsets, id + 2);
+    this.offsets[id + 1] = end;
+    this.parents = withRoom(this.parents, end);
+    commit.parents.forEach((parent, slot) => {
+      const parentId = this.ids.get(parent);
+      if (parentId === undefined) this.wait(parent, id, slot);
+      this.parents[start + slot] = parentId ?? -1;
+    });
     const children = this.waiting.get(commit.oid);
     if (children !== undefined) {
       this.waiting.delete(commit.oid);
       for (let index = 0; index < children.length; index += 2) {
         const child = children[index] ?? -1;
         const slot = children[index + 1] ?? 0;
-        const parents = this.parents[child];
-        if (parents !== undefined) parents[slot] = id;
+        this.parents[(this.offsets[child] ?? 0) + slot] = id;
         this.missing.delete(`${child}:${slot}`);
       }
     }
@@ -127,15 +139,19 @@ export class HistoryGraph {
   topology(): StoredTopology {
     const sorted = this.ordered();
     const offsets = new Uint32Array(sorted.length + 1);
-    const parents: number[] = [];
+    const parents = new Int32Array(this.offsets[this.size] ?? 0);
+    let stored = 0;
     const missing: (readonly [number, string])[] = [];
     const positions = this.positionsOf();
     sorted.forEach((id, index) => {
-      offsets[index] = parents.length;
-      for (const parent of this.parentIds(id))
-        parents.push(parent < 0 ? -1 : (positions[parent] ?? -1));
+      offsets[index] = stored;
+      for (let slot = 0; slot < this.parentCount(id); slot += 1) {
+        const parent = this.parentId(id, slot);
+        parents[stored] = parent < 0 ? -1 : (positions[parent] ?? -1);
+        stored += 1;
+      }
     });
-    offsets[sorted.length] = parents.length;
+    offsets[sorted.length] = stored;
     for (const [oid, children] of this.waiting)
       for (let index = 0; index < children.length; index += 2)
         missing.push([
@@ -145,7 +161,7 @@ export class HistoryGraph {
         ]);
     return {
       oids: sorted.map((id) => this.oid(id)),
-      parents: Int32Array.from(parents),
+      parents,
       offsets,
       timestamps: Float64Array.from(sorted, (id) => this.timestamps[id] ?? 0),
       missing,
@@ -161,9 +177,8 @@ export class HistoryGraph {
     for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
       if (seen[id]) continue;
       seen[id] = 1;
-      const parents = this.parents[id] ?? [];
-      for (let slot = 0; slot < parents.length; slot += 1) {
-        const parent = parents[slot] ?? -1;
+      for (let slot = 0; slot < this.parentCount(id); slot += 1) {
+        const parent = this.parentId(id, slot);
         if (parent >= 0 && !seen[parent] && follow(id, slot, parent))
           pending.push(parent);
       }
@@ -237,13 +252,15 @@ export class HistoryGraph {
     const result: number[] = [];
     for (const id of this.ordered()) {
       if (!reachable[id]) continue;
-      for (const parent of this.parentIds(id))
+      for (let slot = 0; slot < this.parentCount(id); slot += 1) {
+        const parent = this.parentId(id, slot);
         if (
           parent >= 0 &&
           reachable[parent] &&
           (positions[parent] ?? 0) <= (positions[id] ?? 0)
         )
           return undefined;
+      }
       result.push(id);
     }
     return Int32Array.from(result);
@@ -257,9 +274,11 @@ export class HistoryGraph {
     for (const id of sorted) {
       if (!reachable[id]) continue;
       count += 1;
-      for (const parent of this.parentIds(id))
+      for (let slot = 0; slot < this.parentCount(id); slot += 1) {
+        const parent = this.parentId(id, slot);
         if (parent >= 0 && reachable[parent])
           children[parent] = (children[parent] ?? 0) + 1;
+      }
     }
     const ready = new HistoryQueue((left, right) => {
       if (order === "chronological") {
@@ -276,7 +295,8 @@ export class HistoryGraph {
     for (let id = ready.pop(); id !== undefined; id = ready.pop()) {
       result[index] = id;
       index += 1;
-      for (const parent of this.parentIds(id)) {
+      for (let slot = 0; slot < this.parentCount(id); slot += 1) {
+        const parent = this.parentId(id, slot);
         if (parent < 0 || !reachable[parent]) continue;
         children[parent] = (children[parent] ?? 0) - 1;
         if (children[parent] === 0) ready.push(parent);
@@ -292,7 +312,8 @@ export class HistoryGraph {
     if (source === undefined || target === undefined) return undefined;
     const relation = { ahead: 0, behind: 0 };
     const known = this.paint(source, target, (id, mark) => {
-      if (this.parentIds(id).some((parent) => parent < 0)) return false;
+      for (let slot = 0; slot < this.parentCount(id); slot += 1)
+        if (this.parentId(id, slot) < 0) return false;
       if (mark === 1) relation.ahead += 1;
       if (mark === 2) relation.behind += 1;
       return true;
@@ -325,8 +346,10 @@ export class HistoryGraph {
       const mark = marks[id] ?? 0;
       if (mark !== 3) open -= 1;
       if (!visit(id, mark)) return false;
-      for (const parent of this.parentIds(id))
+      for (let slot = 0; slot < this.parentCount(id); slot += 1) {
+        const parent = this.parentId(id, slot);
         if (parent >= 0) paint(parent, mark);
+      }
     }
     return true;
   }
@@ -346,15 +369,16 @@ export class HistoryGraph {
         if (child === target)
           return this.route(predecessors, secondary, target);
         visited[child] = 1;
-        this.parentIds(child).forEach((parent, slot) => {
-          if (parent < 0 || visited[parent]) return;
+        for (let slot = 0; slot < this.parentCount(child); slot += 1) {
+          const parent = this.parentId(child, slot);
+          if (parent < 0 || visited[parent]) continue;
           const cost = (costs[child] ?? 0) + (slot === 0 ? 0 : 1);
-          if (cost >= (costs[parent] ?? 0xffffffff)) return;
+          if (cost >= (costs[parent] ?? 0xffffffff)) continue;
           costs[parent] = cost;
           predecessors[parent] = child;
           secondary[parent] = slot === 0 ? 0 : 1;
           (slot === 0 ? pending : next).push(parent);
-        });
+        }
       }
       pending = next;
     }
@@ -443,6 +467,17 @@ export class HistoryGraph {
     );
     return this.topological;
   }
+}
+
+function withRoom<T extends Int32Array | Uint32Array | Float64Array>(
+  values: T,
+  length: number,
+): T {
+  if (length <= values.length) return values;
+  const Values = values.constructor as new (length: number) => T;
+  const grown = new Values(Math.max(1_024, length, values.length * 2));
+  grown.set(values);
+  return grown;
 }
 
 function mergeSorted(

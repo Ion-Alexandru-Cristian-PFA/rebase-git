@@ -19,6 +19,8 @@ const testProject = (
     env?: Record<string, string>;
     exclude?: string[];
     expect?: typeof conditionTimeout;
+    isolate?: boolean;
+    pool?: "threads";
     hookTimeout?: number;
     testTimeout?: number;
     unstubEnvs?: boolean;
@@ -77,7 +79,12 @@ export default defineConfig({
     maxWorkers,
     attachmentsDir: "tests/.artifacts/vitest",
     projects: [
-      testProject("unit", { expect: conditionTimeout, testTimeout: 30_000 }),
+      testProject("unit", {
+        expect: conditionTimeout,
+        isolate: false,
+        pool: "threads",
+        testTimeout: 30_000,
+      }),
       testProject("integration", {
         env: { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
         exclude: ["tests/integration/**/*.browser.test.ts"],
