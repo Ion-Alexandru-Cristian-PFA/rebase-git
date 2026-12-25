@@ -20,12 +20,14 @@ import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 export function ProjectOperations({
   repository,
   onOpen,
+  badge = false,
 }: {
   readonly repository: Pick<
     RepositoryCatalogEntry,
     "id" | "logicalRepositoryId" | "name"
   >;
   readonly onOpen: (worktreePath: string) => void;
+  readonly badge?: boolean;
 }) {
   const { connected } = useEnvironment();
   const [open, setOpen] = useState(false);
@@ -59,9 +61,11 @@ export function ProjectOperations({
     >
       <PopoverTrigger
         aria-label={label}
-        className="absolute -top-1 -right-0.5 grid size-4.5 place-items-center rounded-full bg-popover text-warning ring-1 ring-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        className={`absolute focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${badge ? "-top-1 -right-0.5 grid size-4.5 place-items-center rounded-full bg-popover text-warning ring-1 ring-border" : "left-2.5 size-7.5 rounded-control"}`}
       >
-        <IconPlayerPauseFilled aria-hidden="true" className="size-3" />
+        {badge ? (
+          <IconPlayerPauseFilled aria-hidden="true" className="size-3" />
+        ) : null}
       </PopoverTrigger>
       <PopoverContent
         align="start"

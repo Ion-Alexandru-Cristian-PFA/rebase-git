@@ -222,6 +222,7 @@ function ProjectItem({
           />
         </button>
         <ProjectOperations
+          badge
           onOpen={(path) => actions.select(project, path)}
           repository={{ ...project, name: label }}
         />

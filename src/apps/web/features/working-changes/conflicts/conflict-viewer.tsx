@@ -1,5 +1,4 @@
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
-import type { ConflictFile } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
 import type { Action } from "#web/components/ui/action-menu.tsx";
 import {
   ExpandToggle,
@@ -88,14 +87,5 @@ export function ConflictViewer({
         </div>
       )}
     </section>
-  );
-}
-
-function _mergesInline(file: ConflictFile) {
-  const present = new Set(file.stages.map((stage) => stage.side));
-  return (
-    present.has("current") &&
-    present.has("incoming") &&
-    file.stages.every((stage) => !stage.binary)
   );
 }

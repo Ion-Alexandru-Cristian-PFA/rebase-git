@@ -23,7 +23,6 @@ import {
   fakeRequests,
   rejected,
   respond,
-  unanswered,
 } from "#tests-support/fake-requests.ts";
 import {
   changeDiff,
@@ -86,7 +85,6 @@ async function fixture(
     prepared = null,
     diffs: initialDiffs = {},
     afterWrite,
-    rejectDiffs = false,
     repositoryId = crypto.randomUUID(),
     head = commitId,
     draftKey = JSON.stringify([crypto.randomUUID(), repositoryId, "/repo"]),
@@ -101,7 +99,6 @@ async function fixture(
     readonly prepared?: string | null;
     readonly diffs?: Readonly<Record<string, ChangeDiff>>;
     readonly afterWrite?: ChangeDiff;
-    readonly rejectDiffs?: boolean;
     readonly repositoryId?: string;
     readonly head?: string;
     readonly draftKey?: string;
@@ -137,7 +134,6 @@ async function fixture(
   const ignores: IgnorePaths[] = [];
   let commitFailure: ChangesFailure | RepositoryRejected | undefined;
   let rejectAmendReads = false;
-  let diffsRejected = rejectDiffs;
   let staleMutations = false;
   let leftOver: readonly string[] = [path];
   let writesHeld: Promise<void> | undefined;
@@ -154,7 +150,6 @@ async function fixture(
     }),
     respond(RepositoryChangesApi.diff, (command) => {
       diffReads += 1;
-      if (diffsRejected) throw unanswered;
       return diffs[command.path] ?? diff;
     }),
     respond(RepositoryChangesApi.mutate, async (command) => {
@@ -245,7 +240,7 @@ async function fixture(
     queryClient,
     notifications: { openGitSettings },
   });
-  if (!rejectDiffs) await diffReady();
+  await diffReady();
   return {
     view,
     switchWorktree: (worktreePath: string) => view.rerender(tree(worktreePath)),
@@ -310,9 +305,6 @@ async function fixture(
     },
     rejectAmendReads: () => {
       rejectAmendReads = true;
-    },
-    acceptDiffs: () => {
-      diffsRejected = false;
     },
     holdWrites: () => {
       const held = Promise.withResolvers<void>();

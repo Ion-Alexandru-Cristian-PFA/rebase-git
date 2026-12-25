@@ -14,6 +14,7 @@ import {
   showsPausedOperation,
   useOperationRecovery,
 } from "#web/features/operation-recovery/use-operation-recovery.ts";
+import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 function OperationRecoveryToast({
@@ -21,12 +22,14 @@ function OperationRecoveryToast({
   repositoryName,
   writable,
   execute,
+  review,
   refresh,
 }: {
   readonly state: OperationRecoveryState;
   readonly repositoryName: string;
   readonly writable: boolean;
   readonly execute: (action: OperationAction, revision: string) => void;
+  readonly review: () => void;
   readonly refresh: () => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -88,6 +91,18 @@ function OperationRecoveryToast({
             refresh={refresh}
             className="border-t border-border px-3 py-2"
           >
+            {(operation?.unresolvedPaths.length ?? 0) > 0 ? (
+              <Button
+                size="xs"
+                disabled={!state.connected || state.busy}
+                onClick={() => {
+                  setCollapsed(true);
+                  review();
+                }}
+              >
+                Review conflicts
+              </Button>
+            ) : null}
             <span className="flex-1" />
           </OperationControls>
         </>
@@ -103,11 +118,16 @@ export function OperationRecoveryNotice({
 }) {
   const scope = useRepositoryScope();
   const recovery = useOperationRecovery(scope, { polling: true });
+  const panel = useWorkspacePanel();
   if (scope === undefined) return null;
   if (showsPausedOperation(recovery.state)) return null;
   return (
     <PersistentNotification>
-      <OperationRecoveryToast {...recovery} repositoryName={repositoryName} />
+      <OperationRecoveryToast
+        {...recovery}
+        repositoryName={repositoryName}
+        review={() => panel.dispatch({ type: "open", kind: "changes" })}
+      />
     </PersistentNotification>
   );
 }

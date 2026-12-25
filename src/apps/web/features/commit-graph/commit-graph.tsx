@@ -93,7 +93,6 @@ export interface CommitGraphHandle {
     options?: NavigateOptions,
   ) => Promise<void>;
   readonly followOid: (oid: string) => void;
-  readonly activeOid: () => string | undefined;
   readonly inspect: (oids?: readonly string[]) => void;
 }
 
@@ -211,7 +210,6 @@ export function CommitGraph({
         () => undefined,
       ),
     focusSelection,
-    activeOid: () => navigation.selection.activeOid,
     inspect,
   }));
   const toggleRef = (target: HistorySelection) => {

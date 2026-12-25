@@ -15,6 +15,10 @@ import {
   testChanges,
   testEnvironment,
 } from "#tests-support/render.tsx";
+import {
+  TestPanel,
+  TestWorkspacePanel,
+} from "#tests-support/workspace-panel.tsx";
 import { OperationRecoveryNotice } from "#web/features/operation-recovery/operation-recovery-toast.tsx";
 import { EnvironmentProvider } from "#web/platform/query/environment-context.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
@@ -54,6 +58,27 @@ it("lets you check an unknown operation again until it is gone", async () => {
   await expect.element(notice).not.toBeInTheDocument();
 });
 
+it("counts the conflicts of an unknown operation and opens them", async () => {
+  await fixture(
+    repositoryOperation({
+      kind: "unknown",
+      phase: "blocked",
+      unresolvedPaths: ["a.txt", "b.txt"],
+    }),
+  );
+  await expect
+    .element(
+      notice.getByRole("heading", {
+        name: "Unknown Git operation · 2 files with conflicts",
+      }),
+    )
+    .toBeVisible();
+
+  await notice.getByRole("button", { name: "Review conflicts" }).click();
+
+  await expect.element(page.getByText("Conflicted files")).toBeVisible();
+});
+
 async function fixture(initial: RepositoryOperation) {
   let current = initial;
   const { publish, queryClient } = testChanges();
@@ -69,7 +94,10 @@ async function fixture(initial: RepositoryOperation) {
       })}
     >
       <RepositoryScopeProvider scope={{ ...scope, connected }}>
-        <OperationRecoveryNotice repositoryName="catalog-api" />
+        <TestWorkspacePanel>
+          <OperationRecoveryNotice repositoryName="catalog-api" />
+          <TestPanel contents={{ changes: "Conflicted files" }} />
+        </TestWorkspacePanel>
       </RepositoryScopeProvider>
     </EnvironmentProvider>
   );

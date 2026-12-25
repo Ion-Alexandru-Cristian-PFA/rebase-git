@@ -303,7 +303,6 @@ export function usePull() {
   };
 
   return {
-    available: scope !== undefined,
     allowed: canRun,
     canRun,
     pull: (branch: string, kind?: PullChoice["kind"], waiting?: WaitingPush) =>

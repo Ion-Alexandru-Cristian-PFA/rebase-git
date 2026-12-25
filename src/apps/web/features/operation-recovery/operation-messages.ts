@@ -116,7 +116,11 @@ export function operationHeading(state: OperationRecoveryState) {
   const title = operationTitle(operation);
   if (state.busy) return { title, status: "Working…" };
   if (state.checking) return { title, status: "Checking…" };
-  return { title, status: "Paused" };
+  const conflicts = operation.unresolvedPaths.length;
+  return {
+    title,
+    status: conflicts > 0 ? conflictedFiles(conflicts) : "Paused",
+  };
 }
 
 export function rewrite(

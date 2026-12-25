@@ -24,9 +24,6 @@ export function useBranchSync(pull: Pull, push: Push) {
       (recovery.operation !== null && recovery.operation.kind !== "idle"));
   const head = useActiveHead();
   const activeBranch = head?.branch;
-  const incoming =
-    refs?.branches.find(({ name }) => name === activeBranch)?.upstream
-      ?.behind ?? 0;
   const pushTarget = isUnborn(head?.commit)
     ? undefined
     : resolvePushTarget(refs, activeBranch);
@@ -56,7 +53,6 @@ export function useBranchSync(pull: Pull, push: Push) {
   return {
     scope,
     activeBranch,
-    incoming,
     pushTarget,
     recoveryBusy,
     rewritten,
