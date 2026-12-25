@@ -1,6 +1,6 @@
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
-import { afterEach } from "vite-plus/test";
+import { flushSync } from "react-dom";
 import {
   cleanup,
   type RenderOptions,
@@ -29,15 +29,15 @@ const invalidations = new Set<
   ReturnType<typeof createEnvironmentInvalidation>
 >();
 
-afterEach(async () => {
+export async function cleanUpRendered() {
   await cleanup();
   for (const invalidation of invalidations) invalidation.close();
   invalidations.clear();
   for (const queryClient of queryClients) queryClient.clear();
   queryClients.clear();
-});
+}
 
-export function render(
+export async function render(
   children: ReactNode,
   {
     environment = {},
@@ -55,24 +55,30 @@ export function render(
   const value = testEnvironment(environment);
   queryClients.add(queryClient);
   const Wrapper = options.wrapper;
-  return renderComponent(children, {
-    ...options,
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={queryClient}>
-        <EnvironmentProvider environment={value}>
-          <NotificationsProvider
-            currentRepositoryId={notifications.currentRepositoryId}
-            currentWorktreePath={notifications.currentWorktreePath}
-            openRepository={notifications.openRepository ?? (() => {})}
-            openGitSettings={notifications.openGitSettings ?? (() => {})}
-            repositories={notifications.repositories ?? []}
-          >
-            {Wrapper === undefined ? children : <Wrapper>{children}</Wrapper>}
-          </NotificationsProvider>
-        </EnvironmentProvider>
-      </QueryClientProvider>
-    ),
-  });
+  const view = await flushSync(() =>
+    renderComponent(children, {
+      ...options,
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>
+          <EnvironmentProvider environment={value}>
+            <NotificationsProvider
+              currentRepositoryId={notifications.currentRepositoryId}
+              currentWorktreePath={notifications.currentWorktreePath}
+              openRepository={notifications.openRepository ?? (() => {})}
+              openGitSettings={notifications.openGitSettings ?? (() => {})}
+              repositories={notifications.repositories ?? []}
+            >
+              {Wrapper === undefined ? children : <Wrapper>{children}</Wrapper>}
+            </NotificationsProvider>
+          </EnvironmentProvider>
+        </QueryClientProvider>
+      ),
+    }),
+  );
+  return {
+    ...view,
+    rerender: (next: ReactNode) => flushSync(() => view.rerender(next)),
+  };
 }
 
 export function testEnvironment(

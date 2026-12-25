@@ -1,4 +1,4 @@
-import { act } from "react";
+import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import {
@@ -156,7 +156,7 @@ async function fixture(
     configure,
     publish: async (next: RepositoryFetchStatus) => {
       status = next;
-      await act(async () => changes.publish([scope.repositoryId], "Fetch"));
+      flushSync(() => changes.publish([scope.repositoryId], "Fetch"));
     },
   };
 }

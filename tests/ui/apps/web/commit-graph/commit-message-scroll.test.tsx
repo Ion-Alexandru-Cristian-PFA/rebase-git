@@ -20,8 +20,8 @@ describe("commit message scrolling", () => {
     });
     const screen = await renderGraph(reader);
     const row = screen.getByRole("row", { name: /refs release$/ });
-    const message = row.getByRole("region").element().getBoundingClientRect();
     await expect.element(row.getByText("release")).toBeVisible();
+    const message = row.getByRole("region").element().getBoundingClientRect();
     expect(
       row.getByText("release").element().getBoundingClientRect().right,
     ).toBeLessThanOrEqual(message.right);

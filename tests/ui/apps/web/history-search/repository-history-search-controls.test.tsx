@@ -1,4 +1,5 @@
-import { act, StrictMode } from "react";
+import { StrictMode } from "react";
+import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import {
@@ -141,7 +142,7 @@ describe("history search controls", () => {
 
     expect(signals.map((signal) => signal.aborted)).toEqual([false]);
     expect(reader.search).toHaveBeenCalledOnce();
-    await act(async () => finish());
+    flushSync(() => finish());
     await page.getByRole("searchbox").click();
     await expect.poll(() => reader.search).toHaveBeenCalledTimes(2);
   });
@@ -605,7 +606,7 @@ describe("history search controls", () => {
       .element(page.getByRole("button", { name: /Repair shallow history 2/ }))
       .toBeVisible();
     expect(signal?.aborted).toBe(true);
-    await act(async () => finish?.(result([commit(1)])));
+    flushSync(() => finish?.(result([commit(1)])));
     await expect
       .element(page.getByRole("button", { name: /Repair shallow history 2/ }))
       .toBeVisible();
@@ -918,14 +919,14 @@ describe("history search controls", () => {
       .toBeInTheDocument();
     const latest = runs.at(-1);
     expect(runs.slice(0, -1).every((run) => run.signal.aborted)).toBe(true);
-    act(() => {
+    flushSync(() => {
       latest?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(1).oid, paths: ["src/a.ts", "lib/a.ts"] }],
       });
     });
     await expect.poll(() => ask.mock.calls.length).toBe(1);
-    act(() => {
+    flushSync(() => {
       latest?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(2).oid, paths: ["src/c.ts"] }],
@@ -994,7 +995,7 @@ describe("history search controls", () => {
     await expect
       .poll(() => runs.at(-1)?.input)
       .toMatchObject({ within: "Messages", text: "needle" });
-    act(() => {
+    flushSync(() => {
       runs.at(-1)?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(1).oid, paths: [], line: "Closes needle 12" }],
@@ -1037,7 +1038,7 @@ describe("history search controls", () => {
     await expect
       .poll(() => runs.at(-1)?.input)
       .toMatchObject({ text: "needle" });
-    act(() => {
+    flushSync(() => {
       runs.at(-1)?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(1).oid, paths: [], line: "Closes needle 12" }],
@@ -1054,7 +1055,7 @@ describe("history search controls", () => {
       .toBeVisible();
 
     ask.mockResolvedValue([] as never);
-    act(() => {
+    flushSync(() => {
       runs.at(-1)?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(2).oid, paths: [], line: "Reopens needle 7" }],
@@ -1093,7 +1094,7 @@ describe("history search controls", () => {
     await expect
       .poll(() => runs.at(-1)?.input)
       .toMatchObject({ text: "needle" });
-    act(() => runs.at(-1)?.finish());
+    flushSync(() => runs.at(-1)?.finish());
     await expect.element(page.getByText("No matches.")).toBeVisible();
     await userEvent.keyboard("{Escape}");
     const before = runs.length;
@@ -1166,7 +1167,7 @@ describe("history search controls", () => {
       .fill("needle");
     await userEvent.keyboard("{Enter}");
     await expect.poll(() => runs.length).toBeGreaterThan(0);
-    act(() => {
+    flushSync(() => {
       runs.at(-1)?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(1).oid, paths: [], line: "Closes needle 12" }],
@@ -1222,7 +1223,7 @@ describe("history search controls", () => {
     await expect
       .poll(() => runs.at(-1)?.input)
       .toMatchObject({ text: "needle" });
-    act(() => {
+    flushSync(() => {
       runs.at(-1)?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(1).oid, paths: ["src/a.ts"] }],
@@ -1303,14 +1304,14 @@ describe("history search controls", () => {
     await expect
       .poll(() => runs.at(-1)?.input)
       .toMatchObject({ text: "Needle" });
-    act(() => runs.at(-1)?.finish());
+    flushSync(() => runs.at(-1)?.finish());
     await expect.element(page.getByText("No matches.")).toBeVisible();
 
     await input.fill("needle");
     await expect
       .poll(() => runs.at(-1)?.input)
       .toMatchObject({ text: "needle" });
-    act(() => {
+    flushSync(() => {
       runs.at(-1)?.accept({
         _tag: "SearchMatches",
         matches: Array.from({ length: maximumMatches }, (_, index) => ({
@@ -1348,7 +1349,7 @@ describe("history search controls", () => {
     const path = page.getByRole("textbox", { name: "Path" });
     await path.fill("src");
     await expect.poll(() => runs.at(-1)?.input).toMatchObject({ path: "src" });
-    act(() => {
+    flushSync(() => {
       runs.at(-1)?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(1).oid, paths: ["src/a.ts"] }],
@@ -1393,7 +1394,7 @@ describe("history search controls", () => {
     await expect
       .poll(() => runs.at(-1)?.input)
       .toMatchObject({ text: "needle" });
-    act(() => {
+    flushSync(() => {
       runs.at(-1)?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(1).oid, paths: ["src/a.ts"] }],

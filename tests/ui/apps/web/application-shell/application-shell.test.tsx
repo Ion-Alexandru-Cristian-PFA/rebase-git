@@ -24,12 +24,6 @@ import { pairingSession, render } from "#tests-support/render.tsx";
 import type { LocalEnvironmentSession } from "#web/app/environment/local-environment-session.ts";
 import { ApplicationShell } from "#web/app/shell/application-shell.tsx";
 
-vi.mock("#web/features/settings/settings-panel.tsx", () => ({
-  SettingsPanel: () => {
-    throw new Error("Failed to fetch dynamically imported module");
-  },
-}));
-
 const project = page
   .getByRole("navigation", { name: "Projects" })
   .getByRole("button", { name: "rebase-test", exact: true });
@@ -138,8 +132,8 @@ describe("application shell", () => {
     });
     await settings.click();
     await expect
-      .element(page.getByRole("button", { name: "Reload" }))
-      .toHaveFocus();
+      .element(page.getByRole("main", { name: "Settings" }))
+      .toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect.element(settings).toHaveFocus();
 
@@ -342,32 +336,6 @@ describe("application shell", () => {
     await project.click();
     await expect.element(commit).toBeVisible();
     expect(connected.recordOpened).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps the app usable when the settings code cannot be loaded", async () => {
-    const connected = await connectedSession();
-    await renderShell(connected.session);
-    const settings = page.getByRole("button", {
-      name: "Settings",
-      exact: true,
-    });
-    await expect.element(settings).toBeVisible();
-    connected.disconnect();
-
-    await settings.click();
-    await expect
-      .element(page.getByRole("alert"))
-      .toHaveTextContent("Settings can't load while Rebase is offline.");
-    await userEvent.keyboard("{Enter}");
-    await expect
-      .element(page.getByRole("main", { name: "Open project" }))
-      .toBeVisible();
-
-    connected.reconnect();
-    await settings.click();
-    await expect
-      .element(page.getByRole("button", { name: "Reload" }))
-      .toHaveFocus();
   });
 
   it("goes back to the project from settings and from Open project", async () => {

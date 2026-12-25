@@ -1,4 +1,4 @@
-import { act } from "react";
+import { flushSync } from "react-dom";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import {
@@ -279,7 +279,7 @@ describe("commit graph states", () => {
     await expect
       .element(screen.getByRole("status", { name: "Loading commit history" }))
       .toBeVisible();
-    await act(() =>
+    flushSync(() =>
       reader.publish({ status: "error", failure: { _tag: "Unavailable" } }),
     );
     await expect
@@ -288,7 +288,7 @@ describe("commit graph states", () => {
 
     await screen.getByRole("button", { name: "Retry" }).click();
     expect(reader.synchronizations()).toBe(1);
-    await act(() => reader.publish({ status: "empty" }));
+    flushSync(() => reader.publish({ status: "empty" }));
     answered.resolve();
     await expect
       .element(screen.getByRole("status", { name: "Empty commit history" }))
@@ -298,7 +298,7 @@ describe("commit graph states", () => {
   it("offers to download a cleared history again instead of calling the history empty", async () => {
     const reader = historyReader({ commits: [], status: "empty" });
     await renderGraph(reader);
-    await act(() => reader.publish({ synchronization: "paused" }));
+    flushSync(() => reader.publish({ synchronization: "paused" }));
 
     await expect.element(page.getByText("History cleared")).toBeVisible();
     await expect
@@ -355,7 +355,7 @@ describe("commit graph states", () => {
         />
       </div>,
     );
-    await act(() =>
+    flushSync(() =>
       second.publish({ status: "error", failure: { _tag: "Unavailable" } }),
     );
 
