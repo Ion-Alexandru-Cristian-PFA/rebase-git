@@ -8,7 +8,6 @@ import { environmentProtocol } from "#contracts/environment-connection/environme
 import { productVersion } from "#server/app/runtime/product-version.ts";
 import { dataDirectoryInUse } from "#server/app/runtime/runtime-marker.ts";
 import { resolveHostAddress } from "#server/app/server/host-address.ts";
-import { startEnvironmentServer } from "#server/app/server/serve-environment.ts";
 import {
   browserOrigin,
   findRunningServer,
@@ -185,6 +184,9 @@ async function serve(
   process.on("SIGHUP", stop);
   if (!process.send) process.stderr.on("error", ignoreClosedTerminal);
   try {
+    const { startEnvironmentServer } = await import(
+      "#server/app/server/serve-environment.ts"
+    );
     const server = await startEnvironmentServer({
       browserAssetsRoot: resolveBrowserAssetsRoot(),
       home,

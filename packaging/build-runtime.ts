@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { cp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, parse } from "node:path";
 import { promisify } from "node:util";
 import { build } from "esbuild";
 import { buildProcessMonitor } from "#packaging/build-process-monitor.ts";
@@ -55,8 +55,9 @@ export function buildNode(entry: string, outfile: string) {
       "process.env.NODE_ENV": JSON.stringify("production"),
       REBASE_PRODUCT_VERSION: JSON.stringify(productVersion),
     },
-    entryPoints: [entry],
-    outfile,
+    entryPoints: { [parse(outfile).name]: entry },
+    outdir: dirname(outfile),
+    splitting: true,
     external: ["electron", "@lydell/node-pty"],
     format: "esm",
     minifySyntax: true,

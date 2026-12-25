@@ -65,8 +65,6 @@ async function fixture(
   const directory = join(environment.home, "repository");
   const git = (...args: string[]) => exec("git", ["-C", directory, ...args]);
   await createRepository(directory, { commits: [] });
-  await git("config", "user.name", "Test");
-  await git("config", "user.email", "test@example.com");
   await writeFile(join(directory, "file.txt"), "one\ntwo\nthree\n");
   if (initial) {
     await git("add", ".");

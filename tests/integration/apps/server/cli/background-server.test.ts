@@ -10,7 +10,7 @@ import {
 import { createServer as createHttpServer } from "node:http";
 import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
   environmentShutdownPath,
@@ -21,13 +21,15 @@ import { TerminalsApi } from "#contracts/terminal/terminal.contract.ts";
 import { readRuntimeMarker } from "#server/app/runtime/runtime-marker.ts";
 import { startEnvironmentServer } from "#server/app/server/serve-environment.ts";
 import { openServer, stopServer } from "#server/cli/background-server.ts";
-import { startEnvironmentServer as startCli } from "#tests-support/environment-server.ts";
+import {
+  cliPath,
+  startEnvironmentServer as startCli,
+} from "#tests-support/environment-server.ts";
 import { createRepository } from "#tests-support/git.ts";
 import { exchangePairing } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 import { connectEnvironment } from "#web/platform/environment/environment-connection.ts";
 
-const cliPath = resolve("src/apps/server/cli.ts");
 const homes = new Set<string>();
 
 afterEach(async () => {

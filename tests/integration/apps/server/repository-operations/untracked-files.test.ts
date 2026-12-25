@@ -22,8 +22,6 @@ async function fixture() {
   const environment = await openTestEnvironment();
   const directory = join(environment.home, "repository");
   await createRepository(directory, { commits: [] });
-  await git(directory, "config", "user.name", "Rebase test");
-  await git(directory, "config", "user.email", "rebase@example.test");
   await fastImport(
     directory,
     commit(main, "base", null, files({ [secrets]: "shared\n" })) +

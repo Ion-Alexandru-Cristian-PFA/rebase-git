@@ -1,4 +1,5 @@
 import { availableParallelism } from "node:os";
+import { resolve } from "node:path";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vite-plus";
 
@@ -18,6 +19,7 @@ const testProject = (
   test: {
     env?: Record<string, string>;
     exclude?: string[];
+    globalSetup?: string;
     expect?: typeof conditionTimeout;
     isolate?: boolean;
     pool?: "threads";
@@ -86,8 +88,12 @@ export default defineConfig({
         testTimeout: 30_000,
       }),
       testProject("integration", {
-        env: { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+        env: {
+          GIT_CONFIG_GLOBAL: resolve("tests/support/gitconfig"),
+          GIT_CONFIG_NOSYSTEM: "1",
+        },
         exclude: ["tests/integration/**/*.browser.test.ts"],
+        globalSetup: "./tests/support/bundled-cli.ts",
         expect: conditionTimeout,
         hookTimeout: 30_000,
         testTimeout: 30_000,

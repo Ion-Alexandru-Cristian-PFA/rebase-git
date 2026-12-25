@@ -2,7 +2,8 @@ import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { once } from "node:events";
 import { resolve } from "node:path";
 
-const cliPath = resolve("src/apps/server/cli.ts");
+export const cliPath =
+  process.env.REBASE_TEST_CLI ?? resolve("src/apps/server/cli.ts");
 
 export function startEnvironmentServer(
   homeDirectory: string,

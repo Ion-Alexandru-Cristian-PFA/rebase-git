@@ -47,8 +47,6 @@ it.each([{ linked: false }, { linked: true }])(
     const git = (...args: string[]) =>
       execute("git", ["-C", directory, ...args]);
     await createRepository(directory, { commits: [] });
-    await git("config", "user.name", "Test");
-    await git("config", "user.email", "test@example.test");
     await writeFile(join(directory, "file.txt"), "initial\n");
     await git("add", ".");
     await git("commit", "-m", "Initial");
@@ -143,8 +141,6 @@ it("reads changes while a commit holds the worktree", async () => {
   const directory = join(environment.home, "repository");
   const git = (...args: string[]) => execute("git", ["-C", directory, ...args]);
   await createRepository(directory, { commits: [] });
-  await git("config", "user.name", "Test");
-  await git("config", "user.email", "test@example.test");
   await writeFile(join(directory, "file.txt"), "initial\n");
   await git("add", ".");
   await git("commit", "-m", "Initial");
