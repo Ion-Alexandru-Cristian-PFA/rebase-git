@@ -1,6 +1,4 @@
-import { useEffect, useEffectEvent } from "react";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
-import type { ConflictFile } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
 import type { Action } from "#web/components/ui/action-menu.tsx";
 import {
   ExpandToggle,
@@ -13,7 +11,6 @@ import {
 } from "#web/features/working-changes/conflicts/conflict-versions.tsx";
 import { WholeFileMenu } from "#web/features/working-changes/conflicts/whole-file-menu.tsx";
 import type { WorkingChangesView } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
-import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 
 type ConflictView = Pick<WorkingChangesView, "conflicts" | "busy" | "loading">;
 
@@ -32,7 +29,6 @@ export function ConflictViewer({
   const { path, file, rename } = conflicts.selected ?? {};
   const document =
     conflicts.document?.file.path === path ? conflicts.document : undefined;
-  useExpandedWhile(file !== undefined && mergesInline(file));
   if (document !== undefined)
     return (
       <ConflictMerge
@@ -91,25 +87,5 @@ export function ConflictViewer({
         </div>
       )}
     </section>
-  );
-}
-
-function useExpandedWhile(active: boolean) {
-  const panel = usePanelFeature();
-  const expanded = useEffectEvent(() => panel?.expanded === true);
-  const expand = panel?.expand;
-  useEffect(() => {
-    if (!active || expand === undefined || expanded()) return;
-    expand(true);
-    return () => expand(false);
-  }, [active, expand]);
-}
-
-function mergesInline(file: ConflictFile) {
-  const present = new Set(file.stages.map((stage) => stage.side));
-  return (
-    present.has("current") &&
-    present.has("incoming") &&
-    file.stages.every((stage) => !stage.binary)
   );
 }

@@ -6,19 +6,18 @@ import {
 import { useState } from "react";
 import type { OperationAction } from "#contracts/repository-operations/repository-operations.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
-import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { PersistentNotification } from "#web/features/notifications/persistent-notification.tsx";
 import { OperationControls } from "#web/features/operation-recovery/operation-controls.tsx";
 import { operationHeading } from "#web/features/operation-recovery/operation-messages.ts";
 import {
   type OperationRecoveryState,
-  showsOperationHeader,
+  showsPausedOperation,
   useOperationRecovery,
 } from "#web/features/operation-recovery/use-operation-recovery.ts";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
-export function OperationRecoveryToast({
+function OperationRecoveryToast({
   state,
   repositoryName,
   writable,
@@ -39,14 +38,9 @@ export function OperationRecoveryToast({
   if (operation === null && state.error === null) return null;
   const active = operation !== null && operation.kind !== "idle";
   const { title, status } = operationHeading(state);
-  const conflicts = operation?.unresolvedPaths.length ?? 0;
   const ready = operation?.actions.find(
     (action) => action.action === "continue",
   );
-  const openChanges = () => {
-    setCollapsed(true);
-    review();
-  };
   return (
     <section
       aria-label="Git operation"
@@ -97,20 +91,18 @@ export function OperationRecoveryToast({
             refresh={refresh}
             className="border-t border-border px-3 py-2"
           >
-            {conflicts > 0 ? (
+            {(operation?.unresolvedPaths.length ?? 0) > 0 ? (
               <Button
                 size="xs"
                 disabled={!state.connected || state.busy}
-                onClick={openChanges}
+                onClick={() => {
+                  setCollapsed(true);
+                  review();
+                }}
               >
                 Review conflicts
               </Button>
             ) : null}
-            {operation?.phase === "edit" && (
-              <Button size="xs" variant="ghost" onClick={openChanges}>
-                Review commit
-              </Button>
-            )}
             <span className="flex-1" />
           </OperationControls>
         </>
@@ -127,13 +119,8 @@ export function OperationRecoveryNotice({
   const scope = useRepositoryScope();
   const recovery = useOperationRecovery(scope, { polling: true });
   const panel = useWorkspacePanel();
-  const newUi = useNewUi();
   if (scope === undefined) return null;
-  const headerVisible =
-    newUi ||
-    (panel.state.open &&
-      (panel.state.active === "changes" || panel.state.active === "rebase"));
-  if (headerVisible && showsOperationHeader(recovery.state)) return null;
+  if (showsPausedOperation(recovery.state)) return null;
   return (
     <PersistentNotification>
       <OperationRecoveryToast

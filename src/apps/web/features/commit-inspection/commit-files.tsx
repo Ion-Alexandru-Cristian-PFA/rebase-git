@@ -4,6 +4,7 @@ import {
   type MouseEvent,
   type ReactNode,
   type RefObject,
+  useCallback,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -36,7 +37,6 @@ import {
 import type { DiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
 import type { FileBeside } from "#web/features/file-diff/hunk-stepper.tsx";
 import { ListSplit } from "#web/features/file-diff/list-split.tsx";
-import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 
 export interface ShownFiles {
   readonly treeToggle: ReactNode;
@@ -97,11 +97,10 @@ export function CommitFiles({
       ? checked
       : new Set(path === null ? [] : [path]);
   const tree = preferences.commitTree && files.length > 1;
-  const newUi = useNewUi();
   const sole = files.length === 1 && showAll !== undefined;
-  const alone = sole || (newUi && lead == null && files.length === 1);
+  const alone = sole || (lead == null && files.length === 1);
   const frame = useRef<HTMLDivElement>(null);
-  const tight = useNarrowerThan(frame, newUi ? 40 : 32);
+  const tight = useNarrowerThan(frame, 40);
   const narrow = tight || alone;
   const [treeChoice, setTreeChoice] = useState<{
     readonly shown: boolean;
@@ -113,11 +112,24 @@ export function CommitFiles({
       : treeChoice.shown;
   const toggleSlot = useRef<HTMLSpanElement>(null);
   const refocus = useRef(false);
-  useLayoutEffect(() => {
-    if (!refocus.current) return;
+  const focusToggle = useCallback(() => {
+    const button = toggleSlot.current?.querySelector("button");
+    if (!refocus.current || button == null) return;
     refocus.current = false;
-    toggleSlot.current?.querySelector("button")?.focus();
-  });
+    button.focus();
+  }, []);
+  useLayoutEffect(focusToggle);
+  const attachToggle = useCallback(
+    (slot: HTMLSpanElement) => {
+      toggleSlot.current = slot;
+      focusToggle();
+      return () => {
+        refocus.current ||= slot.contains(document.activeElement);
+        toggleSlot.current = null;
+      };
+    },
+    [focusToggle],
+  );
   const chooseTree = (shown: boolean | undefined) => {
     refocus.current = true;
     setTreeChoice(
@@ -167,7 +179,7 @@ export function CommitFiles({
   const narrowed = treeShown || listed === total ? "" : `${listed}/${total}`;
   const treeToggle =
     alone && !sole ? null : (
-      <span ref={toggleSlot} className="contents">
+      <span ref={attachToggle} className="contents">
         <Button
           aria-label={
             sole
@@ -258,7 +270,7 @@ export function CommitFiles({
       return extend(event, row, rows, index, focus);
     anchor.current = row.key;
     if (row.file === undefined) {
-      if (!newUi || event.detail === 2) return toggle(row.key);
+      if (event.detail === 2) return toggle(row.key);
       openFolder(row);
       if (narrow) chooseTree(undefined);
       return;
@@ -278,7 +290,7 @@ export function CommitFiles({
     index: number,
   ) => {
     if (row.file === undefined) {
-      if (newUi && !event.shiftKey) openFolder(row);
+      if (!event.shiftKey) openFolder(row);
       return;
     }
     if (event.shiftKey) return extend(event, row, rows, index);
@@ -300,7 +312,7 @@ export function CommitFiles({
   const pick = (row: ChangeTreeRow<CommitFile>) => {
     const target = menuTarget(row);
     if (target === undefined || actionsFor === undefined) return;
-    if (newUi && row.file === undefined) return openFolder(row);
+    if (row.file === undefined) return openFolder(row);
     setScope(undefined);
     if (!marks(row)) {
       anchor.current = row.key;
@@ -352,7 +364,7 @@ export function CommitFiles({
             : row.key === folder
         }
         folder={folder}
-        selectsFolders={newUi}
+        selectsFolders
         read={folder === undefined ? undefined : (path ?? undefined)}
         menu={
           actionsFor &&
@@ -395,7 +407,7 @@ export function CommitFiles({
                   ? `${file.path}${file.previousPath ? ` renamed from ${file.previousPath}` : ""}`
                   : `Folder ${row.key}`
               }
-              aria-pressed={file || newUi ? marks(row) : undefined}
+              aria-pressed={marks(row)}
               aria-expanded={file ? undefined : !collapsed.has(row.key)}
               aria-describedby={file ? statusId : undefined}
               onClick={(event) =>
@@ -405,7 +417,7 @@ export function CommitFiles({
               <RowLead
                 row={row}
                 collapsed={collapsed}
-                onToggle={newUi && !file ? () => toggle(row.key) : undefined}
+                onToggle={!file ? () => toggle(row.key) : undefined}
               />
               <FileRowName
                 row={row}

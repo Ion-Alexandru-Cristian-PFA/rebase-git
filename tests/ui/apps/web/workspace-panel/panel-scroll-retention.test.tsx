@@ -3,9 +3,15 @@ import { page } from "vite-plus/test/browser";
 import { render } from "vitest-browser-react";
 import {
   saveWorkspacePanel,
+  TestPanel,
+  TestPanelControls,
   workspacePanelScope,
 } from "#tests-support/workspace-panel.tsx";
-import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
+import {
+  useWorkspacePanel,
+  WorkspacePanelProvider,
+} from "#web/features/workspace-panel/workspace-panel-provider.tsx";
+import { WorkspacePanelSessions } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
 
 it("retains nested scroll coordinates when detached views are shown again", async () => {
   localStorage.clear();
@@ -16,42 +22,39 @@ it("retains nested scroll coordinates when detached views are shown again", asyn
     });
   for (const project of ["scroll-a", "scroll-b"])
     saveWorkspacePanel(scope(project), {
-      tabs: ["changes"],
-      active: "changes",
+      tabs: ["reflog"],
+      active: "reflog",
       open: true,
     });
   const tree = (project: string, repositoryIds = ["scroll-a", "scroll-b"]) => (
     <div style={{ width: 1000, height: 600 }}>
-      <WorkspacePanel.Sessions repositoryIds={repositoryIds}>
-        <WorkspacePanel.Provider key={project} scope={scope(project)}>
-          <WorkspacePanel.Controls />
-          <WorkspacePanel.Group>
-            <WorkspacePanel.Sidebar />
-            <WorkspacePanel.Main>{() => null}</WorkspacePanel.Main>
-            <WorkspacePanel.Pane
-              contents={{
-                changes: (
-                  <div
-                    data-testid={`outer-${project}`}
-                    style={{ height: 240, width: 300, overflow: "auto" }}
-                  >
-                    <div style={{ height: 1200, width: 1200, padding: 20 }}>
-                      <div
-                        data-testid={`inner-${project}`}
-                        style={{ height: 100, width: 150, overflow: "auto" }}
-                      >
-                        <div style={{ height: 900, width: 900 }}>
-                          Scrollable panel content
-                        </div>
+      <WorkspacePanelSessions repositoryIds={repositoryIds}>
+        <WorkspacePanelProvider key={project} scope={scope(project)}>
+          <TestPanelControls />
+          <OpenReflog />
+          <TestPanel
+            contents={{
+              reflog: (
+                <div
+                  data-testid={`outer-${project}`}
+                  style={{ height: 240, width: 300, overflow: "auto" }}
+                >
+                  <div style={{ height: 1200, width: 1200, padding: 20 }}>
+                    <div
+                      data-testid={`inner-${project}`}
+                      style={{ height: 100, width: 150, overflow: "auto" }}
+                    >
+                      <div style={{ height: 900, width: 900 }}>
+                        Scrollable panel content
                       </div>
                     </div>
                   </div>
-                ),
-              }}
-            />
-          </WorkspacePanel.Group>
-        </WorkspacePanel.Provider>
-      </WorkspacePanel.Sessions>
+                </div>
+              ),
+            }}
+          />
+        </WorkspacePanelProvider>
+      </WorkspacePanelSessions>
     </div>
   );
   const view = await render(tree("scroll-a"));
@@ -79,8 +82,8 @@ it("retains nested scroll coordinates when detached views are shown again", asyn
     inner.scrollLeft,
   ];
   expect(positions()).toEqual([137, 89, 71, 43]);
-  await page.getByRole("button", { name: "Hide side panel" }).click();
-  await page.getByRole("button", { name: "Show side panel" }).click();
+  await page.getByRole("button", { name: "Hide details" }).click();
+  await page.getByRole("button", { name: "Show details" }).click();
   await expect.poll(positions).toEqual([137, 89, 71, 43]);
   expect(page.getByTestId("outer-scroll-a").element()).toBe(outer);
   expect([shadowScroller.scrollTop, shadowScroller.scrollLeft]).toEqual([
@@ -99,8 +102,8 @@ it("retains nested scroll coordinates when detached views are shown again", asyn
   ]);
   await view.rerender(tree("scroll-b"));
   expect([other.scrollTop, other.scrollLeft]).toEqual([222, 111]);
-  await page.getByRole("button", { name: "Close Changes tab" }).click();
-  await page.getByRole("button", { name: "Changes", exact: true }).click();
+  await page.getByRole("tab", { name: "Reflog" }).click({ button: "middle" });
+  await page.getByRole("button", { name: "Open reflog" }).click();
   const reopened = page.getByTestId("outer-scroll-b").element() as HTMLElement;
   expect(reopened).not.toBe(other);
   expect([reopened.scrollTop, reopened.scrollLeft]).toEqual([0, 0]);
@@ -110,3 +113,15 @@ it("retains nested scroll coordinates when detached views are shown again", asyn
   expect(recreated).not.toBe(outer);
   expect([recreated.scrollTop, recreated.scrollLeft]).toEqual([0, 0]);
 });
+
+function OpenReflog() {
+  const { dispatch } = useWorkspacePanel();
+  return (
+    <button
+      type="button"
+      onClick={() => dispatch({ type: "open", kind: "reflog" })}
+    >
+      Open reflog
+    </button>
+  );
+}

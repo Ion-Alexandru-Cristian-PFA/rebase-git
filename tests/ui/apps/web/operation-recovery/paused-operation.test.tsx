@@ -1,13 +1,7 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import type { RepositoryChangeKind } from "#contracts/environment-connection/environment-rpc.contract.ts";
+import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import {
   type CommitChanges,
   RepositoryChangesApi,
@@ -32,12 +26,7 @@ import {
   repositoryScope,
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
-import {
-  saveWorkspacePanel,
-  TestWorkspacePanel,
-  workspacePanelScope,
-} from "#tests-support/workspace-panel.tsx";
-import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
+import { TestWorkspacePanel } from "#tests-support/workspace-panel.tsx";
 import { OperationChip } from "#web/features/operation-recovery/operation-chip.tsx";
 import { OperationRecoveryNotice } from "#web/features/operation-recovery/operation-recovery-toast.tsx";
 import { WorkingChanges } from "#web/features/working-changes/working-changes.tsx";
@@ -46,7 +35,6 @@ import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.ts
 
 const path = "src/app.ts";
 const scope = repositoryScope({ repositoryId: crypto.randomUUID() });
-const panelScope = workspacePanelScope();
 const panelFeature = {
   scope: { ...scope, environmentId: "local" },
   environment: undefined,
@@ -54,7 +42,6 @@ const panelFeature = {
   current: true,
   input: undefined,
   expanded: false,
-  expand: () => undefined,
   showFile: () => undefined,
   dispatch: () => undefined,
 };
@@ -78,15 +65,7 @@ function ready(): RepositoryOperation {
   });
 }
 
-function showPanel(open: boolean) {
-  saveWorkspacePanel(panelScope, {
-    tabs: ["changes"],
-    active: "changes",
-    open,
-  });
-}
-
-async function fixture({ headerVisible = true } = {}) {
+async function fixture({ changesVisible = true } = {}) {
   let operation = conflicted();
   const environmentChanges = testChanges();
   let staged: string[] = [];
@@ -114,12 +93,12 @@ async function fixture({ headerVisible = true } = {}) {
   );
   await render(
     <RepositoryScopeProvider scope={scope}>
-      <TestWorkspacePanel scope={panelScope}>
+      <TestWorkspacePanel>
         <OperationRecoveryNotice repositoryName="catalog-api" />
         <div data-testid="top-bar">
           <OperationChip
             scope={scope}
-            headerVisible={headerVisible}
+            changesVisible={changesVisible}
             onOpen={open}
           >
             {null}
@@ -166,7 +145,9 @@ async function fixture({ headerVisible = true } = {}) {
   };
 }
 
-const header = () => page.getByRole("region", { name: "Operation" });
+const form = () => page.getByRole("region", { name: "Commit editor" });
+const resume = () => page.getByRole("button", { name: "Continue rebase" });
+const subject = () => page.getByRole("textbox", { name: "Commit subject" });
 
 const stale = {
   _tag: "OperationFailed",
@@ -174,22 +155,12 @@ const stale = {
   detail: "Git state changed.",
 } as const;
 
-describe("operation header in the Changes tab", () => {
+describe("paused operation", () => {
   beforeEach(() => localStorage.clear());
 
-  it("replaces the toast while the Changes panel is visible", async () => {
-    showPanel(true);
+  it("continues a rebase from the commit form once its conflicts are resolved", async () => {
     const f = await fixture();
-    await expect
-      .element(
-        header().getByRole("heading", {
-          name: "Rebasing topic at “Add engine” 1 file with conflicts · 3/8",
-        }),
-      )
-      .toBeVisible();
-    await expect
-      .element(header().getByRole("button", { name: "Continue" }))
-      .toBeDisabled();
+    await expect.element(resume()).toBeDisabled();
     await expect
       .element(page.getByRole("region", { name: "Git operation" }))
       .not.toBeInTheDocument();
@@ -197,19 +168,16 @@ describe("operation header in the Changes tab", () => {
 
     f.set(ready());
     f.change("Index");
-    await expect
-      .element(header().getByRole("button", { name: "Continue" }))
-      .toBeEnabled();
-    await header().getByRole("button", { name: "Continue" }).click();
+    await expect.element(resume()).toBeEnabled();
+    await resume().click();
     expect(f.execute).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ action: "continue", revision: "two" }),
     );
   });
 
   it("continues with the keyboard, but not at an edit stop where the keys commit", async () => {
-    showPanel(true);
     const f = await fixture();
-    const next = header().getByRole("button", { name: "Continue" });
+    const next = resume();
     await expect.element(next).toBeDisabled();
     const stopped = editStop();
     f.set({
@@ -234,33 +202,12 @@ describe("operation header in the Changes tab", () => {
       );
   });
 
-  it("commits staged changes at a rebase edit stop but takes no message while Continue uses its own", async () => {
-    showPanel(true);
-    const f = await fixture();
-    f.stage(["src/part.ts"]);
-    f.change("Index");
-    await expect.element(page.getByText("Uses Git's message")).toBeVisible();
-    await expect
-      .element(page.getByLabelText("Commit subject"))
-      .not.toBeInTheDocument();
-
-    f.set(editStop());
-    f.change("Index");
-    await page.getByLabelText("Commit subject").fill("First part");
-    const commit = page.getByRole("button", { name: "Commit", exact: true });
-    await commit.click();
-    expect(f.commit).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ amend: false, message: "First part" }),
-    );
-  });
-
   it("turns Amend on with the commit's message at an edit stop until it is turned off", async () => {
-    showPanel(true);
     const f = await fixture();
     f.stage(["src/part.ts"]);
     f.set({ ...editStop(), editing: commitId });
     f.change("Index");
-    const amend = page.getByRole("checkbox", { name: "Amend last commit" });
+    const amend = page.getByRole("checkbox", { name: "Amend" });
 
     await expect.element(amend).toBeChecked();
     await expect
@@ -278,19 +225,17 @@ describe("operation header in the Changes tab", () => {
   });
 
   it("says that uncommitted edits are set aside", async () => {
-    showPanel(true);
     const f = await fixture();
     f.set({ ...conflicted(), autostash: true });
     f.change("Index");
 
     await expect
-      .element(header())
+      .element(form())
       .toMatchTextContent("Local changes autostashed.");
   });
 
-  it("shows the operation in the top bar only while its header is out of sight, as a way to it", async () => {
-    showPanel(true);
-    const f = await fixture({ headerVisible: false });
+  it("shows the operation in the top bar only while Changes is out of sight, as a way to it", async () => {
+    const f = await fixture({ changesVisible: false });
     const chip = page.getByTestId("top-bar").getByRole("button");
 
     await expect
@@ -301,7 +246,6 @@ describe("operation header in the Changes tab", () => {
   });
 
   it("keeps a way to the conflicts when set-aside edits don't fit after Continue", async () => {
-    showPanel(true);
     const f = await fixture();
     f.set(ready());
     f.change("Index");
@@ -310,7 +254,7 @@ describe("operation header in the Changes tab", () => {
       return { ...idle(), stashKept: true };
     });
 
-    await header().getByRole("button", { name: "Continue" }).click();
+    await resume().click();
 
     await expect
       .element(page.getByText("Your uncommitted edits conflict"))
@@ -321,7 +265,6 @@ describe("operation header in the Changes tab", () => {
   });
 
   it("says why Continue waits once the conflicts are resolved", async () => {
-    showPanel(true);
     const f = await fixture();
     f.set({
       ...ready(),
@@ -336,44 +279,71 @@ describe("operation header in the Changes tab", () => {
     f.change("Index");
 
     await expect
-      .element(header())
+      .element(form())
       .toMatchTextContent("1 file from the rebase has unstaged changes.");
   });
 
-  it("keeps the toast while the Changes panel is hidden", async () => {
-    showPanel(false);
-    await fixture();
-    await expect
-      .element(page.getByRole("region", { name: "Git operation" }))
-      .toBeVisible();
-  });
-
-  it("skips a cherry-picked commit with nothing to commit in one click and leaves the resolved conflict", async () => {
-    showPanel(true);
+  it("withdraws an open confirmation when Git state changes elsewhere", async () => {
     const f = await fixture();
-    await expect
-      .element(page.getByRole("region", { name: "Conflict", exact: true }))
-      .toBeVisible();
-    f.set(nothingToCommit());
+    await page.getByRole("button", { name: "Skip commit…" }).click();
+    const question = page.getByRole("alertdialog", {
+      name: "Skip “Add engine”?",
+    });
+    await expect.element(question).toBeVisible();
+
+    f.set({ ...conflicted(), revision: "two" });
     f.change("Index");
 
-    await expect
-      .element(header().getByRole("heading"))
-      .toHaveTextContent(
-        "Cherry-picking “Add engine” onto releaseNothing to commit · 2/3",
-      );
-    await expect
-      .element(page.getByRole("region", { name: "Conflict", exact: true }))
-      .not.toBeInTheDocument();
-    await header().getByRole("button", { name: "Skip commit" }).click();
+    await expect.element(question).not.toBeInTheDocument();
+    await expect.element(page.getByText("Git state changed.")).toBeVisible();
+    expect(f.execute).not.toHaveBeenCalled();
+  });
 
-    expect(f.execute).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "skip", revision: "empty" }),
-    );
+  it("keeps the failure of an action when the next read finds the operation finished", async () => {
+    const f = await fixture();
+    f.set(ready());
+    f.change("Index");
+    f.execute.mockImplementationOnce(() => {
+      f.set(idle());
+      throw rejected({
+        _tag: "OperationFailed",
+        reason: "GitRejected",
+        detail: "Git stopped responding.",
+      });
+    });
+    await resume().click();
+    const failure = page.getByText("Git stopped responding.");
+    await expect.element(failure).toBeVisible();
+
+    f.change("Refs");
+
+    await expect.element(resume()).not.toBeInTheDocument();
+    await expect.element(failure).toBeVisible();
+    expect(f.execute).toHaveBeenCalledOnce();
+  });
+
+  it("drops the failure of an action once a retry succeeds", async () => {
+    const f = await fixture();
+    f.set(ready());
+    f.change("Index");
+    f.execute
+      .mockImplementationOnce(() => {
+        throw rejected(repositoryRejected("IdentityMissing", ""));
+      })
+      .mockImplementationOnce(() => idle());
+    const failure = page.getByRole("button", { name: "Open settings" });
+
+    await resume().click();
+    await expect.element(failure).toBeVisible();
+    await resume().click();
+
+    await expect.element(failure).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("heading", { name: "Rebased topic" }))
+      .toBeVisible();
   });
 
   it("asks to continue again when something else was staged since the review", async () => {
-    showPanel(true);
     const f = await fixture();
     f.set(ready());
     f.change("Index");
@@ -381,7 +351,7 @@ describe("operation header in the Changes tab", () => {
       f.set({ ...ready(), revision: "three", staged: "another file" });
       throw rejected(stale);
     });
-    const proceed = header().getByRole("button", { name: "Continue" });
+    const proceed = resume();
 
     await proceed.click();
 
@@ -393,19 +363,7 @@ describe("operation header in the Changes tab", () => {
     );
   });
 
-  it("says that continuing a stage-only cherry-pick commits nothing", async () => {
-    showPanel(true);
-    const f = await fixture();
-    f.set({ ...ready(), kind: "cherry-pick", stagesOnly: true });
-    f.change("Index");
-
-    await expect
-      .element(page.getByText("Continues without a commit"))
-      .toBeVisible();
-  });
-
   it("continues once more with the fresh revision after a stale rejection", async () => {
-    showPanel(true);
     const f = await fixture();
     f.set(ready());
     f.change("Index");
@@ -419,7 +377,7 @@ describe("operation header in the Changes tab", () => {
         return idle();
       });
 
-    await header().getByRole("button", { name: "Continue" }).click();
+    await resume().click();
 
     await expect
       .element(page.getByRole("heading", { name: "Rebased topic" }))
@@ -432,17 +390,6 @@ describe("operation header in the Changes tab", () => {
       .element(page.getByRole("region", { name: "Working changes" }))
       .toHaveFocus();
   });
-});
-
-describe("paused operation in the new interface", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    saveNewUi(true);
-    showPanel(true);
-  });
-  afterEach(() => saveNewUi(false));
-
-  const subject = () => page.getByRole("textbox", { name: "Commit subject" });
 
   it("finishes a merge from the commit form, with Git's message until you change it", async () => {
     const f = await fixture();
@@ -452,7 +399,6 @@ describe("paused operation in the new interface", () => {
     await expect.element(subject()).toHaveValue("Merge branch 'topic'");
     await expect.element(finish).toBeDisabled();
     await expect.element(page.getByText("Resolve conflicts")).toBeVisible();
-    await expect.element(header()).not.toBeInTheDocument();
 
     const message = "Merge branch 'topic'\n\n    run this\n\n\nand that";
     f.set(merging({ message }));
@@ -534,6 +480,11 @@ describe("paused operation in the new interface", () => {
 
   it("skips a commit with nothing to commit and says why", async () => {
     const f = await fixture();
+    const conflict = page.getByRole("region", {
+      name: "Conflict",
+      exact: true,
+    });
+    await expect.element(conflict).toBeVisible();
     f.set(nothingToCommit());
     f.change("Index");
 
@@ -542,6 +493,7 @@ describe("paused operation in the new interface", () => {
       .toMatchTextContent(
         "Cherry-picking “Add engine” onto release · commit 2 of 3",
       );
+    await expect.element(conflict).not.toBeInTheDocument();
     await page.getByRole("button", { name: "Skip commit" }).click();
 
     expect(f.execute).toHaveBeenCalledWith(

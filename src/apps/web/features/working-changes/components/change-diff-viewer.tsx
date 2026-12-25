@@ -34,11 +34,9 @@ import {
   HunkStepper,
   useRangeReveal,
 } from "#web/features/file-diff/hunk-stepper.tsx";
-import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { isInPopup, isShortcut } from "#web/features/shortcuts/shortcuts.tsx";
 import {
   changeActionId,
-  DiscardButton,
   hunkAnnotations,
   type SectionAction,
   sectionActions,
@@ -118,7 +116,6 @@ export default function ChangeDiffViewer({
   const [split, setSplit] = useState(preferences.split);
   const diffHunks = useDiffHunks(diff, metadata, split);
   const { content, hunks } = diffHunks;
-  const newUi = useNewUi();
   const revision = diff?.revision;
   const loaded =
     diff !== null && diff.path === file?.path && !view.diff.outdated;
@@ -200,7 +197,6 @@ export default function ChangeDiffViewer({
   const partial = !preferences.hideWhitespace;
   const disabled = !writable || view.busy || loading;
   const discardDisabled = disabled || view.discardBlocked !== undefined;
-  const scope = current === null ? "lines" : "hunk";
   const selectionId = changeActionId(section, file?.path ?? "", "selection");
   const actOnLines = async (
     lineAction: SectionAction,
@@ -339,8 +335,7 @@ export default function ChangeDiffViewer({
           stacked={stacked}
           actions={stacked?.action}
         >
-          {current !== null ||
-          hunks.length > (newUi && !view.diff.expanded ? 1 : 0) ? (
+          {current !== null || hunks.length > (view.diff.expanded ? 0 : 1) ? (
             <HunkStepper
               count={hunks.length}
               current={place}
@@ -375,7 +370,7 @@ export default function ChangeDiffViewer({
             {filtered ? "No matching files" : "No changes"}
           </span>
         </div>
-      ) : newUi && view.diff.error ? (
+      ) : view.diff.error ? (
         <div role="alert" className="p-3 text-body">
           {view.diff.error}{" "}
           <Button size="xs" variant="ghost" onClick={view.diff.retry}>
@@ -398,7 +393,6 @@ export default function ChangeDiffViewer({
           previousPath={previousPath}
           preferences={preferences}
           hunkAnnotations={
-            newUi &&
             partial &&
             !(stacked && hunks.length === 1 && current === null && !choosing)
               ? hunkAnnotations(diffHunks, {
@@ -445,7 +439,7 @@ export default function ChangeDiffViewer({
         />
       )}
       {empty || hunks.length === 0 || !focal ? null : !partial ? (
-        <DiffBar text="">
+        <div className="flex shrink-0 justify-end border-border border-t bg-accent/40 px-3 py-1.5">
           <Button
             size="xs"
             variant="outline"
@@ -455,28 +449,7 @@ export default function ChangeDiffViewer({
           >
             Show whitespace to {label.toLowerCase()} hunks
           </Button>
-        </DiffBar>
-      ) : lines.length > 0 && !newUi ? (
-        <DiffBar
-          text={`${lines.length} ${lines.length === 1 ? "line" : "lines"} selected`}
-        >
-          <DiscardButton
-            size="xs"
-            disabled={discardDisabled}
-            onDiscard={() => actOnLines("discard", lines, [selectionId])}
-          >
-            Discard {scope}
-          </DiscardButton>
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={disabled}
-            id={selectionId}
-            onClick={() => actOnLines(action, lines, [selectionId])}
-          >
-            {label} {scope}
-          </Button>
-        </DiffBar>
+        </div>
       ) : null}
     </section>
   );
@@ -485,21 +458,4 @@ export default function ChangeDiffViewer({
 function isInAnotherFile(focused: Element | null, region: HTMLElement | null) {
   const file = focused?.closest("article");
   return file != null && region !== null && !file.contains(region);
-}
-
-function DiffBar({
-  text,
-  children,
-}: {
-  readonly text: string;
-  readonly children: ReactNode;
-}) {
-  return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 border-border border-t bg-accent/40 px-3 py-1.5">
-      <span role="status" className="mr-auto text-meta">
-        {text}
-      </span>
-      {children}
-    </div>
-  );
 }

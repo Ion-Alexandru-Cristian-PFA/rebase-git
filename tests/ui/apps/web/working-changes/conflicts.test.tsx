@@ -551,7 +551,7 @@ describe("conflicts in the Changes tab", () => {
     const commit = page.getByRole("button", { name: "Commit", exact: true });
     await expect.element(commit).toBeDisabled();
 
-    await page.getByRole("checkbox", { name: "Amend last commit" }).click();
+    await page.getByRole("checkbox", { name: "Amend" }).click();
     await page.getByRole("textbox", { name: "Commit subject" }).fill("Reword");
     await expect
       .element(page.getByRole("button", { name: "Amend commit" }))

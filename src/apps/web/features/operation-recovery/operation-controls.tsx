@@ -1,7 +1,5 @@
-import { IconPlayerPauseFilled } from "@tabler/icons-react";
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
 import type {
   OperationAction,
   RepositoryOperation,
@@ -11,22 +9,15 @@ import { Confirmation } from "#web/components/ui/confirmation.tsx";
 import { type Listed, useCommands } from "#web/features/commands/commands.ts";
 import {
   operationCommit,
-  operationHeading,
   operationKindLabel,
   operationTitle,
 } from "#web/features/operation-recovery/operation-messages.ts";
-import {
-  type OperationRecoveryState,
-  showsOperationHeader,
-  useOperationRecovery,
-} from "#web/features/operation-recovery/use-operation-recovery.ts";
+import type { OperationRecoveryState } from "#web/features/operation-recovery/use-operation-recovery.ts";
 import {
   isReachable,
   shortcutAria,
-  useShortcut,
 } from "#web/features/shortcuts/shortcuts.tsx";
 import { useShowPanel } from "#web/features/workspace-panel/api.ts";
-import { useFocusSurroundings } from "#web/lib/focus.ts";
 import { cn } from "#web/lib/utils.ts";
 
 export function OperationControls({
@@ -269,59 +260,4 @@ function question(action: OperationAction, operation: RepositoryOperation) {
   return operation.kind === "revert"
     ? `Skip reverting ${commit}?`
     : `Skip ${commit}?`;
-}
-
-export function OperationHeader({ scope }: { readonly scope: WorktreeScope }) {
-  const recovery = useOperationRecovery(scope);
-  const { state } = recovery;
-  const operation = state.operation;
-  const shown = operation !== null && showsOperationHeader(state);
-  const section = useRef<HTMLElement>(null);
-  const continueButton = useRef<HTMLButtonElement>(null);
-  useShortcut("submit", continueButton);
-  useFocusSurroundings(shown, section);
-  if (!shown) return null;
-  const { title, status } = operationHeading(state);
-  const stoppedAt =
-    operation.kind === "rebase" ? operationCommit(operation) : undefined;
-  const reason =
-    operation.phase === "ready" || operation.phase === "edit"
-      ? operation.actions.find(({ action }) => action === "continue")?.reason
-      : null;
-  return (
-    <section
-      ref={section}
-      aria-label="Operation"
-      className="shrink-0 border-border border-b bg-background"
-    >
-      <OperationControls
-        {...recovery}
-        className="min-h-11 py-1.5 pr-2 pl-3"
-        {...(operation.phase === "edit" ? {} : { primaryRef: continueButton })}
-      >
-        <IconPlayerPauseFilled
-          aria-hidden="true"
-          className="size-3.5 shrink-0 text-warning"
-        />
-        <h2
-          className="flex min-w-48 flex-1 flex-wrap items-baseline gap-x-2 text-meta"
-          aria-live="polite"
-          aria-atomic="true"
-        >
-          <span className="min-w-0 truncate font-semibold">{title}</span>
-          {stoppedAt === undefined ? null : (
-            <span className="min-w-0 truncate text-muted-foreground">
-              at {stoppedAt}
-            </span>
-          )}
-          {status === undefined ? null : (
-            <span className="shrink-0 text-warning">{status}</span>
-          )}
-        </h2>
-      </OperationControls>
-      {reason ? (
-        <p className="px-3 pb-2 text-meta text-muted-foreground">{reason}</p>
-      ) : null}
-    </section>
-  );
 }

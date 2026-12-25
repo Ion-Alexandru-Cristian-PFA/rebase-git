@@ -16,7 +16,6 @@ import {
   useDiffRead,
 } from "#web/features/file-diff/hooks/use-diff-read.ts";
 import type { FileBeside } from "#web/features/file-diff/hunk-stepper.tsx";
-import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 
 export interface DiffSource<Route extends DiffRoute = DiffRoute> {
   readonly route: Route;
@@ -53,11 +52,10 @@ interface CommitDiffsProps extends PreferencesChoice {
 
 export default function CommitDiffs(props: CommitDiffsProps) {
   const { files, shown, path, open } = props;
-  const newUi = useNewUi();
   const [stepped, setStepped] = useState<SteppedHunk>();
   const active = files.find((file) => file.path === path);
   if (active === undefined) return null;
-  if (newUi && shown.length === 0)
+  if (shown.length === 0)
     return props.treeToggle === null ? null : (
       <section
         aria-label="Commit file diffs"
@@ -72,7 +70,7 @@ export default function CommitDiffs(props: CommitDiffsProps) {
       </section>
     );
   const step = { stepped, setStepped };
-  if (!newUi || !shown.includes(active.path))
+  if (!shown.includes(active.path))
     return <ReadDiff {...props} {...step} file={active} />;
   const byPath = new Map(files.map((file) => [file.path, file]));
   const stack = shown.flatMap((path) => {

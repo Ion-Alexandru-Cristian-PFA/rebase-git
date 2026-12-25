@@ -11,7 +11,6 @@ import {
 import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
 import { useDiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
 import { useOperation } from "#web/features/operation-recovery/use-operation.ts";
-import { splitConflicts } from "#web/features/working-changes/conflicts/use-conflicts.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import {
@@ -217,38 +216,6 @@ function changesAnswers(scope: WrittenScope, written: ChangesWritten) {
       written.changes.revision,
     ),
   ];
-}
-
-export interface UncommittedChanges {
-  readonly head: string | null;
-  readonly unstaged: number;
-  readonly staged: number;
-}
-
-export function useUncommittedChanges(): UncommittedChanges | undefined {
-  const scope = useRepositoryScope();
-  const read = useWorkingChanges(
-    {
-      repositoryId: scope?.repositoryId ?? "",
-      worktreePath: scope?.worktreePath ?? "",
-      amend: false,
-    },
-    scope !== undefined,
-    "focus",
-  );
-  const { changes, conflicted } = splitConflicts(read.data);
-  if (
-    scope === undefined ||
-    read.isPlaceholderData ||
-    changes === undefined ||
-    changes.unstaged.length + changes.staged.length + conflicted.length === 0
-  )
-    return undefined;
-  return {
-    head: changes.head,
-    unstaged: changes.unstaged.length,
-    staged: changes.staged.length,
-  };
 }
 
 export function useChangedFileCount() {

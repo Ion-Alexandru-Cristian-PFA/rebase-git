@@ -45,10 +45,6 @@ export function useCommitForm(view: CommitEditorView, writable: boolean) {
     (recovery.checking ||
       recovery.busy ||
       (operation?.kind !== "idle" && !editStop));
-  const continues =
-    operation != null &&
-    (operation.phase === "conflicts" || operation.phase === "ready") &&
-    operation.actions.some(({ action }) => action === "continue");
   const disabled = !writable || busy || loading;
   const largeFiles = useLargeFiles(changes?.unstaged ?? noFiles);
   const staged = changes?.staged.length ?? 0;
@@ -100,12 +96,6 @@ export function useCommitForm(view: CommitEditorView, writable: boolean) {
     needsSubject,
     submit,
     canPush: !amend && stageFirst === undefined,
-    preparedMessage:
-      !continues || amend
-        ? null
-        : operation.stagesOnly
-          ? "Continues without a commit"
-          : "Uses Git's message",
     canAmend: amend
       ? writable && !busy
       : !disabled && changes?.head != null && !blocked,

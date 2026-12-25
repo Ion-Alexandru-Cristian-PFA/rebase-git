@@ -6,7 +6,6 @@ import {
   clearFilterOnEscape,
   FileListToolbar,
 } from "#web/features/file-diff/file-list-toolbar.tsx";
-import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { shortcutAria } from "#web/features/shortcuts/shortcuts.tsx";
 import { StashNameField } from "#web/features/stashes/stash-name-field.tsx";
 import {
@@ -59,7 +58,6 @@ export function ChangeFileTree({
   );
   const list = useRef<HTMLElement>(null);
   const [dock, setDock] = useState<HTMLElement | null>(null);
-  const newUi = useNewUi();
   const stash = useNamingStash(view, writable);
   useRefocus(stash.selection, () =>
     (
@@ -95,7 +93,7 @@ export function ChangeFileTree({
         }}
         region={list}
         action={
-          newUi && stash.blocked === undefined && view.changes?.head != null ? (
+          stash.blocked === undefined && view.changes?.head != null ? (
             <Button
               className="text-muted-foreground"
               disabled={!stash.everything.enabled}

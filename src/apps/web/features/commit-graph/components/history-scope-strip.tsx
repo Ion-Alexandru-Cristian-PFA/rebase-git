@@ -5,42 +5,32 @@ import {
   horizontalScrollViewport,
   useHorizontalScroll,
 } from "#web/components/ui/horizontal-scroll.tsx";
-import {
-  CommitRefPill,
-  RefPillLabel,
-} from "#web/features/commit-graph/components/commit-ref-labels.tsx";
+import { CommitRefPill } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
 import {
   allBranches,
-  type HistoryScope,
   type HistorySelection,
   historyRefKey,
 } from "#web/features/commit-graph/scope/history-scope.ts";
-import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 
 export function HistoryScopeStrip({
   onToggle,
   onReset,
   removableRefKeys,
   roots,
-  scope,
   selections,
 }: {
   readonly onToggle: (target: HistorySelection) => void;
   readonly onReset: () => void;
   readonly removableRefKeys: ReadonlySet<string>;
   readonly roots: readonly RepositoryHistoryRefTarget[];
-  readonly scope: HistoryScope;
   readonly selections: readonly HistorySelection[];
 }) {
   const detachedHead = roots.find((root) => root.type === "head");
-  const everyBranch = selections.some(({ _tag }) => _tag === "AllBranches");
-  const newUi = useNewUi();
   const { viewport, content, edges, measure, scroll, onKeyDown } =
     useHorizontalScroll();
-  const head = newUi ? undefined : detachedHead;
   return (
     <fieldset className="flex h-10 min-w-0 shrink-0 items-center gap-1.5 border-border border-b bg-[var(--filters-background)] pr-1 pl-3 [--filters-background:var(--repository)]">
-      <legend className="sr-only">{scope._tag} history scope</legend>
+      <legend className="sr-only">Custom history scope</legend>
       <div className="relative h-full min-w-0 flex-1">
         <section
           ref={viewport}
@@ -54,17 +44,13 @@ export function HistoryScopeStrip({
             ref={content}
             className="flex h-full w-max translate-y-px items-center gap-1.5"
           >
-            {head === undefined ? null : <RefPillLabel label={head} />}
             {selections.map((selection) => {
+              if (selection._tag === "AllBranches") return null;
               const key = historyRefKey(selection);
               const onRemove = removableRefKeys.has(key)
                 ? () => onToggle(selection)
                 : undefined;
-              return selection._tag === "AllBranches" ? (
-                <span className="text-body" key={key}>
-                  All branches
-                </span>
-              ) : (
+              return (
                 <CommitRefPill
                   key={key}
                   quiet
@@ -95,14 +81,12 @@ export function HistoryScopeStrip({
           />
         ) : null}
       </div>
-      {everyBranch || roots.length === 0 ? null : (
+      {roots.length === 0 ? null : (
         <ScopeButton onClick={() => onToggle(allBranches)}>
           Show all branches
         </ScopeButton>
       )}
-      {scope._tag !== "Custom" ? null : (
-        <ScopeButton onClick={onReset}>Show current branch</ScopeButton>
-      )}
+      <ScopeButton onClick={onReset}>Show current branch</ScopeButton>
     </fieldset>
   );
 }

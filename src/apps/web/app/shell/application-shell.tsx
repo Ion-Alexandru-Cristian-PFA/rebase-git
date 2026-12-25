@@ -50,7 +50,7 @@ import {
 } from "#web/features/repository-catalog/use-repository-catalog.ts";
 import { repositorySelectionError } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 import { settingsParents } from "#web/features/settings/settings-section-id.ts";
-import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
+import { WorkspacePanelSessions } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
 import {
   unavailableRequests,
   unavailableSubscriptions,
@@ -182,10 +182,9 @@ function Shell({
         >
           <AddressBar navigation={navigation} navigate={navigate} />
           <ApplicationLayout
-            sidebar={(panel) => (
+            sidebar={
               <RepositoryScopeProvider scope={undefined}>
                 <ProjectsSidebar
-                  {...panel}
                   closeRepository={({ id }) => closeRepository(id)}
                   moveRepository={({ id }, target) =>
                     navigate({
@@ -205,7 +204,7 @@ function Shell({
                   selectRepository={openRepository}
                 />
               </RepositoryScopeProvider>
-            )}
+            }
             repositorySettings={
               repositorySettingsId === undefined ? undefined : (
                 <RepositorySettingsView
@@ -354,12 +353,12 @@ function PanelSessions({
   const environment = { environmentId, connected, writable, visible };
   const repositoryIds = navigation.openRepositories.map(({ id }) => id);
   return (
-    <WorkspacePanel.Sessions
+    <WorkspacePanelSessions
       environment={environment}
       repositoryIds={repositoryIds}
     >
       {children}
-    </WorkspacePanel.Sessions>
+    </WorkspacePanelSessions>
   );
 }
 

@@ -154,15 +154,14 @@ describe("repository push", () => {
     await page.getByRole("button", { name: "Push to origin/spike" }).click();
 
     await expect
-      .element(page.getByText("Pushed spike to origin/spike", { exact: true }))
-      .toBeVisible();
-    expect(f.pushed).toHaveBeenCalledWith({
-      ...scope,
-      branch: "spike",
-      destination: { remote: "origin", branch: "spike" },
-      setUpstream: true,
-      mode: { _tag: "FastForward", sourceOid: commitId },
-    });
+      .poll(() => f.pushed)
+      .toHaveBeenCalledWith({
+        ...scope,
+        branch: "spike",
+        destination: { remote: "origin", branch: "spike" },
+        setUpstream: true,
+        mode: { _tag: "FastForward", sourceOid: commitId },
+      });
   });
 
   it("asks before replacing a diverged branch and reports a moved remote without retrying", async () => {
@@ -255,14 +254,11 @@ describe("repository push", () => {
     );
 
     await page
-      .getByRole("button", { name: "Push 1 commits to origin/main" })
+      .getByRole("button", { name: "Push 1 commit to origin/main" })
       .click();
 
-    await expect
-      .element(page.getByText("Pushed feature/444-push to origin/main"))
-      .toBeVisible();
+    await expect.poll(() => f.pushed).toHaveBeenCalledTimes(2);
     expect(f.pulled).toHaveBeenCalledExactlyOnceWith("feature/444-push");
-    expect(f.pushed).toHaveBeenCalledTimes(2);
   });
 
   it.each(["while the project is shown", "while another project is shown"])(
@@ -273,7 +269,7 @@ describe("repository push", () => {
         async () => remoteAhead,
       );
       await page
-        .getByRole("button", { name: "Push 1 commits to origin/main" })
+        .getByRole("button", { name: "Push 1 commit to origin/main" })
         .click();
       const failure = page.getByRole("dialog", { name: "Couldn't push" });
       const offer = failure.getByRole("button", { name: "Pull" });
@@ -295,7 +291,7 @@ describe("repository push", () => {
       () => answered.promise,
     );
     await page
-      .getByRole("button", { name: "Push 1 commits to origin/main" })
+      .getByRole("button", { name: "Push 1 commit to origin/main" })
       .click();
     await expect.poll(() => f.pushed).toHaveBeenCalledOnce();
     f.moveHead("spike", commitId);
@@ -402,7 +398,7 @@ describe("repository push", () => {
       .toBeVisible();
   });
 
-  it("keeps a running push when the graph toolbar closes", async () => {
+  it("keeps a running push when the top bar closes", async () => {
     const aborted = vi.fn();
     const f = await fixture(
       remoteSyncRefs("spike", undefined, ["origin"]),
@@ -414,7 +410,9 @@ describe("repository push", () => {
     const progress = page.getByRole("dialog", { name: "Pushing" });
 
     await pushButton.click();
-    await expect.element(progress).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Pushing" }))
+      .toBeVisible();
     await f.closeToolbar();
 
     await expect.element(pushButton).not.toBeInTheDocument();

@@ -13,13 +13,12 @@ const loadingRowIds = Array.from(
   (_, index) => `commit-loading-row-${index}`,
 );
 
-export function CommitGraphLoading({ top }: { readonly top: number }) {
+export function CommitGraphLoading() {
   return (
     <div
       aria-label="Loading commit history"
-      className={`@container/graph pointer-events-none absolute inset-x-0 bottom-0 overflow-hidden bg-repository ${graphMetadataClassName}`}
+      className={`@container/graph pointer-events-none absolute inset-0 overflow-hidden bg-repository ${graphMetadataClassName}`}
       role="status"
-      style={{ top }}
     >
       {loadingRowIds.map((rowId) => (
         <div

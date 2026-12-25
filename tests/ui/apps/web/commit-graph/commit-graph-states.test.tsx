@@ -36,11 +36,7 @@ describe("commit graph states", () => {
       const reader = historyReader({ commits, status: "ready" });
       const screen = await render(
         <div style={{ height: height - 16, width: width - 312 }}>
-          <CommitGraphFixture
-            reader={reader}
-            repositoryName="wide-history"
-            roots={roots}
-          />
+          <CommitGraphFixture reader={reader} roots={roots} />
         </div>,
       );
       const grid = screen.getByRole("grid");
@@ -102,7 +98,6 @@ describe("commit graph states", () => {
       <div style={{ height: 520, width: 900 }}>
         <CommitGraphFixture
           reader={reader}
-          repositoryName="rebase-test"
           roots={[{ name: "main", oid: first.oid, type: "branch" }]}
           historyScope={{
             scope: { _tag: "Custom", selections: [selection] },
@@ -159,14 +154,19 @@ describe("commit graph states", () => {
       <div style={{ height: 520, width: 900 }}>
         <CommitGraphFixture
           reader={reader}
-          repositoryName="rebase-test"
           roots={[{ name: "main", oid: historyOid(0), type: "branch" }]}
-          historyScope={{ selections: [{ _tag: "LocalBranch", name: "main" }] }}
+          historyScope={{
+            scope: {
+              _tag: "Custom",
+              selections: [{ _tag: "LocalBranch", name: "main" }],
+            },
+            selections: [{ _tag: "LocalBranch", name: "main" }],
+          }}
         />
       </div>,
     );
     const strip = screen.getByRole("group", {
-      name: "Automatic history scope",
+      name: "Custom history scope",
     });
 
     await expect
@@ -189,7 +189,6 @@ describe("commit graph states", () => {
       <div style={{ height: 520, width: 900 }}>
         <CommitGraphFixture
           reader={reader}
-          repositoryName="rebase-test"
           roots={[{ name: "main", oid: commits[0]?.oid ?? "", type: "branch" }]}
           historyScope={{
             scope: { _tag: "Custom", selections },
@@ -322,11 +321,7 @@ describe("commit graph states", () => {
   it("starts loading before the reader is available", async () => {
     const screen = await render(
       <div style={{ height: 520, width: 900 }}>
-        <CommitGraphFixture
-          reader={undefined}
-          repositoryName="rebase-test"
-          roots={undefined}
-        />
+        <CommitGraphFixture reader={undefined} roots={undefined} />
       </div>,
     );
 
@@ -354,7 +349,6 @@ describe("commit graph states", () => {
       <div style={{ height: 520, width: 900 }}>
         <CommitGraphFixture
           reader={second}
-          repositoryName="replacement"
           roots={[
             { name: "main", oid: "e".repeat(40), type: "branch" as const },
           ]}

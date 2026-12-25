@@ -16,11 +16,6 @@ import {
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryStashesApi } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import {
-  CommitGraphFixture,
-  history as graphHistory,
-  historyReader,
-} from "#tests-support/commit-graph-fixture.tsx";
-import {
   branchKept,
   fakeRequests,
   idleOperation,
@@ -59,19 +54,12 @@ describe("repository pull", () => {
     expect(f.fetch.mock.invocationCallOrder[0]).toBeLessThan(
       f.requested.mock.invocationCallOrder[0] ?? 0,
     );
-    await expect
-      .element(page.getByRole("button", { name: "Pull" }))
-      .toBeEnabled();
-    await expect.element(page.getByRole("status")).not.toBeInTheDocument();
   });
 
   it("pulls once a failed fetch is tried again", async () => {
     const f = await fixture({ fetchFails: true });
     await f.pull();
     await expect.poll(() => f.fetch.mock.calls.length).toBe(1);
-    await expect
-      .element(page.getByRole("button", { name: "Pull" }))
-      .toBeEnabled();
     await expect
       .element(page.getByText("Can't reach the remote."))
       .toBeVisible();
@@ -85,8 +73,7 @@ describe("repository pull", () => {
       .not.toBeInTheDocument();
   });
 
-  it("pulls the active branch from the graph toolbar", async () => {
-    const reader = historyReader({ commits: graphHistory(2), status: "ready" });
+  it("pulls the active branch from its button", async () => {
     const fetched = Promise.withResolvers<RepositoryFetchStatus>();
     const pulled = vi.fn<(command: unknown) => void>();
     const finished = Promise.withResolvers<void>();
@@ -105,23 +92,14 @@ describe("repository pull", () => {
       }),
     );
     await render(
-      <div style={{ height: 520, width: 900 }}>
-        <RepositoryScopeProvider scope={repositoryScope({ repositoryId })}>
-          <RemoteSync>
-            {(actions) => (
-              <CommitGraphFixture
-                reader={reader}
-                repositoryName="rebase-test"
-                roots={[{ name: "main", oid: "0".repeat(40), type: "branch" }]}
-                toolbarActions={actions}
-              />
-            )}
-          </RemoteSync>
-        </RepositoryScopeProvider>
-      </div>,
+      <RepositoryScopeProvider scope={repositoryScope({ repositoryId })}>
+        <RemoteSync>{(actions) => actions}</RemoteSync>
+      </RepositoryScopeProvider>,
       { environment: { requests } },
     );
-    await page.getByRole("button", { name: "Pull 3 incoming commits" }).click();
+    await page
+      .getByRole("button", { name: "Pull 3 commits from origin/main" })
+      .click();
     fetched.resolve(status);
     await expect
       .poll(() => pulled)
@@ -132,10 +110,12 @@ describe("repository pull", () => {
       });
     await expect
       .element(page.getByRole("button", { name: "Pulling" }))
-      .toBeDisabled();
+      .toHaveAttribute("aria-disabled", "true");
     finished.resolve();
     await expect
-      .element(page.getByRole("button", { name: "Pull 3 incoming commits" }))
+      .element(
+        page.getByRole("button", { name: "Pull 3 commits from origin/main" }),
+      )
       .toBeEnabled();
   });
 
@@ -160,12 +140,12 @@ describe("repository pull", () => {
     );
     await render(
       <RepositoryScopeProvider scope={repositoryScope({ repositoryId })}>
-        <RemoteSync>{(actions) => actions}</RemoteSync>
+        <PullBranchButton branch="main" />
       </RepositoryScopeProvider>,
       { environment: { requests } },
     );
 
-    await page.getByRole("button", { name: "Pull 1 incoming commit" }).click();
+    await page.getByRole("button", { name: "Update main" }).click();
     await expect
       .element(page.getByRole("progressbar", { name: "Fetching" }))
       .toHaveAttribute("aria-valuenow", "60");
@@ -199,12 +179,12 @@ describe("repository pull", () => {
     );
     await render(
       <RepositoryScopeProvider scope={repositoryScope({ repositoryId })}>
-        <RemoteSync>{(actions) => actions}</RemoteSync>
+        <PullBranchButton branch="main" />
       </RepositoryScopeProvider>,
       { environment: { requests } },
     );
 
-    await page.getByRole("button", { name: "Pull 1 incoming commit" }).click();
+    await page.getByRole("button", { name: "Update main" }).click();
     await expect
       .element(page.getByRole("progressbar", { name: "Pulling" }))
       .toBeVisible();
@@ -247,7 +227,7 @@ describe("repository pull", () => {
     );
     await render(
       <RepositoryScopeProvider scope={repositoryScope({ repositoryId })}>
-        <RemoteSync>{(actions) => actions}</RemoteSync>
+        <PullBranchButton branch="main" />
       </RepositoryScopeProvider>,
       {
         environment: { requests },
@@ -255,7 +235,7 @@ describe("repository pull", () => {
       },
     );
 
-    await page.getByRole("button", { name: "Pull 1 incoming commit" }).click();
+    await page.getByRole("button", { name: "Update main" }).click();
     await expect.element(page.getByText("main has diverged")).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Rebase" }))
@@ -556,8 +536,9 @@ async function fixture({
         switchWorktree: shownWorktree,
       })}
     >
-      <RemoteSync>{(actions) => actions}</RemoteSync>
-      <PullTopic />
+      <RemoteSync>{() => null}</RemoteSync>
+      <PullBranchButton branch="main" />
+      <PullBranchButton branch="topic" />
       <OperationProbe />
     </RepositoryScopeProvider>
   );
@@ -581,15 +562,15 @@ async function fixture({
       publish([repositoryId], "Refs");
     },
     switchWorktree: (worktreePath: string) => view.rerender(tree(worktreePath)),
-    pull: () => page.getByRole("button", { name: "Pull" }).click(),
+    pull: () => page.getByRole("button", { name: "Update main" }).click(),
   };
 }
 
-function PullTopic() {
+function PullBranchButton({ branch }: { readonly branch: string }) {
   const { pull } = usePull();
   return (
-    <button onClick={() => void pull("topic")} type="button">
-      Update topic
+    <button onClick={() => void pull(branch)} type="button">
+      Update {branch}
     </button>
   );
 }

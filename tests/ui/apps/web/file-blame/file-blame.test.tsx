@@ -26,13 +26,13 @@ import { historyOid } from "#tests-support/history.ts";
 import { render } from "#tests-support/render.tsx";
 import {
   saveWorkspacePanel,
+  TestPanel,
   TestWorkspacePanel,
   workspacePanelScope,
 } from "#tests-support/workspace-panel.tsx";
 import { useCommitInspection } from "#web/app/workspace/use-commit-inspection.ts";
 import { CommitInspection } from "#web/features/commit-inspection/commit-inspection.tsx";
 import { FileBlamePanel } from "#web/features/file-blame/file-blame-panel.tsx";
-import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 const scope = repositoryScope();
@@ -48,32 +48,28 @@ const added = blameCommit({
 });
 
 function Workspace() {
-  const { open } = useCommitInspection(true);
+  const { open } = useCommitInspection();
   return (
-    <WorkspacePanel.Group>
-      <WorkspacePanel.Sidebar />
-      <WorkspacePanel.Main>{() => null}</WorkspacePanel.Main>
-      <WorkspacePanel.Pane
-        contents={{
-          commit: (
-            <CommitInspection
-              onOpenCommit={() => {}}
-              scope={{
-                repositoryId: scope.repositoryId,
-                worktreePath: scope.worktreePath,
-              }}
-              connected
-              writable
-            />
-          ),
-          blame: (
-            <RepositoryScopeProvider scope={scope}>
-              <FileBlamePanel onOpenDetails={open} />
-            </RepositoryScopeProvider>
-          ),
-        }}
-      />
-    </WorkspacePanel.Group>
+    <TestPanel
+      contents={{
+        commit: (
+          <CommitInspection
+            onOpenCommit={() => {}}
+            scope={{
+              repositoryId: scope.repositoryId,
+              worktreePath: scope.worktreePath,
+            }}
+            connected
+            writable
+          />
+        ),
+        blame: (
+          <RepositoryScopeProvider scope={scope}>
+            <FileBlamePanel onOpenDetails={open} />
+          </RepositoryScopeProvider>
+        ),
+      }}
+    />
   );
 }
 
@@ -127,9 +123,7 @@ async function fixture() {
 describe("file blame", () => {
   it("opens the introducing commit at its line and steps back from an earlier blame in the same tab", async () => {
     const { screen, blames, diffs } = await fixture();
-    await screen
-      .getByRole("button", { name: "src/app.ts", exact: true })
-      .click({ button: "right" });
+    await screen.getByRole("button", { name: "app.ts actions" }).click();
     await screen.getByRole("menuitem", { name: "Blame" }).click();
 
     const tab = screen.getByRole("tab", { name: "Blame: app.ts" });
@@ -147,7 +141,7 @@ describe("file blame", () => {
     await userEvent.keyboard("{ArrowDown}{Enter}");
 
     await expect
-      .element(screen.getByRole("tab", { name: "Commit details", exact: true }))
+      .element(screen.getByRole("tab", { name: "Commit", exact: true }))
       .toHaveAttribute("aria-selected", "true");
     await expect
       .poll(() => diffs.mock.calls.at(-1)?.[0])
@@ -207,9 +201,7 @@ describe("file blame", () => {
         .element(blamed.nth(row))
         .toHaveAttribute("aria-selected", "true");
     };
-    await screen
-      .getByRole("button", { name: "src/app.ts", exact: true })
-      .click({ button: "right" });
+    await screen.getByRole("button", { name: "app.ts actions" }).click();
     await screen.getByRole("menuitem", { name: "Blame" }).click();
 
     await blameBefore(0);
@@ -279,9 +271,7 @@ describe("file blame", () => {
       { environment: { requests } },
     );
 
-    await screen
-      .getByRole("button", { name: "src/large.ts", exact: true })
-      .click({ button: "right" });
+    await screen.getByRole("button", { name: "large.ts actions" }).click();
     await screen.getByRole("menuitem", { name: "Blame" }).click();
 
     const listbox = screen.getByRole("listbox", { name: "Blamed lines" });

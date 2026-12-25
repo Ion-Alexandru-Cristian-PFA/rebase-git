@@ -11,7 +11,6 @@ import type {
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { comparePaths, fileFilter } from "#web/features/file-diff/file-tree.ts";
 import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
-import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import {
   useErrorToast,
   useStatusToast,
@@ -98,7 +97,6 @@ export function useWorkingChangesView(
   const [amend, setAmend] = useState<Amend>(amendOff);
   const startAmend = useCallback(() => setAmend({ on: true }), []);
   const errorToast = useErrorToast();
-  const newUi = useNewUi();
   const statusToast = useStatusToast();
   const { requests } = useEnvironment();
   const undoMove = useUndoMove();
@@ -145,13 +143,7 @@ export function useWorkingChangesView(
   );
   const stageFirst = useStageFirst(
     amend.on ? undefined : changes,
-    chosenPaths(
-      newUi,
-      filter,
-      selection,
-      checkedFiles.checked.unstaged,
-      changes,
-    ),
+    chosenPaths(filter, selection, checkedFiles.checked.unstaged, changes),
   );
   const endAmend = () => {
     setAmend(amendOff);
@@ -389,9 +381,7 @@ export function useWorkingChangesView(
       title: headMovedMessage,
     },
     error:
-      conflicts.problem ??
-      (read.isError ? describeFailure(read.error) : null) ??
-      (newUi ? null : diff.error),
+      conflicts.problem ?? (read.isError ? describeFailure(read.error) : null),
     refresh: () => {
       void read.refetch();
       if (diff.error) diff.retry();
@@ -410,7 +400,6 @@ export type WorkingChangesView = ReturnType<typeof useWorkingChangesView>;
 type CommitResult = CommandResult<typeof RepositoryChangesApi.commit>;
 
 function chosenPaths(
-  newUi: boolean,
   filter: string,
   selection: SelectedChange | null,
   checked: ReadonlySet<string>,
@@ -418,13 +407,9 @@ function chosenPaths(
 ) {
   const shows = fileFilter(filter);
   const chosen = (path: string) => checked.has(path) && shows(path);
-  if (
-    newUi &&
-    checked.size > 1 &&
-    changes?.unstaged.some(({ path }) => chosen(path))
-  )
+  if (checked.size > 1 && changes?.unstaged.some(({ path }) => chosen(path)))
     return chosen;
-  if (newUi && selection?.section === "unstaged" && "folder" in selection)
+  if (selection?.section === "unstaged" && "folder" in selection)
     return (path: string) => inFolder(selection.folder, path) && shows(path);
   return shows;
 }

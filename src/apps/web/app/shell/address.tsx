@@ -5,7 +5,6 @@ import {
   RepositoryPath,
 } from "#contracts/git/git-values.contract.ts";
 import type { Navigate, Navigation } from "#web/app/shell/use-navigation.ts";
-import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import {
   activeHead,
   headLabel,
@@ -39,9 +38,8 @@ export function AddressBar({
   const { loaded } = useRepositoryCatalog();
   const scope = useRepositoryScope();
   const panel = useWorktreePanel(scope);
-  const newUi = useNewUi();
-  const screen = newUi && panel ? screenOf(panel.state) : undefined;
-  const settling = newUi && scope !== undefined && panel === undefined;
+  const screen = panel ? screenOf(panel.state) : undefined;
+  const settling = scope !== undefined && panel === undefined;
   const project = shownProject(navigation);
   useProjectTitle(project?.label);
 

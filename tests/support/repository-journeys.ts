@@ -12,6 +12,14 @@ export async function openRepository(page: Page, name: string) {
   await expect(picker).not.toBeVisible();
 }
 
+export async function closeProject(page: Page, name: string) {
+  await page
+    .getByRole("navigation", { name: "Projects" })
+    .getByRole("button", { name, exact: true })
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Close", exact: true }).click();
+}
+
 export async function hasCompletedHistory(page: Page) {
   return page.evaluate(
     () =>

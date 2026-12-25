@@ -12,28 +12,22 @@ export interface WorkspacePanelInstance {
   readonly names: readonly [string, ...string[]];
 }
 
-export type WorkspacePanelDefinition = {
+export interface WorkspacePanelDefinition {
   readonly acceptsInput?: (input: unknown) => boolean;
   readonly instance?: (input: unknown) => WorkspacePanelInstance | undefined;
   readonly unsaved?: (input: unknown) => string | undefined;
   readonly Content: ComponentType;
   readonly label: string;
   readonly icon: typeof IconCode;
-} & ({ readonly launchable: true } | { readonly launchable: false });
+}
 
 export type WorkspacePanelTab = string;
-
-export interface WorkspaceWidths {
-  readonly sidebar: number;
-  readonly panel: number;
-}
 
 export interface WorkspacePanelState {
   readonly inputs?: Partial<Record<WorkspacePanelTab, unknown>>;
   readonly tabs: readonly WorkspacePanelTab[];
   readonly active: WorkspacePanelTab | null;
   readonly open: boolean;
-  readonly widths: WorkspaceWidths;
   readonly expanded?: boolean;
 }
 
@@ -44,7 +38,6 @@ export type WorkspacePanelAction =
   | { readonly type: "select"; readonly tab: WorkspacePanelTab }
   | { readonly type: "close"; readonly tab: WorkspacePanelTab }
   | { readonly type: "visibility"; readonly open: boolean }
-  | { readonly type: "resize"; readonly widths: WorkspaceWidths }
   | { readonly type: "expand"; readonly expanded: boolean };
 
 export interface WorkspacePanelStore

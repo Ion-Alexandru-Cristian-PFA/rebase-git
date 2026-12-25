@@ -23,7 +23,6 @@ import {
   UnlockConfirmation,
   useLargeFiles,
 } from "#web/features/large-files/large-files.tsx";
-import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import {
   type StashSelection,
@@ -175,7 +174,6 @@ export function ChangeFileSection({
   const label = changeSectionLabels[section];
   const action = section === "unstaged" ? "stage" : "unstage";
   const actionLabel = section === "unstaged" ? "Stage" : "Unstage";
-  const newUi = useNewUi();
   const stashMenu = useStashMenu(stash.start);
   const pathActions = usePathActions(view.scope.worktreePath);
   const fileHistory = useFileHistoryAction();
@@ -470,7 +468,7 @@ export function ChangeFileSection({
           : [allAction]
       }
       headerActions={
-        newUi && shown.length > 0 ? (
+        shown.length > 0 ? (
           <Button
             className="ml-auto"
             size="xs"

@@ -28,7 +28,7 @@ import {
   storeCommits,
   updateRepository,
 } from "#web/features/repository-history/history-database.ts";
-import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
+import { WorkspacePanelSessions } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
 import {
   createEnvironmentQueryClient,
   environmentQueryKey,
@@ -207,12 +207,12 @@ it.each(["Automatic", "Custom"] as const)(
             connected: false,
           })}
         >
-          <WorkspacePanel.Sessions>
+          <WorkspacePanelSessions>
             <RepositoryWorkspace
               onRemoved={() => {}}
               repositoryName="rebase-test"
             />
-          </WorkspacePanel.Sessions>
+          </WorkspacePanelSessions>
         </RepositoryScopeProvider>
       </div>,
       {
@@ -223,22 +223,15 @@ it.each(["Automatic", "Custom"] as const)(
     await expect
       .element(screen.getByRole("row", { name: /^Cached commit,/ }))
       .toBeVisible();
-    await expect
-      .element(
-        screen
-          .getByRole("group", { name: `${mode} history scope` })
-          .getByText("feature", { exact: true }),
-      )
-      .toBeVisible();
-    await expect
-      .element(
-        screen
-          .getByRole("group", { name: `${mode} history scope` })
-          .getByText(mode === "Automatic" ? "main" : "new-tag", {
-            exact: true,
-          }),
-      )
-      .toBeVisible();
+    if (mode === "Custom")
+      for (const shown of ["feature", "new-tag"])
+        await expect
+          .element(
+            screen
+              .getByRole("group", { name: "Custom history scope" })
+              .getByText(shown, { exact: true }),
+          )
+          .toBeVisible();
     expect(localStorage.getItem(filterKey)).toBe(
       mode === "Automatic" ? null : custom,
     );

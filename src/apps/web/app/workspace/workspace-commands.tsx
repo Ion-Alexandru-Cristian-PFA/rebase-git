@@ -19,13 +19,11 @@ import { focusWhenShown } from "#web/lib/focus.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 export function useWorkspaceCommands({
-  enabled,
   reset,
   committing,
   showAllBranches,
   showCurrentBranch,
 }: {
-  readonly enabled: boolean;
   readonly reset: Pick<ResetActions, "undoCommitFor" | "headSubject">;
   readonly committing: boolean;
   readonly showAllBranches: (() => void) | undefined;
@@ -40,11 +38,7 @@ export function useWorkspaceCommands({
   const changedFiles = useChangedFileCount() ?? 0;
   const inProgress = useOperationInProgress();
   useCommands("commit", () =>
-    !enabled ||
-    committing ||
-    !writable ||
-    changedFiles === 0 ||
-    inProgress !== undefined
+    committing || !writable || changedFiles === 0 || inProgress !== undefined
       ? []
       : [
           {
@@ -81,8 +75,7 @@ export function useWorkspaceCommands({
   useCommands(
     "commit",
     () => {
-      const undo =
-        !enabled || oid === undefined ? undefined : reset.undoCommitFor(oid);
+      const undo = oid === undefined ? undefined : reset.undoCommitFor(oid);
       return undo === undefined
         ? []
         : [
@@ -117,7 +110,7 @@ export function useWorkspaceCommands({
   useCommands(
     "stash",
     () => {
-      if (!enabled || stash === undefined) return [];
+      if (stash === undefined) return [];
       return stashes.actionsFor(stash).flatMap((action): readonly Listed[] => {
         if (action.id !== "apply" && action.id !== "pop") return [];
         const named = (how: string) => `${action.label}${how} “${stash.name}”`;
@@ -153,31 +146,29 @@ export function useWorkspaceCommands({
   useCommands(
     "stash",
     () =>
-      enabled
-        ? saved.map(({ branch, name, oid }) => ({
-            id: `workspace.stash.${oid}`,
-            label: `Open stash “${name}”`,
-            also: `${name} ${branch ?? ""}`,
-            detail: (
-              <>
-                {branch} {sha(oid)}
-              </>
-            ),
-            searched: true,
-            target: oid,
-            enabled: true,
-            run: () =>
-              dispatch({
-                type: "open",
-                kind: "stash",
-                input: { _tag: "Stash", oid },
-              }),
-          }))
-        : [],
+      saved.map(({ branch, name, oid }) => ({
+        id: `workspace.stash.${oid}`,
+        label: `Open stash “${name}”`,
+        also: `${name} ${branch ?? ""}`,
+        detail: (
+          <>
+            {branch} {sha(oid)}
+          </>
+        ),
+        searched: true,
+        target: oid,
+        enabled: true,
+        run: () =>
+          dispatch({
+            type: "open",
+            kind: "stash",
+            input: { _tag: "Stash", oid },
+          }),
+      })),
     { last: true },
   );
   useCommands("branch", () =>
-    !enabled || oid === undefined || !writable
+    oid === undefined || !writable
       ? []
       : (["branch", "tag"] as const).map((kind) => ({
           id: `workspace.${kind}`,
@@ -191,55 +182,51 @@ export function useWorkspaceCommands({
           },
         })),
   );
-  useCommands("view", () =>
-    !enabled
+  useCommands("view", () => [
+    ...(showAllBranches === undefined
       ? []
       : [
-          ...(showAllBranches === undefined
-            ? []
-            : [
-                {
-                  id: "workspace.allBranches",
-                  label: "Show all branches in the graph",
-                  enabled: true,
-                  takesFocus: false,
-                  run: showAllBranches,
-                },
-              ]),
-          ...(showCurrentBranch === undefined
-            ? []
-            : [
-                {
-                  id: "workspace.currentBranch",
-                  label: "Show current branch in the graph",
-                  enabled: true,
-                  takesFocus: false,
-                  run: showCurrentBranch,
-                },
-              ]),
-          ...pathActions([""], true)
-            .filter(({ id }) => id === "openInEditor")
-            .map((action) => ({
-              ...action,
-              id: "workspace.editor",
-              detail: fileName(worktreePath),
-            })),
           {
-            id: "workspace.files",
-            label: "Browse worktree files",
-            also: "files",
+            id: "workspace.allBranches",
+            label: "Show all branches in the graph",
             enabled: true,
-            run: () => dispatch({ type: "open", kind: "files" }),
+            takesFocus: false,
+            run: showAllBranches,
           },
+        ]),
+    ...(showCurrentBranch === undefined
+      ? []
+      : [
           {
-            id: "workspace.reflog",
-            label: "Open reflog",
-            also: "reflog",
+            id: "workspace.currentBranch",
+            label: "Show current branch in the graph",
             enabled: true,
-            run: () => dispatch({ type: "open", kind: "reflog" }),
+            takesFocus: false,
+            run: showCurrentBranch,
           },
-        ],
-  );
+        ]),
+    ...pathActions([""], true)
+      .filter(({ id }) => id === "openInEditor")
+      .map((action) => ({
+        ...action,
+        id: "workspace.editor",
+        detail: fileName(worktreePath),
+      })),
+    {
+      id: "workspace.files",
+      label: "Browse worktree files",
+      also: "files",
+      enabled: true,
+      run: () => dispatch({ type: "open", kind: "files" }),
+    },
+    {
+      id: "workspace.reflog",
+      label: "Open reflog",
+      also: "reflog",
+      enabled: true,
+      run: () => dispatch({ type: "open", kind: "reflog" }),
+    },
+  ]);
 }
 
 function sha(oid: string) {

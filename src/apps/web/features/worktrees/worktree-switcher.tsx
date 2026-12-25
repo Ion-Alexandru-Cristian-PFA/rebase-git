@@ -5,7 +5,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "#web/components/ui/popover.tsx";
-import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import {
   ConfirmNotice,
   LostFiles,
@@ -27,7 +26,6 @@ import { useRefocus } from "#web/lib/focus.ts";
 import { useListener } from "#web/lib/listener-bus.ts";
 
 export function WorktreeSwitcher() {
-  const newUi = useNewUi();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<WorktreeDraft>();
   const [hovered, setHovered] = useState(false);
@@ -44,12 +42,7 @@ export function WorktreeSwitcher() {
   useRefocus(worktrees.confirmation.row, () => triggerRef.current?.focus());
   const active = worktrees.rows.find((row) => row.active);
   if (worktrees.refs === undefined || active === undefined) return null;
-  if (newUi && worktrees.rows.length === 1 && !open) return null;
-  const label = newUi
-    ? worktreeLabel(active)
-    : active.worktree.main
-      ? undefined
-      : active.name;
+  if (worktrees.rows.length === 1 && !open) return null;
   return (
     <>
       <Popover
@@ -72,18 +65,15 @@ export function WorktreeSwitcher() {
           ref={triggerRef}
           className="flex h-7 min-w-0 items-center gap-1.5 rounded-control px-1.5 text-body text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-ring aria-expanded:bg-muted aria-expanded:text-foreground"
         >
-          {label === undefined ? null : (
-            <>
-              {newUi ? null : <span aria-hidden="true">/</span>}
-              <IconFolder aria-hidden="true" className="size-3.5 shrink-0" />
-              <span className="max-w-48 truncate text-foreground">{label}</span>
-            </>
-          )}
+          <IconFolder aria-hidden="true" className="size-3.5 shrink-0" />
+          <span className="max-w-48 truncate text-foreground">
+            {worktreeLabel(active)}
+          </span>
           <IconSelector aria-hidden="true" className="size-3.5 shrink-0" />
         </PopoverTrigger>
         <PopoverContent
           align="start"
-          sideOffset={newUi ? 11 : 5}
+          sideOffset={11}
           aria-label="Worktrees"
           className="w-[22rem] p-1"
         >

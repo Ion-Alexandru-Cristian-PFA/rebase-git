@@ -314,7 +314,6 @@ function ResetGraph({ history }: { readonly history: FakeRepositoryHistory }) {
       <CommitGraphFixture
         reader={history}
         reset={reset}
-        repositoryName="rebase-test"
         roots={[{ name: "main", oid: main, type: "branch" }]}
       />
       <ResetConfirmation reset={reset} />

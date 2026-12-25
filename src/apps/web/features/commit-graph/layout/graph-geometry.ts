@@ -1,7 +1,6 @@
 import type { CommitLaneRow } from "#web/features/repository-history/commit-lanes.ts";
 
 export const graphRowHeight = 26;
-export const graphHeaderHeight = 0;
 const graphLanePitch = 16;
 const graphLaneInset = 16;
 export const graphMetadataColumns = "var(--graph-metadata-columns)";

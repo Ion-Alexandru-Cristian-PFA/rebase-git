@@ -44,10 +44,7 @@ import {
   nameSeparators,
   operateSeparators,
 } from "#web/features/file-diff/diff-separators.ts";
-import {
-  diffFacts,
-  FilePreview,
-} from "#web/features/file-diff/file-preview.tsx";
+import { FilePreview } from "#web/features/file-diff/file-preview.tsx";
 import type { DiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
 import type { DiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
 import { useTheme } from "#web/features/theme/theme.ts";
@@ -116,7 +113,6 @@ interface DiffContentProps {
   readonly find?: DiffFind | undefined;
   readonly hunkAnnotations?: HunkAnnotations | undefined;
   readonly previousPath?: string | null;
-  readonly headerActions?: ReactNode;
 }
 
 export function DiffContent(props: DiffContentProps) {
@@ -168,7 +164,6 @@ function DiffFile({
   onRender,
   find,
   hunkAnnotations,
-  headerActions,
   split,
 }: DiffContentProps & {
   readonly metadata: NonNullable<Metadata>;
@@ -224,10 +219,8 @@ function DiffFile({
         if (owner !== undefined) clearMatches(owner);
     };
   }, [finding]);
-  const note = diffFacts(diff).join(" · ");
   const { revision } = diff;
   const { wrap } = preferences;
-  const withHeader = headerActions !== undefined;
   const selectable = edit !== undefined;
   const loadable = loadWhole !== undefined;
   const shownDiff = useMemo(
@@ -236,7 +229,7 @@ function DiffFile({
   );
   const options = useMemo(
     (): NonNullable<FileDiffProps<number, undefined>["options"]> => ({
-      disableFileHeader: !withHeader,
+      disableFileHeader: true,
       theme: diffThemes,
       themeType: theme,
       unsafeCSS:
@@ -277,7 +270,6 @@ function DiffFile({
       },
     }),
     [
-      withHeader,
       theme,
       selectable,
       split,
@@ -297,7 +289,6 @@ function DiffFile({
       style={
         {
           "--diffs-font-family": "var(--font-mono)",
-          "--diffs-header-font-family": "var(--font-sans)",
           "--diffs-bg-separator-override":
             "color-mix(in srgb, var(--hover) 50%, var(--repository))",
           "--diffs-font-size": "var(--text-meta)",
@@ -312,18 +303,6 @@ function DiffFile({
       }
       fileDiff={shownDiff}
       metrics={diffMetrics}
-      {...(note === ""
-        ? {}
-        : {
-            renderHeaderFilenameSuffix: () => (
-              <span className="font-sans text-meta text-muted-foreground">
-                {note}
-              </span>
-            ),
-          })}
-      {...(headerActions === undefined
-        ? {}
-        : { renderHeaderMetadata: () => headerActions })}
       {...(hunkAnnotations === undefined
         ? {}
         : {

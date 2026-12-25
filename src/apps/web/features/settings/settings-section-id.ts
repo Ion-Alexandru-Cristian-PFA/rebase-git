@@ -3,7 +3,6 @@ export type SettingsSectionId =
   | "source-control"
   | "history-storage"
   | "shortcuts"
-  | "experimental"
   | "licenses"
   | "diagnostics";
 

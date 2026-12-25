@@ -1,11 +1,4 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import {
   type FetchFailed,
@@ -41,7 +34,6 @@ import {
 } from "#tests-support/fixtures.ts";
 import { reconnecting, render } from "#tests-support/render.tsx";
 import { availableCommands } from "#web/features/commands/commands.ts";
-import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { RemoteSync } from "#web/features/remote-sync/remote-sync.tsx";
 import type { RequestOptions } from "#web/platform/query/environment-context.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
@@ -49,9 +41,6 @@ import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.ts
 const syncKeys = navigator.platform.startsWith("Mac")
   ? "{Meta>}{Shift>}S{/Shift}{/Meta}"
   : "{Control>}{Shift>}S{/Shift}{/Control}";
-
-beforeEach(() => saveNewUi(true));
-afterEach(() => saveNewUi(false));
 
 describe("sync button", () => {
   it.each([

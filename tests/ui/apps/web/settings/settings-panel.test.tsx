@@ -1,12 +1,5 @@
 import { useState } from "react";
-import {
-  afterEach,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-  vi,
-} from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import type {
   DesktopUpdateSnapshot,
@@ -15,7 +8,6 @@ import type {
 import { cliUpdate, fakeRequests } from "#tests-support/fake-requests.ts";
 import { desktopUpdates } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
-import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { SettingsPanel } from "#web/features/settings/settings-panel.tsx";
 import type { SettingsSectionId } from "#web/features/settings/settings-section-id.ts";
 
@@ -91,18 +83,11 @@ describe("settings panel", () => {
       .toHaveFocus();
   });
 
-  it("lists the shortcuts of the interface in use", async () => {
-    onTestFinished(() => saveNewUi(false));
+  it("lists the shortcuts", async () => {
     await renderSettings(vi.fn());
     await page.getByRole("button", { name: "Shortcuts" }).click();
     await expect.element(page.getByText("Search history")).toBeVisible();
     await expect.element(page.getByText("Stage or unstage")).toBeVisible();
-    await expect
-      .element(page.getByText("Checkout branch"))
-      .not.toBeInTheDocument();
-
-    saveNewUi(true);
-
     await expect.element(page.getByText("Checkout branch")).toBeVisible();
   });
 

@@ -1,8 +1,6 @@
-import { IconArrowUp } from "@tabler/icons-react";
 import { useRef, useState } from "react";
 import { RepositoryPushApi } from "#contracts/repository-push/repository-push.contract.ts";
 import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
-import { ToolbarButton } from "#web/components/ui/toolbar-button.tsx";
 import {
   useErrorToast,
   useStatusToast,
@@ -24,7 +22,6 @@ import {
   type PushTarget,
   pushedVerb,
   pushFailureMessages,
-  pushLabel,
   remoteMoved,
   resolvePushTarget,
 } from "#web/features/remote-sync/push-target.ts";
@@ -230,48 +227,4 @@ export function usePush(pull: Pick<Pull, "pull" | "fetch">) {
     },
     stop: command.cancel,
   };
-}
-
-function canPush(push: Push, target: PushTarget, operationBusy: boolean) {
-  const upstream = target.upstream;
-  const tracked = upstream !== undefined && !upstream.gone;
-  const busy = !push.canRun || operationBusy || push.running;
-  return !busy && target.tip !== undefined && (!tracked || upstream.ahead > 0);
-}
-
-export function PushButton({
-  push,
-  target,
-  operationBusy,
-  className,
-}: {
-  readonly push: Push;
-  readonly target: PushTarget;
-  readonly operationBusy: boolean;
-  readonly className?: string;
-}) {
-  const upstream = target.upstream;
-  const outgoing = upstream === undefined || upstream.gone ? 0 : upstream.ahead;
-  return (
-    <ToolbarButton
-      className={className}
-      disabled={!canPush(push, target, operationBusy)}
-      focusableWhenDisabled
-      aria-label={push.running ? "Pushing" : describePush(target)}
-      onClick={() => push.push(target)}
-    >
-      <IconArrowUp aria-hidden="true" className="size-3.5" />
-      {push.running || outgoing === 0 ? null : (
-        <span className="text-success tabular-nums">{outgoing}</span>
-      )}
-    </ToolbarButton>
-  );
-}
-
-function describePush(target: PushTarget) {
-  const { branch, upstream } = target;
-  if (upstream === undefined || upstream.gone) return pushLabel(target);
-  const name = destinationName(upstream.destination);
-  if (upstream.ahead === 0) return `Push ${branch} to ${name}`;
-  return `Push ${upstream.ahead} commits to ${name}`;
 }

@@ -29,7 +29,6 @@ export interface CommitGraphViewportHandle {
 export function CommitGraphVirtualWindow({
   ref,
   scrollRef,
-  headerHeight,
   total,
   start,
   oids,
@@ -40,7 +39,6 @@ export function CommitGraphVirtualWindow({
 }: {
   readonly ref: Ref<CommitGraphViewportHandle>;
   readonly scrollRef: RefObject<HTMLTableElement | null>;
-  readonly headerHeight: number;
   readonly total: number;
   readonly start: number;
   readonly oids: readonly string[];
@@ -57,8 +55,6 @@ export function CommitGraphVirtualWindow({
   const virtualizer = useVirtualizer({
     count: total,
     estimateSize: () => rowHeight,
-    paddingStart: headerHeight,
-    scrollPaddingStart: headerHeight,
     getScrollElement: () => scrollRef.current,
     observeElementRect: (instance, callback) => {
       const element = instance.scrollElement;
@@ -91,26 +87,21 @@ export function CommitGraphVirtualWindow({
   const items = virtualizer.getVirtualItems();
   const detached = detachedIndex(items, activeIndex);
   const flowStart =
-    (items.find(
+    items.find(
       (item) =>
         item.index !== detached && oids[item.index - start] !== undefined,
-    )?.start ?? headerHeight) - headerHeight;
+    )?.start ?? 0;
   const virtualRows = items.map((item) => ({
     index: item.index - start,
     key: oids[item.index - start] ?? `row-${item.index}`,
-    start: item.index === detached ? item.start - headerHeight : undefined,
+    start: item.index === detached ? item.start : undefined,
   }));
   const first = Math.floor((virtualizer.scrollOffset ?? 0) / rowHeight);
-  const last =
-    first +
-    Math.max(0, Math.ceil((viewport.height - headerHeight) / rowHeight));
+  const last = first + Math.max(0, Math.ceil(viewport.height / rowHeight));
   useEffect(() => onRange(first, last), [onRange, first, last]);
   useEffect(
-    () =>
-      onPageSize(
-        Math.max(1, Math.floor((viewport.height - headerHeight) / rowHeight)),
-      ),
-    [onPageSize, viewport.height, headerHeight],
+    () => onPageSize(Math.max(1, Math.floor(viewport.height / rowHeight))),
+    [onPageSize, viewport.height],
   );
   useImperativeHandle(ref, () => ({
     scrollToIndex: (index) =>
@@ -119,14 +110,14 @@ export function CommitGraphVirtualWindow({
       const element = scrollRef.current;
       if (element === null) return;
       const top = index * rowHeight;
-      const room = element.clientHeight - headerHeight - rowHeight;
+      const room = element.clientHeight - rowHeight;
       if (top < element.scrollTop || top > element.scrollTop + room)
         element.scrollTop = top - Math.floor(room / 2 / rowHeight) * rowHeight;
     },
   }));
   return children({
     viewport,
-    totalHeight: Math.max(0, virtualizer.getTotalSize() - headerHeight),
+    totalHeight: virtualizer.getTotalSize(),
     flowStart,
     virtualRows,
   });

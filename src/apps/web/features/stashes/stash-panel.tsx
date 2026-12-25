@@ -31,7 +31,6 @@ import { DiffLoading } from "#web/features/file-diff/diff-loading.tsx";
 import { DiffWorkerPool } from "#web/features/file-diff/diff-worker-pool.tsx";
 import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
 import { useFileHistoryAction } from "#web/features/file-history/file-history.ts";
-import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import {
   isStashInput,
   useStashApplied,
@@ -63,10 +62,8 @@ export function StashPanel() {
   const close = useEffectEvent(() =>
     feature?.dispatch({ type: "close", tab: "stash" }),
   );
-  const newUi = useNewUi();
   useStashApplied(scope, () => {
-    if (newUi && feature?.active)
-      feature.dispatch({ type: "open", kind: "changes" });
+    if (feature?.active) feature.dispatch({ type: "open", kind: "changes" });
   });
   const gone = stashes !== undefined && stash === undefined;
   useEffect(() => {
@@ -146,7 +143,7 @@ export function StashPanel() {
       </p>
     </header>
   );
-  const framed = newUi && (contents.data?.files.length ?? 0) > 0;
+  const framed = (contents.data?.files.length ?? 0) > 0;
   return (
     <section aria-label="Stash" className="flex h-full min-h-0 flex-col">
       {framed ? null : header}

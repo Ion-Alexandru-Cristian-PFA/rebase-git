@@ -36,7 +36,6 @@ export const CommitGraphRow = memo(function CommitGraphRow({
   unsynced,
   copied,
   foldedCommits,
-  reserve = 0,
 }: {
   readonly commit: RepositoryCommit;
   readonly labels: readonly RepositoryHistoryRefTarget[];
@@ -53,7 +52,6 @@ export const CommitGraphRow = memo(function CommitGraphRow({
   readonly unsynced: Unsynced | undefined;
   readonly copied: boolean;
   readonly foldedCommits: number | undefined;
-  readonly reserve?: number;
 }) {
   const graph = graphControls(lane, merge, commit.subject);
   return (
@@ -73,7 +71,7 @@ export const CommitGraphRow = memo(function CommitGraphRow({
       data-oid={commit.oid}
       id={commitRowId(commit.oid)}
       style={{
-        gridTemplateColumns: `${Math.max(reserve, lane === undefined ? 28 : commitGraphGutterWidth([lane]))}px minmax(0, 1fr) ${graphMetadataColumns}`,
+        gridTemplateColumns: `${lane === undefined ? 28 : commitGraphGutterWidth([lane])}px minmax(0, 1fr) ${graphMetadataColumns}`,
         height: graphRowHeight,
         top: start,
       }}

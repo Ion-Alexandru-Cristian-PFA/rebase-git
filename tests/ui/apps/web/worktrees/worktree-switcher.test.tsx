@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import {
   type RepositoryRefs,
@@ -28,7 +28,7 @@ import {
   worktreeReview,
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
-import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
+import { worktreeDrafts } from "#web/features/worktrees/worktree-draft.ts";
 import { WorktreeSwitcher } from "#web/features/worktrees/worktree-switcher.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
@@ -303,8 +303,6 @@ describe("worktree switcher", () => {
   });
 
   it("names the main worktree and leaves out a folder named after its branch in the new interface", async () => {
-    saveNewUi(true);
-    onTestFinished(() => saveNewUi(false));
     const refs = repositoryRefs({
       worktrees: [
         worktree(mainPath, "main"),
@@ -340,8 +338,10 @@ describe("worktree switcher", () => {
       }),
     );
 
-    await screen.getByRole("button", { name: "Main worktree" }).click();
-    await screen.getByRole("option", { name: "New worktree…" }).click();
+    worktreeDrafts.emit({ name: "", start: undefined });
+    await expect
+      .element(screen.getByRole("combobox", { name: "Branch" }))
+      .toHaveFocus();
     await userEvent.keyboard("develop{Enter}");
 
     await expect.element(screen.getByText("No commits yet.")).toBeVisible();

@@ -153,7 +153,7 @@ describe("large files in working changes", () => {
       .element(page.getByRole("menuitem", { name: "Stage all" }))
       .toHaveAttribute("aria-disabled", "true");
     await userEvent.keyboard("{Escape}");
-    await page.getByRole("button", { name: "Next hunk" }).click();
+    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
     await expect
       .element(page.getByRole("button", { name: "Stage hunk" }))
       .toBeDisabled();
@@ -174,8 +174,10 @@ describe("large files in working changes", () => {
     });
     await row(model.path).click();
 
-    await expect.element(page.getByText("Not downloaded")).toBeVisible();
-    await page.getByRole("button", { name: "Download" }).click();
+    await expect
+      .element(page.getByText("Not downloaded").first())
+      .toBeVisible();
+    await page.getByRole("button", { name: "Download" }).first().click();
     await expect
       .element(page.getByRole("progressbar", { name: "Pulling large files" }))
       .toBeVisible();

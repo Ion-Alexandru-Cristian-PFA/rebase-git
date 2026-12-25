@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
-import {
-  type ReadChangeDiff,
-  RepositoryChangesApi,
-} from "#contracts/repository-changes/repository-changes.contract.ts";
+import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { WorktreeFilesApi } from "#contracts/worktree-files/worktree-files.contract.ts";
 import {
   fakeRequests,
@@ -22,9 +19,12 @@ import {
 import { render, testChanges } from "#tests-support/render.tsx";
 import {
   saveWorkspacePanel,
+  TestPanel,
+  TestPanelControls,
   workspacePanelScope,
 } from "#tests-support/workspace-panel.tsx";
-import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
+import { WorkspacePanelProvider } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
+import { WorkspacePanelSessions } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
 
 const folders: Record<string, ReturnType<typeof worktreeEntry>[]> = {
   "": [
@@ -47,7 +47,6 @@ async function fixture(tabs: readonly string[] = ["files"]) {
   const listed = vi.fn((folder: string) => folder);
   const changesRead = vi.fn();
   const read = vi.fn((path: string) => path);
-  const diffs = vi.fn((command: ReadChangeDiff) => changeDiff(command.path));
   const requests = fakeRequests(
     respond(WorktreeFilesApi.list, ({ folder }) => {
       listed(folder);
@@ -79,7 +78,7 @@ async function fixture(tabs: readonly string[] = ["files"]) {
         unstaged: [changedFile("src/app.ts"), changedFile("src/new.ts", "?")],
       });
     }),
-    respond(RepositoryChangesApi.diff, (command) => diffs(command)),
+    respond(RepositoryChangesApi.diff, ({ path }) => changeDiff(path)),
     respond(RepositoryChangesApi.ignoreRule, ({ path }) =>
       path === "debug.log" ? ignoreRule("*.log", 2) : null,
     ),
@@ -89,7 +88,7 @@ async function fixture(tabs: readonly string[] = ["files"]) {
   const changes = testChanges();
   const screen = await render(
     <div className="dark text-foreground" style={{ width: 1200, height: 650 }}>
-      <WorkspacePanel.Sessions
+      <WorkspacePanelSessions
         environment={{
           environmentId: "environment",
           connected: true,
@@ -97,14 +96,11 @@ async function fixture(tabs: readonly string[] = ["files"]) {
         }}
         repositoryIds={[panelScope.repositoryId]}
       >
-        <WorkspacePanel.Provider scope={panelScope}>
-          <WorkspacePanel.Group>
-            <WorkspacePanel.Sidebar />
-            <WorkspacePanel.Main>{() => null}</WorkspacePanel.Main>
-            <WorkspacePanel.Pane />
-          </WorkspacePanel.Group>
-        </WorkspacePanel.Provider>
-      </WorkspacePanel.Sessions>
+        <WorkspacePanelProvider scope={panelScope}>
+          <TestPanelControls />
+          <TestPanel />
+        </WorkspacePanelProvider>
+      </WorkspacePanelSessions>
     </div>,
     { environment: { requests }, queryClient: changes.queryClient },
   );
@@ -122,7 +118,7 @@ async function fixture(tabs: readonly string[] = ["files"]) {
     };
     changed();
   };
-  return { screen, listed, read, diffs, changesRead, changed, row, remove };
+  return { screen, listed, read, changesRead, changed, row, remove };
 }
 
 describe("worktree files", () => {
@@ -153,7 +149,7 @@ describe("worktree files", () => {
     await expect.element(row("src/app.ts")).toBeInTheDocument();
     const folderReads = listed.mock.calls.length;
 
-    await screen.getByRole("tab", { name: "Changes", exact: true }).click();
+    await screen.getByRole("button", { name: "Open changes" }).click();
     const changeReads = changesRead.mock.calls.length;
     changed();
 
@@ -249,7 +245,7 @@ describe("worktree files", () => {
   });
 
   it("opens a text match at its line and shows a changed file's diff from the menu", async () => {
-    const { screen, read, diffs, row } = await fixture();
+    const { screen, read, row } = await fixture();
 
     await screen.getByRole("radio", { name: "Search text" }).click();
     await screen.getByRole("searchbox", { name: "Search text" }).fill("line90");
@@ -270,10 +266,7 @@ describe("worktree files", () => {
     await screen.getByRole("menuitem", { name: "Show changes" }).click();
 
     await expect
-      .element(screen.getByRole("tab", { name: "Changes", exact: true }))
-      .toHaveAttribute("aria-selected", "true");
-    await expect
-      .poll(() => diffs.mock.calls.at(-1)?.[0].path)
-      .toBe("src/new.ts");
+      .element(screen.getByRole("article", { name: "src/new.ts" }))
+      .toHaveAttribute("aria-current", "true");
   });
 });
