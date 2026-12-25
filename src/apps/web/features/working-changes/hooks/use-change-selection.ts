@@ -14,7 +14,7 @@ export interface ConflictSelection {
   readonly path: string;
 }
 
-export interface FolderSelection {
+interface FolderSelection {
   readonly section: ChangeSection;
   readonly folder: string;
 }

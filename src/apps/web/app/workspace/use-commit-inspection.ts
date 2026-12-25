@@ -8,10 +8,9 @@ import {
 } from "#web/features/commit-inspection/commit-input.ts";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 
-export function useCommitInspection(connected: boolean) {
+export function useCommitInspection() {
   const { state, dispatch, store } = useWorkspacePanel();
   const graphRef = useRef<CommitGraphHandle>(null);
-  const selection = useRef<string | undefined>(undefined);
   const hadTab = useRef(false);
   useEffect(() => {
     const hasTab = state.tabs.includes("commit");
@@ -70,23 +69,5 @@ export function useCommitInspection(connected: boolean) {
         input: { oid, match },
         focus: false,
       }),
-    select: (oid: string | undefined) => {
-      if (oid === undefined) {
-        return;
-      }
-      const previous = selection.current;
-      selection.current = oid;
-      if (previous === undefined || previous === oid) {
-        return;
-      }
-      const snapshot = store.getSnapshot();
-      if (
-        snapshot.open &&
-        snapshot.tabs.includes("commit") &&
-        connected &&
-        commitInputOid(snapshot.inputs?.commit) !== oid
-      )
-        dispatch({ type: "input", kind: "commit", input: oid });
-    },
   };
 }

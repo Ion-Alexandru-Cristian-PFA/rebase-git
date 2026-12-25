@@ -14,6 +14,7 @@ import type { DesktopHostBridge } from "#contracts/desktop-host/desktop-host.con
 import { stopServer } from "#server/cli/background-server.ts";
 import { createRepository, git } from "#tests-support/git.ts";
 import {
+  closeProject,
   hasCompletedHistory,
   openRepository,
 } from "#tests-support/repository-journeys.ts";
@@ -48,11 +49,7 @@ test("opens, closes, and reopens a recent repository after restart", async () =>
       await expect(commit).toHaveAttribute("aria-selected", "true");
       await expect.poll(() => hasCompletedHistory(window)).toBe(true);
 
-      const projects = window.getByRole("navigation", { name: "Projects" });
-      await expect(
-        projects.getByRole("button", { name: "Close rebase-test" }),
-      ).toBeVisible();
-      await projects.getByRole("button", { name: "Close rebase-test" }).click();
+      await closeProject(window, "rebase-test");
       await expect(recentRepository(window, "rebase-test")).toBeVisible();
     } finally {
       await application.close();

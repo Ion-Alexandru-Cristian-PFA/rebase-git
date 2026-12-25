@@ -7,27 +7,27 @@ import {
   pausedLabel,
 } from "#web/features/operation-recovery/operation-messages.ts";
 import {
-  showsOperationHeader,
+  showsPausedOperation,
   useOperationRecovery,
 } from "#web/features/operation-recovery/use-operation-recovery.ts";
 import { useFocusSurroundings } from "#web/lib/focus.ts";
 
 export function OperationChip({
   scope,
-  headerVisible,
+  changesVisible,
   onOpen,
   children,
 }: {
   readonly scope: WorktreeScope;
-  readonly headerVisible: boolean;
+  readonly changesVisible: boolean;
   readonly onOpen: () => void;
   readonly children: ReactNode;
 }) {
   const { state } = useOperationRecovery(scope);
-  const paused = showsOperationHeader(state);
-  const shown = paused && !headerVisible;
+  const paused = showsPausedOperation(state);
+  const shown = paused && !changesVisible;
   const chip = useRef<HTMLButtonElement>(null);
-  useFocusSurroundings(shown, chip, !headerVisible);
+  useFocusSurroundings(shown, chip, !changesVisible);
   if (!paused) return children;
   if (!shown) return null;
   const { operation } = state;

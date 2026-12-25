@@ -1,16 +1,10 @@
-import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
-import type { RepositoryChangeKind } from "#contracts/environment-connection/environment-rpc.contract.ts";
-import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
+import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import {
   type RepositoryOperation,
   RepositoryOperationsApi,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
-import {
-  fakeRequests,
-  rejected,
-  respond,
-} from "#tests-support/fake-requests.ts";
+import { fakeRequests, respond } from "#tests-support/fake-requests.ts";
 import {
   conflictedRebase,
   repositoryOperation,
@@ -21,299 +15,50 @@ import {
   testChanges,
   testEnvironment,
 } from "#tests-support/render.tsx";
-import { TestWorkspacePanel } from "#tests-support/workspace-panel.tsx";
-import { PersistentNotification } from "#web/features/notifications/persistent-notification.tsx";
-import { OperationHeader } from "#web/features/operation-recovery/operation-controls.tsx";
-import {
-  OperationRecoveryNotice,
-  OperationRecoveryToast,
-} from "#web/features/operation-recovery/operation-recovery-toast.tsx";
-import type { OperationRecoveryState } from "#web/features/operation-recovery/use-operation-recovery.ts";
+import { OperationRecoveryNotice } from "#web/features/operation-recovery/operation-recovery-toast.tsx";
 import { EnvironmentProvider } from "#web/platform/query/environment-context.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
-function snapshot(value = conflictedRebase()): OperationRecoveryState {
-  return {
-    operation: value,
-    connected: true,
-    checking: false,
-    busy: false,
-    error: null,
-  };
-}
+const notice = page.getByRole("region", { name: "Git operation" });
 
-async function fixture(initial = snapshot()) {
-  const execute = vi.fn(),
-    review = vi.fn(),
-    refresh = vi.fn();
-  const tree = (state = initial) => (
-    <PersistentNotification>
-      <OperationRecoveryToast
-        state={state}
-        repositoryName="catalog-api"
-        writable
-        execute={execute}
-        review={review}
-        refresh={refresh}
-      />
-    </PersistentNotification>
-  );
-  const view = await render(tree());
-  return { view, tree, execute, review, refresh };
-}
+it("shows a paused operation only while the connection is lost", async () => {
+  const f = await fixture(conflictedRebase());
+  await expect.poll(() => f.read).toHaveBeenCalled();
+  await expect.element(notice).not.toBeInTheDocument();
 
-it("hides cached recovery actions until Git answers when the header reopens, then says why a stopped rebase can't continue", async () => {
-  const scope = repositoryScope();
-  const next = Promise.withResolvers<RepositoryOperation>();
-  const read = vi
-    .fn(() => next.promise)
-    .mockResolvedValueOnce(readyToContinue());
-  const header = (
-    <RepositoryScopeProvider scope={scope}>
-      <OperationHeader scope={scope} />
-    </RepositoryScopeProvider>
-  );
-  const view = await render(header, {
-    environment: {
-      requests: fakeRequests(respond(RepositoryOperationsApi.read, read)),
-    },
-  });
-  const resume = page.getByRole("button", { name: "Continue" });
-  await expect.element(resume).toBeEnabled();
-  await view.rerender(null);
-  await view.rerender(header);
-  expect(resume.query()).toBeNull();
-  const reason = "Commit or turn off Amend first.";
-  next.resolve(
-    conflictedRebase({
-      phase: "edit",
-      unresolvedPaths: [],
-      actions: [{ action: "continue", enabled: false, reason }],
-    }),
-  );
-  await expect.element(resume).toBeDisabled();
-  await expect.element(page.getByText(reason)).toBeVisible();
+  await f.connect(false);
+  await expect
+    .element(notice.getByRole("heading", { name: "Rebase · Connection lost" }))
+    .toBeVisible();
+  await expect
+    .element(notice.getByRole("button", { name: "Abort…" }))
+    .toBeDisabled();
+
+  await f.connect(true);
+  await expect.element(notice).not.toBeInTheDocument();
 });
 
-describe("operation recovery toast", () => {
-  it("opens conflicts and collapses without dismissing the operation", async () => {
-    const f = await fixture();
-    await page.getByRole("button", { name: "Review conflicts" }).click();
-    expect(f.review).toHaveBeenCalledOnce();
-    await expect
-      .element(page.getByRole("button", { name: "Expand operation" }))
-      .toBeVisible();
-    const abort = page.getByRole("button", { name: "Abort" });
-    await expect.element(abort).not.toBeInTheDocument();
-    await page.getByRole("button", { name: "Expand operation" }).click();
-    await expect.element(abort).toBeVisible();
-    expect(f.execute).not.toHaveBeenCalled();
-  });
+it("lets you check an unknown operation again until it is gone", async () => {
+  const f = await fixture(
+    repositoryOperation({ kind: "unknown", phase: "blocked" }),
+  );
+  await expect
+    .element(
+      notice.getByRole("heading", { name: "Unknown Git operation · Paused" }),
+    )
+    .toBeVisible();
 
-  it("offers only merge actions and executes a confirmed abort with the observed revision", async () => {
-    const merge = conflictedRebase({
-      kind: "merge",
-      progress: null,
-      actions: [
-        {
-          action: "continue",
-          enabled: false,
-          reason: "Resolve conflicts first.",
-        },
-        { action: "abort", enabled: true, reason: null },
-      ],
-    });
-    const f = await fixture(snapshot(merge));
-    await expect
-      .element(page.getByRole("button", { name: "Skip commit" }))
-      .not.toBeInTheDocument();
-    await page.getByRole("button", { name: "Abort…", exact: true }).click();
-    await expect
-      .element(page.getByRole("button", { name: "Cancel", exact: true }))
-      .toHaveFocus();
-    expect(f.execute).not.toHaveBeenCalled();
-    await page
-      .getByRole("button", { name: "Abort merge", exact: true })
-      .click();
-    expect(f.execute).toHaveBeenCalledExactlyOnceWith("abort", "one");
-  });
+  f.set(repositoryOperation({ revision: "finished" }));
+  await notice.getByRole("button", { name: "Check again" }).click();
 
-  it("invalidates an open confirmation when external Git state changes", async () => {
-    const f = await fixture();
-    await page.getByRole("button", { name: "Skip commit" }).click();
-    await expect
-      .element(
-        page.getByRole("alertdialog", {
-          name: `Skip ${"a".repeat(8)}?`,
-        }),
-      )
-      .toBeVisible();
-    await f.view.rerender(
-      f.tree(snapshot(conflictedRebase({ revision: "two" }))),
-    );
-    await expect
-      .element(page.getByRole("button", { name: "Skip", exact: true }))
-      .not.toBeInTheDocument();
-    await expect.element(page.getByText("Git state changed.")).toBeVisible();
-    expect(f.execute).not.toHaveBeenCalled();
-  });
-
-  it("makes Continue keyboard accessible and prevents execution while disconnected", async () => {
-    const state = snapshot(
-      conflictedRebase({
-        phase: "edit",
-        unresolvedPaths: [],
-        actions: [
-          { action: "continue", enabled: true, reason: null },
-          { action: "abort", enabled: true, reason: null },
-        ],
-      }),
-    );
-    const f = await fixture(state);
-    await page.getByRole("button", { name: "Continue" }).element().focus();
-    await userEvent.keyboard("{Enter}");
-    expect(f.execute).toHaveBeenCalledExactlyOnceWith("continue", "one");
-    await f.view.rerender(f.tree({ ...state, connected: false }));
-    await expect
-      .element(page.getByRole("button", { name: "Continue" }))
-      .toBeDisabled();
-    await expect
-      .element(page.getByRole("button", { name: "Abort" }))
-      .toBeDisabled();
-  });
-
-  it("rediscovers after reconnect and repository changes without repeating a mutation", async () => {
-    const f = await liveFixture(readyToContinue());
-    await expect
-      .element(page.getByRole("button", { name: "Continue" }))
-      .toBeEnabled();
-    await f.connect(false);
-    await expect
-      .element(page.getByRole("button", { name: "Continue" }))
-      .toBeDisabled();
-    const release = f.hold();
-    await f.connect(true);
-    await expect
-      .element(
-        page.getByRole("heading", { name: "Rebasing topic · Checking…" }),
-      )
-      .toBeVisible();
-    await expect
-      .element(page.getByRole("button", { name: "Continue" }))
-      .toBeDisabled();
-    f.set(idle());
-    release();
-    await expect
-      .element(page.getByRole("region", { name: "Git operation" }))
-      .not.toBeInTheDocument();
-    f.set(conflictedRebase());
-    f.change("Refs");
-    await expect
-      .element(page.getByRole("button", { name: "Review conflicts" }))
-      .toBeVisible();
-    f.set(
-      conflictedRebase({
-        revision: "two",
-        unresolvedPaths: ["a.txt", "b.txt"],
-      }),
-    );
-    f.change("Index");
-    await expect
-      .element(
-        page.getByRole("heading", {
-          name: "Rebasing topic · 2 files with conflicts · 3/8",
-        }),
-      )
-      .toBeVisible();
-    expect(f.execute).not.toHaveBeenCalled();
-  });
-
-  it("keeps a failed action toast when the next read finds the operation finished", async () => {
-    const f = await liveFixture(readyToContinue());
-    f.execute.mockImplementation(() => {
-      f.set(idle());
-      throw rejected({
-        _tag: "OperationFailed",
-        reason: "GitRejected",
-        detail: "Git stopped responding.",
-      });
-    });
-    await page.getByRole("button", { name: "Continue" }).click();
-    await expect
-      .element(page.getByText("Git stopped responding."))
-      .toBeVisible();
-    const reads = f.read.mock.calls.length;
-    f.change("Refs");
-    await expect.poll(() => f.read.mock.calls.length).toBeGreaterThan(reads);
-    await expect
-      .element(page.getByRole("region", { name: "Git operation" }))
-      .not.toBeInTheDocument();
-    await expect
-      .element(page.getByText("Git stopped responding."))
-      .toBeVisible();
-    expect(f.execute).toHaveBeenCalledOnce();
-  });
-
-  it("shows the executed result without waiting for another read", async () => {
-    const f = await liveFixture(readyToContinue());
-    f.execute.mockImplementation(() => idle());
-    await page.getByRole("button", { name: "Continue" }).click();
-    await expect
-      .element(page.getByRole("heading", { name: "Rebased topic" }))
-      .toBeVisible();
-    expect(f.execute).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ action: "continue", revision: "one" }),
-    );
-    expect(f.read).toHaveBeenCalledOnce();
-  });
-
-  it("drops the failure of an action once a retry succeeds", async () => {
-    const f = await liveFixture(readyToContinue());
-    f.execute
-      .mockImplementationOnce(() => {
-        throw rejected(repositoryRejected("IdentityMissing", ""));
-      })
-      .mockImplementationOnce(() => idle());
-    const resume = page.getByRole("button", { name: "Continue" });
-    const failure = page.getByRole("button", { name: "Open settings" });
-
-    await resume.click();
-    await expect.element(failure).toBeVisible();
-    await resume.click();
-
-    await expect.element(failure).not.toBeInTheDocument();
-  });
+  await expect.element(notice).not.toBeInTheDocument();
 });
 
-function readyToContinue() {
-  return conflictedRebase({
-    phase: "ready",
-    unresolvedPaths: [],
-    actions: [{ action: "continue", enabled: true, reason: null }],
-  });
-}
-
-function idle() {
-  return repositoryOperation({ revision: "finished" });
-}
-
-async function liveFixture(initial: RepositoryOperation) {
+async function fixture(initial: RepositoryOperation) {
   let current = initial;
-  let gate = Promise.resolve();
-  const environmentChanges = testChanges();
-  const read = vi.fn(async () => {
-    await gate;
-    return current;
-  });
-  const execute = vi.fn<(command: unknown) => RepositoryOperation>(
-    () => current,
-  );
-  const requests = fakeRequests(
-    respond(RepositoryOperationsApi.read, async () => read()),
-    respond(RepositoryOperationsApi.execute, async (command) =>
-      execute(command),
-    ),
-  );
+  const { publish, queryClient } = testChanges();
+  const read = vi.fn(() => current);
+  const requests = fakeRequests(respond(RepositoryOperationsApi.read, read));
   const scope = repositoryScope({ repositoryId: "repo" });
   const tree = (connected: boolean) => (
     <EnvironmentProvider
@@ -324,31 +69,19 @@ async function liveFixture(initial: RepositoryOperation) {
       })}
     >
       <RepositoryScopeProvider scope={{ ...scope, connected }}>
-        <TestWorkspacePanel>
-          <OperationRecoveryNotice repositoryName="catalog-api" />
-        </TestWorkspacePanel>
+        <OperationRecoveryNotice repositoryName="catalog-api" />
       </RepositoryScopeProvider>
     </EnvironmentProvider>
   );
-  const view = await render(tree(true), {
-    queryClient: environmentChanges.queryClient,
-  });
+  const view = await render(tree(true), { queryClient });
   return {
     read,
-    execute,
     set: (next: RepositoryOperation) => {
       current = next;
     },
-    hold: () => {
-      const released = Promise.withResolvers<void>();
-      gate = released.promise;
-      return () => released.resolve();
-    },
     connect: (connected: boolean) => {
-      if (connected) environmentChanges.publish();
+      if (connected) publish();
       return view.rerender(tree(connected));
     },
-    change: (kind: RepositoryChangeKind) =>
-      environmentChanges.publish(["repo"], kind),
   };
 }

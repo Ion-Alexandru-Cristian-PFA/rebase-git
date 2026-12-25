@@ -82,11 +82,14 @@ function StackedFiles<File extends StackedFile>({
     place.current.pinned = false;
     onActive(file);
   };
-  const align = useEffectEvent(() => {
+  const align = useEffectEvent((keepRevealed = false) => {
     const scroller = scrollerOf(content.current);
     const file =
       content.current?.children[files.findIndex(({ key }) => key === active)];
     if (scroller === undefined || file === undefined) return;
+    const revealed =
+      scroller.scrollTop > place.current.top + 1 && topIn(scroller, file) < -1;
+    if (keepRevealed && revealed) return;
     scroller.scrollTop += topIn(scroller, file);
     place.current.top = scroller.scrollTop;
     place.current.height = scroller.scrollHeight;
@@ -181,7 +184,7 @@ function StackedFiles<File extends StackedFile>({
       button.scrollIntoView({ block: "center" });
     };
     const observer = new ResizeObserver(() => {
-      if (place.current.pinned) align();
+      if (place.current.pinned) align(true);
     });
     observer.observe(list);
     list.addEventListener("pointerdown", onEnter, true);

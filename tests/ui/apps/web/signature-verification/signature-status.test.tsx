@@ -45,21 +45,19 @@ describe("signature status", () => {
 
   it("shows nothing for unsigned commits or a check still running", async () => {
     const screen = await render(
-      <>
-        {[unsignedSignature(), undefined, verifiedSignature()].map(
-          (signature, index) => (
-            <CommitMetadata
-              onOpenCommit={() => {}}
-              key={String(index)}
-              details={commitInspection({
-                oid: String(index).repeat(40),
-                message: `Commit ${index}`,
-              })}
-              signature={signature}
-            />
-          ),
-        )}
-      </>,
+      [unsignedSignature(), undefined, verifiedSignature()].map(
+        (signature, index) => (
+          <CommitMetadata
+            onOpenCommit={() => {}}
+            key={String(index)}
+            details={commitInspection({
+              oid: String(index).repeat(40),
+              message: `Commit ${index}`,
+            })}
+            signature={signature}
+          />
+        ),
+      ),
     );
 
     await expect.element(screen.getByText("Commit 2")).toBeVisible();

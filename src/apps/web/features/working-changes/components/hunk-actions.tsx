@@ -276,7 +276,7 @@ function actionsWidth(labels: readonly string[]) {
   );
 }
 
-export function DiscardAndAct({
+function DiscardAndAct({
   id,
   section,
   target,

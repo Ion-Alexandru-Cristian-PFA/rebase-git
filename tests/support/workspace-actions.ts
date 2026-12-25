@@ -59,11 +59,13 @@ export const noCommitGraphActions = {
   cherryPick: noCherryPick,
   rewrite: noRewriteCommits,
   onOpenDetails: ignored,
-  onOpenMatch: ignored,
   onOpenChanges: ignored,
   onActiveCommitChange: ignored,
-  titleActions: null,
-  toolbarActions: null,
-  toolbarInset: false,
+  changes: {
+    row: () => null,
+    elsewhere: false,
+    onLeave: ignored,
+    onEnter: ignored,
+  },
   remoteProviders: undefined,
 } satisfies Partial<ComponentProps<typeof CommitGraph>>;

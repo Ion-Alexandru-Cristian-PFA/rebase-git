@@ -58,7 +58,6 @@ export async function prepareStorageInteraction() {
     <StorageGraph
       history={history}
       roots={[{ name: "main", oid: oid(0), type: "branch" }]}
-      repositoryName="Storage interaction"
     />,
   );
   return {
@@ -150,8 +149,7 @@ declare global {
 function StorageGraph({
   history,
   roots,
-  repositoryName,
-}: Pick<ComponentProps<typeof CommitGraph>, "history" | "repositoryName"> & {
+}: Pick<ComponentProps<typeof CommitGraph>, "history"> & {
   readonly roots: CommitGraphScope["roots"];
 }) {
   return (
@@ -167,7 +165,6 @@ function StorageGraph({
           <CommitGraph
             {...noCommitGraphActions}
             history={history}
-            repositoryName={repositoryName}
             historyScope={{
               identity: {
                 environmentId: "performance",

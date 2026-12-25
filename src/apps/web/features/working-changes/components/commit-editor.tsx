@@ -4,12 +4,10 @@ import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { shortcutAria } from "#web/features/shortcuts/shortcuts.tsx";
-import { CommitProgress } from "#web/features/working-changes/components/commit-output.tsx";
 import { draftFromMessage } from "#web/features/working-changes/hooks/use-commit-draft.ts";
-import {
-  type CommitEditorView,
-  type CommitForm,
-  useCommitForm,
+import type {
+  CommitEditorView,
+  CommitForm,
 } from "#web/features/working-changes/hooks/use-commit-form.ts";
 import { commitSubjectId } from "#web/features/working-changes/hooks/use-working-changes-view.ts";
 import { cn } from "#web/lib/utils.ts";
@@ -34,34 +32,6 @@ export type MessageForm = Pick<
   "draft" | "editDraft" | "fieldsReadOnly"
 > &
   Partial<Pick<CommitForm, "onFieldKeyDown">>;
-
-export function CommitEditor({
-  view,
-  writable,
-}: {
-  readonly view: CommitEditorView;
-  readonly writable: boolean;
-}) {
-  const form = useCommitForm(view, writable);
-  if (form.preparedMessage !== null)
-    return <PreparedMessage>{form.preparedMessage}</PreparedMessage>;
-  return (
-    <section
-      className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto border-border border-t bg-background p-3"
-      aria-label="Commit editor"
-    >
-      <CommitSubject form={form} placeholder="Commit message" />
-      <CommitDescription form={form} className="min-h-12 flex-1" />
-      {view.committing === undefined ? (
-        <AmendCheckbox form={form} view={view} label="Amend last commit" />
-      ) : (
-        <CommitProgress {...view.committing} />
-      )}
-      <LeftDraft left={view.leftDraft} />
-      <SubmitButton className="w-full shrink-0" form={form} />
-    </section>
-  );
-}
 
 export function SubmitButton({
   form,
@@ -104,17 +74,6 @@ export function LeftDraft({
     >
       <span className="truncate">Move draft from {left.on}</span>
     </Button>
-  );
-}
-
-export function PreparedMessage({ children }: { readonly children: string }) {
-  return (
-    <section
-      aria-label="Commit editor"
-      className="shrink-0 border-border border-t bg-background p-3 text-body text-muted-foreground"
-    >
-      {children}
-    </section>
   );
 }
 

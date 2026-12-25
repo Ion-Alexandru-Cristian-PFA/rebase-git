@@ -268,7 +268,6 @@ function CherryPickGraph({
     <CommitGraphFixture
       reader={history}
       cherryPick={cherryPick}
-      repositoryName="rebase-test"
       roots={[{ name: "main", oid: "0".repeat(40), type: "branch" }]}
     />
   );

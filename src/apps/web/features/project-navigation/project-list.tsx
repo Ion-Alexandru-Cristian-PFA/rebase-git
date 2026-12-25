@@ -1,4 +1,3 @@
-import { IconX } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
 import {
   type Action,
@@ -16,11 +15,10 @@ import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { ProjectOperations } from "#web/features/operation-recovery/project-operations.tsx";
 import type { OpenRepository } from "#web/features/project-navigation/projects-sidebar.tsx";
 import {
+  distinctInitials,
   RepositoryBadge,
-  RepositoryLabel,
 } from "#web/features/repository-catalog/repository-badge.tsx";
-import { RepositorySettingsButton } from "#web/features/repository-settings/repository-settings-button.tsx";
-import { useRefocus } from "#web/lib/focus.ts";
+import { focusWasLost, useRefocus } from "#web/lib/focus.ts";
 import { cn } from "#web/lib/utils.ts";
 
 export interface ProjectActions {
@@ -30,24 +28,22 @@ export interface ProjectActions {
   readonly close: (project: OpenRepository) => void;
 }
 
-export interface ProjectListProps {
+export function ProjectList({
+  actions,
+  currentId,
+  disabled,
+  focusWhenEmpty,
+  projects,
+  settingsId,
+}: {
   readonly actions: ProjectActions;
   readonly currentId: string | undefined;
   readonly disabled: boolean;
   readonly focusWhenEmpty: () => void;
-  readonly initials: ReadonlyMap<string, string>;
   readonly projects: readonly OpenRepository[];
-}
-
-export function ProjectList({
-  actions,
-  collapsed = false,
-  currentId,
-  disabled,
-  focusWhenEmpty,
-  initials,
-  projects,
-}: ProjectListProps & { readonly collapsed?: boolean }) {
+  readonly settingsId: string | undefined;
+}) {
+  const initials = distinctInitials(projects.map(({ label }) => label));
   const list = useRef<HTMLUListElement>(null);
   const [dragging, setDragging] = useState<number>();
   const [over, setOver] = useState<number>();
@@ -68,6 +64,10 @@ export function ProjectList({
     if (next === undefined) focusWhenEmpty();
     else next.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
   });
+  useRefocus(settingsId, (closed) => {
+    const index = projects.findIndex(({ id }) => id === closed);
+    list.current?.children[index]?.querySelector("button")?.focus();
+  });
   const stopDragging = () => {
     setDragging(undefined);
     setOver(undefined);
@@ -81,14 +81,13 @@ export function ProjectList({
   return (
     <ul
       aria-label="Open projects"
-      className={collapsed ? "flex flex-col items-center gap-1.5" : undefined}
+      className="flex flex-col items-center gap-1.5"
       ref={list}
     >
       {projects.map((project, index) => (
         <ProjectItem
           key={project.id}
           actions={actions}
-          collapsed={collapsed}
           current={project.id === currentId}
           disabled={disabled}
           drag={{
@@ -124,7 +123,6 @@ type DragHandlers = Pick<
 
 function ProjectItem({
   actions,
-  collapsed,
   current,
   disabled,
   drag,
@@ -135,7 +133,6 @@ function ProjectItem({
   project,
 }: {
   readonly actions: ProjectActions;
-  readonly collapsed: boolean;
   readonly current: boolean;
   readonly disabled: boolean;
   readonly drag: DragHandlers;
@@ -193,15 +190,7 @@ function ProjectItem({
         render={
           <li
             {...drag}
-            className={cn(
-              "relative after:pointer-events-none after:absolute after:inset-x-0 after:h-0.5 data-drop:after:bg-primary data-[drop=above]:after:-top-px data-[drop=below]:after:-bottom-px",
-              collapsed
-                ? "grid size-10 shrink-0 place-items-center"
-                : "group flex h-11 w-full min-w-0 items-center rounded-control pr-1.5 pl-2.5 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-              !collapsed &&
-                current &&
-                "bg-sidebar-accent text-sidebar-accent-foreground",
-            )}
+            className="relative grid size-10 shrink-0 place-items-center after:pointer-events-none after:absolute after:inset-x-0 after:h-0.5 data-drop:after:bg-primary data-[drop=above]:after:-top-px data-[drop=below]:after:-bottom-px"
             data-drop={drop}
             draggable
           />
@@ -209,14 +198,10 @@ function ProjectItem({
       >
         <button
           aria-current={current ? "page" : undefined}
-          aria-label={collapsed ? label : `Open ${label}`}
+          aria-label={label}
           className={cn(
-            "rounded-control outline-none focus-ring disabled:pointer-events-none disabled:opacity-40",
-            collapsed
-              ? "scroll-my-3 hover:brightness-95 dark:hover:brightness-125"
-              : "grid h-full min-w-0 flex-1 grid-cols-[1.875rem_minmax(0,1fr)] items-center gap-2.5 text-left text-body",
-            collapsed &&
-              current &&
+            "scroll-my-3 rounded-control outline-none focus-ring hover:brightness-95 disabled:pointer-events-none disabled:opacity-40 dark:hover:brightness-125",
+            current &&
               "ring-[1.5px] ring-sidebar-accent-foreground/55 ring-offset-1 ring-offset-sidebar",
           )}
           disabled={disabled}
@@ -230,47 +215,23 @@ function ProjectItem({
           type="button"
         >
           <RepositoryBadge
-            className={
-              collapsed
-                ? "size-9 rounded-control text-body"
-                : "size-7.5 rounded-control text-meta"
-            }
+            className="size-9 rounded-control text-body"
             color={project.color}
             initials={initials}
             name={label}
           />
-          {collapsed ? null : <RepositoryLabel label={label} />}
         </button>
         <ProjectOperations
-          collapsed={collapsed}
           onOpen={(path) => actions.select(project, path)}
           repository={{ ...project, name: label }}
         />
-        {collapsed ? null : (
-          <span className="absolute right-1.5 flex opacity-0 group-hover:static group-hover:opacity-100 group-has-focus-visible:static group-has-focus-visible:opacity-100 [@media(hover:none)]:static [@media(hover:none)]:opacity-100">
-            <RepositorySettingsButton
-              name={label}
-              onOpen={() => actions.openSettings(project)}
-            />
-            <button
-              aria-label={`Close ${label}`}
-              className="grid size-7.5 place-items-center rounded-control text-muted-foreground outline-none hover:bg-sidebar-accent-foreground/10 hover:text-sidebar-accent-foreground focus-ring"
-              onClick={(event) => {
-                if (event.detail < 2) actions.close(project);
-              }}
-              type="button"
-            >
-              <IconX aria-hidden="true" className="size-4" />
-            </button>
-          </span>
-        )}
       </ContextMenuTrigger>
-      <ContextMenuContent finalFocus={button}>
-        {collapsed ? (
-          <p className="max-w-64 truncate px-2 py-1.5 text-meta font-medium text-muted-foreground">
-            {label}
-          </p>
-        ) : null}
+      <ContextMenuContent
+        finalFocus={() => (focusWasLost() ? button.current : false)}
+      >
+        <p className="max-w-64 truncate px-2 py-1.5 text-meta font-medium text-muted-foreground">
+          {label}
+        </p>
         <ActionMenuItems actions={menu} />
       </ContextMenuContent>
     </ContextMenu>

@@ -112,6 +112,10 @@ async function measureCommitGraph(
         await new Promise(requestAnimationFrame);
     });
     const selectionFeedback = await measureSelectionFeedback(page);
+    await page.getByRole("button", { name: "Show branches" }).click();
+    await expect(
+      page.getByRole("button", { name: "Show feature in graph" }),
+    ).toBeAttached();
     const uncachedScopeFeedback = await measureHistoryScopeFeedback(page, true);
     const trace = await startTrace(session, sample);
     await exerciseVirtualRows(page);

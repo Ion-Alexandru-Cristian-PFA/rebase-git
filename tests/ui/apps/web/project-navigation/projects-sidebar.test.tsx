@@ -10,7 +10,7 @@ import { ProjectsSidebar } from "#web/features/project-navigation/projects-sideb
 const ignored = () => undefined;
 
 describe("projects sidebar", () => {
-  it("scrolls to the last project of a long collapsed list", async () => {
+  it("scrolls to the last project of a long list", async () => {
     const { screen } = await renderProjects({ count: 30 });
     await expect
       .element(screen.getByRole("button", { name: "project-0" }))
@@ -25,18 +25,10 @@ describe("projects sidebar", () => {
       .toBeInViewport();
   });
 
-  it("brings the open project into view in the rail and in the list", async () => {
+  it("brings the open project into view", async () => {
     const { screen } = await renderProjects({ count: 30, selected: 20 });
     await expect
       .element(screen.getByRole("button", { name: "project-20" }))
-      .toBeInViewport({ ratio: 1 });
-
-    await screen
-      .getByRole("button", { name: "Expand Projects sidebar" })
-      .click();
-
-    await expect
-      .element(screen.getByRole("button", { name: "Open project-20" }))
       .toBeInViewport({ ratio: 1 });
   });
 
@@ -61,31 +53,6 @@ describe("projects sidebar", () => {
       .getByRole("button", { name: /1 file with conflicts$/ })
       .click();
     expect(selected).toHaveBeenLastCalledWith("project-0", mainPath);
-  });
-
-  it("keeps the keyboard on the sidebar as it expands, closes projects and collapses", async () => {
-    const { screen } = await renderProjects({ count: 2 });
-    await screen
-      .getByRole("button", { name: "Expand Projects sidebar" })
-      .click();
-    const collapse = screen.getByRole("button", {
-      name: "Collapse Projects sidebar",
-    });
-    await expect.element(collapse).toHaveFocus();
-
-    await screen.getByRole("button", { name: "Close project-0" }).click();
-    await expect
-      .element(screen.getByRole("button", { name: "Open project-1" }))
-      .toHaveFocus();
-    await screen.getByRole("button", { name: "Close project-1" }).click();
-    await expect
-      .element(screen.getByRole("button", { name: "Open project" }))
-      .toHaveFocus();
-
-    await collapse.click();
-    await expect
-      .element(screen.getByRole("button", { name: "Expand Projects sidebar" }))
-      .toHaveFocus();
   });
 
   it("closes a project from the menu of its tile and brings it back with Undo", async () => {
@@ -120,20 +87,6 @@ describe("projects sidebar", () => {
       .toHaveBeenCalledWith("project-2", undefined);
   });
 
-  it("closes one project when its close button is double-clicked", async () => {
-    const { screen } = await renderProjects({ count: 3 });
-    await screen
-      .getByRole("button", { name: "Expand Projects sidebar" })
-      .click();
-
-    await screen.getByRole("button", { name: "Close project-0" }).dblClick();
-
-    await expect.element(screen.getByText("Closed project-0")).toBeVisible();
-    await expect
-      .element(screen.getByRole("button", { name: "Open project-1" }))
-      .toBeVisible();
-  });
-
   it("moves a project by dragging it and from its menu", async () => {
     const { screen, moved } = await renderProjects({ count: 3 });
     const first = screen.getByRole("button", { name: "project-0" });
@@ -147,26 +100,6 @@ describe("projects sidebar", () => {
       .toHaveAttribute("aria-disabled", "true");
     await screen.getByRole("menuitem", { name: "Move down" }).click();
     expect(moved).toHaveBeenLastCalledWith("project-0", "project-1");
-  });
-
-  it("opens the first match with Enter and clears the filter with Escape", async () => {
-    const { screen, selected } = await renderProjects({ count: 3 });
-    await screen
-      .getByRole("button", { name: "Expand Projects sidebar" })
-      .click();
-    const filter = screen.getByRole("textbox", { name: "Filter projects" });
-
-    await filter.fill("t-1");
-    await userEvent.keyboard("{Enter}");
-    expect(selected).toHaveBeenLastCalledWith("project-1", undefined);
-
-    await filter.fill("nothing");
-    await expect.element(screen.getByText("No projects")).toBeVisible();
-    await userEvent.keyboard("{Escape}");
-    await expect.element(filter).toHaveValue("");
-    await expect
-      .element(screen.getByRole("button", { name: "Open project-2" }))
-      .toBeVisible();
   });
 });
 
@@ -222,7 +155,6 @@ function Projects({
   readonly onSelect: (id: string, worktreePath?: string) => void;
   readonly selectedRepositoryId: string | undefined;
 }) {
-  const [collapsed, setCollapsed] = useState(true);
   const [projects, setProjects] = useState(() =>
     Array.from({ length: count }, (_, index) => ({
       ...catalogEntry({ id: `project-${index}`, name: `project-${index}` }),
@@ -230,15 +162,12 @@ function Projects({
     })),
   );
   return (
-    <div style={{ height: 400, width: collapsed ? 56 : 280 }}>
+    <div style={{ height: 400, width: 56 }}>
       <ProjectsSidebar
-        collapsed={collapsed}
         closeRepository={({ id }) => {
           setProjects((open) => open.filter((project) => project.id !== id));
           return () => setProjects(projects);
         }}
-        collapse={() => setCollapsed(true)}
-        expand={() => setCollapsed(false)}
         navigation={{
           openRepositories: projects,
           selectedRepositoryId,

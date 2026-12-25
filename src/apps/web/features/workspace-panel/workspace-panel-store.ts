@@ -1,4 +1,3 @@
-import { usesNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { workspacePanelDefinitions } from "#web/features/workspace-panel/workspace-panel-definitions.ts";
 import type {
   WorkspacePanelAction,
@@ -9,7 +8,6 @@ import {
   commitTabs,
   initialWorkspacePanelState,
   isPanelTab,
-  readWorkspaceWidths,
   reduceWorkspacePanel,
   type ScreenName,
   stayOnScreen,
@@ -50,8 +48,7 @@ export function createWorkspacePanelStore(key: string): WorkspacePanelStore {
     subscribe: store.subscribe,
     dispatch: (action) => {
       const previous = store.getSnapshot();
-      const next = reduceWorkspacePanel(previous, action);
-      store.set(usesNewUi() ? stayOnScreen(previous, next) : next);
+      store.set(stayOnScreen(previous, reduceWorkspacePanel(previous, action)));
     },
   };
 }
@@ -97,6 +94,5 @@ function decodePanelState(saved: unknown): WorkspacePanelState {
       "open" in saved && typeof saved.open === "boolean"
         ? saved.open
         : initialWorkspacePanelState.open,
-    widths: readWorkspaceWidths("widths" in saved ? saved.widths : undefined),
   };
 }

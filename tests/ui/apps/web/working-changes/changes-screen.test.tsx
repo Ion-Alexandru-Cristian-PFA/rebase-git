@@ -1,11 +1,4 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import type {
@@ -66,13 +59,9 @@ import {
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import { availableCommands } from "#web/features/commands/commands.ts";
-import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { useOperationStart } from "#web/features/operation-recovery/use-operation.ts";
 import { WorkingChanges } from "#web/features/working-changes/working-changes.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
-
-beforeEach(() => saveNewUi(true));
-afterEach(() => saveNewUi(false));
 
 const path = "notes.txt";
 const committedOid = "d".repeat(40);

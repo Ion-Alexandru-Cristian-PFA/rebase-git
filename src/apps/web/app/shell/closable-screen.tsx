@@ -6,7 +6,6 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
-import { focusWasLost } from "#web/lib/focus.ts";
 
 export function ClosableScreen({
   close,
@@ -24,7 +23,7 @@ export function ClosableScreen({
   const closeToOpener = () => {
     if (close === undefined) return;
     flushSync(close);
-    if (focusWasLost() && opener instanceof HTMLElement) opener.focus();
+    if (opener instanceof HTMLElement) opener.focus();
   };
   const closeOnEscape = useEffectEvent((event: KeyboardEvent) => {
     if (

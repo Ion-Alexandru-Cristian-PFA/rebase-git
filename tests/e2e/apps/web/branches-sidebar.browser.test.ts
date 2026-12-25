@@ -9,6 +9,7 @@ import {
   git,
 } from "#tests-support/git.ts";
 import {
+  closeProject,
   hasCompletedHistory,
   openRepository,
 } from "#tests-support/repository-journeys.ts";
@@ -53,7 +54,7 @@ test("opens a repository and checks out a local branch", async ({ page }) => {
 
     await openRepository(page, "rebase-test");
     await expect(
-      projects.getByRole("button", { name: "Open rebase-test" }),
+      projects.getByRole("button", { name: "rebase-test" }),
     ).toHaveAttribute("aria-current", "page");
 
     const history = page.getByRole("grid", { name: "Commit history" });
@@ -64,6 +65,7 @@ test("opens a repository and checks out a local branch", async ({ page }) => {
     await initialCommit.click();
     await expect(initialCommit).toHaveAttribute("aria-selected", "true");
 
+    await page.getByRole("button", { name: "Show branches" }).click();
     const branches = page.getByRole("navigation", { name: "Branches" });
     const tree = branches.getByRole("tree", { name: "Branches" });
     const main = tree.getByRole("treeitem", { name: /^main(?:,|$)/ });
@@ -122,7 +124,7 @@ test("reopens cached history and reveals a merged commit through offline search"
     ).toBeVisible();
     await expect.poll(() => hasCompletedHistory(page)).toBe(true);
 
-    await projects.getByRole("button", { name: "Close rebase-test" }).click();
+    await closeProject(page, "rebase-test");
     await page
       .getByRole("main", { name: "Open project" })
       .getByRole("option")
@@ -166,14 +168,17 @@ test("restores open projects and the linked worktree's Changes draft after reloa
     const projects = page.getByRole("navigation", { name: "Projects" });
     await projects.getByRole("button", { name: "Open project" }).click();
     await openRepository(page, "worker");
-    const payments = projects.getByRole("button", { name: "Open payments" });
+    const payments = projects.getByRole("button", {
+      name: "payments",
+      exact: true,
+    });
     await payments.click();
+    await page.getByRole("button", { name: "Show branches" }).click();
     await page
       .getByRole("treeitem", { name: /^topic, linked worktree/ })
       .dblclick();
     const linked = page.getByRole("button", { name: "Worktree linked" });
     await expect(linked).toBeVisible();
-    await page.getByRole("button", { name: "Show side panel" }).click();
     await page.getByRole("button", { name: "Changes", exact: true }).click();
     const subject = page.getByRole("textbox", { name: "Commit subject" });
     await subject.fill("Keep this draft");
@@ -182,10 +187,9 @@ test("restores open projects and the linked worktree's Changes draft after reloa
 
     await expect(payments).toHaveAttribute("aria-current", "page");
     await expect(
-      projects.getByRole("button", { name: "Open worker" }),
+      projects.getByRole("button", { name: "worker", exact: true }),
     ).toBeVisible();
     await expect(subject).toHaveValue("Keep this draft");
-    await page.getByRole("button", { name: "Restore side panel" }).click();
     await expect(linked).toBeVisible();
   } finally {
     await server.stop();
@@ -215,7 +219,7 @@ test("finds a linked rebase after reload and opens its conflicts from another pr
     await page.reload();
 
     await expect(
-      projects.getByRole("button", { name: "Open worker" }),
+      projects.getByRole("button", { name: "worker", exact: true }),
     ).toHaveAttribute("aria-current", "page");
     const recovery = projects.getByRole("button", {
       name: "Paused Git operations in payments",
@@ -227,7 +231,6 @@ test("finds a linked rebase after reload and opens its conflicts from another pr
     await expect(
       page.getByRole("button", { name: "Conflict file.txt" }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Restore side panel" }).click();
     await expect(
       page.getByRole("region", { name: "Working file" }),
     ).toBeVisible();

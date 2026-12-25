@@ -158,7 +158,6 @@ export function mountGraph(laneCount: number) {
           <CommitGraph
             {...noCommitGraphActions}
             history={history}
-            repositoryName="100,000 commits"
             historyScope={{
               identity: { environmentId: "performance", repositoryId: "graph" },
               roots,

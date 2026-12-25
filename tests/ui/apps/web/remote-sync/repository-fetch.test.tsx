@@ -6,24 +6,17 @@ import {
   type RepositoryFetchStatus,
   RepositoryPullApi,
 } from "#contracts/repository-pull/repository-pull.contract.ts";
-import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   fakeRequests,
-  idleOperation,
   respond,
   unanswered,
 } from "#tests-support/fake-requests.ts";
 import { fetchStatus, repositoryScope } from "#tests-support/fixtures.ts";
 import { reconnecting, render, testChanges } from "#tests-support/render.tsx";
 import { RepositoryFetchSettings } from "#web/features/remote-sync/fetch-settings.tsx";
-import { RemoteSync } from "#web/features/remote-sync/remote-sync.tsx";
-import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 const scope = repositoryScope();
 const fresh = fetchStatus();
-const failed = fetchStatus({
-  failure: { _tag: "FetchFailed", reason: "Failed", detail: "" },
-});
 
 async function choose(name: string) {
   await page.getByRole("combobox", { name: "Automatic fetch" }).click();
@@ -56,17 +49,6 @@ describe("repository fetch controls", () => {
     await expect
       .poll(() => f.configure)
       .toHaveBeenLastCalledWith({ _tag: "Interval", seconds: 90 });
-  });
-
-  it("shows background fetch failures until a fetch succeeds", async () => {
-    const f = await fixture(fresh);
-    await f.publish(failed);
-    await expect
-      .element(page.getByRole("status"))
-      .toHaveTextContent("Fetch failed");
-    expect(page.getByText("Couldn't fetch").elements()).toHaveLength(0);
-    await f.publish(fresh);
-    await expect.element(page.getByRole("status")).not.toBeInTheDocument();
   });
 
   it("saves a choice at once and the interval on Enter or on leaving the field", async () => {
@@ -118,11 +100,8 @@ describe("repository fetch controls", () => {
     expect(f.configure).toHaveBeenCalledTimes(3);
   });
 
-  it("shows offline and disables the fetch configuration", async () => {
+  it("disables the fetch configuration while offline", async () => {
     await fixture(fresh, { connected: false });
-    await expect
-      .element(page.getByRole("status"))
-      .toHaveTextContent("Reconnecting");
     await expect
       .element(page.getByRole("combobox", { name: "Automatic fetch" }))
       .toBeDisabled();
@@ -156,24 +135,15 @@ async function fixture(
   );
   const changes = testChanges();
   await render(
-    <>
-      <RepositoryScopeProvider scope={{ ...scope, connected }}>
-        <RemoteSync>{(actions) => actions}</RemoteSync>
-      </RepositoryScopeProvider>
-      <RepositoryFetchSettings
-        repositoryId={scope.repositoryId}
-        canConfigure={canConfigure}
-      />
-    </>,
+    <RepositoryFetchSettings
+      repositoryId={scope.repositoryId}
+      canConfigure={canConfigure}
+    />,
     {
       queryClient: changes.queryClient,
       environment: {
         ...(connected ? {} : reconnecting),
         requests: fakeRequests(
-          idleOperation,
-          respond(RepositoryRefsApi.read, () => {
-            throw unanswered;
-          }),
           respond(RepositoryPullApi.fetchStatus, async () => status),
           respond(RepositoryPullApi.configureFetch, (input) =>
             configure(input.setting),

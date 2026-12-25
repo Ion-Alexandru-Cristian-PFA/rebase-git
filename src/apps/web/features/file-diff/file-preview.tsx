@@ -1,8 +1,7 @@
 import { IconFileDiff } from "@tabler/icons-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
-import { FileIcon } from "#web/components/ui/file-icon.tsx";
 import { contentUnchanged } from "#web/features/file-diff/diff-model.ts";
 import type { DiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
 import type { DiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
@@ -14,25 +13,15 @@ export function FilePreview({
   read,
   preferences,
   previousPath = null,
-  headerActions,
 }: {
   readonly diff: ChangeDiff;
   readonly read: DiffRead;
   readonly preferences: DiffPreferences;
   readonly previousPath?: string | null;
-  readonly headerActions?: ReactNode;
 }) {
   const { kind, mime } = diff;
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {headerActions === undefined ? null : (
-        <FileHeader
-          path={diff.path}
-          previousPath={previousPath}
-          facts={diffFacts(diff)}
-          actions={headerActions}
-        />
-      )}
       {kind === "missing" ? (
         <NotDownloaded
           path={diff.path}
@@ -89,33 +78,6 @@ const kindNotes = {
   symlink: "Symbolic link",
   submodule: "Submodule",
 };
-
-export function FileHeader({
-  path,
-  previousPath,
-  facts = [],
-  actions,
-}: {
-  readonly path: string;
-  readonly previousPath: string | null;
-  readonly facts?: readonly string[];
-  readonly actions: ReactNode;
-}) {
-  return (
-    <div className="flex min-h-11 shrink-0 items-center gap-2 px-4 py-2 text-body">
-      <FileIcon path={path} />
-      <span className="min-w-0 break-all">
-        {previousPath === null ? path : `${previousPath} → ${path}`}
-      </span>
-      {facts.length === 0 ? null : (
-        <span className="shrink-0 text-meta text-muted-foreground">
-          {facts.join(" · ")}
-        </span>
-      )}
-      <div className="ml-auto shrink-0">{actions}</div>
-    </div>
-  );
-}
 
 function ImageSide({
   alt,

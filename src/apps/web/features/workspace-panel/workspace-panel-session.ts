@@ -23,7 +23,6 @@ export interface ShownFile {
 
 export interface PanelViewState {
   readonly mounted: boolean;
-  readonly expandForContent?: boolean;
   readonly targets: Partial<Record<WorkspacePanelTab, PanelViewTarget>>;
   readonly contents: Partial<Record<WorkspacePanelTab, ReactNode>>;
   readonly files: Partial<Record<WorkspacePanelTab, ShownFile>>;

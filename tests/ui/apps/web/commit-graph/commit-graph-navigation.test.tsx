@@ -13,6 +13,7 @@ import {
   historyReader,
   mergeHistory,
   renderGraph,
+  SearchableCommitGraph,
 } from "#tests-support/commit-graph-fixture.tsx";
 import {
   fakeRequests,
@@ -59,7 +60,6 @@ describe("commit graph navigation", () => {
         <RepositoryScopeProvider scope={repositoryScope({ worktreePath })}>
           <CommitGraphFixture
             reader={reader}
-            repositoryName="rebase-test"
             roots={[{ name: "main", oid: historyOid(0), type: "branch" }]}
           />
         </RepositoryScopeProvider>
@@ -103,7 +103,6 @@ describe("commit graph navigation", () => {
         <RepositoryScopeProvider scope={scope}>
           <CommitGraphFixture
             reader={reader}
-            repositoryName="rebase-test"
             roots={[{ name: "main", oid: historyOid(0), type: "branch" }]}
           />
         </RepositoryScopeProvider>
@@ -161,7 +160,14 @@ describe("commit graph navigation", () => {
 
   it("keeps a search result far below the first rows in view", async () => {
     const reader = historyReader({ commits: history(360), status: "ready" });
-    const screen = await renderGraph(reader);
+    const screen = await render(
+      <div style={{ height: 520, width: 900 }}>
+        <SearchableCommitGraph
+          reader={reader}
+          roots={[{ name: "main", type: "branch", oid: historyOid(0) }]}
+        />
+      </div>,
+    );
     const grid = screen.getByRole("grid");
     await expect
       .element(grid.getByRole("row", { name: /^Commit 0,/ }))
@@ -193,9 +199,8 @@ describe("commit graph navigation", () => {
     const reveal = vi.fn();
     const screen = await render(
       <div style={{ height: 520, width: 900 }}>
-        <CommitGraphFixture
+        <SearchableCommitGraph
           reader={reader}
-          repositoryName="Search"
           roots={[{ name: "main", type: "branch", oid: historyOid(0) }]}
           historyScope={{ reveal }}
         />
@@ -317,9 +322,8 @@ describe("commit graph navigation", () => {
       );
       return (
         <div style={{ height: 520, width: 900 }}>
-          <CommitGraphFixture
+          <SearchableCommitGraph
             reader={reader}
-            repositoryName="Search"
             roots={roots}
             historyScope={{
               scope: {
@@ -441,7 +445,6 @@ describe("commit graph navigation", () => {
       <div style={{ height: 520, width: 900 }}>
         <CommitGraphFixture
           reader={reader}
-          repositoryName="rebase-test"
           roots={roots}
           onActiveCommitChange={inspected}
         />
@@ -478,7 +481,6 @@ describe("commit graph navigation", () => {
       <div style={{ height: 520, width: 900 }}>
         <CommitGraphFixture
           reader={reader}
-          repositoryName="rebase-test"
           roots={[{ name: "main", oid, type: "branch" }]}
         />
       </div>
@@ -620,7 +622,6 @@ describe("commit graph navigation", () => {
         <CommitGraphFixture
           ref={handle}
           reader={reader}
-          repositoryName="Growing history"
           roots={[{ name: "main", type: "branch", oid: historyOid(0) }]}
         />
       </div>,
@@ -647,7 +648,6 @@ describe("commit graph navigation", () => {
         <CommitGraphFixture
           ref={handle}
           reader={reader}
-          repositoryName="Pending jump"
           roots={[{ name: "main", type: "branch", oid: historyOid(0) }]}
         />
       </div>,
@@ -691,7 +691,6 @@ describe("commit graph navigation", () => {
         <CommitGraphFixture
           ref={handle}
           reader={reader}
-          repositoryName="Nested"
           roots={[{ name: "main", type: "branch", oid: historyOid(0) }]}
         />
       </div>,
@@ -700,8 +699,7 @@ describe("commit graph navigation", () => {
     await expect
       .element(grid.getByRole("row", { name: /^Commit 0,/ }))
       .toBeVisible();
-    await screen.getByRole("searchbox").fill("Commit 350");
-    await screen.getByRole("button", { name: /Commit 350 Alex/ }).click();
+    await handle.current?.navigateToOid(historyOid(350));
     await expect
       .element(grid.getByRole("row", { name: /^Commit 350,/ }))
       .toHaveAttribute("aria-selected", "true");
@@ -755,7 +753,6 @@ describe("commit graph navigation", () => {
         <CommitGraphFixture
           ref={handle}
           reader={reader}
-          repositoryName="Octopus"
           roots={[{ name: "main", type: "branch", oid: historyOid(0) }]}
         />
       </div>,
@@ -1078,7 +1075,6 @@ describe("commit graph navigation", () => {
         <div style={{ height: 520, width: 900 }}>
           <CommitGraphFixture
             reader={reader}
-            repositoryName="rebase-test"
             roots={[
               { name: "main", oid: "e".repeat(40), type: "branch" as const },
             ]}

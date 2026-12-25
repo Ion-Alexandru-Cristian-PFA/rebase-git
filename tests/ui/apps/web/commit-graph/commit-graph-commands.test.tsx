@@ -8,6 +8,7 @@ import {
   historyReader,
   mergeHistory,
   renderGraph,
+  SearchableCommitGraph,
 } from "#tests-support/commit-graph-fixture.tsx";
 import {
   fakeRequests,
@@ -32,7 +33,14 @@ describe("commit graph commands", () => {
   it("reveals a hidden result from cached search", async () => {
     const commits = mergeHistory();
     const reader = historyReader({ commits, status: "ready" });
-    const screen = await renderGraph(reader);
+    const screen = await render(
+      <div style={{ height: 520, width: 900 }}>
+        <SearchableCommitGraph
+          reader={reader}
+          roots={[{ name: "main", type: "branch", oid: historyOid(0) }]}
+        />
+      </div>,
+    );
     const grid = screen.getByRole("grid");
     await expect
       .element(grid.getByRole("row", { name: /^Commit 0,/ }))
@@ -253,7 +261,6 @@ describe("commit graph commands", () => {
       <div style={{ height: 520, width: 900 }}>
         <CommitGraphFixture
           reader={historyReader({ commits: history(2), status: "ready" })}
-          repositoryName="rebase-test"
           roots={[{ name: "main", oid: historyOid(0), type: "branch" }]}
           shownDetails={historyOid(1)}
         />
@@ -396,7 +403,6 @@ function ScopedGraph({
       <RepositoryScopeProvider scope={scope}>
         <CommitGraphFixture
           reader={reader}
-          repositoryName="rebase-test"
           roots={[{ name: "main", oid: "0".repeat(40), type: "branch" }]}
           {...(onOpenDetails === undefined ? {} : { onOpenDetails })}
         />

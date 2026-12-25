@@ -77,7 +77,7 @@ export function TopBar({
       <OperationBadge />
       <span className="flex-1" />
       <OperationChip
-        headerVisible={screens.screen === "changes"}
+        changesVisible={screens.screen === "changes"}
         onOpen={screens.showChanges}
         scope={{
           repositoryId: scope.repositoryId,

@@ -116,25 +116,7 @@ export function operationHeading(state: OperationRecoveryState) {
   const title = operationTitle(operation);
   if (state.busy) return { title, status: "Working…" };
   if (state.checking) return { title, status: "Checking…" };
-  const { progress, phase, actions, unresolvedPaths } = operation;
-  const step =
-    progress !== null && progress.total > 1
-      ? ` · ${progress.current}/${progress.total}`
-      : "";
-  const ready = actions.some(
-    ({ action, enabled }) => action === "continue" && enabled,
-  );
-  const status =
-    phase === "edit"
-      ? "Edit commit"
-      : phase === "empty"
-        ? "Nothing to commit"
-        : unresolvedPaths.length > 0
-          ? conflictedFiles(unresolvedPaths.length)
-          : ready
-            ? "Ready to continue"
-            : "Paused";
-  return { title, status: `${status}${step}` };
+  return { title, status: "Paused" };
 }
 
 export function rewrite(

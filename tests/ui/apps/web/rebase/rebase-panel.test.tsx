@@ -566,7 +566,7 @@ describe("interactive rebase tab", () => {
     expect(f.closed).not.toHaveBeenCalled();
   });
 
-  it("shows where a running plan stopped under the operation controls", async () => {
+  it("shows where a running plan stopped", async () => {
     const f = await fixture(
       repositoryOperation({
         kind: "rebase",
@@ -581,9 +581,6 @@ describe("interactive rebase tab", () => {
         ],
       }),
     );
-    await expect
-      .element(f.screen.getByRole("button", { name: "Continue" }))
-      .toBeVisible();
     await expect
       .element(f.screen.getByRole("listitem").nth(1))
       .toHaveAttribute("aria-current", "step");
@@ -612,25 +609,6 @@ describe("interactive rebase tab", () => {
 
     await expect.element(step).toMatchTextContent(/edit.*Add engine/);
     expect(f.closed).not.toHaveBeenCalled();
-  });
-  it("keeps another operation's controls in reach while the plan waits", async () => {
-    const f = await fixture(
-      repositoryOperation({
-        kind: "merge",
-        phase: "conflicts",
-        revision: "b".repeat(64),
-        branch: "topic",
-        unresolvedPaths: ["engine.ts"],
-        actions: [
-          { action: "continue", enabled: false, reason: "Resolve 1 file." },
-          { action: "abort", enabled: true, reason: null },
-        ],
-      }),
-    );
-    await expect
-      .element(f.screen.getByRole("button", { name: "Continue" }))
-      .toBeVisible();
-    await expect.element(f.screen.getByText("Merge in progress")).toBeVisible();
   });
 });
 
@@ -727,7 +705,6 @@ async function fixture(
           current: true,
           input: state.inputs?.rebase,
           expanded: false,
-          expand: () => {},
           showFile: () => undefined,
           dispatch: store.dispatch,
         }}

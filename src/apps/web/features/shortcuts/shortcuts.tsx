@@ -7,7 +7,6 @@ import {
   type CommandGroup,
   useCommands,
 } from "#web/features/commands/commands.ts";
-import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { ariaKeys, isPressed, keyLabel } from "#web/lib/keys.ts";
 
 type Keys = readonly [string, ...string[]];
@@ -16,7 +15,6 @@ interface Shortcut {
   readonly name: string;
   readonly keys: Keys;
   readonly shown?: string;
-  readonly newUi?: true;
   readonly whileTyping?: true;
   readonly command?: {
     readonly group: CommandGroup;
@@ -37,26 +35,22 @@ const everywhere = {
   commits: {
     name: "Go to commits",
     keys: ["Mod+G"],
-    newUi: true,
     whileTyping: true,
     command: { group: "view", label: "Go to commits", also: "commits history" },
   },
   switchBranch: {
     name: "Checkout branch",
     keys: ["Mod+K"],
-    newUi: true,
     whileTyping: true,
   },
   commands: {
     name: "Run a command",
     keys: ["Mod+Shift+P"],
-    newUi: true,
     whileTyping: true,
   },
   branches: {
     name: "Toggle branches",
     keys: ["Mod+B"],
-    newUi: true,
     whileTyping: true,
     command: {
       group: "view",
@@ -74,7 +68,6 @@ const everywhere = {
   sync: {
     name: "Sync",
     keys: ["Mod+Shift+S"],
-    newUi: true,
     whileTyping: true,
   },
   project: {
@@ -160,7 +153,6 @@ const changes = {
   commitAndPush: {
     name: "Commit and push",
     keys: ["Mod+Shift+Enter", "Ctrl+Shift+Enter"],
-    newUi: true,
     command: { group: "commit", last: true },
   },
   stage: { name: "Stage or unstage", keys: [" "] },
@@ -198,14 +190,12 @@ const commits = {
   details: {
     name: "Toggle details",
     keys: ["Mod+Alt+B"],
-    newUi: true,
     whileTyping: true,
     command: { group: "view", also: "details", takesFocus: false },
   },
   expand: {
     name: "Expand details",
     keys: ["Mod+Shift+E"],
-    newUi: true,
     whileTyping: true,
     command: { group: "view", also: "expand details graph", takesFocus: false },
   },
@@ -414,31 +404,28 @@ function isInQuestion(target: EventTarget | null) {
 export const openQuestion = "[data-notification] [role=alertdialog]";
 
 export function ShortcutSettings() {
-  const newUi = useNewUi();
   return (
     <SettingsPage title="Shortcuts">
       {groups.map(([title, group]) => (
         <SettingsSection key={title} title={title}>
-          {Object.values(group)
-            .filter((shortcut) => newUi || !shortcut.newUi)
-            .map(({ name, keys, shown }) => (
-              <div
-                className="grid min-h-8 grid-cols-[min(45%,16rem)_1fr] items-center gap-4 border-border/50 px-3 py-1 text-body font-medium sm:px-4"
-                key={name}
-              >
-                <span className="min-w-0">{name}</span>
-                <kbd className="font-sans font-normal text-muted-foreground">
-                  {(shown === undefined
-                    ? keys.filter(
-                        (key, index) => index === 0 || !key.includes("+"),
-                      )
-                    : [shown]
-                  )
-                    .map(keyLabel)
-                    .join(" or ")}
-                </kbd>
-              </div>
-            ))}
+          {Object.values(group).map(({ name, keys, shown }) => (
+            <div
+              className="grid min-h-8 grid-cols-[min(45%,16rem)_1fr] items-center gap-4 border-border/50 px-3 py-1 text-body font-medium sm:px-4"
+              key={name}
+            >
+              <span className="min-w-0">{name}</span>
+              <kbd className="font-sans font-normal text-muted-foreground">
+                {(shown === undefined
+                  ? keys.filter(
+                      (key, index) => index === 0 || !key.includes("+"),
+                    )
+                  : [shown]
+                )
+                  .map(keyLabel)
+                  .join(" or ")}
+              </kbd>
+            </div>
+          ))}
         </SettingsSection>
       ))}
     </SettingsPage>

@@ -28,6 +28,7 @@ import {
 import { render } from "#tests-support/render.tsx";
 import {
   saveWorkspacePanel,
+  TestPanel,
   TestWorkspacePanel,
   workspacePanelScope,
 } from "#tests-support/workspace-panel.tsx";
@@ -37,7 +38,6 @@ import {
 } from "#web/features/comparison/comparison.ts";
 import { ComparisonCommits } from "#web/features/comparison/comparison-commits.tsx";
 import { ComparisonPanel } from "#web/features/comparison/comparison-panel.tsx";
-import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 const main = historyOid(0);
@@ -106,19 +106,15 @@ async function fixture(featureTip = second) {
   const screen = await render(
     <div className="dark text-foreground" style={{ width: 1200, height: 650 }}>
       <TestWorkspacePanel scope={panelScope}>
-        <WorkspacePanel.Group>
-          <WorkspacePanel.Sidebar />
-          <WorkspacePanel.Main>{() => null}</WorkspacePanel.Main>
-          <WorkspacePanel.Pane
-            contents={{
-              compare: (
-                <RepositoryScopeProvider scope={repositoryScope()}>
-                  <ComparisonPanel />
-                </RepositoryScopeProvider>
-              ),
-            }}
-          />
-        </WorkspacePanel.Group>
+        <TestPanel
+          contents={{
+            compare: (
+              <RepositoryScopeProvider scope={repositoryScope()}>
+                <ComparisonPanel />
+              </RepositoryScopeProvider>
+            ),
+          }}
+        />
       </TestWorkspacePanel>
     </div>,
     { environment: { requests } },

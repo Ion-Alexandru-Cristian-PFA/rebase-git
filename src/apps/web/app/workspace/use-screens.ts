@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import { commitInputOid } from "#web/features/commit-inspection/commit-input.ts";
-import { usesNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { isUnborn } from "#web/features/refs/repository-refs.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import type {
@@ -33,7 +32,7 @@ export function useScreens(history: RepositoryHistory | undefined) {
       const now = store.getSnapshot();
       const closed = hasDetails(before) && !hasDetails(now);
       const shown = !showsDetails(before) && showsDetails(now);
-      if ((closed || shown) && usesNewUi()) detailsHidden.set(closed);
+      if (closed || shown) detailsHidden.set(closed);
       before = now;
     });
   }, [store]);

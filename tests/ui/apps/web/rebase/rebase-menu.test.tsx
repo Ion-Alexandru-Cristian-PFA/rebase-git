@@ -212,7 +212,6 @@ function RebaseGraph({
     <CommitGraphFixture
       reader={history}
       rebase={rebase}
-      repositoryName="rebase-test"
       roots={[
         { name: "topic", oid: topic, type: "branch" },
         { name: "main", oid: main, type: "branch" },

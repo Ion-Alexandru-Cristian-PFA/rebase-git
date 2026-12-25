@@ -38,7 +38,6 @@ export const workingChangesPanel = {
   ),
   label: "Changes",
   icon: IconFileDiff,
-  launchable: true,
 } satisfies WorkspacePanelDefinition;
 
 export const worktreeFilesPanel = {
@@ -49,7 +48,6 @@ export const worktreeFilesPanel = {
   ),
   label: "Files",
   icon: IconFolder,
-  launchable: true,
 } satisfies WorkspacePanelDefinition;
 
 export const reflogPanel = {
@@ -61,7 +59,6 @@ export const reflogPanel = {
   ),
   label: "Reflog",
   icon: IconHistory,
-  launchable: true,
 } satisfies WorkspacePanelDefinition;
 
 export const rebasePanel = {
@@ -74,7 +71,6 @@ export const rebasePanel = {
   ),
   label: "Rebase plan",
   icon: IconListDetails,
-  launchable: false,
 } satisfies WorkspacePanelDefinition;
 
 export const commitInspectionPanel = {
@@ -84,9 +80,8 @@ export const commitInspectionPanel = {
       (module) => ({ default: module.CommitInspectionPanel }),
     ),
   ),
-  label: "Commit details",
+  label: "Commit",
   icon: IconGitCommit,
-  launchable: false,
 } satisfies WorkspacePanelDefinition;
 
 const stashPanel = {
@@ -98,7 +93,6 @@ const stashPanel = {
   ),
   label: "Stash",
   icon: IconStack2,
-  launchable: false,
 } satisfies WorkspacePanelDefinition;
 
 export const fileHistoryPanel = {
@@ -111,7 +105,6 @@ export const fileHistoryPanel = {
   ),
   label: "File history",
   icon: IconFileTime,
-  launchable: false,
 } satisfies WorkspacePanelDefinition;
 
 export const blamePanel = {
@@ -124,7 +117,6 @@ export const blamePanel = {
   ),
   label: "Blame",
   icon: IconUserCode,
-  launchable: false,
 } satisfies WorkspacePanelDefinition;
 
 export const comparePanel = {
@@ -137,7 +129,6 @@ export const comparePanel = {
   ),
   label: "Compare",
   icon: IconArrowsLeftRight,
-  launchable: false,
 } satisfies WorkspacePanelDefinition;
 
 const definitions = {
@@ -210,12 +201,6 @@ export const workspacePanelDefinitions: Readonly<
 export const workspacePanelKinds = Object.keys(
   definitions,
 ) as WorkspacePanelKind[];
-export const launchablePanels = workspacePanelKinds.flatMap((kind) => {
-  const definition = workspacePanelDefinitions[kind];
-  return definition.launchable && isSingleKind(kind)
-    ? [{ kind, definition }]
-    : [];
-});
 
 export function isSingleKind(
   kind: WorkspacePanelKind,

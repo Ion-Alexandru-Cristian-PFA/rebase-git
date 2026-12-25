@@ -1,5 +1,5 @@
 import { IconX } from "@tabler/icons-react";
-import { type ReactNode, useLayoutEffect, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import {
   type Action,
   ActionMenuItems,
@@ -22,14 +22,11 @@ import {
   TabsList,
   TabsTrigger,
 } from "#web/components/ui/tabs.tsx";
-import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import {
+  CommitActionsMenu,
   type CommitMenu,
-  type PanelLaunch,
-  WorkspacePanelLauncher,
-} from "#web/features/workspace-panel/components/workspace-panel-launcher.tsx";
+} from "#web/features/workspace-panel/components/commit-actions-menu.tsx";
 import {
-  launchablePanels,
   type WorkspacePanelKind,
   workspacePanelDefinitions,
 } from "#web/features/workspace-panel/workspace-panel-definitions.ts";
@@ -49,33 +46,25 @@ import { cn } from "#web/lib/utils.ts";
 export interface WorkspacePanelTabsProps {
   readonly status?: ReactNode;
   readonly contents?: Partial<Record<WorkspacePanelKind, ReactNode>>;
-  readonly uncommitted?: boolean;
   readonly lockedTab?: WorkspacePanelTab | undefined;
-  readonly shown?: WorkspacePanelTab | null;
-  readonly launch?: PanelLaunch;
+  readonly shown: WorkspacePanelTab;
   readonly commitMenu?: CommitMenu;
 }
 
 export function WorkspacePanelTabs({
   status,
   contents,
-  uncommitted,
   lockedTab,
-  shown,
-  launch,
+  shown: active,
   commitMenu,
 }: WorkspacePanelTabsProps) {
   const panel = useWorkspacePanel();
-  const newUi = useNewUi();
-  const active = shown === undefined ? panel.state.active : shown;
-  const tabs = newUi ? commitTabs(panel.state) : panel.state.tabs;
+  const tabs = commitTabs(panel.state);
   const lone =
-    newUi && tabs.length === 1 && tabs[0] !== undefined
-      ? ["commit", "stash", "rebase"].includes(tabs[0])
-      : false;
+    tabs.length === 1 && ["commit", "stash", "rebase"].includes(tabs[0] ?? "");
   const { tabListRef, settleFocus } = panel;
   const { viewport, content, edges, measure, scroll } = useHorizontalScroll();
-  const labels = tabLabels(panel.state, newUi);
+  const labels = tabLabels(panel.state);
   const [closing, setClosing] = useState<WorkspacePanelTab>();
   const unsaved = (tab: WorkspacePanelTab) =>
     workspacePanelDefinitions[tabKind(tab)].unsaved?.(
@@ -113,14 +102,6 @@ export function WorkspacePanelTabs({
       },
     ];
   };
-  useLayoutEffect(() => {
-    if (active === null) return;
-    const tab = tabListRef.current?.querySelector<HTMLElement>(
-      '[aria-selected="true"]',
-    );
-    tab?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    if (focusWasLost()) tab?.focus();
-  }, [active, tabListRef]);
   useLayoutEffect(settleFocus);
 
   return (
@@ -142,8 +123,7 @@ export function WorkspacePanelTabs({
           "flex shrink-0 items-center gap-1",
           lone
             ? "absolute top-0 right-4.5 z-10 h-10"
-            : "border-border border-b pl-2",
-          lone ? null : newUi ? "h-10 pr-4.5" : "h-12 pr-26",
+            : "h-10 border-border border-b pr-4.5 pl-2",
         )}
       >
         <div className="relative h-full min-w-0">
@@ -195,13 +175,9 @@ export function WorkspacePanelTabs({
             />
           ) : null}
         </div>
-        {newUi ? <span className="flex-1" /> : null}
-        {tabs.length > 0 && (!newUi || active === "commit") ? (
-          <WorkspacePanelLauncher
-            active={active}
-            commitMenu={newUi ? commitMenu : undefined}
-            launch={launch}
-          />
+        <span className="flex-1" />
+        {commitMenu !== undefined && active === "commit" ? (
+          <CommitActionsMenu menu={commitMenu} />
         ) : null}
         <div className="ml-auto max-w-1/2 shrink-0 empty:hidden">{status}</div>
       </div>
@@ -232,9 +208,6 @@ export function WorkspacePanelTabs({
           </TabsContent>
         );
       })}
-      {active === null ? (
-        <WorkspacePanelEmptyState uncommitted={uncommitted} />
-      ) : null}
     </Tabs>
   );
 }
@@ -257,6 +230,12 @@ function PanelTab({
   readonly actions: () => readonly Action[];
 }) {
   const feature = workspacePanelDefinitions[tabKind(tab)];
+  const trigger = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!active) return;
+    trigger.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (focusWasLost()) trigger.current?.focus();
+  }, [active]);
   return (
     <ContextMenu>
       <ContextMenuTrigger
@@ -276,6 +255,7 @@ function PanelTab({
         }}
       >
         <TabsTrigger
+          ref={trigger}
           value={tab}
           aria-label={label}
           className={cn(
@@ -338,53 +318,9 @@ function TabName({ name }: { readonly name: string }) {
   );
 }
 
-function WorkspacePanelEmptyState({
-  uncommitted,
-}: {
-  readonly uncommitted?: boolean | undefined;
-}) {
-  const { emptyStateRef, dispatch } = useWorkspacePanel();
-  return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 py-8">
-      <div className="my-auto w-full max-w-100 self-center">
-        <h2
-          ref={emptyStateRef}
-          tabIndex={-1}
-          className="mb-4 text-center text-control font-medium outline-none"
-        >
-          Open a tab
-        </h2>
-        <div className="grid grid-cols-2 gap-2">
-          {launchablePanels.map(({ kind, definition }) => (
-            <Button
-              key={kind}
-              variant="ghost"
-              className="h-auto min-h-20 min-w-0 flex-col items-start justify-center gap-2.5 whitespace-normal border-border bg-card px-3 py-3 text-left hover:border-foreground/20 sm:h-auto"
-              onClick={() => dispatch({ type: "open", kind })}
-            >
-              <span className="flex items-center gap-2 text-meta font-normal">
-                <definition.icon aria-hidden="true" className="size-3.5" />
-                {definition.label}
-                {uncommitted && kind === "changes" ? (
-                  <span
-                    role="img"
-                    aria-label="uncommitted changes"
-                    className="size-2 rounded-full bg-primary"
-                  />
-                ) : null}
-              </span>
-            </Button>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function tabLabels(state: WorkspacePanelState, newUi: boolean) {
+function tabLabels(state: WorkspacePanelState) {
   const tabs = state.tabs.map((tab) => {
-    const { instance, label: name } = workspacePanelDefinitions[tabKind(tab)];
-    const label = newUi && tab === "commit" ? "Commit" : name;
+    const { instance, label } = workspacePanelDefinitions[tabKind(tab)];
     return { tab, names: instance?.(state.inputs?.[tab])?.names ?? [label] };
   });
   return new Map(

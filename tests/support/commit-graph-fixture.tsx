@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import { type ComponentProps, useRef } from "react";
 import type { RepositoryCommit } from "#contracts/repository-history/repository-history.contract.ts";
 import {
   type FakeRepositoryHistory,
@@ -10,11 +10,14 @@ import { render } from "#tests-support/render.tsx";
 import { noCommitGraphActions } from "#tests-support/workspace-actions.ts";
 import {
   CommitGraph,
+  type CommitGraphHandle,
   type CommitGraphScope,
 } from "#web/features/commit-graph/commit-graph.tsx";
 import { automaticHistoryScope } from "#web/features/commit-graph/scope/history-scope.ts";
+import { RepositoryHistorySearchControls } from "#web/features/history-search/repository-history-search-controls.tsx";
 import { saveRepositoryHistoryOrder } from "#web/features/repository-history/history-order.ts";
 import type { HistorySnapshot } from "#web/features/repository-history/history-worker-protocol.ts";
+import { useStore } from "#web/platform/store/use-store.ts";
 
 export {
   historyIdentity as identity,
@@ -34,12 +37,34 @@ export async function renderGraph(
   saveRepositoryHistoryOrder(graphHistoryIdentity, "topological");
   return render(
     <div style={{ height: 520, width }}>
-      <CommitGraphFixture
-        reader={history}
-        repositoryName="rebase-test"
-        roots={roots}
-      />
+      <CommitGraphFixture reader={history} roots={roots} />
     </div>,
+  );
+}
+
+export function SearchableCommitGraph(
+  props: ComponentProps<typeof CommitGraphFixture> & {
+    readonly reader: FakeRepositoryHistory;
+  },
+) {
+  const { reader, historyScope } = props;
+  const graph = useRef<CommitGraphHandle>(null);
+  const snapshot = useStore(reader);
+  return (
+    <div className="flex h-full flex-col">
+      <RepositoryHistorySearchControls
+        history={reader}
+        snapshot={snapshot}
+        onNavigate={async (oid, signal, { keepFocus }) => {
+          await graph.current?.navigateToOid(oid, signal, { keepFocus });
+        }}
+        onClear={() => historyScope?.reveal?.(undefined)}
+        offline={false}
+      />
+      <div className="min-h-0 flex-1">
+        <CommitGraphFixture {...props} ref={graph} />
+      </div>
+    </div>
   );
 }
 
@@ -85,7 +110,6 @@ export function CommitGraphFixture({
   Omit<ComponentProps<typeof CommitGraph>, "history" | "historyScope">
 > & {
   readonly reader: FakeRepositoryHistory | undefined;
-  readonly repositoryName: string;
   readonly roots: CommitGraphScope["roots"];
   readonly historyScope?: Partial<Omit<CommitGraphScope, "roots">>;
 }) {

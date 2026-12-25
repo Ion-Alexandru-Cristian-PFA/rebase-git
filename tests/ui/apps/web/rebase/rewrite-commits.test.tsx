@@ -382,7 +382,6 @@ function DropGraph({ history }: { readonly history: FakeRepositoryHistory }) {
       <CommitGraphFixture
         reader={history}
         rewrite={rewrite}
-        repositoryName="rebase-test"
         roots={[{ name: "topic", oid: typo, type: "branch" }]}
       />
       <RewordCommit rewrite={rewrite} />

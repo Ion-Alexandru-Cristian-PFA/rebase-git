@@ -7,7 +7,6 @@ import type {
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { Action } from "#web/components/ui/action-menu.tsx";
 import { Button, buttonVariants } from "#web/components/ui/button.tsx";
-import { IconSwitch } from "#web/components/ui/icon-switch.tsx";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -33,10 +32,8 @@ import {
   LargeFilesNotice,
   useLargeFiles,
 } from "#web/features/large-files/large-files.tsx";
-import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { NoticeCard } from "#web/features/notifications/notice-card.tsx";
 import { PersistentNotification } from "#web/features/notifications/persistent-notification.tsx";
-import { OperationHeader } from "#web/features/operation-recovery/operation-controls.tsx";
 import type { HunkChoice } from "#web/features/working-changes/components/change-diff-viewer.tsx";
 import { rowId } from "#web/features/working-changes/components/change-file-row.tsx";
 import {
@@ -44,7 +41,6 @@ import {
   DiscardUndo,
 } from "#web/features/working-changes/components/change-file-tree.tsx";
 import type { StackedChange } from "#web/features/working-changes/components/change-stack.tsx";
-import { CommitEditor } from "#web/features/working-changes/components/commit-editor.tsx";
 import { CommitFailure } from "#web/features/working-changes/components/commit-output.tsx";
 import { CommitRow } from "#web/features/working-changes/components/commit-row.tsx";
 import { ConflictViewer } from "#web/features/working-changes/conflicts/conflict-viewer.tsx";
@@ -81,9 +77,6 @@ const ChangeDiffViewer = lazy(
 const ChangeStack = lazy(
   () => import("#web/features/working-changes/components/change-stack.tsx"),
 );
-const FolderDiff = lazy(
-  () => import("#web/features/working-changes/components/folder-diff.tsx"),
-);
 
 export function WorkingChanges({
   target,
@@ -92,7 +85,6 @@ export function WorkingChanges({
   readonly target: WorkingChangesTarget;
   readonly writable: boolean;
 }) {
-  const newUi = useNewUi();
   const panel = usePanelFeature();
   const { panel: filePanel, group, onLayoutChanged } = useFileListWidth();
   const { requested } = target;
@@ -121,8 +113,7 @@ export function WorkingChanges({
     () => shownChanges(view.changes, filter),
     [view.changes, filter],
   );
-  const folder =
-    newUi && selection !== null && "folder" in selection ? selection : null;
+  const folder = selection !== null && "folder" in selection ? selection : null;
   const folderKey = folder && `${folder.section}:${folder.folder}`;
   const stacked =
     folderKey === null
@@ -275,17 +266,7 @@ export function WorkingChanges({
       />
     ) : (
       <Suspense fallback={<DiffLoading />}>
-        {!newUi && selection !== null && "folder" in selection ? (
-          <FolderDiff
-            key={`${selection.section}:${selection.folder}`}
-            view={view}
-            folder={selection}
-            filter={filter}
-            writable={writable}
-            blocked={largeFiles.blocked}
-            act={view.act}
-          />
-        ) : newUi && viewed !== null && stacked.length > 0 ? (
+        {viewed !== null && stacked.length > 0 ? (
           <ChangeStack
             key={folderKey}
             view={view}
@@ -326,11 +307,10 @@ export function WorkingChanges({
     />
   );
   const clean =
-    newUi &&
     changed.length === 0 &&
     view.changes !== undefined &&
     view.conflicts.rows.length === 0;
-  const listed = !clean && (area === "files" || (newUi && selection === null));
+  const listed = !clean && (area === "files" || selection === null);
   const toggleFiles = () => {
     flushSync(() => setArea(listed ? "diff" : "files"));
     [
@@ -356,7 +336,6 @@ export function WorkingChanges({
       aria-label="Working changes"
       aria-busy={view.busy}
     >
-      {newUi ? null : <OperationHeader scope={target} />}
       {view.active && view.amendNotice && (
         <DraftNotice
           key={view.amendNotice.head}
@@ -401,143 +380,70 @@ export function WorkingChanges({
         />
       )}
       <IgnoreConfirmation ignore={view.ignore} busy={view.busy} />
-      {newUi ? null : (
-        <div className="flex shrink-0 border-border border-b px-2 py-1 @min-[35rem]/changes:hidden">
-          <IconSwitch
-            label="Working changes view"
-            options={[
-              { value: "diff", label: "Diff" },
-              { value: "files", label: "Files" },
-            ]}
-            value={area}
-            onChange={setArea}
-          />
-        </div>
-      )}
-      {newUi ? null : failure}
-      {newUi ? (
-        <DiffPane
-          value={{
-            listed,
-            filtered:
-              stacked.length === changed.length
-                ? undefined
-                : `${stacked.length}/${changed.length}`,
-            toggleList: selection === null && !clean ? undefined : toggleFiles,
-            expanded: panel?.expanded === true,
-            expand:
-              panel &&
-              ((expanded) => panel.dispatch({ type: "expand", expanded })),
-          }}
-        >
-          <ResizablePanelGroup
-            orientation="horizontal"
-            elementRef={group}
-            onLayoutChanged={onLayoutChanged}
-            className={cn(
-              "min-h-0 flex-1",
-              clean
-                ? "[&>#change-files]:hidden! [&>[role=separator]]:hidden"
-                : !listed
-                  ? "@max-[40rem]/changes:[&>#change-files]:hidden!"
-                  : "@max-[40rem]/changes:grid! @max-[40rem]/changes:grid-rows-[minmax(0,1fr)_auto]",
-            )}
-          >
-            <ResizablePanel
-              id="change-files"
-              panelRef={filePanel}
-              defaultSize={fileListShare}
-              groupResizeBehavior="preserve-pixel-size"
-              minSize="14rem"
-              maxSize="30rem"
-            >
-              {tree}
-            </ResizablePanel>
-            <ResizableHandle
-              aria-label="Resize changed-file tree"
-              className="@max-[40rem]/changes:hidden"
-            />
-            <ResizablePanel id="change-diff" minSize="16rem">
-              <div className="flex h-full min-h-0 flex-col">
-                <div
-                  className={cn(
-                    "min-h-0 flex-1 overflow-hidden",
-                    listed && "@max-[40rem]/changes:hidden",
-                  )}
-                >
-                  {diff}
-                </div>
-                {failure}
-                <div className={commitBox}>
-                  <CommitRow view={view} writable={writable} />
-                </div>
-              </div>
-            </ResizablePanel>
-          </ResizablePanelGroup>
-        </DiffPane>
-      ) : (
+      <DiffPane
+        value={{
+          listed,
+          filtered:
+            stacked.length === changed.length
+              ? undefined
+              : `${stacked.length}/${changed.length}`,
+          toggleList: selection === null && !clean ? undefined : toggleFiles,
+          expanded: panel?.expanded === true,
+          expand:
+            panel &&
+            ((expanded) => panel.dispatch({ type: "expand", expanded })),
+        }}
+      >
         <ResizablePanelGroup
           orientation="horizontal"
+          elementRef={group}
+          onLayoutChanged={onLayoutChanged}
           className={cn(
             "min-h-0 flex-1",
-            area === "diff"
-              ? "@max-[35rem]/changes:grid! @max-[35rem]/changes:grid-rows-[minmax(0,1fr)_12.25rem]"
-              : "@max-[35rem]/changes:[&>#change-diff]:hidden!",
+            clean
+              ? "[&>#change-files]:hidden! [&>[role=separator]]:hidden"
+              : !listed
+                ? "@max-[40rem]/changes:[&>#change-files]:hidden!"
+                : "@max-[40rem]/changes:grid! @max-[40rem]/changes:grid-rows-[minmax(0,1fr)_auto]",
           )}
         >
-          <ResizablePanel id="change-diff" minSize="16rem">
-            {diff}
+          <ResizablePanel
+            id="change-files"
+            panelRef={filePanel}
+            defaultSize={fileListShare}
+            groupResizeBehavior="preserve-pixel-size"
+            minSize="14rem"
+            maxSize="30rem"
+          >
+            {tree}
           </ResizablePanel>
           <ResizableHandle
             aria-label="Resize changed-file tree"
-            className="@max-[35rem]/changes:hidden"
+            className="@max-[40rem]/changes:hidden"
           />
-          <ResizablePanel
-            id="change-tree"
-            defaultSize="18rem"
-            groupResizeBehavior="preserve-pixel-size"
-            minSize="18rem"
-            maxSize="26rem"
-          >
-            <ResizablePanelGroup
-              orientation="vertical"
-              className={cn(
-                "border-border @min-[35rem]/changes:border-l",
-                area === "diff" &&
-                  "@max-[35rem]/changes:[&>#change-files]:hidden!",
-              )}
-            >
-              <ResizablePanel id="change-files" minSize="10rem">
-                {tree}
-              </ResizablePanel>
-              <ResizableHandle
-                aria-label="Resize commit editor"
-                className={
-                  area === "diff" ? "@max-[35rem]/changes:hidden" : undefined
-                }
-              />
-              <ResizablePanel
-                id="change-composer"
-                className={commitBox}
-                defaultSize="12.25rem"
-                groupResizeBehavior="preserve-pixel-size"
-                minSize="12.25rem"
-                maxSize="60%"
+          <ResizablePanel id="change-diff" minSize="16rem">
+            <div className="flex h-full min-h-0 flex-col">
+              <div
+                className={cn(
+                  "min-h-0 flex-1 overflow-hidden",
+                  listed && "@max-[40rem]/changes:hidden",
+                )}
               >
-                <CommitEditor view={view} writable={writable} />
-              </ResizablePanel>
-            </ResizablePanelGroup>
+                {diff}
+              </div>
+              {failure}
+              <div className={commitBox}>
+                <CommitRow view={view} writable={writable} />
+              </div>
+            </div>
           </ResizablePanel>
         </ResizablePanelGroup>
-      )}
+      </DiffPane>
       {(clean || !listed) && view.discardNotice !== null ? (
         <div
           className={cn(
             "shrink-0 pt-2",
-            !clean &&
-              (newUi
-                ? "@min-[40rem]/changes:hidden"
-                : "@min-[35rem]/changes:hidden"),
+            !clean && "@min-[40rem]/changes:hidden",
           )}
         >
           <DiscardUndo view={view} />

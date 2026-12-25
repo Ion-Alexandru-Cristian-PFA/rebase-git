@@ -41,7 +41,7 @@ const pausedPhases: ReadonlySet<RepositoryOperation["phase"]> = new Set([
   "edit",
 ]);
 
-export function showsOperationHeader(state: OperationRecoveryState) {
+export function showsPausedOperation(state: OperationRecoveryState) {
   return (
     state.connected && state.operation !== null && isPaused(state.operation)
   );

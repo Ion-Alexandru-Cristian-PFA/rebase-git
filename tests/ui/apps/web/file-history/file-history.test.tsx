@@ -23,14 +23,13 @@ import { historyOid } from "#tests-support/history.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import {
   saveWorkspacePanel,
+  TestPanel,
   TestWorkspacePanel,
   workspacePanelScope,
 } from "#tests-support/workspace-panel.tsx";
 import { CommitInspection } from "#web/features/commit-inspection/commit-inspection.tsx";
 import { FileHistoryPanel } from "#web/features/file-history/file-history-panel.tsx";
-import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
-import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 const scope = repositoryScope();
@@ -134,44 +133,42 @@ async function fixture() {
   const screen = await render(
     <div className="dark text-foreground" style={{ width: 1200, height: 650 }}>
       <TestWorkspacePanel scope={panelScope}>
-        <WorkspacePanel.Group>
-          <WorkspacePanel.Sidebar />
-          <WorkspacePanel.Main>{() => null}</WorkspacePanel.Main>
-          <WorkspacePanel.Pane
-            contents={{
-              commit: (
-                <>
-                  <CommitChoice />
-                  <CommitInspection
-                    onOpenCommit={() => {}}
-                    scope={{
-                      repositoryId: scope.repositoryId,
-                      worktreePath: scope.worktreePath,
-                    }}
-                    connected
-                    writable
-                  />
-                </>
-              ),
-              history: (
-                <RepositoryScopeProvider scope={scope}>
-                  <FileHistoryPanel
-                    onOpenDetails={details}
-                    onSelectCommit={selects}
-                  />
-                </RepositoryScopeProvider>
-              ),
-            }}
-          />
-        </WorkspacePanel.Group>
+        <TestPanel
+          contents={{
+            commit: (
+              <>
+                <CommitChoice />
+                <CommitInspection
+                  onOpenCommit={() => {}}
+                  scope={{
+                    repositoryId: scope.repositoryId,
+                    worktreePath: scope.worktreePath,
+                  }}
+                  connected
+                  writable
+                />
+              </>
+            ),
+            history: (
+              <RepositoryScopeProvider scope={scope}>
+                <FileHistoryPanel
+                  onOpenDetails={details}
+                  onSelectCommit={selects}
+                />
+              </RepositoryScopeProvider>
+            ),
+          }}
+        />
       </TestWorkspacePanel>
     </div>,
     { environment: { requests }, queryClient },
   );
   const openHistory = async (path: string, from = 0) => {
-    await screen
-      .getByRole("tab", { name: "Commit details", exact: true })
-      .click();
+    (
+      screen
+        .getByRole("tab", { name: "Commit", exact: true })
+        .element() as HTMLElement
+    ).focus();
     await screen.getByLabelText("Shown commit").fill(String(from));
     await expect
       .element(screen.getByText(historyOid(from).slice(0, 8)).first())
@@ -224,29 +221,7 @@ describe("file history", () => {
         .getByRole("tab")
         .elements()
         .map((tab) => tab.textContent),
-    ).toEqual(["Commit details", "History: app.ts", "History: notes.md"]);
-  });
-  it("opens from the plus menu for the file in view", async () => {
-    const { screen } = await fixture();
-    const plus = screen.getByRole("button", { name: "Open tab" });
-    await screen
-      .getByRole("button", { name: "src/notes.md", exact: true })
-      .click();
-
-    await plus.click();
-    await screen
-      .getByRole("menuitem", { name: "File history notes.md" })
-      .click();
-    await expect
-      .element(screen.getByRole("tab", { name: "History: notes.md" }))
-      .toHaveAttribute("aria-selected", "true");
-
-    await plus.click();
-    await screen.getByRole("menuitem", { name: "Reflog" }).click();
-    await plus.click();
-    await expect
-      .element(screen.getByRole("menuitem", { name: "Blame Select a file" }))
-      .toHaveAttribute("aria-disabled", "true");
+    ).toEqual(["Commit", "History: app.ts", "History: notes.md"]);
   });
   it("shows a clicked commit in the graph and opens its details with a double click or Enter", async () => {
     const { screen, selects, details, openHistory } = await fixture();
@@ -261,21 +236,16 @@ describe("file history", () => {
 
     expect(details.mock.calls.at(-1)).toEqual([historyOid(2)]);
   });
-  it("keeps the commits left of the diff in the new interface", async () => {
+  it("keeps the commits left of the diff", async () => {
     const { screen, openHistory } = await fixture();
     await openHistory("src/app.ts");
-    saveNewUi(true);
-    try {
-      const left = (element: Element) => element.getBoundingClientRect().left;
-      const diff = screen.getByRole("region", { name: "Commit file diff" });
-      await expect.element(diff).toBeVisible();
+    const left = (element: Element) => element.getBoundingClientRect().left;
+    const diff = screen.getByRole("region", { name: "Commit file diff" });
+    await expect.element(diff).toBeVisible();
 
-      expect(
-        left(screen.getByRole("listbox", { name: "Commits" }).element()),
-      ).toBeLessThan(left(diff.element()));
-    } finally {
-      saveNewUi(false);
-    }
+    expect(
+      left(screen.getByRole("listbox", { name: "Commits" }).element()),
+    ).toBeLessThan(left(diff.element()));
   });
   it("starts on the commit it is opened from, however old, until another is picked", async () => {
     const { screen, skips, openHistory } = await fixture();

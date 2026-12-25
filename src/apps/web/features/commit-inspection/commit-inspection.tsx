@@ -33,7 +33,6 @@ import {
 import { useDiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
 import { useFileHistoryAction } from "#web/features/file-history/file-history.ts";
 import { usePathActions } from "#web/features/file-paths/path-actions.ts";
-import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { useSignatureCheck } from "#web/features/signature-verification/signature-status.tsx";
 import {
   usePanelFeature,
@@ -162,8 +161,7 @@ export function CommitInspection({
       onOpenCommit={onOpenCommit}
     />
   );
-  const framed =
-    useNewUi() && details !== undefined && details.files.length > 0;
+  const framed = details !== undefined && details.files.length > 0;
   return (
     <section
       aria-label="Commit details"

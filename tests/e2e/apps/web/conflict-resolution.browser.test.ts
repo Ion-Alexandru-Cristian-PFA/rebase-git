@@ -26,6 +26,7 @@ test("rebases onto main from the branch menu, resolves each conflict block in th
     await expect(projects.getByRole("status")).toHaveText("Available");
     await openRepository(page, basename(repositoryPath));
 
+    await page.getByRole("button", { name: "Show branches" }).click();
     await page
       .getByRole("navigation", { name: "Branches" })
       .getByRole("treeitem", { name: "main", exact: true })
@@ -40,9 +41,6 @@ test("rebases onto main from the branch menu, resolves each conflict block in th
     ).toBeVisible();
 
     await conflicts.getByRole("button", { name: "Conflict two.txt" }).click();
-    await expect(
-      page.getByRole("button", { name: "Restore side panel" }),
-    ).toBeVisible();
     const file = page.getByRole("region", { name: "Working file" });
     await file
       .getByRole("button", { name: /^Keep main/ })
@@ -71,15 +69,11 @@ test("rebases onto main from the branch menu, resolves each conflict block in th
     await page
       .getByRole("button", { name: "Mark resolved", exact: true })
       .click();
-    await expect(
-      page.getByRole("button", { name: "Expand side panel" }),
-    ).toBeVisible();
 
-    const operation = page.getByRole("region", { name: "Operation" });
-    await expect(operation.getByRole("heading")).toContainText(
-      "Ready to continue",
-    );
-    await operation.getByRole("button", { name: "Continue" }).click();
+    await page
+      .getByRole("region", { name: "Commit editor" })
+      .getByRole("button", { name: "Continue" })
+      .click();
     await expect
       .poll(() =>
         git(repositoryPath, "--no-optional-locks", "status", "--porcelain"),

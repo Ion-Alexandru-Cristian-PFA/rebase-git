@@ -43,7 +43,6 @@ async function renderRevertGraph({
       <RepositoryScopeProvider scope={repositoryScope()}>
         <CommitGraphFixture
           reader={historyReader({ commits, status: "ready" })}
-          repositoryName="rebase-test"
           onOpenChanges={openChanges}
           roots={[{ name: "main", oid: "0".repeat(40), type: "branch" }]}
         />

@@ -1,12 +1,5 @@
 import type { ReactNode } from "react";
-import {
-  afterEach,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-  vi,
-} from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import {
   CommitInspectionApi,
@@ -51,6 +44,7 @@ import {
 import { render, testChanges } from "#tests-support/render.tsx";
 import {
   saveWorkspacePanel,
+  TestPanel,
   TestWorkspacePanel,
   workspacePanelScope,
 } from "#tests-support/workspace-panel.tsx";
@@ -58,20 +52,16 @@ import { useCommitInspection } from "#web/app/workspace/use-commit-inspection.ts
 import type { CommitMatch } from "#web/features/commit-inspection/commit-input.ts";
 import { CommitInspection } from "#web/features/commit-inspection/commit-inspection.tsx";
 import type { DiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
-import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
-import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 function Inspection({
-  connected,
   children,
 }: {
-  readonly connected: boolean;
   readonly children: (
     inspection: ReturnType<typeof useCommitInspection>,
   ) => ReactNode;
 }) {
-  return children(useCommitInspection(connected));
+  return children(useCommitInspection());
 }
 
 interface InspectionClient {
@@ -114,6 +104,7 @@ async function fixture(
   overrides: Partial<InspectionClient> = {},
   saved?: object,
   writable = true,
+  width = 1200,
 ) {
   const client = {
     inspect: vi.fn(
@@ -163,32 +154,26 @@ async function fixture(
   if (saved) saveWorkspacePanel(panelScope, saved);
   const panel: { openMatch?: (oid: string, match: CommitMatch) => void } = {};
   const tree = (connected = true) => (
-    <div className="dark text-foreground" style={{ width: 1200, height: 650 }}>
+    <div className="dark text-foreground" style={{ width, height: 650 }}>
       <TestWorkspacePanel scope={panelScope}>
-        <Inspection connected={connected}>
+        <Inspection>
           {(inspection) => {
             panel.openMatch = inspection.openMatch;
             return (
-              <WorkspacePanel.Group>
-                <WorkspacePanel.Sidebar>Branches</WorkspacePanel.Sidebar>
-                <WorkspacePanel.Main>
-                  {() => (
-                    <RepositoryScopeProvider scope={graphScope}>
-                      <CommitGraphFixture
-                        ref={inspection.graphRef}
-                        reader={reader}
-                        repositoryName="test"
-                        roots={[
-                          { type: "branch", name: "main", oid: historyOid(0) },
-                        ]}
-                        onOpenDetails={inspection.open}
-                        onActiveCommitChange={inspection.select}
-                        toolbarActions={<WorkspacePanel.Controls />}
-                      />
-                    </RepositoryScopeProvider>
-                  )}
-                </WorkspacePanel.Main>
-                <WorkspacePanel.Pane
+              <div className="flex h-full">
+                <div className="w-90 shrink-0">
+                  <RepositoryScopeProvider scope={graphScope}>
+                    <CommitGraphFixture
+                      ref={inspection.graphRef}
+                      reader={reader}
+                      roots={[
+                        { type: "branch", name: "main", oid: historyOid(0) },
+                      ]}
+                      onOpenDetails={inspection.open}
+                    />
+                  </RepositoryScopeProvider>
+                </div>
+                <TestPanel
                   contents={{
                     commit: (
                       <CommitInspection
@@ -201,15 +186,9 @@ async function fixture(
                         onOpenCommit={inspection.openInGraph}
                       />
                     ),
-                    changes: (
-                      <input
-                        aria-label="Working draft"
-                        defaultValue="Keep this draft"
-                      />
-                    ),
                   }}
                 />
-              </WorkspacePanel.Group>
+              </div>
             );
           }}
         </Inspection>
@@ -250,8 +229,6 @@ function openedOn(match: CommitMatch) {
     inputs: { commit: { oid: historyOid(0), match } },
   };
 }
-
-afterEach(() => saveNewUi(false));
 
 describe("commit inspection", () => {
   it("reads the commit and checks its signature at the same time, once", async () => {
@@ -400,31 +377,35 @@ describe("commit inspection", () => {
       }),
     });
     await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
-    const at = (hunk: string) =>
+    const at = (path: string, hunk: string) =>
       expect
-        .element(screen.getByText(hunk, { exact: true }))
+        .element(
+          screen
+            .getByRole("region", { name: `Diff of ${path}` })
+            .getByText(hunk, { exact: true }),
+        )
         .toBeInTheDocument();
     const shown = (path: string) =>
       expect
         .element(screen.getByRole("button", { name: path, exact: true }))
         .toHaveAttribute("aria-pressed", "true");
-    await at("2 hunks");
+    await at("src/a.ts", "2 hunks");
     grid.element().focus();
 
     await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
-    await at("Hunk 1 of 2");
+    await at("src/a.ts", "Hunk 1 of 2");
     await expect
       .element(grid.getByRole("row", { name: /^Commit 0,/ }))
       .toHaveAttribute("aria-selected", "true");
     await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
-    await at("Hunk 2 of 2");
+    await at("src/a.ts", "Hunk 2 of 2");
     await shown("src/a.ts");
     await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
     await shown("src/b.ts");
-    await at("Hunk 1 of 2");
+    await at("src/b.ts", "Hunk 1 of 2");
     await userEvent.keyboard("{Alt>}{ArrowUp}{/Alt}");
     await shown("src/a.ts");
-    await at("Hunk 2 of 2");
+    await at("src/a.ts", "Hunk 2 of 2");
 
     await screen.getByRole("button", { name: "View options" }).click();
     await screen.getByRole("menuitem", { name: /^Find/ }).click();
@@ -454,13 +435,13 @@ describe("commit inspection", () => {
       }),
     });
     await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
-    const content = () =>
+    const content = (path = "src/first.bin") =>
       screen
-        .getByRole("region", { name: "Commit file diff" })
+        .getByRole("region", { name: `Diff of ${path}` })
         .element()
         .querySelector("diffs-container")?.shadowRoot?.textContent;
-    await expect.poll(content).toContain("new");
-    await expect.poll(content).not.toContain("retained heading");
+    await expect.poll(() => content()).toContain("new");
+    await expect.poll(() => content()).not.toContain("retained heading");
     const unchanged = screen.getByRole("button", {
       name: "Show all lines",
     });
@@ -472,11 +453,16 @@ describe("commit inspection", () => {
     await showUnchanged.click();
     await userEvent.keyboard("{Escape}");
     await expect.element(unchanged).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(content).toContain("retained heading");
+    await expect.poll(() => content()).toContain("retained heading");
     await unchanged.click();
-    await expect.poll(content).not.toContain("retained heading");
-    await screen.getByRole("button", { name: /^src\/second.bin/ }).click();
-    await expect.poll(content).toContain("added content");
+    await expect.poll(() => content()).not.toContain("retained heading");
+    await screen
+      .getByRole("button", { name: "src/second.bin", exact: false })
+      .first()
+      .click();
+    await expect
+      .poll(() => content("src/second.bin"))
+      .toContain("added content");
     await options.click();
     await expect
       .element(page.getByRole("menuitemcheckbox", { name: "Word wrap" }))
@@ -675,7 +661,7 @@ describe("commit inspection", () => {
     await expect.poll(() => shadow()?.textContent).toContain("row01");
   });
 
-  it("opens from a double click, follows selection, and closes with focus restored", async () => {
+  it("opens from a double click and closes with focus restored", async () => {
     const { screen, grid, client } = await fixture();
     const row = grid.getByRole("row", { name: /^Commit 0,/ });
     await row.dblClick();
@@ -688,15 +674,13 @@ describe("commit inspection", () => {
       .toBeVisible();
     await expect.element(row).toBeVisible();
     await expect.element(row).toHaveAttribute("aria-selected", "true");
-    await grid.getByRole("row", { name: /^Commit 1,/ }).click();
+    await grid.getByRole("row", { name: /^Commit 1,/ }).dblClick();
     await expect
       .poll(() => client.inspect)
       .toHaveBeenLastCalledWith(
         expect.objectContaining({ oid: historyOid(1) }),
       );
-    await screen
-      .getByRole("button", { name: "Close Commit details tab" })
-      .click();
+    await userEvent.keyboard("{Delete}");
     await expect
       .element(screen.getByRole("region", { name: "Commit details" }))
       .not.toBeInTheDocument();
@@ -714,7 +698,7 @@ describe("commit inspection", () => {
     await userEvent.keyboard("{Enter}");
 
     await expect
-      .element(screen.getByRole("tab", { name: "Commit details" }))
+      .element(screen.getByRole("tab", { name: "Commit" }))
       .toHaveFocus();
     const signature = screen.getByRole("button", {
       name: "Signature: Verified",
@@ -733,55 +717,6 @@ describe("commit inspection", () => {
     await expect
       .element(grid.getByRole("row", { name: /^Commit 2,/ }))
       .toHaveAttribute("aria-selected", "true");
-  });
-
-  it("uncovers the graph with Escape when the details cover it", async () => {
-    const { screen, grid } = await fixture();
-    await grid.getByRole("row", { name: /^Commit 1,/ }).click();
-    await userEvent.keyboard("{Enter}");
-    await screen.getByRole("button", { name: "Expand side panel" }).click();
-    await expect.element(grid).not.toBeInTheDocument();
-
-    await userEvent.keyboard("{Escape}");
-
-    await expect.element(grid).toHaveFocus();
-    await expect
-      .element(screen.getByRole("button", { name: "Expand side panel" }))
-      .toBeVisible();
-  });
-
-  it("keeps the search in a file when the details are expanded", async () => {
-    const { screen } = await fixture(
-      {
-        inspect: (command) => ({
-          ...details(command.oid),
-          files: ["a.ts", "b.ts"].map((path) => changedFile(path)),
-        }),
-        diff: ({ path }) => ({
-          ...diff(path),
-          kind: "partial",
-          patch: `--- ${path}\n+++ ${path}\n@@ -1,1 +1,1 @@\n-a\n+needle\n`,
-        }),
-      },
-      {
-        tabs: ["commit"],
-        active: "commit",
-        open: true,
-        inputs: { commit: historyOid(0) },
-        widths: { sidebar: 16, panel: 24 },
-      },
-    );
-    await screen.getByRole("button", { name: "View options" }).click();
-    await screen.getByRole("menuitem", { name: /^Find/ }).click();
-    const find = screen.getByRole("textbox", { name: "Find in file" });
-    await find.fill("needle");
-
-    await screen.getByRole("button", { name: "Expand side panel" }).click();
-
-    await expect
-      .element(screen.getByRole("region", { name: "Changed files" }))
-      .toBeVisible();
-    await expect.element(find).toHaveValue("needle");
   });
 
   it("steps to a parent in the details and the graph together", async () => {
@@ -805,32 +740,19 @@ describe("commit inspection", () => {
       .element(grid.getByRole("row", { name: /^Commit 2,/ }))
       .toHaveAttribute("aria-selected", "true");
     await expect
-      .element(screen.getByRole("tab", { name: "Commit details" }))
+      .element(screen.getByRole("tab", { name: "Commit" }))
       .toHaveFocus();
   });
 
-  it("opens through the context menu and restores the prior tab and its state", async () => {
-    const { screen, grid } = await fixture(
-      {},
-      { tabs: ["changes"], active: "changes", open: true },
-    );
-    await screen
-      .getByRole("textbox", { name: "Working draft" })
-      .fill("Unsaved selection state");
+  it("opens through the context menu", async () => {
+    const { screen, grid } = await fixture();
     await grid
       .getByRole("row", { name: /^Commit 0,/ })
       .click({ button: "right" });
     await screen.getByRole("menuitem", { name: "Open details" }).click();
     await expect
-      .element(screen.getByRole("tab", { name: "Commit details", exact: true }))
+      .element(screen.getByRole("tab", { name: "Commit", exact: true }))
       .toBeVisible();
-    await screen
-      .getByRole("button", { name: "Close Commit details tab" })
-      .click();
-    await expect
-      .element(screen.getByRole("textbox", { name: "Working draft" }))
-      .toHaveValue("Unsaved selection state");
-    await expect.element(grid).toHaveFocus();
   });
 
   it("narrows a code search match to its files until all files are shown", async () => {
@@ -932,7 +854,6 @@ describe("commit inspection", () => {
   });
 
   it("marks a changed-lines match in every matching file and the current one stronger", async () => {
-    saveNewUi(true);
     const { screen } = await fixture(
       {
         inspect: (command) => ({
@@ -957,7 +878,6 @@ describe("commit inspection", () => {
   });
 
   it("shows only the files of a chosen folder until a file is chosen", async () => {
-    saveNewUi(true);
     saveDiffPreferences({ commitTree: true });
     const { screen, grid } = await fixture({
       inspect: (command) => ({
@@ -968,14 +888,12 @@ describe("commit inspection", () => {
       }),
     });
     await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
-    await screen.getByRole("button", { name: "Files pane" }).click();
     const article = (name: string) => screen.getByRole("article", { name });
     await screen.getByRole("button", { name: "Folder b/" }).click();
 
     await expect.element(article("b/two.bin")).toBeVisible();
     await expect.element(article("a/one.bin")).not.toBeInTheDocument();
 
-    await screen.getByRole("button", { name: /^Files pane/ }).click();
     await screen.getByRole("button", { name: "b/two.bin" }).click();
 
     await expect.element(article("a/one.bin")).toBeInTheDocument();
@@ -1042,7 +960,8 @@ describe("commit inspection", () => {
     await one.click({ modifiers: ["Control"] });
     await two.click({ modifiers: ["Control"] });
     await two.click({ modifiers: ["Control"] });
-    await screen.getByRole("button", { name: "Folder b/" }).click();
+    const folder = screen.getByRole("button", { name: "Folder b/" });
+    await userEvent.click(folder.element().querySelector("svg") as Element);
     await expect.element(two).not.toBeInTheDocument();
 
     await one.click({ modifiers: ["Control"] });
@@ -1101,7 +1020,6 @@ describe("commit inspection", () => {
   });
 
   it("shows no diff to act on while the filter excludes every file", async () => {
-    saveNewUi(true);
     const { screen, grid } = await fixture({
       inspect: (command) => ({
         ...details(command.oid),
@@ -1115,7 +1033,6 @@ describe("commit inspection", () => {
     await expect.element(diff).toBeVisible();
     const article = screen.getByRole("article", { name: "file0.bin" });
     await expect.element(article).toBeVisible();
-    await screen.getByRole("button", { name: "Files pane" }).click();
     await screen.getByLabelText("Filter changed files").fill("nothing like it");
 
     await screen.getByRole("button", { name: "Files pane" }).click();
@@ -1185,6 +1102,7 @@ describe("commit inspection", () => {
       },
       openedOn({ _tag: "Message", text: "message" }),
     );
+    const first = screen.getByRole("region", { name: "Diff of file1.ts" });
     const files = screen.getByRole("region", { name: "Changed files" });
     await screen.getByLabelText("Filter changed files").fill("file1");
     const next = screen.getByRole("button", { name: "Next hunk" });
@@ -1201,13 +1119,13 @@ describe("commit inspection", () => {
     await expect
       .element(files.getByRole("button", { name: /^file2/ }))
       .toBeVisible();
-    await expect.element(screen.getByText("Hunk 1/2")).toBeVisible();
+    await expect.element(first.getByText("Hunk 1/2")).toBeVisible();
 
     await screen.getByRole("button", { name: "Clear search filter" }).click();
     await expect
       .element(files.getByRole("button", { name: /^file3/ }))
       .toBeVisible();
-    await expect.element(screen.getByText("Hunk 1/2")).toBeVisible();
+    await expect.element(first.getByText("Hunk 1/2")).toBeVisible();
   });
 
   it("restores only a folder's files from its menu while all files are selected", async () => {
@@ -1296,8 +1214,9 @@ describe("commit inspection", () => {
         active: "commit",
         open: true,
         inputs: { commit: historyOid(0) },
-        widths: { sidebar: 16, panel: 24 },
       },
+      true,
+      900,
     );
     const files = screen.getByRole("region", { name: "Changed files" });
     const diff = screen.getByRole("region", { name: "Commit file diff" });
@@ -1339,8 +1258,9 @@ describe("commit inspection", () => {
         active: "commit",
         open: true,
         inputs: { commit: historyOid(0) },
-        widths: { sidebar: 16, panel: 24 },
       },
+      true,
+      900,
     );
     await screen.getByRole("button", { name: "Files pane" }).click();
     const files = screen.getByRole("region", { name: "Changed files" });
@@ -1381,7 +1301,6 @@ describe("commit inspection", () => {
         active: "commit",
         open: true,
         inputs: { commit: historyOid(0) },
-        widths: { sidebar: 16, panel: 36 },
       },
     );
     const files = screen.getByRole("region", { name: "Changed files" });
@@ -1422,7 +1341,7 @@ describe("commit inspection", () => {
     await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
     await expect.element(shown).toMatchTextContent(`Message ${historyOid(0)}`);
 
-    await grid.getByRole("row", { name: /^Commit 1,/ }).click();
+    await grid.getByRole("row", { name: /^Commit 1,/ }).dblClick();
     await expect.element(shown).toHaveAttribute("aria-busy", "true");
     await expect.element(shown).toMatchTextContent(`Message ${historyOid(0)}`);
 
@@ -1458,7 +1377,7 @@ describe("commit inspection", () => {
     });
     await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
     await expect.element(screen.getByText("Loading commit…")).toBeVisible();
-    await grid.getByRole("row", { name: /^Commit 1,/ }).click();
+    await grid.getByRole("row", { name: /^Commit 1,/ }).dblClick();
     await expect
       .element(screen.getByRole("button", { name: /^src\/second.bin/ }))
       .toBeVisible();
@@ -1480,7 +1399,18 @@ describe("commit inspection", () => {
 });
 
 it("loads the file selected while disconnected when the connection resumes", async () => {
-  const { screen, grid, client, connect } = await fixture();
+  const { screen, grid, client, connect } = await fixture({
+    inspect: ({ oid }) => ({
+      ...details(oid),
+      files: ["src/first.bin", "src/second.bin"].map((path) =>
+        changedFile(path, "M", null, { added: 500, removed: 0 }),
+      ),
+    }),
+    diff: (command) =>
+      command.path === "src/first.bin"
+        ? new Promise<ChangeDiff>(() => undefined)
+        : diff(command.path),
+  });
   await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
   await expect.poll(() => vi.mocked(client.diff).mock.calls.length).toBe(1);
   await connect(false);
@@ -1491,7 +1421,7 @@ it("loads the file selected while disconnected when the connection resumes", asy
     .poll(() => vi.mocked(client.diff).mock.calls.at(-1)?.[0].path)
     .toBe("src/second.bin");
   await expect
-    .element(screen.getByRole("region", { name: "Commit file diff" }))
+    .element(screen.getByRole("region", { name: "Diff of src/second.bin" }))
     .toHaveAttribute("aria-busy", "false");
 });
 
@@ -1671,9 +1601,9 @@ describe("restoring files from a commit", () => {
     const confirmation = screen.getByRole("alertdialog");
     await expect.element(confirmation).toBeVisible();
 
-    await grid.getByRole("row", { name: /^Commit 1,/ }).click();
+    await grid.getByRole("row", { name: /^Commit 1,/ }).dblClick();
     await expect.element(confirmation).not.toBeInTheDocument();
-    await grid.getByRole("row", { name: /^Commit 0,/ }).click();
+    await grid.getByRole("row", { name: /^Commit 0,/ }).dblClick();
 
     await expect
       .element(screen.getByText(`Message ${historyOid(0)}`))

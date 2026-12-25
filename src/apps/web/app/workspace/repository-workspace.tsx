@@ -24,13 +24,8 @@ import { useHistoryScope } from "#web/features/commit-graph/scope/use-history-sc
 import { commitInputOid } from "#web/features/commit-inspection/commit-input.ts";
 import { useCompareActions } from "#web/features/comparison/comparison.ts";
 import { useMergeActions } from "#web/features/merge/merge-actions.ts";
-import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { OperationRecoveryNotice } from "#web/features/operation-recovery/operation-recovery-toast.tsx";
-import { OperationBadge } from "#web/features/operation-recovery/operation-status.tsx";
-import {
-  CurrentPullRequest,
-  usePullRequests,
-} from "#web/features/pull-requests/pull-requests.tsx";
+import { usePullRequests } from "#web/features/pull-requests/pull-requests.tsx";
 import {
   ReplacePlanConfirmation,
   useOpenPlan,
@@ -51,18 +46,9 @@ import {
   ResetConfirmation,
   useResetActions,
 } from "#web/features/reset/reset-actions.tsx";
-import {
-  TerminalSplit,
-  TerminalToggle,
-} from "#web/features/terminal/terminal-panel.tsx";
 import { useTerminals } from "#web/features/terminal/use-terminals.ts";
-import { useUncommittedChanges } from "#web/features/working-changes/hooks/use-working-changes.ts";
+import type { CommitMenu } from "#web/features/workspace-panel/components/commit-actions-menu.tsx";
 import { LazyPanel } from "#web/features/workspace-panel/components/lazy-panel.tsx";
-import type {
-  CommitMenu,
-  PanelLaunch,
-} from "#web/features/workspace-panel/components/workspace-panel-launcher.tsx";
-import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import {
   blamePanel,
   commitInspectionPanel,
@@ -71,8 +57,10 @@ import {
   rebasePanel,
   reflogPanel,
 } from "#web/features/workspace-panel/workspace-panel-definitions.ts";
-import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
-import { WorktreeSwitcher } from "#web/features/worktrees/worktree-switcher.tsx";
+import {
+  useWorkspacePanel,
+  WorkspacePanelProvider,
+} from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import {
   type RepositoryScope,
@@ -121,7 +109,7 @@ function RepositoryPanel({
 }) {
   const { repositoryId, logicalRepositoryId, worktreePath } = scope;
   return (
-    <WorkspacePanel.Provider
+    <WorkspacePanelProvider
       scope={{ environmentId, repositoryId, logicalRepositoryId, worktreePath }}
     >
       <Workspace
@@ -129,7 +117,7 @@ function RepositoryPanel({
         repositoryName={repositoryName}
         scope={scope}
       />
-    </WorkspacePanel.Provider>
+    </WorkspacePanelProvider>
   );
 }
 
@@ -143,7 +131,6 @@ function Workspace({
   readonly scope: RepositoryScope;
 }) {
   const { worktreePath } = scope;
-  const uncommitted = useUncommittedChanges();
   const history = useRepositoryHistory({
     environmentId,
     repositoryId: scope.repositoryId,
@@ -185,14 +172,11 @@ function Workspace({
     open: openDetails,
     openInGraph: openCommit,
     openMatch,
-    select: selectCommit,
-  } = useCommitInspection(scope.connected);
-  const newUi = useNewUi();
+  } = useCommitInspection();
   const screens = useScreens(history);
   useFirstCommitScreen(refs && activeHead(refs, worktreePath)?.commit);
   const sidebar = useBranchesPanel();
   useWorkspaceCommands({
-    enabled: newUi,
     committing: screens.screen === "changes",
     reset,
     showAllBranches: resolved?.selectedRefKeys.has(historyRefKey(allBranches))
@@ -206,21 +190,21 @@ function Workspace({
       }),
   });
   const followCommit = (oid: string) => {
-    if (newUi) screens.keepTab(oid);
+    screens.keepTab(oid);
     graphRef.current?.followOid(oid);
   };
   const showTip = (oid: string, how: "opened" | "followed") => {
-    if (newUi && (screens.screen !== "commits" || screens.tab === "stash")) {
+    if (screens.screen !== "commits" || screens.tab === "stash") {
       if (how === "followed" && screens.screen !== "commits") return;
       screens.showCommits();
     }
-    if (newUi) screens.keepTab(oid);
+    screens.keepTab(oid);
     void graphRef.current
       ?.navigateToOid(oid, undefined, { keepFocus: true })
       .catch(() => undefined);
   };
   const toggleHistoryRef = (target: HistorySelection) => {
-    if (newUi) screens.showCommits();
+    screens.showCommits();
     historyScope.toggleRef(target);
   };
   const lockedTab = rebase.submittingPlan ? "rebase" : undefined;
@@ -236,7 +220,7 @@ function Workspace({
       onShowReflog={showReflog}
       onOpenCommit={openDetails}
       onOpenStash={openStash}
-      stashShown={!newUi || screens.tab === "stash"}
+      stashShown={screens.tab === "stash"}
       onShowTip={showTip}
       onToggleHistoryRef={toggleHistoryRef}
       removableHistoryRefKeys={resolved?.removableRefKeys ?? noRefKeys}
@@ -272,7 +256,7 @@ function Workspace({
           onOpenDetails={openDetails}
           onSelectCommit={followCommit}
           onShowInGraph={async (oid) => {
-            if (newUi) screens.keepTab(oid);
+            screens.keepTab(oid);
             dispatch({ type: "expand", expanded: false });
             await graphRef.current?.navigateToOid(oid);
           }}
@@ -293,17 +277,6 @@ function Workspace({
         <rebasePanel.Content history={history} onClose={closeRebasePlan} />
       </LazyPanel>
     ),
-  };
-  const launch: PanelLaunch = () => {
-    const oid = graphRef.current?.activeOid();
-    if (oid === undefined) return {};
-    const comparing = compare.actionFor(oid);
-    return {
-      commit: { enabled: true, run: () => openDetails(oid) },
-      ...(comparing && {
-        compare: { ...comparing, detail: oid.slice(0, 8) },
-      }),
-    };
   };
   const shownCommit = commitInputOid(panelState.inputs?.commit);
   const commitActions = useCommitActions({
@@ -347,9 +320,8 @@ function Workspace({
         ? shownCommit
         : undefined,
     onOpenDetails: openDetails,
-    onOpenMatch: openMatch,
     onOpenChanges: openChanges,
-    onActiveCommitChange: newUi ? screens.select : selectCommit,
+    onActiveCommitChange: screens.select,
     remoteProviders: refs?.remoteProviders,
     historyScope: {
       identity: {
@@ -365,98 +337,7 @@ function Workspace({
       reset: historyScope.reset,
     },
     history,
-    repositoryName,
   };
-  const layout = newUi ? (
-    <RemoteSync>
-      {(sync) => (
-        <ScreensLayout
-          screens={screens}
-          sidebar={sidebar}
-          topBar={(bar) => (
-            <TopBar
-              {...bar}
-              graphRef={graphRef}
-              history={history}
-              onOpenMatch={openMatch}
-              onClearSearch={() => historyScope.reveal(undefined)}
-              compare={compare}
-              merge={merge}
-              rebase={rebase}
-              pullRequests={pullRequests}
-              repositoryName={repositoryName}
-              scope={scope}
-              screens={screens}
-              sidebar={sidebar}
-              sync={sync}
-              terminals={terminals}
-            />
-          )}
-          branches={branches}
-          focusGraph={() => graphRef.current?.focusSelection()}
-          graph={(changes) => (
-            <CommitGraph
-              {...graphProps}
-              changes={changes}
-              titleActions={null}
-              toolbarActions={null}
-              toolbarInset={false}
-            />
-          )}
-          panel={{
-            contents,
-            lockedTab,
-            launch,
-            ...(commitMenu && { commitMenu }),
-          }}
-          terminals={terminals}
-        />
-      )}
-    </RemoteSync>
-  ) : (
-    <>
-      <RemoteSync>
-        {(syncActions) => (
-          <WorkspacePanel.Group>
-            <WorkspacePanel.Sidebar>{branches}</WorkspacePanel.Sidebar>
-            <WorkspacePanel.Main>
-              {(visible) => (
-                <TerminalSplit terminals={terminals}>
-                  <main
-                    aria-label="Repository workspace"
-                    className="h-full rounded-none bg-repository"
-                  >
-                    <CommitGraph
-                      {...graphProps}
-                      titleActions={
-                        <>
-                          <WorktreeSwitcher />
-                          {visible && <OperationBadge />}
-                          <CurrentPullRequest pullRequests={pullRequests} />
-                        </>
-                      }
-                      toolbarActions={syncActions}
-                      toolbarInset={!panelState.open}
-                    />
-                  </main>
-                </TerminalSplit>
-              )}
-            </WorkspacePanel.Main>
-            <WorkspacePanel.Pane
-              status={panelState.expanded && <OperationBadge />}
-              lockedTab={lockedTab}
-              uncommitted={uncommitted !== undefined}
-              contents={contents}
-              launch={launch}
-            />
-          </WorkspacePanel.Group>
-        )}
-      </RemoteSync>
-      <WorkspacePanel.Controls uncommitted={uncommitted !== undefined}>
-        <TerminalToggle terminals={terminals} />
-      </WorkspacePanel.Controls>
-    </>
-  );
   return (
     <>
       <OperationRecoveryNotice
@@ -466,7 +347,44 @@ function Workspace({
       <ResetConfirmation reset={reset} />
       <ReplacePlanConfirmation plan={rebasePlan} />
       <RewordCommit rewrite={rewrite} />
-      {layout}
+      <RemoteSync>
+        {(sync) => (
+          <ScreensLayout
+            screens={screens}
+            sidebar={sidebar}
+            topBar={(bar) => (
+              <TopBar
+                {...bar}
+                graphRef={graphRef}
+                history={history}
+                onOpenMatch={openMatch}
+                onClearSearch={() => historyScope.reveal(undefined)}
+                compare={compare}
+                merge={merge}
+                rebase={rebase}
+                pullRequests={pullRequests}
+                repositoryName={repositoryName}
+                scope={scope}
+                screens={screens}
+                sidebar={sidebar}
+                sync={sync}
+                terminals={terminals}
+              />
+            )}
+            branches={branches}
+            focusGraph={() => graphRef.current?.focusSelection()}
+            graph={(changes) => (
+              <CommitGraph {...graphProps} changes={changes} />
+            )}
+            panel={{
+              contents,
+              lockedTab,
+              ...(commitMenu && { commitMenu }),
+            }}
+            terminals={terminals}
+          />
+        )}
+      </RemoteSync>
     </>
   );
 }

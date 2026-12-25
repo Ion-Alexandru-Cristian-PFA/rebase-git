@@ -1,6 +1,6 @@
 import { lazy } from "react";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import {
   type CommitInspection,
   CommitInspectionApi,
@@ -20,10 +20,17 @@ import {
   repositoryChanges,
 } from "#tests-support/fixtures.ts";
 import { reconnecting, render } from "#tests-support/render.tsx";
+import {
+  TestPanel,
+  TestPanelControls,
+} from "#tests-support/workspace-panel.tsx";
 import { availableCommands } from "#web/features/commands/commands.ts";
 import { LazyPanel } from "#web/features/workspace-panel/components/lazy-panel.tsx";
-import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
-import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
+import {
+  useWorkspacePanel,
+  WorkspacePanelProvider,
+} from "#web/features/workspace-panel/workspace-panel-provider.tsx";
+import { WorkspacePanelSessions } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
 
 const oid = "a".repeat(40);
 const parentOid = "b".repeat(40);
@@ -102,8 +109,12 @@ async function fixture(linkedWorktree = false) {
     connected = true,
     environmentId = "environment",
   ) => (
-    <div data-testid="workspace-frame" style={{ width: 1200, height: 700 }}>
-      <WorkspacePanel.Sessions
+    <div
+      className="flex flex-col"
+      data-testid="workspace-frame"
+      style={{ width: 1200, height: 700 }}
+    >
+      <WorkspacePanelSessions
         environment={{
           environmentId,
           connected,
@@ -111,7 +122,7 @@ async function fixture(linkedWorktree = false) {
         }}
         repositoryIds={repositoryIds}
       >
-        <WorkspacePanel.Provider
+        <WorkspacePanelProvider
           key={project}
           scope={{
             environmentId: "environment",
@@ -122,14 +133,13 @@ async function fixture(linkedWorktree = false) {
               : `/repos/${project}`,
           }}
         >
-          <WorkspacePanel.Controls />
-          <WorkspacePanel.Group>
-            <WorkspacePanel.Sidebar />
-            <WorkspacePanel.Main>{() => <Inspect />}</WorkspacePanel.Main>
-            <WorkspacePanel.Pane />
-          </WorkspacePanel.Group>
-        </WorkspacePanel.Provider>
-      </WorkspacePanel.Sessions>
+          <div>
+            <TestPanelControls />
+            <Inspect />
+          </div>
+          <TestPanel />
+        </WorkspacePanelProvider>
+      </WorkspacePanelSessions>
     </div>
   );
   const view = await render(tree(projectA), { environment: { requests } });
@@ -194,8 +204,7 @@ function Inspect() {
 }
 
 async function openChanges() {
-  await page.getByRole("button", { name: "Show side panel" }).click();
-  await page.getByRole("button", { name: "Changes", exact: true }).click();
+  await page.getByRole("button", { name: "Open changes" }).click();
   await expect
     .element(page.getByRole("button", { name: "Stage first.bin", exact: true }))
     .toBeEnabled();
@@ -232,12 +241,13 @@ it("keeps the active diff, files and commit draft usable as the workspace narrow
   await file.click();
   await filter.fill("second");
   await subject.fill("Keep my changes");
-  workspace.style.width = "704px";
+  workspace.style.width = "500px";
   workspace.style.height = "620px";
-  await page.getByRole("radio", { name: "Files", exact: true }).click();
+  const files = page.getByRole("button", { name: /^Files pane/ });
+  await files.click();
   await expect.element(file).toHaveAttribute("aria-current", "true");
   await expect.element(filter).toHaveValue("second");
-  await page.getByRole("radio", { name: "Diff", exact: true }).click();
+  await files.click();
   await expect.element(diff).toBeVisible();
   await expect.element(subject).toHaveValue("Keep my changes");
   expect(commit.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
@@ -259,15 +269,15 @@ it("retains actual working-change selection, filter, draft and amend state acros
   await page
     .getByRole("textbox", { name: "Filter changed files" })
     .fill("second");
-  await page.getByRole("checkbox", { name: "Amend last commit" }).click();
+  await page.getByRole("checkbox", { name: "Amend" }).click();
   await expect
-    .element(page.getByRole("checkbox", { name: "Amend last commit" }))
+    .element(page.getByRole("checkbox", { name: "Amend" }))
     .toBeChecked();
   await page
     .getByRole("textbox", { name: "Commit subject" })
     .fill("Retain my amendment");
-  await page.getByRole("button", { name: "Hide side panel" }).click();
-  await page.getByRole("button", { name: "Show side panel" }).click();
+  await page.getByRole("button", { name: "Hide details" }).click();
+  await page.getByRole("button", { name: "Show details" }).click();
   await f.show(f.projectB);
   await openChanges();
   await expect
@@ -288,7 +298,7 @@ it("retains actual working-change selection, filter, draft and amend state acros
     .element(page.getByRole("textbox", { name: "Filter changed files" }))
     .toHaveValue("second");
   await expect
-    .element(page.getByRole("checkbox", { name: "Amend last commit" }))
+    .element(page.getByRole("checkbox", { name: "Amend" }))
     .toBeChecked();
   await expect
     .element(page.getByRole("textbox", { name: "Commit subject" }))
@@ -326,15 +336,15 @@ it("retains an inspected commit and file while another tab and another project a
   await page.getByRole("button", { name: "Inspect commit" }).click();
   await page.getByRole("button", { name: "second.bin", exact: true }).click();
   await expect
-    .poll(() => f.diffs.at(-1))
-    .toBe(`${CommitInspectionApi.inspectDiff._tag}:second.bin`);
+    .poll(() => f.diffs)
+    .toContain(`${CommitInspectionApi.inspectDiff._tag}:second.bin`);
   const count = f.inspections.length;
-  await page.getByRole("tab", { name: "Changes", exact: true }).click();
-  await page.getByRole("tab", { name: "Commit details", exact: true }).click();
-  await page.getByRole("button", { name: "Hide side panel" }).click();
+  await page.getByRole("button", { name: "Open changes" }).click();
+  await page.getByRole("button", { name: "Inspect commit" }).click();
+  await page.getByRole("button", { name: "Hide details" }).click();
   await f.show(f.projectB);
   await f.show(f.projectA);
-  await page.getByRole("button", { name: "Show side panel" }).click();
+  await page.getByRole("button", { name: "Show details" }).click();
   await expect
     .element(page.getByRole("button", { name: "second.bin", exact: true }))
     .toHaveAttribute("aria-pressed", "true");
@@ -367,8 +377,8 @@ it("interrupts reads when a project deactivates and releases its feature session
   await openChanges();
   f.holdReads();
   const readsBefore = f.reads.length;
-  await page.getByRole("button", { name: "Hide side panel" }).click();
-  await page.getByRole("button", { name: "Show side panel" }).click();
+  await page.getByRole("button", { name: "Hide details" }).click();
+  await page.getByRole("button", { name: "Show details" }).click();
   await expect.poll(() => f.reads.length).toBeGreaterThan(readsBefore);
   await f.show(f.projectB);
   await expect.poll(() => f.cancelled.includes(f.projectA)).toBe(true);
@@ -380,7 +390,7 @@ it("interrupts reads when a project deactivates and releases its feature session
   f.holdInspections();
   await page.getByRole("button", { name: "Inspect commit" }).click();
   await expect.poll(() => f.inspections.length).toBe(1);
-  await page.getByRole("button", { name: "Close Commit details tab" }).click();
+  await userEvent.keyboard("{Delete}");
   await expect.poll(() => f.cancelled.includes(oid)).toBe(true);
 });
 
@@ -402,8 +412,8 @@ it("keeps linked-worktree catalog projects independent when their other owner cl
   await expect
     .element(page.getByRole("textbox", { name: "Filter changed files" }))
     .toHaveValue("second");
-  await page.getByRole("button", { name: "Hide side panel" }).click();
-  await page.getByRole("button", { name: "Show side panel" }).click();
+  await page.getByRole("button", { name: "Hide details" }).click();
+  await page.getByRole("button", { name: "Show details" }).click();
   await expect.poll(() => f.reads.at(-1)).toBe(f.projectB);
   await expect
     .element(
@@ -417,8 +427,8 @@ it("pauses retained sessions while a different environment is current", async ()
   await page.getByRole("button", { name: "Inspect commit" }).click();
   await page.getByRole("button", { name: "second.bin", exact: true }).click();
   await expect
-    .poll(() => f.diffs.at(-1))
-    .toBe(`${CommitInspectionApi.inspectDiff._tag}:second.bin`);
+    .poll(() => f.diffs)
+    .toContain(`${CommitInspectionApi.inspectDiff._tag}:second.bin`);
   const requests = f.requestCount();
   await f.showEnvironment("other-environment");
   await expect
@@ -439,13 +449,13 @@ it("starts the diff highlighting workers when a diff panel opens and keeps them 
   await expect.poll(() => workers.started).toBe(2);
   await page.getByRole("button", { name: "Inspect commit" }).click();
   await expect
-    .element(page.getByRole("tab", { name: "Commit details", exact: true }))
+    .element(page.getByRole("tab", { name: "Commit", exact: true }))
     .toBeVisible();
   await f.show(f.projectB);
   await openChanges();
   await f.show(f.projectA);
   await expect
-    .element(page.getByRole("tab", { name: "Commit details", exact: true }))
+    .element(page.getByRole("tab", { name: "Commit", exact: true }))
     .toBeVisible();
   expect(workers).toEqual({ started: 2, terminated: 0 });
 });

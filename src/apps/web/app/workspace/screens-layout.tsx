@@ -45,7 +45,6 @@ import {
 } from "#web/features/workspace-panel/components/workspace-panel-tabs.tsx";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
 import { PanelSessionTarget } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
-import { widthLimits } from "#web/features/workspace-panel/workspace-panel-state.ts";
 import { focusWasLost, focusWhenShown } from "#web/lib/focus.ts";
 import { useListener } from "#web/lib/listener-bus.ts";
 import { rootFontSize } from "#web/lib/root-font-size.ts";
@@ -60,7 +59,9 @@ const detailsWidth = createStoredStore("rebase:details-width:v1", (saved) =>
 
 const graphShare = 0.35;
 
-const { initial, min, max } = widthLimits.sidebar;
+const initial = 16;
+const min = 12;
+const max = 40;
 const narrowWorkspace = 65;
 
 const branchesWidth = createStoredStore("rebase:branches-width:v1", (saved) =>
@@ -196,6 +197,8 @@ function opensNameField(intent: RefIntent) {
   );
 }
 
+type ScreenPanel = Omit<WorkspacePanelTabsProps, "shown" | "status">;
+
 export function ScreensLayout({
   sidebar,
   screens,
@@ -215,7 +218,7 @@ export function ScreensLayout({
   readonly branches: ReactNode;
   readonly focusGraph: () => void;
   readonly graph: (changes: GraphChanges) => ReactNode;
-  readonly panel: WorkspacePanelTabsProps;
+  readonly panel: ScreenPanel;
   readonly terminals: Terminals;
 }) {
   const detailsRef = useRef<HTMLElement>(null);
@@ -312,7 +315,7 @@ export function ScreensLayout({
                 focusChanges={focusChanges}
                 focusGraph={focusGraph}
                 graph={graph}
-                panel={{ ...panel, shown: screens.tab }}
+                panel={panel}
                 screens={screens}
               />
             </main>
@@ -341,7 +344,7 @@ function Screen({
   readonly focusChanges: () => void;
   readonly focusGraph: () => void;
   readonly graph: (changes: GraphChanges) => ReactNode;
-  readonly panel: WorkspacePanelTabsProps;
+  readonly panel: ScreenPanel;
   readonly screens: Screens;
 }) {
   const changing = screens.screen === "changes";
@@ -435,7 +438,7 @@ function Screen({
         >
           <div className="min-h-0 flex-1">
             {graph({
-              elsewhere: changing || panel.shown === "stash",
+              elsewhere: changing || screens.tab === "stash",
               row: (onKeyDown, scopeButton) => (
                 <ChangesRow
                   aside={scopeButton}
@@ -473,7 +476,7 @@ function Screen({
           >
             <div className="relative h-full" ref={expandable}>
               <Selected shown={!changing}>
-                {panel.shown === null ? null : (
+                {screens.tab === null ? null : (
                   <aside
                     aria-label="Details"
                     className="h-full min-h-0 outline-none"
@@ -483,6 +486,7 @@ function Screen({
                   >
                     <WorkspacePanelTabs
                       {...panel}
+                      shown={screens.tab}
                       status={
                         <Button
                           data-workspace-panel-controls

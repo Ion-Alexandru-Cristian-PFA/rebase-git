@@ -69,7 +69,6 @@ const stashTab = (dispatch: () => void) => (
       current: true,
       input: { _tag: "Stash", oid: limits.oid },
       expanded: false,
-      expand: () => undefined,
       showFile: () => undefined,
       dispatch,
     }}
@@ -96,7 +95,9 @@ describe("stashes", () => {
     await expect
       .poll(() => applied)
       .toEqual([expect.objectContaining({ restoreIndex: false, drop: false })]);
-    expect(dispatch).not.toHaveBeenCalled();
+    await expect
+      .poll(() => dispatch)
+      .toHaveBeenCalledExactlyOnceWith({ type: "open", kind: "changes" });
 
     await stash.getByRole("button", { name: "Drop" }).click();
     await expect
@@ -129,9 +130,11 @@ describe("stashes", () => {
       input: { _tag: "FileHistory", path: "old.ts", from: "4".repeat(40) },
     });
 
-    await screen.getByRole("button", { name: /added\.ts/ }).click();
     await expect
-      .element(screen.getByRole("button", { name: /\.ts actions$/ }))
+      .element(screen.getByRole("region", { name: "Diff of added.ts" }))
+      .toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "added.ts actions" }))
       .not.toBeInTheDocument();
   });
 

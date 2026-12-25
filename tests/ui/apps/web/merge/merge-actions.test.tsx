@@ -193,6 +193,7 @@ async function renderMerge(
     <TestWorkspacePanel scope={panel}>
       <RepositoryScopeProvider scope={repositoryScope()}>
         <div style={{ height: 420, width: 900 }}>
+          <OperationBadge />
           <MergeGraph history={history} />
         </div>
         <PanelProbe />
@@ -208,8 +209,6 @@ function MergeGraph({ history }: { readonly history: FakeRepositoryHistory }) {
     <CommitGraphFixture
       reader={history}
       merge={merge}
-      titleActions={<OperationBadge />}
-      repositoryName="rebase-test"
       roots={[
         { name: "ahead", oid: historyOid(0), type: "branch" },
         { name: "topic", oid: topic, type: "branch" },
