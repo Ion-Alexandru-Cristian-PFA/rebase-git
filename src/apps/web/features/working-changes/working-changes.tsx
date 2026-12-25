@@ -78,6 +78,7 @@ const ChangeDiffViewer = lazyScreen(
 const ChangeStack = lazyScreen(
   () => import("#web/features/working-changes/components/change-stack.tsx"),
 );
+ChangeStack.loadAhead();
 
 export function WorkingChanges({
   target,
