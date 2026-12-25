@@ -235,7 +235,10 @@ function fakeDeadlines() {
   onTestFinished(() => {
     vi.useRealTimers();
   });
-  return () => vi.advanceTimersByTime(5_000);
+  const stopIsForced = process.platform === "win32";
+  return () => {
+    if (!stopIsForced) vi.advanceTimersByTime(5_000);
+  };
 }
 
 function isRunning(pid: number) {
