@@ -1,18 +1,22 @@
-import { IconFileDiff } from "@tabler/icons-react";
+import { IconLayoutSidebarFilled } from "@tabler/icons-react";
 import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
   type RefObject,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import type { CommitFile } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import type { Action } from "#web/components/ui/action-menu.tsx";
-import { IconToggles } from "#web/components/ui/icon-switch.tsx";
+import { Button } from "#web/components/ui/button.tsx";
+import { diffReveals } from "#web/features/file-diff/diff-reveal.ts";
 import {
   FileListSection,
+  type FileRowContext,
   RowLead,
 } from "#web/features/file-diff/file-list-section.tsx";
 import {
@@ -23,13 +27,29 @@ import {
   FileRowName,
   LineCounts,
 } from "#web/features/file-diff/file-row-name.tsx";
-import type { ChangeTreeRow } from "#web/features/file-diff/file-tree.ts";
+import {
+  type ChangeTreeRow,
+  fileFilter,
+  nearestFile,
+  shownPaths,
+} from "#web/features/file-diff/file-tree.ts";
 import type { DiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
+import type { FileBeside } from "#web/features/file-diff/hunk-stepper.tsx";
 import { ListSplit } from "#web/features/file-diff/list-split.tsx";
-import { cn } from "#web/lib/utils.ts";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
+
+export interface ShownFiles {
+  readonly treeToggle: ReactNode;
+  readonly fileBeside: FileBeside;
+  readonly shown: readonly string[];
+  readonly open: (path: string) => void;
+}
 
 export function CommitFiles({
   files,
+  total = files.length,
+  opening,
+  showAll,
   path,
   select,
   preferences,
@@ -37,10 +57,15 @@ export function CommitFiles({
   actionsFor,
   onMenuClose,
   lead,
+  header,
   children,
 }: {
+  readonly header?: ReactNode;
   readonly lead?: ReactNode;
   readonly files: readonly CommitFile[];
+  readonly total?: number;
+  readonly opening?: string;
+  readonly showAll?: (() => void) | undefined;
   readonly path: string | null;
   readonly select: (path: string) => void;
   readonly preferences: DiffPreferences;
@@ -49,9 +74,10 @@ export function CommitFiles({
     | ((paths: readonly string[], anchor: string) => readonly Action[])
     | undefined;
   readonly onMenuClose?: (() => void) | undefined;
-  readonly children: (treeToggle: ReactNode) => ReactNode;
+  readonly children: (shown: ShownFiles) => ReactNode;
 }) {
-  const [filter, setFilter] = useState("");
+  const [typed, setTyped] = useState({ opening, filter: "" });
+  const filter = typed.opening === opening ? typed.filter : "";
   const [marked, setMarked] = useState<{
     readonly files: readonly CommitFile[];
     readonly paths: ReadonlySet<string>;
@@ -59,21 +85,30 @@ export function CommitFiles({
   const checked = marked.files === files ? marked.paths : new Set<string>();
   const setChecked = (paths: ReadonlySet<string>) =>
     setMarked({ files, paths });
+  const [scope, setScope] = useState<{
+    readonly files: readonly CommitFile[];
+    readonly folder: string;
+  }>();
   const anchor = useRef<string | null>(null);
+  const unfiltered = useRef<{ readonly opening: unknown; path: string }>(null);
   const list = useRef<HTMLDivElement>(null);
   const selected: ReadonlySet<string> =
-    path !== null && checked.has(path)
+    path !== null && (checked.size > 1 || checked.has(path))
       ? checked
       : new Set(path === null ? [] : [path]);
-  const tree = preferences.tree;
+  const tree = preferences.commitTree && files.length > 1;
+  const newUi = useNewUi();
+  const sole = files.length === 1 && showAll !== undefined;
+  const alone = sole || (newUi && lead == null && files.length === 1);
   const frame = useRef<HTMLDivElement>(null);
-  const narrow = useNarrowerThan(frame, 32);
+  const tight = useNarrowerThan(frame, newUi ? 40 : 32);
+  const narrow = tight || alone;
   const [treeChoice, setTreeChoice] = useState<{
     readonly shown: boolean;
     readonly path: string | null;
   }>();
   const treeShown =
-    treeChoice === undefined || (narrow && treeChoice.path !== path)
+    treeChoice === undefined || alone || (narrow && treeChoice.path !== path)
       ? !narrow
       : treeChoice.shown;
   const toggleSlot = useRef<HTMLSpanElement>(null);
@@ -89,30 +124,85 @@ export function CommitFiles({
       shown === undefined || (narrow && !shown) ? undefined : { shown, path },
     );
   };
+  const widen = () => {
+    flushSync(() => {
+      showAll?.();
+      setTreeChoice({ shown: true, path });
+    });
+    frame.current
+      ?.querySelector<HTMLElement>('[data-file-row][tabindex="0"]')
+      ?.focus();
+  };
   const selectInTree = (next: string) => {
+    unfiltered.current = null;
     select(next);
     if (treeChoice !== undefined) setTreeChoice({ ...treeChoice, path: next });
   };
-  const treeToggle = (
-    <span ref={toggleSlot} className="contents">
-      <IconToggles
-        toggles={[
-          {
-            label: "File tree",
-            Icon: IconFileDiff,
-            pressed: treeShown,
-            onChange: chooseTree,
-          },
-        ]}
-      />
-    </span>
+  const applyFilter = (next: string) => {
+    setTyped({ opening, filter: next });
+    const before = unfiltered.current;
+    const wanted =
+      before !== null && before.opening === opening ? before.path : path;
+    const shown = shownPaths(files, next);
+    const target =
+      wanted !== null && shown.includes(wanted) ? wanted : shown[0];
+    if (target === undefined) return;
+    if (target !== path) selectInTree(target);
+    unfiltered.current =
+      target === wanted || wanted === null ? null : { opening, path: wanted };
+  };
+  const matching = useMemo(() => shownPaths(files, filter), [files, filter]);
+  const folder =
+    tree && scope?.files === files && path?.startsWith(scope.folder)
+      ? scope.folder
+      : undefined;
+  const shown = useMemo(
+    () =>
+      folder === undefined
+        ? matching
+        : matching.filter((path) => path.startsWith(folder)),
+    [matching, folder],
   );
+  const listed = shown.length;
+  const narrowed = treeShown || listed === total ? "" : `${listed}/${total}`;
+  const treeToggle =
+    alone && !sole ? null : (
+      <span ref={toggleSlot} className="contents">
+        <Button
+          aria-label={
+            sole
+              ? `Show all ${total.toLocaleString()} files`
+              : `Files pane${narrowed && `, ${listed} of ${total}`}`
+          }
+          aria-pressed={sole ? undefined : treeShown}
+          className="text-muted-foreground aria-pressed:bg-sidebar-accent aria-pressed:text-foreground"
+          onClick={sole ? widen : () => chooseTree(!treeShown)}
+          size={narrowed || !treeShown ? "xs" : "icon-xs"}
+          variant="ghost"
+        >
+          <IconLayoutSidebarFilled aria-hidden="true" />
+          {narrowed ? (
+            <span>
+              {sole ? "Show all" : narrowed}
+              <span className="hidden @min-[36rem]:inline">
+                {sole ? ` ${total.toLocaleString()} files` : " files"}
+              </span>
+            </span>
+          ) : treeShown ? null : (
+            <span className="hidden @min-[30rem]:inline">
+              {total.toLocaleString()} files
+            </span>
+          )}
+        </Button>
+      </span>
+    );
 
   const extend = (
     event: Pick<MouseEvent, "shiftKey">,
     row: ChangeTreeRow<CommitFile>,
     rows: readonly ChangeTreeRow<CommitFile>[],
     index: number,
+    focus?: (key: string) => void,
   ) => {
     const start = rows.findIndex(
       (entry) => entry.key === (anchor.current ?? path),
@@ -121,19 +211,40 @@ export function CommitFiles({
       event.shiftKey && start >= 0
         ? rows
             .slice(Math.min(start, index), Math.max(start, index) + 1)
-            .flatMap((entry) => (entry.file ? entry.paths : []))
+            .flatMap((entry) =>
+              entry.file || entry === row ? entry.paths : [],
+            )
         : row.paths;
-    const next = new Set(event.shiftKey ? [] : selected);
+    const next = new Set(
+      event.shiftKey || folder !== undefined ? [] : selected,
+    );
+    setScope(undefined);
     const remove = !event.shiftKey && paths.every((entry) => next.has(entry));
     for (const entry of paths) {
       if (remove) next.delete(entry);
       else next.add(entry);
     }
-    if (!event.shiftKey) anchor.current = row.key;
+    const nearest = remove
+      ? (nearestFile(rows, index, (entry) => next.has(entry)) ??
+        rows.flatMap((entry) => entry.paths).find((entry) => next.has(entry)))
+      : undefined;
+    if (!event.shiftKey) anchor.current = nearest ?? row.key;
     setChecked(next);
-    const [first] = next;
+    const [first] = remove ? [nearest] : next;
     if (path !== null && !next.has(path) && first !== undefined)
       selectInTree(first);
+    if (rows.some((entry) => entry.key === nearest)) focus?.(nearest ?? "");
+  };
+
+  const openFolder = (row: ChangeTreeRow<CommitFile>) => {
+    const inside = path !== null && row.paths.includes(path);
+    const target = inside ? path : row.paths[0];
+    if (target === undefined) return;
+    anchor.current = row.key;
+    setChecked(new Set());
+    setScope({ files, folder: row.key });
+    if (inside) diffReveals.emit(path);
+    else selectInTree(target);
   };
 
   const click = (
@@ -141,16 +252,21 @@ export function CommitFiles({
     row: ChangeTreeRow<CommitFile>,
     rows: readonly ChangeTreeRow<CommitFile>[],
     index: number,
-    toggle: (key: string) => void,
+    { toggle, focus }: Pick<FileRowContext<CommitFile>, "toggle" | "focus">,
   ) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey)
-      return extend(event, row, rows, index);
+      return extend(event, row, rows, index, focus);
     anchor.current = row.key;
     if (row.file === undefined) {
-      toggle(row.key);
+      if (!newUi || event.detail === 2) return toggle(row.key);
+      openFolder(row);
+      if (narrow) chooseTree(undefined);
       return;
     }
+    setScope(undefined);
     setChecked(new Set([row.file.path]));
+    unfiltered.current = null;
+    diffReveals.emit(row.file.path);
     select(row.file.path);
     if (narrow) chooseTree(undefined);
   };
@@ -161,20 +277,32 @@ export function CommitFiles({
     rows: readonly ChangeTreeRow<CommitFile>[],
     index: number,
   ) => {
-    if (row.file === undefined) return;
+    if (row.file === undefined) {
+      if (newUi && !event.shiftKey) openFolder(row);
+      return;
+    }
     if (event.shiftKey) return extend(event, row, rows, index);
+    setScope(undefined);
     anchor.current = row.key;
     setChecked(new Set(row.paths));
     selectInTree(row.key);
   };
 
+  const marks = (row: ChangeTreeRow<CommitFile>) =>
+    folder === undefined
+      ? row.file !== undefined && selected.has(row.key)
+      : row.key === folder;
   const menuPaths = (row: ChangeTreeRow<CommitFile>) =>
-    row.paths.every((entry) => selected.has(entry)) ? [...selected] : row.paths;
+    row.file !== undefined && marks(row)
+      ? [...selected].filter(fileFilter(filter))
+      : row.paths;
 
   const pick = (row: ChangeTreeRow<CommitFile>) => {
     const target = menuTarget(row);
     if (target === undefined || actionsFor === undefined) return;
-    if (!row.paths.every((entry) => selected.has(entry))) {
+    if (newUi && row.file === undefined) return openFolder(row);
+    setScope(undefined);
+    if (!marks(row)) {
       anchor.current = row.key;
       setChecked(new Set(row.paths));
     }
@@ -184,28 +312,48 @@ export function CommitFiles({
   const fileList = (
     <section
       aria-label="Files"
-      className="flex h-full min-h-0 flex-col bg-sidebar pb-1"
+      className="flex h-full min-h-0 flex-col bg-background pb-1"
       ref={list}
-      onKeyDown={clearFilterOnEscape(filter, setFilter)}
+      onKeyDown={clearFilterOnEscape(filter, applyFilter)}
     >
-      <FileListToolbar
-        filter={filter}
-        onFilter={setFilter}
-        tree={tree}
-        onTree={(next) => choosePreferences({ ...preferences, tree: next })}
-        region={list}
-      >
-        {treeToggle}
-      </FileListToolbar>
-      {lead}
+      {files.length === 1 && lead != null ? (
+        <div className="flex h-10 shrink-0 items-center gap-1 px-2">
+          {lead}
+          {treeToggle}
+        </div>
+      ) : files.length === 1 && !narrow ? null : (
+        <FileListToolbar
+          count={files.length}
+          filter={filter}
+          onFilter={applyFilter}
+          tree={tree}
+          onTree={(commitTree) =>
+            choosePreferences({ ...preferences, commitTree })
+          }
+          region={list}
+        >
+          {treeToggle}
+        </FileListToolbar>
+      )}
+      {lead == null || files.length === 1 ? null : (
+        <div className="flex shrink-0 px-2 pt-1 pb-1.5">{lead}</div>
+      )}
       <FileListSection
         name="Changed files"
         title="Changed files"
-        look={{ Icon: IconFileDiff, className: "text-sidebar-foreground" }}
+        untitled
         files={files}
         tree={tree}
         filter={filter}
-        chosen={(row) => row.file !== undefined && selected.has(row.key)}
+        chosen={marks}
+        current={(row) =>
+          folder === undefined
+            ? row.file !== undefined && row.key === path
+            : row.key === folder
+        }
+        folder={folder}
+        selectsFolders={newUi}
+        read={folder === undefined ? undefined : (path ?? undefined)}
         menu={
           actionsFor &&
           ((row) => {
@@ -217,61 +365,92 @@ export function CommitFiles({
         }
         onMenuClose={onMenuClose}
         onMenuOpen={pick}
+        targets={menuPaths}
         onMove={move}
+        onSelectAll={(paths, open) => {
+          anchor.current = open;
+          setScope(undefined);
+          setChecked(new Set(paths));
+          if (open !== path) selectInTree(open);
+        }}
       >
-        {(row, { rows, index, collapsed, toggle, tabIndex }) => {
+        {(row, { rows, index, collapsed, toggle, focus, tabIndex }) => {
           const file = row.file;
           const statusId = `commit-status-${encodeURIComponent(row.key)}`;
+          const counts =
+            file && !(files.length === 1 && !narrow) ? (
+              <LineCounts
+                lines={file.lines}
+                className="ml-auto min-w-0 shrink-0"
+              />
+            ) : null;
           return (
-            <>
-              <button
-                type="button"
-                data-file-row={row.key}
-                tabIndex={tabIndex}
-                className="flex h-full min-w-0 flex-1 cursor-default items-center gap-2 text-left outline-none"
-                aria-label={
-                  file
-                    ? `${file.path}${file.previousPath ? ` renamed from ${file.previousPath}` : ""}`
-                    : `Folder ${row.key}`
-                }
-                aria-pressed={file ? selected.has(file.path) : undefined}
-                aria-expanded={file ? undefined : !collapsed.has(row.key)}
-                aria-describedby={file ? statusId : undefined}
-                onClick={(event) => click(event, row, rows, index, toggle)}
-              >
-                <RowLead row={row} collapsed={collapsed} />
-                <FileRowName row={row} tree={tree} statusId={statusId} />
-              </button>
-              {file ? <LineCounts lines={file.lines} /> : null}
-            </>
+            <button
+              type="button"
+              data-file-row={row.key}
+              tabIndex={tabIndex}
+              className="flex h-full min-w-0 flex-1 cursor-default items-center gap-2 text-left outline-none after:absolute after:inset-0"
+              aria-label={
+                file
+                  ? `${file.path}${file.previousPath ? ` renamed from ${file.previousPath}` : ""}`
+                  : `Folder ${row.key}`
+              }
+              aria-pressed={file || newUi ? marks(row) : undefined}
+              aria-expanded={file ? undefined : !collapsed.has(row.key)}
+              aria-describedby={file ? statusId : undefined}
+              onClick={(event) =>
+                click(event, row, rows, index, { toggle, focus })
+              }
+            >
+              <RowLead
+                row={row}
+                collapsed={collapsed}
+                onToggle={newUi && !file ? () => toggle(row.key) : undefined}
+              />
+              <FileRowName
+                row={row}
+                tree={tree}
+                statusId={statusId}
+                counts={counts}
+              />
+              {tree ? counts : null}
+            </button>
           );
         }}
       </FileListSection>
     </section>
   );
-  const diff = children(treeShown ? null : treeToggle);
+  const fileBeside: FileBeside = (step) => {
+    const next = path === null ? undefined : shown[shown.indexOf(path) + step];
+    return next === undefined
+      ? undefined
+      : { path: next, open: () => selectInTree(next) };
+  };
+  const diff = children({
+    treeToggle: treeShown ? null : treeToggle,
+    fileBeside,
+    shown,
+    open: selectInTree,
+  });
 
   return (
-    <div ref={frame} className="flex min-h-0 flex-1 flex-col">
-      {narrow === undefined ? null : narrow ? (
-        <>
-          <div
-            className={cn(
-              "flex min-h-0 flex-1 flex-col",
-              treeShown && "hidden",
-            )}
-          >
-            {diff}
-          </div>
-          {treeShown ? fileList : null}
-        </>
-      ) : (
+    <div ref={frame} className="flex min-h-0 flex-1 flex-col" data-diff-pane>
+      {tight ? header : null}
+      {tight === undefined ? null : (
         <ListSplit
+          narrow={tight}
           id="commit-files"
           handle="Resize changed-file tree"
           list={treeShown ? fileList : null}
         >
-          {diff}
+          {header === undefined ? (
+            diff
+          ) : (
+            <div className="flex h-full flex-col">
+              {tight ? null : header}
+              <div className="min-h-0 flex-1">{diff}</div>
+            </div>
+          )}
         </ListSplit>
       )}
     </div>

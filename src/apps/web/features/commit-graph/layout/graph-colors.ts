@@ -9,7 +9,7 @@ import {
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import type { Theme } from "#web/features/theme/theme.ts";
 
-export const graphRemoteOpacity = 0.4;
+export const graphRemoteOpacity = 0.8;
 
 export function graphLaneColor(color: number) {
   return `var(--lane-${color % laneColorCount})`;

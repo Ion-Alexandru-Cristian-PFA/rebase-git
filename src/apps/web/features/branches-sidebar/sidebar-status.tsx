@@ -34,10 +34,13 @@ export function SidebarStatus({
       </p>
     );
   }
-  if (rows.length === 0) {
+  if (rows.length === 0 && query.trim() !== "") {
     return (
-      <p className="px-2 py-3 text-meta text-muted-foreground" role="status">
-        {query.trim() === "" ? "No branches or tags." : "No matching branches"}
+      <p
+        className="py-3 pr-2 pl-3.5 text-body text-muted-foreground"
+        role="status"
+      >
+        No matches
       </p>
     );
   }

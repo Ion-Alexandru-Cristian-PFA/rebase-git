@@ -350,5 +350,5 @@ function containingRef(
       : { root, edges: route.edges };
   }
   const oid = graph.oid(target);
-  return { root: { name: oid.slice(0, 7), oid, type: "commit" }, edges: [] };
+  return { root: { name: oid.slice(0, 8), oid, type: "commit" }, edges: [] };
 }

@@ -2,10 +2,12 @@ import {
   type CSSProperties,
   type JSX,
   type KeyboardEvent,
+  type KeyboardEventHandler,
   type MouseEvent,
   type ReactNode,
   type Ref,
   type SyntheticEvent,
+  useEffect,
   useImperativeHandle,
   useRef,
   useState,
@@ -28,6 +30,7 @@ import {
 } from "#web/features/commit-graph/commit-actions.tsx";
 import type { SelectedCommits } from "#web/features/commit-graph/commit-graph-selection.ts";
 import { CommitGraphCanvas } from "#web/features/commit-graph/components/commit-graph-canvas.tsx";
+import type { Unsynced } from "#web/features/commit-graph/components/commit-graph-commit-cells.tsx";
 import {
   CommitGraphRow,
   commitRowId,
@@ -46,7 +49,10 @@ import {
   GraphRefAppearance,
   graphRefLabels,
 } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
-import { HistoryScopeStrip } from "#web/features/commit-graph/components/history-scope-strip.tsx";
+import {
+  HistoryScopeStrip,
+  ScopeButton,
+} from "#web/features/commit-graph/components/history-scope-strip.tsx";
 import {
   UncommittedChangesLine,
   UncommittedChangesRow,
@@ -55,35 +61,37 @@ import {
 import { useGraphColors } from "#web/features/commit-graph/layout/graph-colors.ts";
 import {
   commitGraphGutterWidth,
-  graphAuthorCellClassName,
-  graphAuthorNameClassName,
   graphHeaderHeight,
   graphMetadataClassName,
-  graphMetadataColumns,
   graphMinimumWidth,
   graphRowHeight,
-  graphShaCellClassName,
 } from "#web/features/commit-graph/layout/graph-geometry.ts";
-import type {
-  HistoryScope,
-  HistorySelection,
+import {
+  allBranches,
+  type HistoryScope,
+  type HistorySelection,
 } from "#web/features/commit-graph/scope/history-scope.ts";
+
 import {
   type NavigateOptions,
   useCommitGraphView,
 } from "#web/features/commit-graph/use-commit-graph-view.ts";
-import type { CodeMatchTarget } from "#web/features/commit-inspection/commit-input.ts";
+import type { CommitMatch } from "#web/features/commit-inspection/commit-input.ts";
 import type { CompareActions } from "#web/features/comparison/comparison.ts";
 import { RepositoryHistorySearchControls } from "#web/features/history-search/repository-history-search-controls.tsx";
 import type { MergeActions } from "#web/features/merge/merge-actions.ts";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import type { RebaseActions } from "#web/features/rebase/rebase-actions.ts";
 import type { RewriteCommits } from "#web/features/rebase/rewrite-commits.tsx";
-import { useActiveHead } from "#web/features/refs/repository-refs.ts";
+import {
+  useActiveHead,
+  useScopedRepositoryRefs,
+} from "#web/features/refs/repository-refs.ts";
 import {
   describeHistoryFailure,
   type RepositoryHistory,
 } from "#web/features/repository-history/repository-history.ts";
+import { useHistoryProgress } from "#web/features/repository-history/use-commit-dates.ts";
 import type { ResetActions } from "#web/features/reset/reset-actions.tsx";
 import { isShortcut } from "#web/features/shortcuts/shortcuts.tsx";
 import { useUncommittedChanges } from "#web/features/working-changes/hooks/use-working-changes.ts";
@@ -98,8 +106,10 @@ export interface CommitGraphHandle {
   ) => Promise<void>;
   readonly followOid: (oid: string) => void;
   readonly activeOid: () => string | undefined;
+  readonly inspect: (oids?: readonly string[]) => void;
 }
 
+const noUnsynced: ReadonlyMap<string, Unsynced> = new Map();
 const emptyRefLabels: readonly RepositoryHistoryRefTarget[] = [];
 
 export interface CommitGraphScope {
@@ -116,8 +126,19 @@ export interface CommitGraphScope {
   readonly reset: (() => void) | undefined;
 }
 
+export interface GraphChanges {
+  readonly elsewhere: boolean;
+  readonly row: (
+    onKeyDown: KeyboardEventHandler,
+    scopeButton: ReactNode,
+  ) => ReactNode;
+  readonly onEnter: () => void;
+  readonly onLeave: () => void;
+}
+
 export function CommitGraph({
   ref,
+  changes,
   historyScope,
   history,
   repositoryName,
@@ -133,25 +154,26 @@ export function CommitGraph({
   rewrite,
   shownDetails,
   onOpenDetails,
-  onOpenCodeMatch,
+  onOpenMatch,
   onOpenChanges,
   onActiveCommitChange,
 }: {
   readonly merge: MergeActions;
   readonly rebase: RebaseActions;
-  readonly reset: Pick<ResetActions, "actionFor">;
+  readonly reset: Pick<ResetActions, "actionFor" | "undoCommitFor">;
   readonly compare: CompareActions;
   readonly cherryPick: CherryPick;
   readonly rewrite: Pick<RewriteCommits, "actions" | "open">;
   readonly shownDetails?: string | undefined;
   readonly onOpenDetails: (oid: string) => void;
-  readonly onOpenCodeMatch: (oid: string, match: CodeMatchTarget) => void;
+  readonly onOpenMatch: (oid: string, match: CommitMatch) => void;
   readonly onOpenChanges: () => void;
   readonly onActiveCommitChange: (oid: string | undefined) => void;
   readonly titleActions: ReactNode;
   readonly toolbarActions: ReactNode;
   readonly toolbarInset: boolean;
   readonly ref?: Ref<CommitGraphHandle>;
+  readonly changes?: GraphChanges;
   readonly historyScope: CommitGraphScope;
   readonly history: RepositoryHistory | undefined;
   readonly repositoryName: string;
@@ -201,6 +223,10 @@ export function CommitGraph({
     checkedOut,
   );
   const gutterWidth = commitGraphGutterWidth(laneRows);
+  const inspect = (oids: readonly string[] | undefined) => {
+    cherryPick.open(oids, scopeQuery);
+    rewrite.open(oids, scopeQuery);
+  };
   useImperativeHandle(ref, () => ({
     navigateToOid,
     followOid: (oid) =>
@@ -209,8 +235,32 @@ export function CommitGraph({
       ),
     focusSelection,
     activeOid: () => navigation.selection.activeOid,
+    inspect,
   }));
   const newUi = useNewUi();
+  const toggleRef = (target: HistorySelection) => {
+    historyScope.toggleRef(target);
+    scrollRef.current?.focus();
+  };
+  const resetScope = () => {
+    historyScope.reset?.();
+    scrollRef.current?.focus();
+  };
+  const automatic = historyScope.scope._tag === "Automatic";
+  const everyBranch = historyScope.selections.some(
+    ({ _tag }) => _tag === "AllBranches",
+  );
+  const scopeButton = everyBranch ? (
+    <ScopeButton onClick={resetScope}>Show current branch</ScopeButton>
+  ) : automatic &&
+    roots?.length &&
+    !showsEveryBranch(historyScope, snapshot.refTargets) ? (
+    <ScopeButton onClick={() => toggleRef(allBranches)}>
+      Show all branches
+    </ScopeButton>
+  ) : null;
+  const shownElsewhere = changes?.elsewhere === true;
+  const unsynced = useUnsyncedCommits(history, snapshot.refTargets);
   const uncommittedChanges = useUncommittedChanges();
   const uncommitted = newUi ? undefined : uncommittedChanges;
   const head = uncommitted?.head;
@@ -227,6 +277,7 @@ export function CommitGraph({
     merge,
     rebase: {
       actionFor: (oid) => highlighted(rebase.actionFor(oid), setPreviewing),
+      fromHere: (oid) => highlighted(rebase.fromHere(oid), setPreviewing),
     },
     rewrite,
     reset,
@@ -246,8 +297,10 @@ export function CommitGraph({
     if (event.defaultPrevented) return;
     if (isContextMenuKey(event)) {
       const oid = menuCommitOid();
-      if (oid === undefined) return;
+      if (oid === undefined && navigation.selection.activeOid === undefined)
+        return;
       event.preventDefault();
+      if (oid === undefined) return focusSelection();
       openContextMenuAt(document.getElementById(commitRowId(oid)));
       return;
     }
@@ -297,6 +350,16 @@ export function CommitGraph({
         return;
       }
     }
+    if (
+      event.key === "ArrowUp" &&
+      !event.shiftKey &&
+      navigation.selection.activeIndex === 0 &&
+      changes !== undefined
+    ) {
+      event.preventDefault();
+      changes.onEnter();
+      return;
+    }
     navigation.onKeyDown(event);
   };
   const handleRowClick = (event: MouseEvent<HTMLElement>) => {
@@ -335,8 +398,7 @@ export function CommitGraph({
         rebase.inspect(oid);
         const inSelection = selected.has(oid, index);
         const commits = inSelection ? selected.oids : [oid];
-        cherryPick.open(commits, scopeQuery);
-        rewrite.open(commits, scopeQuery);
+        inspect(commits);
         navigation.select(oid, index, inSelection ? "activate" : "replace");
       },
     });
@@ -369,14 +431,11 @@ export function CommitGraph({
             <RepositoryHistorySearchControls
               history={history}
               snapshot={snapshot}
-              onNavigate={navigateToOid}
-              onClear={() => historyScope.reveal(undefined)}
-              code={{
-                open: async (oid, match, signal) => {
-                  await navigateToOid(oid, signal, { keepFocus: true });
-                  onOpenCodeMatch(oid, match);
-                },
+              onNavigate={async (oid, signal, { keepFocus, match }) => {
+                await navigateToOid(oid, signal, { keepFocus });
+                if (match !== undefined) onOpenMatch(oid, match);
               }}
+              onClear={() => historyScope.reveal(undefined)}
               offline={connected === false}
             />
           )}
@@ -389,20 +448,22 @@ export function CommitGraph({
         operations={{ compare, merge, rebase, reset }}
         remoteProviders={remoteProviders}
       >
-        <HistoryScopeStrip
-          onToggle={(target) => {
-            historyScope.toggleRef(target);
-            scrollRef.current?.focus();
-          }}
-          onReset={() => {
-            historyScope.reset?.();
-            scrollRef.current?.focus();
-          }}
-          removableRefKeys={historyScope.removableRefKeys}
-          roots={roots ?? []}
-          scope={historyScope.scope}
-          selections={historyScope.selections}
-        />
+        {newUi && (automatic || everyBranch) ? null : (
+          <HistoryScopeStrip
+            onToggle={toggleRef}
+            onReset={resetScope}
+            removableRefKeys={historyScope.removableRefKeys}
+            roots={roots ?? []}
+            scope={historyScope.scope}
+            selections={historyScope.selections}
+          />
+        )}
+        {changes?.row((event) => {
+          if (event.key !== "ArrowDown") return;
+          event.preventDefault();
+          changes.onLeave();
+          navigation.first();
+        }, scopeButton)}
         <CommitGraphVirtualWindow
           ref={viewportRef}
           scrollRef={scrollRef}
@@ -455,7 +516,7 @@ export function CommitGraph({
                   aria-multiselectable="true"
                   aria-colcount={5}
                   aria-rowcount={total + headerRows}
-                  className="@container/graph absolute inset-0 block h-full w-full overflow-auto [scrollbar-width:thin] focus-visible:outline-2 focus-visible:outline-primary/70 focus-visible:outline-offset-[-2px]"
+                  className="group/history @container/graph absolute inset-0 block h-full w-full overflow-auto has-[[aria-selected=true]]:outline-none focus-visible:outline-2 focus-visible:outline-primary/70 focus-visible:outline-offset-[-2px]"
                   onKeyDown={handleKeyDown}
                   onMouseDown={(event) => {
                     if (event.shiftKey) event.preventDefault();
@@ -490,28 +551,11 @@ export function CommitGraph({
                       minWidth: graphMinimumWidth(gutterWidth),
                     }}
                   >
-                    <tr
-                      className="grid h-7 items-center border-border/60 border-b text-left text-body font-normal text-muted-foreground"
-                      style={{
-                        gridTemplateColumns: `minmax(0, 1fr) ${graphMetadataColumns}`,
-                      }}
-                    >
-                      <th colSpan={2} className="pl-3 font-normal">
-                        Graph / Commit
-                      </th>
-                      <th
-                        className={`${graphAuthorCellClassName} bg-repository pl-3 font-normal`}
-                      >
-                        <span className={graphAuthorNameClassName}>Author</span>
-                      </th>
-                      <th
-                        className={`${graphShaCellClassName} bg-repository font-normal`}
-                      >
-                        SHA
-                      </th>
-                      <th className="sticky right-0 bg-repository font-normal">
-                        Date
-                      </th>
+                    <tr className="sr-only">
+                      <th colSpan={2}>Commit</th>
+                      <th>Author</th>
+                      <th>SHA</th>
+                      <th>Date</th>
                     </tr>
                     {uncommitted === undefined ? null : (
                       <UncommittedChangesRow
@@ -552,13 +596,20 @@ export function CommitGraph({
                           lane={row.lane}
                           rowIndex={start + virtualRow.index + headerRows + 1}
                           start={virtualRow.start}
-                          selected={navigation.selected.has(
-                            commit.oid,
-                            start + virtualRow.index,
-                          )}
+                          selected={
+                            !shownElsewhere &&
+                            navigation.selected.has(
+                              commit.oid,
+                              start + virtualRow.index,
+                            )
+                          }
                           order={commands.preview.indexOf(commit.oid) + 1}
-                          active={navigation.selection.activeOid === commit.oid}
+                          active={
+                            !shownElsewhere &&
+                            navigation.selection.activeOid === commit.oid
+                          }
                           current={commit.oid === checkedOut?.commit}
+                          unsynced={unsynced.get(commit.oid)}
                           copied={
                             commands.copied?.has(
                               commit.oid,
@@ -617,9 +668,7 @@ export function CommitGraph({
                   className="pointer-events-none absolute inset-0 grid place-items-center text-body text-muted-foreground"
                   role="status"
                 >
-                  {(roots?.length ?? 0) > 0
-                    ? "No cached commits in this history scope."
-                    : "This repository has no commits yet."}
+                  No commits
                 </div>
               ) : null}
             </div>
@@ -649,6 +698,70 @@ export function CommitGraph({
       ) : null}
     </section>
   );
+}
+
+function showsEveryBranch(
+  { roots = [] }: CommitGraphScope,
+  refs: readonly RepositoryHistoryRefTarget[],
+) {
+  const shown = new Set(roots.map(({ oid }) => oid));
+  return (
+    !roots.some(({ type }) => type === "head") &&
+    refs.every(
+      ({ oid, type }) =>
+        (type !== "branch" && type !== "remote-branch") || shown.has(oid),
+    )
+  );
+}
+
+function useUnsyncedCommits(
+  history: RepositoryHistory | undefined,
+  refs: readonly RepositoryHistoryRefTarget[],
+): ReadonlyMap<string, Unsynced> {
+  const head = useActiveHead();
+  const upstream = useScopedRepositoryRefs().refs?.branches.find(
+    ({ name }) => name === head?.branch,
+  )?.upstream;
+  const remote = refs.find(
+    ({ name, type }) => type === "remote-branch" && name === upstream?.name,
+  )?.oid;
+  const local = head?.commit;
+  const ahead = Boolean(upstream?.ahead);
+  const behind = Boolean(upstream?.behind);
+  const [unsynced, setUnsynced] = useState(noUnsynced);
+  const progress = useHistoryProgress(history);
+  useEffect(() => {
+    if (
+      history === undefined ||
+      progress === undefined ||
+      local === undefined ||
+      remote === undefined ||
+      !(ahead || behind)
+    )
+      return;
+    const controller = new AbortController();
+    const range = async (wanted: boolean, head: string, onto: string) =>
+      wanted
+        ? ((await history.ask({ _tag: "Range", head, onto }, controller.signal))
+            ?.moving ?? [])
+        : [];
+    Promise.all([range(ahead, local, remote), range(behind, remote, local)])
+      .then(([outgoing, incoming]) => {
+        if (controller.signal.aborted) return;
+        setUnsynced(
+          new Map([
+            ...outgoing.map((oid) => [oid, "not pushed"] as const),
+            ...incoming.map((oid) => [oid, "not pulled"] as const),
+          ]),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      controller.abort();
+      setUnsynced(noUnsynced);
+    };
+  }, [history, progress, local, remote, ahead, behind]);
+  return unsynced;
 }
 
 function everyCommit(total: number): SelectedCommits {

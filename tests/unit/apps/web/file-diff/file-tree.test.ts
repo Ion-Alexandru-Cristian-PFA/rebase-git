@@ -64,4 +64,11 @@ describe("changed file tree", () => {
       "src/app/web/diff/hooks/use-rows.ts",
     ]);
   });
+  it("gives a folder only the files the filter shows", () => {
+    const [folder] = changeTreeRows(
+      changeTree(files, true, "use-rows"),
+      new Set(),
+    );
+    expect(folder?.paths).toEqual(["src/app/web/diff/hooks/use-rows.ts"]);
+  });
 });

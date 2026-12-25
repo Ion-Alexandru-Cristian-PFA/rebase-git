@@ -115,13 +115,7 @@ describe("Git signing", () => {
       },
     });
 
-    await expect
-      .element(
-        page.getByText(
-          "No signing keys found. Create a GPG or SSH key to sign commits.",
-        ),
-      )
-      .toBeVisible();
+    await expect.element(page.getByText("No signing keys")).toBeVisible();
     expect(page.getByRole("combobox").elements()).toHaveLength(0);
   });
 

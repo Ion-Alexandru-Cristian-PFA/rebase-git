@@ -1,7 +1,7 @@
 import type { LocalEnvironmentSessionState } from "#web/app/environment/local-environment-session.ts";
 import type { EnvironmentStatus } from "#web/platform/query/environment-context.tsx";
 
-const newLink = "Run “rebase open” to get a new link.";
+const newLink = "Run “rebase open”.";
 
 export function environmentSessionStatus(
   state: LocalEnvironmentSessionState,
@@ -36,7 +36,6 @@ export function environmentSessionStatus(
       return {
         availability: "connecting",
         connectionState: state._tag,
-        detail: "Rebase is reconnecting. If it stopped, start it again.",
         status: "Reconnecting",
       };
     case "AuthorizationFailed":
@@ -77,7 +76,7 @@ function authorizationFailure({
     default:
       return {
         status: "Rebase refused the connection",
-        detail: "Restart Rebase to connect again.",
+        detail: "Restart Rebase.",
       };
   }
 }

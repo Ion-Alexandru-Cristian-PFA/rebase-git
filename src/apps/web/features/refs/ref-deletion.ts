@@ -2,31 +2,35 @@ import { skipToken } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import {
   type BranchDeletion,
-  type BranchUpstreamTarget,
   RepositoryBranchesApi,
+  type RestoreRepositoryBranches,
   type UnmergedBranch,
 } from "#contracts/repository-refs/repository-branches.contract.ts";
 import type {
   LocalBranch,
   RemoteBranch,
   RepositoryRefs,
+  RepositoryRefTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   type DeletedTag,
   RepositoryTagsApi,
 } from "#contracts/repository-refs/repository-tags.contract.ts";
+import type { StillApplies } from "#web/features/notifications/notification-stack.tsx";
 import {
-  type LastingUndo,
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
+import { undoStack } from "#web/features/notifications/undo-stack.ts";
 import {
   type RefKind,
   refFailureMessages,
   refKinds,
 } from "#web/features/refs/ref-kinds.ts";
+import { focusWasLost } from "#web/lib/focus.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
+import { describeFailure } from "#web/platform/query/request-failure.ts";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
 type Targeted<Ref> = Ref & { readonly target: string };
@@ -42,44 +46,32 @@ export type RefDeletion =
   | {
       readonly kind: "branch";
       readonly branches: readonly BranchTarget[];
-      readonly ask?: boolean;
     }
   | {
       readonly kind: "tag";
       readonly tags: readonly DeletedTag[];
       readonly local: boolean;
       readonly remote?: string;
-      readonly otherRemotes?: readonly string[];
     };
 
 interface PendingDeletion {
   readonly deletion: RefDeletion;
   readonly busy: boolean;
   readonly unmerged?: readonly UnmergedBranch[];
-  readonly earlier?: DeletedBranches;
 }
 
-interface DeletedBranches {
-  readonly names: readonly string[];
-  readonly restorable: readonly DeletedBranch[] | undefined;
-}
+type DeletedBranch = RestoreRepositoryBranches["branches"][number];
 
-interface DeletedBranch {
-  readonly name: string;
-  readonly target: string;
-  readonly track?: BranchUpstreamTarget;
-}
+const useDeletedBranches = undoStack<readonly DeletedBranch[]>("restoreBranch");
 
 export function useRefDeletion({
-  refs,
   focusTree,
   reveal,
 }: {
-  readonly refs: RepositoryRefs | undefined;
   readonly focusTree: () => void;
   readonly reveal: (kind: RefKind, name: string) => void;
 }) {
-  const createBranch = useCommand(RepositoryBranchesApi.create);
+  const restore = useCommand(RepositoryBranchesApi.restore);
   const deletes = {
     branch: useCommand(RepositoryBranchesApi.delete),
     tag: useCommand(RepositoryTagsApi.delete),
@@ -103,6 +95,8 @@ export function useRefDeletion({
         },
     { changes: "refs", enabled: pending?.busy !== true },
   );
+  const checking =
+    asked !== undefined && preview.data === undefined && preview.isFetching;
   const unmerged =
     pending?.unmerged ?? (asked === undefined ? undefined : preview.data);
   const latestPending = useRef(pending);
@@ -111,33 +105,34 @@ export function useRefDeletion({
     setPendingState(next);
   };
 
-  const cancel = () => {
+  const settle = () => {
     setPending(undefined);
-    focusTree();
+    if (
+      focusWasLost() ||
+      document.activeElement?.closest("[role=alertdialog]") != null
+    )
+      focusTree();
   };
 
   const remove = async (
     deletion: RefDeletion,
-    force: boolean,
-    earlier: DeletedBranches = { names: [], restorable: [] },
+    reviewed?: readonly UnmergedBranch[],
   ) => {
     const next =
       deletion.kind === "tag"
         ? await removeTags(deletion)
-        : await removeBranches(deletion, force, earlier);
+        : await removeBranches(deletion, reviewed);
     if (next !== undefined) {
       setPending(next);
       return;
     }
     const current = latestPending.current;
     if (current !== undefined && current.deletion !== deletion) return;
-    setPending(undefined);
-    focusTree();
+    settle();
   };
 
   const removeTags = async ({
     kind: _,
-    otherRemotes: _others,
     ...request
   }: Extract<RefDeletion, { kind: "tag" }>) => {
     const result = await deletes.tag.run(request);
@@ -159,12 +154,16 @@ export function useRefDeletion({
 
   const removeBranches = async (
     deletion: BranchesDeletion,
-    force: boolean,
-    earlier: DeletedBranches,
+    reviewed: readonly UnmergedBranch[] | undefined,
   ): Promise<PendingDeletion | undefined> => {
     const result = await deletes.branch.run({
       branches: deletion.branches.map(branchDeletionInput),
-      force,
+      force: !confirmsFirst(deletion),
+      ...(reviewed === undefined
+        ? {}
+        : {
+            reviewed: reviewed.map(({ branch, count }) => ({ branch, count })),
+          }),
     });
     const [first] = deletion.branches;
     const messages = refFailureMessages(
@@ -174,39 +173,39 @@ export function useRefDeletion({
       errorToast.failure("deleteBranch", result, messages);
       return undefined;
     }
-    const { deleted, unmerged, failure } = result.value;
+    const { deleted, settings, unmerged, failure } = result.value;
     const among = (list: readonly BranchDeletion[]) =>
       deletion.branches.filter((branch) =>
         list.some((other) => sameBranch(branchDeletionInput(branch), other)),
       );
     const removed = among(deleted);
-    const now = deletedBranches(removed, refs);
-    const done: DeletedBranches = {
-      names: [...earlier.names, ...removed.map(branchLabel)],
-      restorable:
-        now === undefined || earlier.restorable === undefined
-          ? undefined
-          : [...earlier.restorable, ...now],
-    };
-    const restorable = done.restorable ?? [];
-    const undoable =
-      restorable.length === 0 ? undefined : undoDeletion(restorable);
-    const [only] = done.names;
     if (failure !== undefined)
       errorToast.failure(
         "deleteBranch",
         { _tag: "Rejected", failure },
         messages,
-        undoable,
       );
-    else if (removed.length > 0) {
-      const title =
-        done.names.length === 1 && only !== undefined
-          ? `Deleted ${only}`
-          : `Deleted ${done.names.length} branches`;
-      if (undoable === undefined) statusToast.success("deleteBranch", title);
-      else statusToast.undoable("deleteBranch", title, undoable);
-    }
+    const recoverable = removed.flatMap(({ local, remote }) =>
+      local === undefined || remote !== undefined
+        ? []
+        : [
+            {
+              name: local.name,
+              target: local.target,
+              entries:
+                settings.find(({ name }) => name === local.name)?.entries ?? [],
+            },
+          ],
+    );
+    if (recoverable.length > 0)
+      deletions.push(
+        recoverable,
+        deletedTitle(recoverable.map(({ name }) => name)),
+        someMissing(recoverable),
+      );
+    const gone = removed.filter(({ remote }) => remote !== undefined);
+    if (gone.length > 0 && failure === undefined)
+      statusToast.success("deleteBranch", deletedTitle(gone.map(branchLabel)));
     const kept = among(unmerged.map(({ branch }) => branch));
     return kept.length === 0
       ? undefined
@@ -214,66 +213,82 @@ export function useRefDeletion({
           deletion: { kind: "branch", branches: kept },
           busy: false,
           unmerged,
-          earlier: done,
         };
   };
 
-  const undoDeletion = (deleted: readonly DeletedBranch[]): LastingUndo => ({
-    run: () => void undo(deleted),
-    inAnyWorktree: true,
-    applies: ({ refs }) => {
-      const names = new Set(refs.branches.map(({ name }) => name));
-      return deleted.some(({ name }) => !names.has(name));
-    },
-  });
-
-  const undo = async (deleted: readonly DeletedBranch[]) => {
-    if (!createBranch.canRun) return;
-    const restored = await Promise.all(
-      deleted.map((branch) =>
-        createBranch.run({
-          name: branch.name,
-          startPoint: branch.target,
-          ...(branch.track === undefined ? {} : { track: branch.track }),
-        }),
-      ),
-    );
-    const failed = restored.findIndex((result) => result._tag !== "Ok");
-    const failure = restored[failed];
-    const [first] = deleted;
-    if (failure !== undefined && failure._tag !== "Ok")
-      errorToast.failure(
+  const deletions = useDeletedBranches((branches) => void undo(branches));
+  const undo = async (branches: readonly DeletedBranch[]) => {
+    if (!restore.canRun) return deletions.offer();
+    const result = await restore.run({ branches });
+    if (result._tag === "Cancelled") return deletions.offer();
+    if (result._tag !== "Ok") {
+      errorToast.show(
         "restoreBranch",
-        failure,
-        refFailureMessages(deleted[failed]?.name ?? ""),
-        undoDeletion(
-          deleted.filter((_, index) => restored[index]?._tag !== "Ok"),
-        ),
+        describeFailure(result, refFailureMessages("")),
+        { label: "Retry", run: () => void undo(branches) },
+        someMissing(branches),
+        true,
       );
-    else if (first !== undefined) reveal("branch", first.name);
+      return;
+    }
+    const { taken } = result.value;
+    const first = branches.find(({ name }) => !taken.includes(name));
+    if (first !== undefined) reveal("branch", first.name);
+    if (taken.length > 0)
+      errorToast.show(
+        "branchTaken",
+        `${taken.join(", ")} ${taken.length === 1 ? "already exists" : "already exist"}.`,
+      );
+    deletions.settle(branches);
   };
 
   return {
-    pending: pending === undefined ? undefined : { ...pending, unmerged },
-    cancel,
+    pending:
+      pending === undefined ? undefined : { ...pending, checking, unmerged },
+    cancel: settle,
     request: (deletion: RefDeletion) => {
       if (confirmsFirst(deletion)) setPending({ deletion, busy: false });
-      else if (deletes[deletion.kind].canRun) void remove(deletion, false);
+      else if (deletes[deletion.kind].canRun) void remove(deletion);
     },
     confirm: () => {
       if (pending === undefined || pending.busy) return;
       if (!deletes[pending.deletion.kind].canRun) {
-        cancel();
+        settle();
         return;
       }
       setPending({ ...pending, busy: true });
-      void remove(
-        pending.deletion,
-        unmerged !== undefined && unmerged.length > 0,
-        pending.earlier,
-      );
+      void remove(pending.deletion, unmerged);
     },
   };
+}
+
+function deletedTitle(names: readonly string[]) {
+  return `Deleted ${names.length === 1 ? names[0] : `${names.length} branches`}`;
+}
+
+function someMissing(branches: readonly DeletedBranch[]): StillApplies {
+  return ({ refs }) => {
+    const names = new Set(refs.branches.map(({ name }) => name));
+    return branches.some(({ name }) => !names.has(name));
+  };
+}
+
+export function isBeingDeleted(
+  deletion: RefDeletion,
+  target: RepositoryRefTarget,
+) {
+  if (deletion.kind === "tag")
+    return (
+      target._tag === "Tag" &&
+      deletion.tags.some(({ name }) => name === target.name)
+    );
+  return deletion.branches.some(({ local, remote }) =>
+    target._tag === "LocalBranch"
+      ? local?.name === target.name
+      : target._tag === "RemoteBranch" &&
+        remote?.name === target.name &&
+        remote.remote === target.remote,
+  );
 }
 
 interface DeletionRow {
@@ -286,7 +301,11 @@ interface DeletionRow {
 export function deletionSummary(
   deletion: RefDeletion,
   unmerged: readonly UnmergedBranch[] = [],
-): { readonly title: string; readonly rows: readonly DeletionRow[] } {
+): {
+  readonly title: string;
+  readonly target: string | undefined;
+  readonly rows: readonly DeletionRow[];
+} {
   const rows: readonly DeletionRow[] =
     deletion.kind === "tag"
       ? deletion.tags.map(({ name }) => ({
@@ -306,12 +325,13 @@ export function deletionSummary(
   if (rows.length !== 1 || only === undefined)
     return {
       title: `Delete ${rows.length.toLocaleString()} ${refKinds[deletion.kind].plural}?`,
+      target: undefined,
       rows,
     };
   const { name, local, remote } = only;
   const place =
     remote === undefined ? "" : `${local ? " here and" : ""} on ${remote}`;
-  return { title: `Delete ${name}${place}?`, rows };
+  return { title: `Delete ${name}${place}?`, target: name, rows };
 }
 
 function branchLabel({
@@ -335,7 +355,6 @@ export function upstreamBranches(refs: RepositoryRefs) {
 export function confirmsFirst(deletion: RefDeletion) {
   return (
     deletion.kind === "tag" ||
-    deletion.ask === true ||
     deletion.branches.some((branch) => branch.remote !== undefined)
   );
 }
@@ -363,25 +382,4 @@ function sameBranch(left: BranchDeletion, right: BranchDeletion) {
     left.remote?.remote === right.remote?.remote &&
     left.remote?.name === right.remote?.name
   );
-}
-
-function deletedBranches(
-  branches: readonly BranchTarget[],
-  refs: RepositoryRefs | undefined,
-): readonly DeletedBranch[] | undefined {
-  const restorable = branches.flatMap(({ local, remote }) =>
-    local === undefined || remote !== undefined ? [] : [local],
-  );
-  if (restorable.length !== branches.length) return undefined;
-  const upstream = refs === undefined ? undefined : upstreamBranches(refs);
-  return restorable.map((local) => {
-    const track = upstream?.(local.upstream?.name);
-    return {
-      name: local.name,
-      target: local.target,
-      ...(track === undefined
-        ? {}
-        : { track: { name: track.name, remote: track.remote } }),
-    };
-  });
 }

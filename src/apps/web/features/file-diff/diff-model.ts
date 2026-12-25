@@ -4,6 +4,7 @@ import {
   processFile,
 } from "@pierre/diffs";
 import type { ChangeDiff } from "#contracts/repository-comparison/repository-comparison.contract.ts";
+import { oldThenNew } from "#web/features/file-diff/diff-lines.ts";
 
 type ModelDiff = Pick<
   ChangeDiff,
@@ -65,6 +66,18 @@ export function createChangeDiffModel(
           (metadata?.hunks.length ?? 0) > 0
         : hasHiddenContext(metadata),
   };
+}
+
+export function unifiedDiff(metadata: FileDiffMetadata): FileDiffMetadata {
+  const hunks = metadata.hunks.map((hunk) => {
+    const hunkContent = oldThenNew(hunk.hunkContent);
+    return hunkContent.length === hunk.hunkContent.length
+      ? hunk
+      : { ...hunk, hunkContent };
+  });
+  return hunks.every((hunk, index) => hunk === metadata.hunks[index])
+    ? metadata
+    : { ...metadata, hunks, cacheKey: `${metadata.cacheKey}:unified` };
 }
 
 function hasHiddenContext(metadata: FileDiffMetadata | undefined) {

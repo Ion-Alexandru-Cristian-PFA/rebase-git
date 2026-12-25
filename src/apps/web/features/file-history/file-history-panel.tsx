@@ -18,6 +18,7 @@ import {
   useRestoreFiles,
 } from "#web/features/commit-inspection/restore-files.tsx";
 import { useBlameAction } from "#web/features/file-blame/file-blame.ts";
+import { DiffLoading } from "#web/features/file-diff/diff-loading.tsx";
 import { DiffWorkerPool } from "#web/features/file-diff/diff-worker-pool.tsx";
 import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
 import { useDiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
@@ -206,7 +207,11 @@ function FileHistory({
   ];
   const latest = entries[0];
   return (
-    <section aria-label="File history" className="flex h-full min-h-0 flex-col">
+    <section
+      aria-label="File history"
+      className="flex h-full min-h-0 flex-col"
+      data-diff-pane
+    >
       <header className="flex h-9 shrink-0 items-center gap-2 border-border border-b px-3">
         <h2
           className={`min-w-0 flex-1 truncate text-left text-meta [direction:rtl] ${latest?.status === "D" ? "text-destructive line-through" : "text-muted-foreground"}`}
@@ -250,13 +255,7 @@ function FileHistory({
             />
           }
         >
-          <Suspense
-            fallback={
-              <p className="p-4 text-body text-muted-foreground">
-                Loading diff viewer…
-              </p>
-            }
-          >
+          <Suspense fallback={<DiffLoading />}>
             <CommitDiff
               key={entry.oid}
               file={commitFile(entry)}

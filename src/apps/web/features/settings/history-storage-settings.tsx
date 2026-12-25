@@ -102,7 +102,6 @@ export function HistoryStorageSettings() {
       <ConfirmDialog
         open={confirming}
         title="Clear all downloaded history?"
-        description="Your repositories stay as they are. Each project downloads its history again when you open it."
         action="Clear all"
         onConfirm={() => void run(clearAll)}
         onClose={() => setConfirming(false)}

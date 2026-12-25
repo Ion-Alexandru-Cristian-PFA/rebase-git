@@ -325,23 +325,25 @@ export function useCommitGraphSelection({
     if (event.defaultPrevented || event.nativeEvent.isComposing) return;
     const { activeOid, activeIndex } = current.current;
     if (
-      (event.key === "ArrowRight" || event.key === "ArrowLeft") &&
+      (isShortcut("unfoldMerge", event) || isShortcut("foldMerge", event)) &&
       activeOid !== undefined &&
       merges.has(activeOid)
     ) {
       event.preventDefault();
-      toggleMerge(activeOid, event.key === "ArrowRight");
+      toggleMerge(activeOid, isShortcut("unfoldMerge", event));
       return;
     }
-    if (
-      event.altKey &&
-      (event.key === "ArrowDown" || event.key === "ArrowUp") &&
-      activeOid !== undefined &&
-      followFarEdge(activeOid, event.key === "ArrowDown" ? "down" : "up")
-    ) {
+    const follow = isShortcut("followDown", event)
+      ? "down"
+      : isShortcut("followUp", event)
+        ? "up"
+        : undefined;
+    if (follow !== undefined && activeOid !== undefined) {
       event.preventDefault();
+      followFarEdge(activeOid, follow);
       return;
     }
+    if (event.altKey) return;
     const modifier = event.metaKey || event.ctrlKey;
     const mode = event.shiftKey ? "range" : modifier ? "activate" : "replace";
     const destination =
@@ -366,6 +368,7 @@ export function useCommitGraphSelection({
       activeOid !== undefined
     ) {
       event.preventDefault();
+      if (event.repeat && event.key === " ") return;
       onSelectionIntent?.();
       select(
         activeOid,
@@ -407,6 +410,7 @@ export function useCommitGraphSelection({
     select,
     move,
     onKeyDown,
+    first: () => move("first", "replace"),
     onClick,
     arrived: () =>
       arrival.current.key === opening.key &&

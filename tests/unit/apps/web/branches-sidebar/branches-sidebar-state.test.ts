@@ -240,9 +240,34 @@ describe("branches sidebar state", () => {
       expect(target(view, "fi")).toBe("ref:branches:zeta/fix");
       expect(target(view, "fix")).toBe("ref:tags:fix");
       expect(target(view, "fix-r")).toBe("ref:remote:origin:fix-remote");
-      expect(target(view, "a")).toBe("ref:branches:main");
+      expect(target(view, "a")).toBe("ref:branches:alpha/fix");
+      expect(target(view, "ai")).toBe("ref:branches:main");
       expect(target(view, " ")).toBeUndefined();
     }
+  });
+
+  it("resolves the filter to a stash only when it is the single match", () => {
+    const refs = branchScenarioRefs();
+    const stashes = ["1", "2"].map((digit) =>
+      repositoryStash({ oid: digit.repeat(40), name: `Backup ${digit}` }),
+    );
+    const target = (query: string) =>
+      filterTargetRowId(
+        sidebarRows(
+          refs,
+          mainPath,
+          defaultExpandedSections,
+          query,
+          undefined,
+          stashes,
+        ),
+        refs,
+        mainPath,
+        query,
+      );
+
+    expect(target("backup 2")).toContain("2".repeat(40));
+    expect(target("backup")).toBeUndefined();
   });
 
   it("steps through rows without wrapping", () => {

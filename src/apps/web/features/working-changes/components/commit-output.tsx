@@ -57,7 +57,7 @@ export function CommitFailure({
           <IconX />
         </Button>
       </div>
-      <pre className="mt-1 max-h-[min(14rem,30cqh)] overflow-auto font-mono text-meta outline-none focus-visible:ring-2 focus-visible:ring-ring/30">
+      <pre className="mt-1 max-h-[min(14rem,30cqh)] overflow-auto font-mono text-meta outline-none focus-ring">
         {output}
       </pre>
     </section>

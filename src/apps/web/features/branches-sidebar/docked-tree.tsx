@@ -4,15 +4,12 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type Ref,
-  type RefObject,
   useCallback,
   useEffect,
   useEffectEvent,
   useImperativeHandle,
-  useLayoutEffect,
   useMemo,
   useRef,
-  useState,
 } from "react";
 import { rowElementId } from "#web/features/branches-sidebar/branches-sidebar-rows.tsx";
 import {
@@ -27,9 +24,11 @@ import {
   useRowMotion,
 } from "#web/features/branches-sidebar/row-motion.ts";
 import { pinnedRange } from "#web/lib/pinned-range.ts";
+import { useHeight } from "#web/lib/use-height.ts";
 
 export interface DockedSections {
   readonly showRows: (rowId: string) => boolean;
+  readonly revealAny: (rowIds: readonly string[]) => boolean;
 }
 
 type RenderItem = (item: BranchesSidebarItem) => ReactNode;
@@ -199,6 +198,23 @@ export function DockedTree({
   });
 
   useImperativeHandle(sections, () => ({
+    revealAny: (rowIds) => {
+      const inSight = (rowIndex: number) => {
+        const row = placed.find(({ index }) => index === rowIndex);
+        if (row === undefined) return false;
+        const middle = row.start + row.size / 2 - viewport.top;
+        const end =
+          viewportHeight - headersAfter(headers, rowIndex) * rowHeight;
+        return middle > rowHeight && middle < end;
+      };
+      const indexes = rowIds
+        .map((rowId) => items.findIndex(({ id }) => id === rowId))
+        .filter((index) => index >= 0);
+      const [first] = indexes;
+      if (first === undefined || indexes.some(inSight)) return false;
+      virtualizer.scrollToIndex(first, { align: "auto" });
+      return true;
+    },
     showRows: (rowId) => {
       const header = items.findIndex((item) => item.id === rowId);
       const end = headers.find((index) => index > header) ?? items.length;
@@ -230,7 +246,7 @@ export function DockedTree({
       aria-busy={busy}
       aria-label="Branches"
       aria-multiselectable="true"
-      className={`group/tree flex min-h-0 flex-1 flex-col outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 ${busy ? "cursor-progress opacity-60" : ""}`}
+      className={`group/tree flex min-h-0 flex-1 flex-col outline-none focus-ring ${busy ? "cursor-progress opacity-60" : ""}`}
       id={treeElementId}
       onKeyDown={onKeyDown}
       ref={treeRef}
@@ -294,17 +310,4 @@ function sectionIndexes(items: readonly BranchesSidebarItem[]): number[] {
 
 function headersAfter(headers: readonly number[], index: number): number {
   return index < 0 ? 0 : headers.filter((header) => header > index).length;
-}
-
-function useHeight(ref: RefObject<HTMLElement | null>): number {
-  const [height, setHeight] = useState(0);
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (element === null) return;
-    setHeight(element.clientHeight);
-    const observer = new ResizeObserver(() => setHeight(element.clientHeight));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [ref]);
-  return height;
 }

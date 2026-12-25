@@ -199,7 +199,7 @@ export function useFolderBrowser(
         ? directoryListingError(listing.error)
         : undefined,
     selectionError: bare
-      ? "This is a bare repository. It has no files to open."
+      ? "This is a bare repository."
       : remember.failure !== undefined
         ? repositorySelectionError(remember.failure)
         : initialize.failure !== undefined

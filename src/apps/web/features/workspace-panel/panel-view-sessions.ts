@@ -3,11 +3,11 @@ import type {
   PanelViewState,
   WorkspacePanelScope,
 } from "#web/features/workspace-panel/workspace-panel-session.ts";
+import { screenOf } from "#web/features/workspace-panel/workspace-panel-state.ts";
 import {
-  screenOf,
+  createWorkspacePanelStore,
   showScreen,
-} from "#web/features/workspace-panel/workspace-panel-state.ts";
-import { createWorkspacePanelStore } from "#web/features/workspace-panel/workspace-panel-store.ts";
+} from "#web/features/workspace-panel/workspace-panel-store.ts";
 import { createStore } from "#web/platform/store/store.ts";
 
 function createPanelSession(key: string, scope: WorkspacePanelScope) {

@@ -17,7 +17,10 @@ import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
-import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
+import {
+  ConfirmNotice,
+  LostFiles,
+} from "#web/features/notifications/persistent-notification.tsx";
 import {
   type CommandTarget,
   useCommand,
@@ -132,6 +135,7 @@ export function useRestoreFiles(
         : command.running
           ? "Restoring…"
           : undefined;
+    const label = "Restore";
     const highlight = (source: RestoreSource) => (highlighted: boolean) =>
       setPreview((current) =>
         highlighted
@@ -165,8 +169,8 @@ export function useRestoreFiles(
       );
     const [only] = choices;
     return choices.length === 1 && only !== undefined
-      ? [{ ...only, id: "restore", label: "Restore" }]
-      : [submenu({ id: "restore", label: "Restore" }, choices)];
+      ? [{ ...only, id: "restore", label }]
+      : [submenu({ id: "restore", label }, choices)];
   };
 
   return {
@@ -194,9 +198,7 @@ export function RestoreConfirmation({
 }) {
   const { pending } = restore;
   if (pending === undefined) return null;
-  const { oid, parentOid, source } = pending.request;
   const { paths, count, fingerprint } = pending.failure;
-  const from = source === "parent" ? parentOid : oid;
   return (
     <ConfirmNotice
       action="Replace and restore"
@@ -207,13 +209,10 @@ export function RestoreConfirmation({
       title={
         count === 1
           ? `Replace uncommitted edits in ${paths[0]}?`
-          : `Replace uncommitted edits in ${count} files?`
+          : `Replace uncommitted edits in ${count.toLocaleString()} files?`
       }
     >
-      <p>
-        Restores from commit {from?.slice(0, 8)}. Your edits will be lost.
-        Staged changes stay.
-      </p>
+      {count === 1 ? null : <LostFiles paths={paths} count={count} />}
     </ConfirmNotice>
   );
 }

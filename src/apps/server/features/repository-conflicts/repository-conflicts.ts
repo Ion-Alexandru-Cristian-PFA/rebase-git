@@ -27,6 +27,7 @@ import {
   readConflictImages,
   readUnmergedEntries,
   requireConflict,
+  requireConflicts,
   specialModes,
 } from "#server/features/repository-conflicts/git/conflict-files.ts";
 import {
@@ -84,25 +85,19 @@ async function editConflict(git: GitCommandRunner, input: EditConflict) {
   });
 }
 
-async function chooseWholeFile(
+async function chooseWholeFiles(
   git: GitCommandRunner,
   coordination: RepositoryCoordination,
-  input: ChooseConflict,
+  { worktreePath, files, choice }: ChooseConflict,
 ) {
-  const snapshot = await requireConflict(
-    git,
-    input.worktreePath,
-    input.path,
-    input.revision,
-  );
-  if (!snapshot.file.choices.includes(input.choice))
+  const snapshots = await requireConflicts(git, worktreePath, files);
+  if (snapshots.some(({ file }) => !file.choices.includes(choice)))
     throw conflictFailed(
       "Unsupported",
       "This choice is not available for this conflict.",
     );
-  for (const args of choiceCommands(input.choice, input.path, snapshot.stages))
-    await runRepositoryGit(git, input.worktreePath, args);
-  return readConflictList(git, coordination, input.worktreePath);
+  await writeChoice(git, worktreePath, choice, snapshots);
+  return readConflictList(git, coordination, worktreePath);
 }
 
 async function stageConflict(
@@ -162,21 +157,39 @@ async function restoreResolved(
   return readConflictList(git, coordination, directory);
 }
 
-function choiceCommands(
+async function writeChoice(
+  git: GitCommandRunner,
+  directory: string,
   choice: WholeFileChoice,
-  path: string,
-  stages: ConflictSnapshot["stages"],
+  snapshots: readonly ConflictSnapshot[],
 ) {
-  if (choice === "delete") return [["rm", "--quiet", "--", path]];
-  const chosen = stages.find(({ side }) => side === choice);
-  if (chosen?.mode === gitlink)
-    return [
-      ["update-index", "--cacheinfo", `${gitlink},${chosen.oid},${path}`],
-    ];
-  return [
-    ["checkout", choice === "current" ? "--ours" : "--theirs", "--", path],
-    ["add", "--", path],
-  ];
+  const run = async (args: readonly string[], paths: readonly string[]) => {
+    if (paths.length > 0)
+      await runRepositoryGit(
+        git,
+        directory,
+        [...args, "--pathspec-from-file=-", "--pathspec-file-nul"],
+        { input: paths.map((path) => `${path}\0`).join("") },
+      );
+  };
+  if (choice === "delete")
+    return run(
+      ["rm", "--quiet"],
+      snapshots.map(({ file }) => file.path),
+    );
+  const files: string[] = [];
+  for (const { file, stages } of snapshots) {
+    const chosen = stages.find(({ side }) => side === choice);
+    if (chosen?.mode === gitlink)
+      await runRepositoryGit(git, directory, [
+        "update-index",
+        "--cacheinfo",
+        `${gitlink},${chosen.oid},${file.path}`,
+      ]);
+    else files.push(file.path);
+  }
+  await run(["checkout", choice === "current" ? "--ours" : "--theirs"], files);
+  await run(["add"], files);
 }
 
 const resolve: RepositoryWritePolicy = {
@@ -215,7 +228,7 @@ export function repositoryConflictsFeature(
       ),
       command(api.edit, resolve, (input, git) => editConflict(git, input)),
       command(api.choose, resolve, (input, git) =>
-        chooseWholeFile(git, coordination, input),
+        uninterruptible(() => chooseWholeFiles(git, coordination, input)),
       ),
       command(api.chooseRename, resolve, (input, git) =>
         uninterruptible(() => chooseRenamedPath(git, coordination, input)),

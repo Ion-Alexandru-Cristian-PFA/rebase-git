@@ -1,8 +1,8 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {
-  type CodeMatch,
   HistorySearchApi,
-  type SearchCode,
+  type SearchMatch,
+  type SearchRequest,
 } from "#contracts/history-search/history-search.contract.ts";
 import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { createCodeSearchRepository, git } from "#tests-support/git.ts";
@@ -39,6 +39,54 @@ describe("code search", () => {
     ]);
     expect(capitals.matches).toEqual([]);
   });
+
+  it("finds commits by any line of their message and returns that line", async () => {
+    const { search, commits, addCommit } = await codeSearch();
+    const latest = await addCommit(
+      "Tidy up\n\nThe first line.\nCloses the Needle report (again).",
+    );
+    const roots = [latest];
+
+    const found = await search({ within: "Messages", text: "needle", roots });
+    const plainText = await search({
+      within: "Messages",
+      text: "report (again)",
+      roots,
+    });
+    const capitals = await search({
+      within: "Messages",
+      text: "Needle",
+      roots,
+    });
+
+    const line = "…Closes the Needle report (again).";
+    expect(found.matches).toEqual([
+      { oid: latest, paths: [], line },
+      { oid: commits[0], paths: [] },
+      { oid: commits[1], paths: [] },
+      { oid: commits[3], paths: [] },
+    ]);
+    expect(found.progress).toEqual([100]);
+    expect(plainText.matches).toEqual([{ oid: latest, paths: [], line }]);
+    expect(capitals.matches).toEqual([{ oid: latest, paths: [], line }]);
+  });
+
+  it("returns the words around a match deep in a long line", async () => {
+    const { search, addCommit } = await codeSearch();
+    const latest = await addCommit(
+      `Squash\n\n${"filler ".repeat(300)}then it finds the thimble at last.`,
+    );
+
+    const found = await search({
+      within: "Messages",
+      text: "thimble",
+      roots: [latest],
+    });
+
+    expect(found.matches[0]?.line).toMatch(
+      /^…(filler ){1,5}then it finds the thimble at last\.$/,
+    );
+  });
 });
 
 async function codeSearch() {
@@ -53,21 +101,27 @@ async function codeSearch() {
   const commits = (await git(directory, "rev-list", "main")).split("\n");
   return {
     commits,
+    addCommit: async (message: string) => {
+      await git(directory, "commit", "--allow-empty", "-m", message);
+      return git(directory, "rev-parse", "HEAD");
+    },
     search: async (
-      input: Pick<SearchCode, "text"> & Partial<Pick<SearchCode, "path">>,
+      input: Pick<SearchRequest, "text"> &
+        Partial<Pick<SearchRequest, "path" | "roots" | "within">>,
     ) => {
-      const matches: CodeMatch[] = [];
+      const matches: SearchMatch[] = [];
       const progress: number[] = [];
       await subscribe(
-        HistorySearchApi.code,
+        HistorySearchApi.search,
         {
           repositoryId,
           worktreePath: directory,
+          within: "Changes",
           roots: [commits[0] ?? ""],
           ...input,
         },
         (update) => {
-          if (update._tag === "CodeMatches") matches.push(...update.matches);
+          if (update._tag === "SearchMatches") matches.push(...update.matches);
           else progress.push(update.percent);
         },
         new AbortController().signal,

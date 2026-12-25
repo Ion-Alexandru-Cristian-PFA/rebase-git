@@ -8,6 +8,7 @@ import type {
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type { RepositoryStash } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import {
+  branchChoices,
   refMatcher,
   searchBranches,
 } from "#web/features/branch-picker/branch-choices.tsx";
@@ -246,6 +247,10 @@ export function buildBranchesSidebarRows(
   const visibleSections = sections.filter(
     (section) =>
       (!searching || section.size > 0) &&
+      (section.scope !== "local" ||
+        section.size > 0 ||
+        section.truncated ||
+        currentBranch === undefined) &&
       ((section.scope !== "tags" && section.scope !== "settled") ||
         section.size > 0 ||
         section.truncated) &&
@@ -367,7 +372,7 @@ export function firstDockedIndex(items: readonly BranchesSidebarItem[]) {
   );
 }
 
-export const rowHeight = 32;
+export const rowHeight = 28;
 
 export function estimateItemHeight(item: BranchesSidebarItem | undefined) {
   if (item?.kind === "draft") return 40;
@@ -376,7 +381,7 @@ export function estimateItemHeight(item: BranchesSidebarItem | undefined) {
 }
 
 export function rowIndent(level: number) {
-  return 6 + (level - 1) * 20;
+  return level < 2 ? 6 : 26 + (level - 2) * 12;
 }
 
 export function isSettledRowId(rowId: string | undefined) {
@@ -440,9 +445,13 @@ export function filterTargetRowId(
     matches.map((row) => [historyRefKey(row.target), row.id]),
   );
   const active = activeHead(refs, activeWorktreePath)?.branch;
-  const choice = searchBranches(refs, activeWorktreePath, active, query).find(
-    ({ target }) => rowIds.has(historyRefKey(target)),
-  );
+  const choice = searchBranches(
+    refs,
+    branchChoices(refs, activeWorktreePath, active),
+    query,
+  ).find(({ target }) => rowIds.has(historyRefKey(target)));
+  const stashes = rows.filter((row) => row.kind === "stash");
+  if (matches.length === 0 && stashes.length === 1) return stashes[0]?.id;
   return choice === undefined
     ? matches[0]?.id
     : rowIds.get(historyRefKey(choice.target));

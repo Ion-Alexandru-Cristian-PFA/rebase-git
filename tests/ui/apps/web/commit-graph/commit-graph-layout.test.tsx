@@ -68,7 +68,6 @@ describe("commit graph layout", () => {
     grid.scrollTop = 38 * 26;
     grid.dispatchEvent(new Event("scroll"));
     for (const [index, label] of [
-      [40, /^Author /],
       [46, /^Commit SHA /],
       [49, /^Commit date /],
     ] as const) {
@@ -183,13 +182,14 @@ describe("commit graph layout", () => {
           row.element().getBoundingClientRect().top -
           grid.getBoundingClientRect().top,
       )
-      .toBe(28 + 5 * 26);
+      .toBe(5 * 26);
   });
 
   it.each([
-    { width: 900, subject: 570, author: 150, sha: true },
-    { width: 700, subject: 446, author: 150, sha: false },
-    { width: 446, subject: 302, author: 40, sha: false },
+    { width: 960, subject: 628, author: 136, sha: true },
+    { width: 700, subject: 452, author: 128, sha: false },
+    { width: 600, subject: 480, author: 0, sha: false },
+    { width: 446, subject: 390, author: 0, sha: false },
   ])(
     "gives a $width px graph a $subject px subject by dropping metadata first",
     async ({ width, subject, author, sha }) => {
@@ -202,12 +202,7 @@ describe("commit graph layout", () => {
       await expect.element(row).toBeVisible();
       const cells = row.element().children;
       expect(cells[1]?.getBoundingClientRect().width).toBe(subject);
-      expect(
-        row
-          .getByRole("gridcell", { name: /^Author / })
-          .element()
-          .getBoundingClientRect().width,
-      ).toBe(author);
+      expect(cells[2]?.getBoundingClientRect().width).toBe(author);
       expect(getComputedStyle(cells[3] as Element).display !== "none").toBe(
         sha,
       );
@@ -216,7 +211,7 @@ describe("commit graph layout", () => {
     },
   );
 
-  it("pins metadata over long messages and uses matching solid and tinted branch pills", async () => {
+  it("pins metadata over long messages and fills only the current branch pill", async () => {
     const commits = history(4).map((commit, index) => ({
       ...commit,
       subject: index === 2 ? "Long message ".repeat(50) : commit.subject,
@@ -243,19 +238,18 @@ describe("commit graph layout", () => {
     await expect.element(local).toBeVisible();
     await expect.element(remote).toBeVisible();
     const filled = getComputedStyle(
-      local.element().parentElement as HTMLElement,
+      local.element().closest("[style]") as HTMLElement,
     );
     const hollow = getComputedStyle(
-      remote.element().parentElement as HTMLElement,
+      remote.element().closest("[style]") as HTMLElement,
     );
-    expect(filled.backgroundColor).toBe(hollow.color);
-    expect(hollow.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    expect(filled.backgroundColor).not.toBe(hollow.backgroundColor);
     const author = screen
       .getByRole("row", { name: /^Long message/ })
       .getByRole("gridcell", { name: "Author Alexandru Ion" })
       .element();
     const bounds = author.getBoundingClientRect();
-    expect(bounds.width).toBe(150);
+    expect(bounds.width).toBe(136);
     expect(
       document
         .elementFromPoint(bounds.left + 3, bounds.top + 13)

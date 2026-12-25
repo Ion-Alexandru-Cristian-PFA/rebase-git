@@ -100,9 +100,7 @@ it("retains nested scroll coordinates when detached views are shown again", asyn
   await view.rerender(tree("scroll-b"));
   expect([other.scrollTop, other.scrollLeft]).toEqual([222, 111]);
   await page.getByRole("button", { name: "Close Changes tab" }).click();
-  await page
-    .getByRole("button", { name: "Changes Review and commit working changes" })
-    .click();
+  await page.getByRole("button", { name: "Changes", exact: true }).click();
   const reopened = page.getByTestId("outer-scroll-b").element() as HTMLElement;
   expect(reopened).not.toBe(other);
   expect([reopened.scrollTop, reopened.scrollLeft]).toEqual([0, 0]);

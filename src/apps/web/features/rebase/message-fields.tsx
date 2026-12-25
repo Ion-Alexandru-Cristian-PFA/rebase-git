@@ -1,5 +1,12 @@
-import type { Ref } from "react";
-import { Input } from "#web/components/ui/input.tsx";
+import { type Ref, useId } from "react";
+import {
+  CommitDescription,
+  CommitSubject,
+  joinedDescription,
+  type MessageForm,
+  rowSubject,
+} from "#web/features/working-changes/components/commit-editor.tsx";
+import { cn } from "#web/lib/utils.ts";
 
 export function MessageFields({
   ref,
@@ -12,31 +19,38 @@ export function MessageFields({
   readonly readOnly: boolean;
   readonly onChange: (message: string) => void;
 }) {
+  const descriptionId = useId();
   const [subject = "", ...body] = (message ?? "").split("\n");
+  const form: MessageForm = {
+    draft: { subject, description: body.join("\n").replace(/^\n/, "") },
+    editDraft: (next) =>
+      onChange(
+        next.description
+          ? `${next.subject}\n\n${next.description}`
+          : next.subject,
+      ),
+    fieldsReadOnly: readOnly || message === undefined,
+  };
   return (
-    <>
-      <Input
+    <div className="flex shrink-0 flex-col gap-2 [@container_plan_(height<22rem)]:flex-1">
+      <CommitSubject
         ref={ref}
-        aria-label="Message subject"
-        value={subject}
-        readOnly={readOnly || message === undefined}
-        maxLength={2000}
-        onChange={(event) => onChange([event.target.value, ...body].join("\n"))}
+        className={rowSubject}
+        id={`${descriptionId}-subject`}
+        descriptionId={descriptionId}
+        form={form}
+        label="Message subject"
+        placeholder="Commit message"
       />
-      <textarea
-        aria-label="Message body"
-        className="h-24 w-full resize-none rounded-control border border-input bg-field p-2 text-control text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-        value={body.join("\n").replace(/^\n/, "")}
-        readOnly={readOnly || message === undefined}
-        maxLength={28000}
-        onChange={(event) =>
-          onChange(
-            event.target.value
-              ? `${subject}\n\n${event.target.value}`
-              : subject,
-          )
-        }
+      <CommitDescription
+        id={descriptionId}
+        className={cn(
+          joinedDescription,
+          "field-sizing-content max-h-[clamp(6rem,30cqh,12rem)] min-h-24 [@container_plan_(height<22rem)]:min-h-13.5 [@container_plan_(height<22rem)]:max-h-none [@container_plan_(height<22rem)]:flex-1",
+        )}
+        form={form}
+        label="Message body"
       />
-    </>
+    </div>
   );
 }

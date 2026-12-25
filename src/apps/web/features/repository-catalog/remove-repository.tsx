@@ -9,7 +9,6 @@ import {
   catalogWithout,
   useRepositoryCatalog,
 } from "#web/features/repository-catalog/use-repository-catalog.ts";
-import { pathFromHome } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
@@ -23,7 +22,7 @@ export function RemoveRepositoryButton({
   readonly children: ReactNode;
 }) {
   const [confirming, setConfirming] = useState(false);
-  const { homeFolder, repositories } = useRepositoryCatalog();
+  const { repositories } = useRepositoryCatalog();
   const repository = repositories.find(({ id }) => id === repositoryId);
   const { environmentId } = useEnvironment();
   const queryClient = useQueryClient();
@@ -54,11 +53,6 @@ export function RemoveRepositoryButton({
       </Button>
       <ConfirmDialog
         action="Remove project"
-        description={
-          <span className="wrap-anywhere">
-            {`The files in ${pathFromHome(repository?.path ?? "", homeFolder)} stay on disk.`}
-          </span>
-        }
         onClose={() => setConfirming(false)}
         onConfirm={() => void remove()}
         open={confirming}

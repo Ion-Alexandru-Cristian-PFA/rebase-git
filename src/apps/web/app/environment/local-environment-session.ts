@@ -228,8 +228,8 @@ function terminalState(
       _tag: "ProtocolMismatch",
       message:
         failure.serverProtocol < environmentProtocol
-          ? "The running Rebase is older. Update Rebase and restart it."
-          : "Reload the page. If that doesn't help, update Rebase.",
+          ? "Update Rebase and restart it."
+          : "Reload the page or update Rebase.",
     };
   return undefined;
 }

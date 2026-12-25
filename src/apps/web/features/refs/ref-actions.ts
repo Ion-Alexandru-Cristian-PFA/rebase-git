@@ -6,7 +6,6 @@ import type {
   RepositoryRefTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { type Action, submenu } from "#web/components/ui/action-menu.tsx";
-import { settleDetail } from "#web/features/branch-settling/branch-settings.tsx";
 import type { RebaseActionId } from "#web/features/rebase/rebase-actions.ts";
 import {
   action,
@@ -28,6 +27,12 @@ import {
   refTargetName,
   resolveRefActivation,
 } from "#web/features/refs/repository-refs.ts";
+import {
+  type PushTarget,
+  pushChoices,
+  pushRemote,
+  resolvePushTarget,
+} from "#web/features/remote-sync/push-target.ts";
 import type { ResetActionId } from "#web/features/reset/reset-actions.tsx";
 import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import {
@@ -46,11 +51,14 @@ export type RefAction = Action<
   | "checkout"
   | "toggleHistory"
   | "compare"
+  | "create"
   | "merge"
   | `merge.${MergeMode}`
   | RebaseActionId
   | ResetActionId
   | "pull"
+  | "push"
+  | `push:${string}`
   | "showReflog"
   | "pullRequests"
   | "openPullRequest"
@@ -90,6 +98,7 @@ export interface RefActionHandlers {
   readonly pull:
     | { readonly pulling: boolean; readonly run: (branch: string) => void }
     | undefined;
+  readonly push: BranchPushHandler | undefined;
   readonly pushTags: TagPushHandler | undefined;
   readonly settle: (names: readonly string[], settled: boolean) => void;
   readonly copyNames: (names: readonly string[]) => void;
@@ -99,6 +108,11 @@ export interface RefActionHandlers {
   > & {
     readonly deletion: Pick<RefEditing["deletion"], "request">;
   };
+}
+
+export interface BranchPushHandler {
+  readonly pushing: boolean;
+  readonly run: (target: PushTarget) => void;
 }
 
 export interface TagPushHandler {
@@ -118,6 +132,7 @@ export function refActions(
     rebase,
     reset,
     pull,
+    push,
     pushTags,
     showReflog,
     pullRequests,
@@ -169,6 +184,9 @@ export function refActions(
     row.upstream === undefined
       ? []
       : [pullAction(target.name, holder !== undefined, row.upstream, pull)]),
+    ...(push === undefined || target._tag !== "LocalBranch"
+      ? []
+      : pushActions(resolvePushTarget(refs, target.name), readOnly, push)),
     ...(target._tag !== "LocalBranch"
       ? []
       : [
@@ -182,30 +200,32 @@ export function refActions(
     ...[mergeAction, rebaseAction, resetAction].filter(
       (operation) => operation !== undefined,
     ),
-    action({
-      id: "newBranch",
-      label: "Create branch here…",
-      group: "edit",
-      reason:
-        readOnly ?? (startPoint === undefined ? "No commits yet" : undefined),
-      run: () => {
-        if (startPoint !== undefined) editing.draft("branch", startPoint);
-      },
-    }),
-    ...(holder !== undefined ||
-    target._tag === "Tag" ||
-    startPoint === undefined
-      ? []
-      : [
-          action({
-            id: "newWorktree",
-            label: "Open in new worktree",
-            group: "edit",
-            reason: readOnly,
-            run: () =>
-              worktreeDrafts.emit({ name: target.name, start: startPoint }),
-          }),
-        ]),
+    createMenu([
+      action({
+        id: "newBranch",
+        label: "Branch…",
+        group: "edit",
+        reason:
+          readOnly ?? (startPoint === undefined ? "No commits yet" : undefined),
+        run: () => {
+          if (startPoint !== undefined) editing.draft("branch", startPoint);
+        },
+      }),
+      ...(holder !== undefined ||
+      target._tag === "Tag" ||
+      startPoint === undefined
+        ? []
+        : [
+            action({
+              id: "newWorktree",
+              label: "Worktree…",
+              group: "edit",
+              reason: readOnly,
+              run: () =>
+                worktreeDrafts.emit({ name: target.name, start: startPoint }),
+            }),
+          ]),
+    ]),
     copyNameAction([target], copyNames),
   ];
   if (target._tag === "Tag") {
@@ -259,11 +279,8 @@ export function selectedRefActions(
   refs: RepositoryRefs,
   {
     activeWorktreePath,
-    ask = false,
     writable,
-  }: Pick<RefActionAccess, "activeWorktreePath" | "writable"> & {
-    readonly ask?: boolean;
-  },
+  }: Pick<RefActionAccess, "activeWorktreePath" | "writable">,
   {
     copyNames,
     editing,
@@ -295,7 +312,6 @@ export function selectedRefActions(
         refs,
         readOnly,
         request,
-        ask,
       ),
     ];
   const selected = new Set(targets.map(({ name }) => name));
@@ -308,7 +324,7 @@ export function selectedRefActions(
   return [
     copy,
     ...settleActions(branches, refs, activeWorktreePath, readOnly, settle),
-    ...branchDeleteMenu(branches, refs, { ask, checkedOut, readOnly }, request),
+    ...branchDeleteMenu(branches, refs, { checkedOut, readOnly }, request),
   ];
 }
 
@@ -355,8 +371,7 @@ function settleActions(
         : moved.every(({ name }) => name === current)
           ? "Keep in Local"
           : "Move to Local",
-      detail: settling ? settleDetail : undefined,
-      group: "delete",
+      group: "edit",
       reason: readOnly,
       run: () =>
         settle(
@@ -380,11 +395,59 @@ function pullAction(
       : undefined;
   return {
     id: "pull",
-    label: checkedOut ? "Pull" : "Fast-forward",
+    label:
+      behind > 0
+        ? `Pull ${behind.toLocaleString()} ${behind === 1 ? "commit" : "commits"}`
+        : checkedOut
+          ? "Pull"
+          : "Fetch and fast-forward",
     enabled: !pull.pulling && reason === undefined,
     ...(reason === undefined ? {} : { reason }),
     run: () => pull.run(branch),
   };
+}
+
+function pushActions(
+  target: PushTarget | undefined,
+  readOnly: string | undefined,
+  push: BranchPushHandler,
+): readonly RefAction[] {
+  if (target?.tip === undefined) return [];
+  const { upstream } = target;
+  const item = (
+    id: "push" | `push:${string}`,
+    label: string,
+    choice: PushTarget,
+    reason = readOnly,
+  ): RefAction => ({
+    id,
+    label,
+    enabled: !push.pushing && reason === undefined,
+    ...(reason === undefined ? {} : { reason }),
+    run: () => push.run(choice),
+  });
+  if (upstream !== undefined && !upstream.gone) {
+    if (upstream.ahead === 0) return [];
+    return [
+      item(
+        "push",
+        `Push ${upstream.ahead} ${upstream.ahead === 1 ? "commit" : "commits"}`,
+        target,
+        upstream.behind > 0 ? "Diverged" : readOnly,
+      ),
+    ];
+  }
+  const [first, ...others] = pushChoices(target);
+  if (others.length === 0)
+    return [item("push", `Push to ${pushRemote(first)}`, first)];
+  return [
+    submenu(
+      { id: "push", label: "Push" },
+      [first, ...others].map((choice) =>
+        item(`push:${pushRemote(choice)}`, `To ${pushRemote(choice)}`, choice),
+      ),
+    ),
+  ];
 }
 
 function pushTagActions(
@@ -393,7 +456,7 @@ function pushTagActions(
   readOnly: string | undefined,
   pushTags: TagPushHandler | undefined,
 ): readonly RefAction[] {
-  const subject = names.length === 1 ? "" : ` ${names.length} tags`;
+  const subject = names.length === 1 ? "" : " tags";
   const reason =
     readOnly ??
     (pushTags === undefined ? "Unavailable" : undefined) ??
@@ -442,44 +505,50 @@ export function checkoutCommitAction(
   };
 }
 
-export function createRefActions(
+export function createRefMenu(
   oid: string,
   {
     connected,
     writable,
   }: { readonly connected: boolean; readonly writable: boolean },
-): readonly Action[] {
-  if (!writable) return [];
-  const [branch, tag] = createHere.map(({ kind, label }) => ({
+  { branchOnly = false } = {},
+): Action | undefined {
+  if (!writable) return undefined;
+  const here = { group: "edit", enabled: connected } as const;
+  const draft = (kind: RefKind, label: string): Action => ({
+    ...here,
     id: `${kind}.createHere`,
     label,
-    group: "edit" as const,
-    enabled: connected,
     run: () => refIntents.emit({ _tag: "DraftRef", kind, oid }),
-  }));
-  return [
-    ...(branch === undefined ? [] : [branch]),
+  });
+  const branch = draft("branch", "Branch…");
+  if (branchOnly) return createMenu([branch]);
+  return createMenu([
+    branch,
     {
+      ...here,
       id: "worktree.createHere",
-      label: "Create worktree here…",
-      group: "edit",
-      enabled: connected,
+      label: "Worktree…",
       run: () =>
         worktreeDrafts.emit({ name: "", start: commitStartPoint(oid) }),
     },
-    ...(tag === undefined ? [] : [tag]),
-  ];
+    draft("tag", "Tag…"),
+  ]);
+}
+
+function createMenu<Id extends string>(
+  choices: readonly [Action<Id>, ...Action<Id>[]],
+): Action<Id | "create"> {
+  const [first, ...others] = choices;
+  return others.length === 0
+    ? { ...first, label: `Create ${first.label.toLowerCase()}` }
+    : submenu<Id | "create">(
+        { id: "create", label: "Create", group: "edit" },
+        choices,
+      );
 }
 
 const maxRefsPerCommand = 1_000;
-
-const createHere: readonly {
-  readonly kind: RefKind;
-  readonly label: string;
-}[] = [
-  { kind: "branch", label: "Create branch here…" },
-  { kind: "tag", label: "Create tag here…" },
-];
 
 function refStartPoint(
   target: RepositoryRefTarget,

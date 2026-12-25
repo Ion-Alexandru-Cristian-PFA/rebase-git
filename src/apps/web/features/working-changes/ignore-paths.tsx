@@ -133,16 +133,8 @@ export function IgnoreConfirmation({
       busy={busy ? (untrackOnly ? "Untracking" : "Ignoring") : undefined}
       onCancel={ignore.cancel}
       onConfirm={ignore.confirm}
-      title={
-        count === 1
-          ? `${action} ${fileName(path)}?`
-          : `${action} ${count} files?`
-      }
-    >
-      {count === 1
-        ? `${path} stays on your disk, but the next commit leaves it out of the repository.`
-        : "They stay on your disk, but the next commit leaves them out of the repository."}
-    </ConfirmNotice>
+      title={count === 1 ? `${action} ${path}?` : `${action} ${count} files?`}
+    />
   );
 }
 
@@ -183,7 +175,7 @@ export function useIgnoreRule(
     useEnvironmentQuery(RepositoryChangesApi.ignoreRule, input, {
       changes: "index",
       staleTime: 0,
-      keepPrevious: true,
+      keepPrevious: "version",
       ...(revision === undefined ? {} : { version: revision }),
     }).data ?? null
   );
@@ -203,7 +195,7 @@ export function IgnoreRuleLine({
       <button
         type="button"
         aria-label={`Open ${rule.file} at line ${rule.line}`}
-        className="rounded-control text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/30"
+        className="rounded-control text-foreground underline underline-offset-4 outline-none hover:text-primary focus-ring"
         onClick={() => onOpen(rule.file, rule.line)}
       >
         {rule.file}
@@ -219,7 +211,6 @@ export function IgnoreRuleLine({
           {rule.pattern}
         </code>{" "}
         in {file}, line {rule.line}
-        {untrack === undefined ? null : ", but Git still tracks it"}
       </p>
       {untrack === undefined ? null : (
         <Button

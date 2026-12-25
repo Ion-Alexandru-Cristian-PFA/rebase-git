@@ -51,7 +51,7 @@ export function HistoryStorageBreakdown({
     <>
       {storage.usageBytes === undefined ? null : (
         <SettingsSection title="This browser">
-          <div className="flex items-baseline justify-between gap-3 px-3 py-3 text-meta text-muted-foreground/80 sm:px-4">
+          <div className="flex items-baseline justify-between gap-3 px-3 py-3 text-meta text-muted-foreground sm:px-4">
             <span>
               <span className="text-control font-medium text-foreground tabular-nums">
                 {formatCacheSize(storage.usageBytes)}
@@ -75,7 +75,7 @@ export function HistoryStorageBreakdown({
             description={`${detail} · ${formatCommitCount(cache.commitCount)} · ${
               cache.open
                 ? "Open now"
-                : `Last opened ${ageLabel(cache.lastOpenedAt / 1_000, now).replace("now", "just now")}`
+                : `Last opened ${ageLabel(cache.lastOpenedAt / 1_000, now)}`
             }`}
             icon={
               repository === undefined ? (

@@ -138,3 +138,19 @@ it("says that a diff too long to send can still be shown", () => {
     buildChangeDiff("a.ts", "base", before, after, { patch, whole: true }),
   ).toMatchObject({ kind: "text", patch });
 });
+
+it("names the declaration a hunk is in", () => {
+  const body = "  a;\n".repeat(9);
+  const before = `import a;\nfunction first() {\n${body}}\nclass Second {\n${body}}\n`;
+  const { patch } = buildChangeDiff(
+    "a.ts",
+    "base",
+    textFile(before),
+    textFile(before.replaceAll(`${body}}`, `${body}  b;\n}`)),
+  );
+
+  expect(patch.match(/^@@.*$/gm)).toEqual([
+    "@@ -9,6 +9,7 @@ function first() {",
+    "@@ -20,4 +21,5 @@ class Second {",
+  ]);
+});

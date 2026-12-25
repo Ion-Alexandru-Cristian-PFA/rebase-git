@@ -67,7 +67,7 @@ export function OperationBadge() {
   return (
     <output
       aria-label={label}
-      className="flex min-w-0 max-w-full items-center gap-1 rounded-control border border-warning/25 bg-warning-surface px-1.5 py-0.5 text-meta font-medium text-warning"
+      className="flex min-w-0 max-w-full items-center gap-1.5 px-1.5 text-meta text-muted-foreground"
     >
       <IconGitBranch aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="line-clamp-2 wrap-anywhere">{label}</span>

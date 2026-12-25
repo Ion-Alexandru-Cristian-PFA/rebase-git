@@ -2,19 +2,22 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import type { RepositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import {
-  type CodeMatch,
   HistorySearchApi,
-  maximumCodeMatches,
+  maximumMatches,
+  type SearchMatch,
 } from "#contracts/history-search/history-search.contract.ts";
 import type { RepositoryCommit } from "#contracts/repository-history/repository-history.contract.ts";
-import type { CodeMatchTarget } from "#web/features/commit-inspection/commit-input.ts";
+import type { CommitMatch } from "#web/features/commit-inspection/commit-input.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
+import { withoutField } from "#web/features/repository-history/history-search.ts";
 import type {
+  HistorySearchCount,
   HistorySearchPage,
   HistorySnapshot,
 } from "#web/features/repository-history/history-worker-protocol.ts";
@@ -27,23 +30,18 @@ import {
 } from "#web/platform/query/request-failure.ts";
 
 const pageSize = 20;
-const restoredPages = 5;
+const restoredPageSize = 100;
 const searchFailed = "Could not search cached history.";
 
-export type SearchMode = "Commits" | "Code";
-
-export interface CodeSearchScope {
-  readonly open: (
-    oid: string,
-    match: CodeMatchTarget,
-    signal: AbortSignal,
-  ) => Promise<void>;
-}
+export type SearchMode = "Commits" | "Messages" | "Code";
 
 export type OpenCommitResult = (
   oid: string,
   signal: AbortSignal,
-  options: { readonly keepFocus: boolean },
+  options: {
+    readonly keepFocus: boolean;
+    readonly match: CommitMatch | undefined;
+  },
 ) => Promise<void>;
 
 interface HistorySearchState {
@@ -51,8 +49,9 @@ interface HistorySearchState {
   readonly text: string;
   readonly path: string;
   readonly commits: readonly RepositoryCommit[];
-  readonly files: ReadonlyMap<string, readonly string[]>;
+  readonly matches: ReadonlyMap<string, SearchMatch>;
   readonly cursor: string | undefined;
+  readonly total: number | undefined;
   readonly complete: boolean;
   readonly loading: boolean;
   readonly navigating: boolean;
@@ -63,15 +62,14 @@ interface HistorySearchState {
   readonly error: string | undefined;
 }
 
-const noFiles: ReadonlyMap<string, readonly string[]> = new Map();
-
 const emptySearch: HistorySearchState = {
   mode: "Commits",
   text: "",
   path: "",
   commits: [],
-  files: noFiles,
+  matches: new Map(),
   cursor: undefined,
+  total: undefined,
   complete: false,
   loading: false,
   navigating: false,
@@ -86,8 +84,8 @@ export function useHistorySearch(
   history: RepositoryHistory,
   { revision, synchronization, refTargets }: HistorySnapshot,
   opened: boolean,
+  highlighted: string | undefined,
   onNavigate: OpenCommitResult,
-  code: CodeSearchScope,
   onClear: () => void,
 ) {
   const [state, setState] = useState(emptySearch);
@@ -97,17 +95,25 @@ export function useHistorySearch(
   const navigating = state.navigating;
   const latest = useRef(state);
   const running = useRef<AbortController | undefined>(undefined);
+  const listAgain = useRef(() => {});
   const selectedOid = useRef<string | undefined>(undefined);
   const openedResult = useRef(false);
   const navigate = useRef(onNavigate);
-  const scope = useRef({ code, repository, subscribe, refTargets });
+  const roots = useMemo(
+    () => [...new Set(refTargets.map((ref) => ref.oid))].sort(),
+    [refTargets],
+  );
+  const scope = useRef({ repository, subscribe, roots });
+  const searchedRoots = useRef(roots);
   const currentRevision = useRef(revision);
+  const highlightedOid = useRef(highlighted);
   const searched = useRef({ history, revision });
   const shownRevision = useRef(revision);
   useLayoutEffect(() => {
     navigate.current = onNavigate;
-    scope.current = { code, repository, subscribe, refTargets };
+    scope.current = { repository, subscribe, roots };
     currentRevision.current = revision;
+    highlightedOid.current = highlighted;
   });
   const publish = useCallback((next: HistorySearchState) => {
     latest.current = next;
@@ -120,11 +126,42 @@ export function useHistorySearch(
     return controller.signal;
   }, []);
 
-  const searchCode = useCallback(
+  const listMatches = useCallback(
+    async (
+      matches: ReadonlyMap<string, SearchMatch>,
+      signal: AbortSignal,
+    ): Promise<Partial<HistorySearchState>> => {
+      const listed = new Set(latest.current.commits.map(({ oid }) => oid));
+      const found = await history.ask(
+        {
+          _tag: "Commits",
+          oids: [...matches.keys()].filter((oid) => !listed.has(oid)),
+        },
+        signal,
+      );
+      const known = new Map(
+        [...latest.current.commits, ...found].map((commit) => [
+          commit.oid,
+          commit,
+        ]),
+      );
+      const commits = [...matches.keys()].flatMap(
+        (oid) => known.get(oid) ?? [],
+      );
+      return {
+        commits,
+        matches,
+        selected: commits.findIndex(({ oid }) => oid === selectedOid.current),
+      };
+    },
+    [history],
+  );
+
+  const searchServer = useCallback(
     (signal: AbortSignal) => {
-      const { text, path } = latest.current;
-      const { repository, subscribe, refTargets } = scope.current;
-      const roots = [...new Set(refTargets.map((ref) => ref.oid))];
+      const { mode, text, path } = latest.current;
+      const { repository, subscribe, roots } = scope.current;
+      searchedRoots.current = roots;
       if (repository === undefined || roots.length === 0) {
         publish({ ...latest.current, loading: false, progress: undefined });
         return;
@@ -132,7 +169,7 @@ export function useHistorySearch(
       let order = Promise.resolve();
       let queued = false;
       let found = 0;
-      let pending: CodeMatch[] = [];
+      let pending: SearchMatch[] = [];
       let progress = latest.current.progress;
       let failed = false;
       const stream = new AbortController();
@@ -146,47 +183,46 @@ export function useHistorySearch(
       };
       const showPending = async () => {
         queued = false;
-        const matches = pending;
+        const found = pending;
         const reached = progress;
         pending = [];
-        if (matches.length === 0) {
+        const matches = new Map(latest.current.matches);
+        for (const match of found) matches.set(match.oid, match);
+        if (matches.size === latest.current.commits.length) {
           show({ progress: reached });
           return;
         }
-        const commits = await history.ask(
-          { _tag: "Commits", oids: matches.map((match) => match.oid) },
-          signal,
-        );
-        const files = new Map(latest.current.files);
-        for (const match of matches) files.set(match.oid, match.paths);
-        show({
-          commits: [...latest.current.commits, ...commits],
-          files,
-          progress: reached,
-        });
+        show({ ...(await listMatches(matches, signal)), progress: reached });
       };
+      const list = () => {
+        if (queued) return;
+        queued = true;
+        order = order
+          .then(() => {
+            if (!signal.aborted && !failed) return showPending();
+          })
+          .catch(() => fail(searchFailed));
+      };
+      listAgain.current = list;
       void subscribe(
-        HistorySearchApi.code,
+        HistorySearchApi.search,
         {
           repositoryId: repository.repositoryId,
           worktreePath: repository.worktreePath,
+          within: mode === "Code" ? "Changes" : "Messages",
           text,
           roots,
-          ...(path.trim() === "" ? {} : { path: path.trim() }),
+          ...(mode !== "Code" || path.trim() === ""
+            ? {}
+            : { path: path.trim() }),
         },
         (update) => {
-          if (update._tag === "CodeSearchProgress") progress = update.percent;
+          if (update._tag === "SearchProgress") progress = update.percent;
           else {
             pending.push(...update.matches);
             found += update.matches.length;
           }
-          if (queued) return;
-          queued = true;
-          order = order
-            .then(() => {
-              if (!signal.aborted && !failed) return showPending();
-            })
-            .catch(() => fail(searchFailed));
+          list();
         },
         AbortSignal.any([signal, stream.signal]),
       ).then(
@@ -196,14 +232,14 @@ export function useHistorySearch(
               loading: false,
               complete: true,
               progress: undefined,
-              limited: found >= maximumCodeMatches,
+              limited: found >= maximumMatches,
             }),
           ),
         (error: unknown) =>
           fail(describeFailure(requestFailure<RepositoryRejected>(error))),
       );
     },
-    [history, publish],
+    [listMatches, publish],
   );
 
   const restore = useCallback(
@@ -213,7 +249,9 @@ export function useHistorySearch(
       const page = await restoreResults(
         history,
         latest.current.text,
-        selectedOid.current,
+        [selectedOid.current, highlightedOid.current].filter(
+          (oid) => oid !== undefined,
+        ),
         signal,
       );
       if (signal.aborted) return;
@@ -226,6 +264,7 @@ export function useHistorySearch(
         ...latest.current,
         commits: page.commits,
         cursor: page.cursor,
+        total: undefined,
         complete: page.complete,
         loading: false,
         selected,
@@ -246,11 +285,11 @@ export function useHistorySearch(
           text,
           path,
           loading: searching,
-          progress: searching && mode === "Code" ? 0 : undefined,
+          progress: searching && mode !== "Commits" ? 0 : undefined,
         });
       if (!searching) return;
-      if (mode === "Code") {
-        searchCode(signal);
+      if (mode !== "Commits") {
+        searchServer(signal);
         return;
       }
       restore(signal).catch(() => {
@@ -258,7 +297,7 @@ export function useHistorySearch(
           publish({ ...latest.current, loading: false, error: searchFailed });
       });
     },
-    [begin, publish, restore, searchCode],
+    [begin, publish, restore, searchServer],
   );
 
   useEffect(() => {
@@ -282,7 +321,49 @@ export function useHistorySearch(
     navigating,
     search,
   ]);
+  const { mode, stopped } = state;
+  useEffect(() => {
+    if (mode === "Commits" || !opened || navigating || stopped) return;
+    if (!state.loading && searchedRoots.current.join() !== roots.join())
+      search();
+  }, [mode, opened, navigating, stopped, state.loading, roots, search]);
   useEffect(() => () => running.current?.abort(), []);
+  const unlisted =
+    mode !== "Commits" && state.matches.size > state.commits.length;
+  const listingAt = opened && unlisted && !navigating ? revision : undefined;
+  useEffect(() => {
+    if (listingAt === undefined) return;
+    if (state.loading) return listAgain.current();
+    const listing = new AbortController();
+    const { matches, commits } = latest.current;
+    void listMatches(matches, listing.signal).then(
+      (next) => {
+        if (
+          !listing.signal.aborted &&
+          (next.commits?.length ?? 0) > commits.length
+        )
+          publish({ ...latest.current, ...next });
+      },
+      () => {},
+    );
+    return () => listing.abort();
+  }, [listingAt, state.loading, listMatches, publish]);
+
+  const { text, cursor, total, loading } = state;
+  const shown = state.commits.length;
+  useEffect(() => {
+    if (!opened || loading || total !== undefined || cursor === undefined)
+      return;
+    const counting = new AbortController();
+    void countMatches(history, text, cursor, counting.signal).then(
+      (rest) => {
+        if (!counting.signal.aborted)
+          publish({ ...latest.current, total: shown + rest });
+      },
+      () => {},
+    );
+    return () => counting.abort();
+  }, [history, opened, text, cursor, total, loading, shown, publish]);
 
   const loadPage = async (signal: AbortSignal) => {
     const { cursor, text } = latest.current;
@@ -300,10 +381,9 @@ export function useHistorySearch(
 
   const open = (pick: () => number, stepping: boolean) => {
     const current = latest.current;
-    if (current.navigating || (current.mode === "Commits" && current.loading))
-      return;
+    if (current.navigating || isSearching(current)) return;
     const signal =
-      current.mode === "Code" && running.current !== undefined
+      current.mode !== "Commits" && running.current !== undefined
         ? running.current.signal
         : begin();
     publish({ ...current, navigating: true, error: undefined });
@@ -322,14 +402,10 @@ export function useHistorySearch(
       selectedOid.current = commit.oid;
       openedResult.current = true;
       publish({ ...latest.current, selected: index });
-      const paths = latest.current.files.get(commit.oid);
-      if (latest.current.mode === "Code" && paths !== undefined)
-        await scope.current.code.open(
-          commit.oid,
-          { text: latest.current.text, paths },
-          signal,
-        );
-      else await navigate.current(commit.oid, signal, { keepFocus: stepping });
+      await navigate.current(commit.oid, signal, {
+        keepFocus: stepping || latest.current.mode === "Code",
+        match: commitMatch(latest.current, commit.oid),
+      });
     })().then(
       () => {
         if (!signal.aborted) settle();
@@ -342,12 +418,16 @@ export function useHistorySearch(
     );
   };
 
+  const knowsAll = () =>
+    latest.current.cursor === undefined &&
+    (latest.current.mode === "Commits" || !latest.current.loading);
+
   const settle = () => {
     const current = latest.current;
     publish({
       ...current,
       navigating: false,
-      loading: current.mode === "Code" && current.loading,
+      loading: current.mode !== "Commits" && current.loading,
     });
   };
 
@@ -363,13 +443,20 @@ export function useHistorySearch(
 
   return {
     ...state,
+    complete: state.complete && !unlisted,
     setText: (value: string) => {
       const text = value.slice(0, 256);
       if (text !== latest.current.text) restart({ text });
     },
     clear: () => restart({ text: "", path: "" }),
     setMode: (mode: SearchMode) => {
-      if (mode !== latest.current.mode) restart({ mode });
+      const { mode: before, text } = latest.current;
+      if (mode === before) return;
+      restart({
+        mode,
+        text: mode === "Commits" ? text : withoutField(text),
+        path: "",
+      });
     },
     setPath: (path: string) => {
       if (path !== latest.current.path) restart({ path });
@@ -401,26 +488,50 @@ export function useHistorySearch(
           publish({ ...latest.current, loading: false, error: searchFailed });
       });
     },
-    navigate: (index: number) => {
+    searching: isSearching(state),
+    navigate: (index: number, { keepFocus }: { keepFocus: boolean }) => {
       const oid = state.commits[index]?.oid;
       open(
         () =>
           oid === undefined
             ? index
             : latest.current.commits.findIndex((commit) => commit.oid === oid),
-        false,
+        keepFocus,
       );
     },
-    next: () => open(() => latest.current.selected + 1, true),
-    previous: () =>
-      open(
-        () =>
-          latest.current.selected < 0
-            ? latest.current.commits.length - 1
-            : latest.current.selected - 1,
-        true,
-      ),
+    knowsAll,
+    next: () =>
+      open(() => {
+        const index = latest.current.selected + 1;
+        return index >= latest.current.commits.length && knowsAll() ? 0 : index;
+      }, true),
+    previous: (from?: number) => {
+      const oid = from === undefined ? undefined : state.commits[from]?.oid;
+      open(() => {
+        const { commits } = latest.current;
+        const selected =
+          oid === undefined
+            ? latest.current.selected
+            : commits.findIndex((commit) => commit.oid === oid);
+        if (selected > 0) return selected - 1;
+        return selected < 0 || knowsAll() ? commits.length - 1 : 0;
+      }, true);
+    },
   };
+}
+
+function commitMatch(
+  { mode, text, matches }: HistorySearchState,
+  oid: string,
+): CommitMatch | undefined {
+  const match = matches.get(oid);
+  if (mode === "Code" && match !== undefined)
+    return { _tag: "Changes", text, paths: match.paths };
+  return match?.line === undefined ? undefined : { _tag: "Message", text };
+}
+
+function isSearching({ mode, loading, cursor }: HistorySearchState) {
+  return mode === "Commits" && loading && cursor === undefined;
 }
 
 async function readPage(
@@ -447,27 +558,43 @@ async function readPage(
   }
 }
 
+async function countMatches(
+  history: RepositoryHistory,
+  text: string,
+  from: string,
+  signal: AbortSignal,
+) {
+  let count = 0;
+  let cursor: string | undefined = from;
+  while (cursor !== undefined) {
+    const next: HistorySearchCount = await history.ask(
+      { _tag: "SearchCount", text, cursor },
+      signal,
+    );
+    count += next.count;
+    cursor = next.cursor;
+  }
+  return count;
+}
+
 async function restoreResults(
   history: RepositoryHistory,
   text: string,
-  selected: string | undefined,
+  wanted: readonly string[],
   signal: AbortSignal,
 ) {
-  if (selected === undefined) return readPage(history, text, undefined, signal);
+  if (wanted.length === 0) return readPage(history, text, undefined, signal);
   let page = await history.ask(
     { _tag: "Search", text, limit: pageSize },
     signal,
   );
   const commits = [...page.commits];
-  for (
-    let restored = 1;
-    restored < restoredPages &&
-    !commits.some((commit) => commit.oid === selected) &&
-    page.cursor !== undefined;
-    restored += 1
+  while (
+    !wanted.every((oid) => commits.some((commit) => commit.oid === oid)) &&
+    page.cursor !== undefined
   ) {
     page = await history.ask(
-      { _tag: "Search", text, limit: pageSize, cursor: page.cursor },
+      { _tag: "Search", text, limit: restoredPageSize, cursor: page.cursor },
       signal,
     );
     commits.push(...page.commits);

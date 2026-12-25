@@ -14,25 +14,25 @@ export function FilePreview({
   read,
   preferences,
   previousPath = null,
-  pathNote,
   headerActions,
 }: {
   readonly diff: ChangeDiff;
   readonly read: DiffRead;
   readonly preferences: DiffPreferences;
   readonly previousPath?: string | null;
-  readonly pathNote?: string | undefined;
   readonly headerActions?: ReactNode;
 }) {
   const { kind, mime } = diff;
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <FileHeader
-        path={diff.path}
-        previousPath={previousPath}
-        note={pathNote}
-        actions={headerActions}
-      />
+      {headerActions === undefined ? null : (
+        <FileHeader
+          path={diff.path}
+          previousPath={previousPath}
+          facts={diffFacts(diff)}
+          actions={headerActions}
+        />
+      )}
       {kind === "missing" ? (
         <NotDownloaded
           path={diff.path}
@@ -54,18 +54,14 @@ export function FilePreview({
           ))}
         </div>
       ) : kind === "text" || kind === "partial" ? (
-        <div className="p-4 text-body text-muted-foreground">
-          {textNotes(diff, previousPath, preferences.hideWhitespace).map(
-            (note) => (
-              <p key={note}>{note}</p>
-            ),
-          )}
-        </div>
+        <p className="p-4 text-body text-muted-foreground">
+          {textNote(diff, previousPath, preferences.hideWhitespace)}
+        </p>
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center text-muted-foreground">
           <IconFileDiff aria-hidden="true" className="size-8" />
           <p className="text-body">{kindNotes[kind]}</p>
-          {[...diffFacts(diff), ...sizeNotes(diff)].map((note) => (
+          {sizeNotes(diff).map((note) => (
             <p key={note} className="text-meta">
               {note}
             </p>
@@ -87,23 +83,23 @@ export function FilePreview({
 }
 
 const kindNotes = {
-  conflict: "Resolve this file's merge conflict before committing.",
-  large: "This file is too large for an inline preview.",
-  binary: "Binary file changed.",
-  symlink: "Symbolic link changed.",
-  submodule: "Submodule changed.",
+  conflict: "Merge conflict",
+  large: "Too large to preview",
+  binary: "Binary file",
+  symlink: "Symbolic link",
+  submodule: "Submodule",
 };
 
 export function FileHeader({
   path,
   previousPath,
-  note,
+  facts = [],
   actions,
 }: {
   readonly path: string;
   readonly previousPath: string | null;
-  readonly note?: string | undefined;
-  readonly actions?: ReactNode;
+  readonly facts?: readonly string[];
+  readonly actions: ReactNode;
 }) {
   return (
     <div className="flex min-h-11 shrink-0 items-center gap-2 px-4 py-2 text-body">
@@ -111,12 +107,12 @@ export function FileHeader({
       <span className="min-w-0 break-all">
         {previousPath === null ? path : `${previousPath} → ${path}`}
       </span>
-      {note === undefined ? null : (
-        <span className="shrink-0 text-meta text-muted-foreground">{note}</span>
+      {facts.length === 0 ? null : (
+        <span className="shrink-0 text-meta text-muted-foreground">
+          {facts.join(" · ")}
+        </span>
       )}
-      {actions === undefined ? null : (
-        <div className="ml-auto shrink-0">{actions}</div>
-      )}
+      <div className="ml-auto shrink-0">{actions}</div>
     </div>
   );
 }
@@ -141,7 +137,7 @@ function ImageSide({
       {source === null ? (
         <p>No file</p>
       ) : failed ? (
-        <p>This file can't be read as an image.</p>
+        <p>Unreadable image</p>
       ) : (
         <img
           alt={alt}
@@ -156,9 +152,9 @@ function ImageSide({
 
 export function diffFacts({ mode, lineEndings }: ChangeDiff) {
   return [
-    ...(mode ? [`Mode changed ${mode.before} → ${mode.after}`] : []),
+    ...(mode ? [`Mode ${mode.before} → ${mode.after}`] : []),
     ...(lineEndings
-      ? [`Line endings changed ${lineEndings.before} → ${lineEndings.after}`]
+      ? [`Line endings ${lineEndings.before} → ${lineEndings.after}`]
       : []),
   ];
 }
@@ -169,26 +165,18 @@ function sizeNotes({ beforeBytes, afterBytes }: ChangeDiff) {
   return [before === after ? after : `${before} → ${after}`];
 }
 
-function textNotes(
+function textNote(
   diff: ChangeDiff,
   previousPath: string | null,
   hideWhitespace: boolean,
 ) {
   const facts = diffFacts(diff);
   const unknown = hideWhitespace && diff.kind === "partial";
-  if (diff.kind === "text" && !diff.before && !diff.after)
-    return [...facts, "Empty file"];
+  if (diff.kind === "text" && !diff.before && !diff.after) return "Empty file";
   if (contentUnchanged(diff) && !unknown)
-    return previousPath === null
-      ? facts.length > 0
-        ? facts
-        : ["File metadata changed"]
-      : [...facts, "Content unchanged"];
-  return facts.length > 0
-    ? facts
-    : [
-        hideWhitespace
-          ? "No changes besides whitespace"
-          : "This diff could not be displayed",
-      ];
+    return previousPath === null && facts.length === 0
+      ? "File metadata changed"
+      : "Content unchanged";
+  if (facts.length > 0) return "No other changes";
+  return hideWhitespace ? "No changes besides whitespace" : "No preview";
 }

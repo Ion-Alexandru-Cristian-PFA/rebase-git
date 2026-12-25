@@ -31,6 +31,7 @@ import {
   readUnmergedBranches,
 } from "#server/features/repository-refs/git/branches/delete-branches.ts";
 import { renameBranch } from "#server/features/repository-refs/git/branches/rename-branch.ts";
+import { restoreBranches } from "#server/features/repository-refs/git/branches/restore-branches.ts";
 import { checkoutRepositoryRef } from "#server/features/repository-refs/git/checkout-repository-ref.ts";
 import { readRepositoryRefs } from "#server/features/repository-refs/git/read-repository-refs.ts";
 import { refCommand } from "#server/features/repository-refs/git/ref-git.ts";
@@ -110,6 +111,9 @@ export function acquireRepositoryRefsFeature(
               input.branches.some(({ remote }) => remote !== undefined),
           ),
         (input, git) => deleteBranches(git, access, input),
+      ),
+      command(branches.restore, branchPolicy, (input, git) =>
+        restoreBranches(git, input),
       ),
       query(branches.unmerged, (input, git) =>
         readUnmergedBranches(git, input),

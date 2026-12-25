@@ -33,7 +33,7 @@ import {
 } from "#tests-support/history.ts";
 import { render } from "#tests-support/render.tsx";
 import { useRebaseActions } from "#web/features/rebase/rebase-actions.ts";
-import type { RebasePlanTarget } from "#web/features/rebase/rebase-plan.ts";
+import type { RebasePlanRequest } from "#web/features/rebase/rebase-plan.ts";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 const base = historyOid(1);
@@ -46,8 +46,7 @@ describe("rebase from the graph menu", () => {
     const f = await fixture();
     await f.openMenu("Main one");
     await openRebase();
-    const item = page.getByRole("menuitem", { name: /^Onto here/ });
-    await expect.element(item).toMatchTextContent("Needs a force push");
+    const item = page.getByRole("menuitem", { name: /^Rebase(?! topic)/ });
     await item.click();
     await expect
       .poll(() => f.started)
@@ -62,14 +61,15 @@ describe("rebase from the graph menu", () => {
         }),
       );
     await expect.element(page.getByText("Rebased topic")).toBeVisible();
-    await expect.element(page.getByText(/saved in Stashes/)).toBeVisible();
+    await expect.element(page.getByText(/Saved in Stashes/)).toBeVisible();
   });
 
   it("offers only a rebase from here on a commit the branch already contains", async () => {
     const f = await fixture();
     await f.openMenu("Topic one");
+    await page.getByRole("menuitem", { name: "Rewrite" }).click();
     await page
-      .getByRole("menuitem", { name: "Rebase topic interactively from here" })
+      .getByRole("menuitem", { name: "Interactive rebase from here…" })
       .click();
     expect(f.planned).toHaveBeenLastCalledWith({
       ref: null,
@@ -82,15 +82,16 @@ describe("rebase from the graph menu", () => {
     const f = await fixture();
     await f.openMenu("Main one");
     await openRebase();
-    await page.getByRole("menuitem", { name: "Interactive onto here" }).click();
+    await page.getByRole("menuitem", { name: "Interactively" }).click();
     expect(f.planned).toHaveBeenLastCalledWith({
       ref: "main",
       commit: main,
       from: false,
     });
     await f.openMenu("Topic two");
+    await page.getByRole("menuitem", { name: "Rewrite" }).click();
     await page
-      .getByRole("menuitem", { name: "Rebase topic interactively from here" })
+      .getByRole("menuitem", { name: "Interactive rebase from here…" })
       .click();
     expect(f.planned).toHaveBeenLastCalledWith({
       ref: null,
@@ -107,7 +108,7 @@ describe("rebase from the graph menu", () => {
     });
     await f.openMenu("Main one");
     await openRebase();
-    const item = page.getByRole("menuitem", { name: /^Onto here/ });
+    const item = page.getByRole("menuitem", { name: /^Rebase(?! topic)/ });
     await expect.element(item).not.toHaveAttribute("aria-disabled", "true");
     await item.click();
     await expect
@@ -118,13 +119,13 @@ describe("rebase from the graph menu", () => {
 
 function openRebase() {
   return page
-    .getByRole("menuitem", { name: "Rebase topic", exact: true })
+    .getByRole("menuitem", { name: "Rebase topic onto here", exact: true })
     .click();
 }
 
 async function fixture(failure?: OperationFailure) {
   const started = vi.fn<(command: StartOperation) => void>();
-  const planned = vi.fn<(target: RebasePlanTarget) => void>();
+  const planned = vi.fn<(target: RebasePlanRequest) => void>();
   const reader = historyReader({
     commits: [
       historyCommit(topic, [pushed], 4, "Topic two"),
@@ -204,7 +205,7 @@ function RebaseGraph({
   openPlan,
 }: {
   readonly history: FakeRepositoryHistory;
-  readonly openPlan: (target: RebasePlanTarget) => void;
+  readonly openPlan: (target: RebasePlanRequest) => void;
 }) {
   const rebase = useRebaseActions(history, openPlan);
   return (

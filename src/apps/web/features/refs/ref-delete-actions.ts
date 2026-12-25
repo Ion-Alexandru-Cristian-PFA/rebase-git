@@ -21,11 +21,9 @@ export function branchDeleteMenu(
   branches: readonly LocalBranch[],
   refs: RepositoryRefs,
   {
-    ask = false,
     checkedOut,
     readOnly,
   }: {
-    readonly ask?: boolean;
     readonly checkedOut: string | undefined;
     readonly readOnly: string | undefined;
   },
@@ -49,7 +47,7 @@ export function branchDeleteMenu(
   ): RefDeletion | undefined =>
     targets.length === 0 || targets.some((target) => target === undefined)
       ? undefined
-      : { kind: "branch", ask, branches: targets.filter(isDefined) };
+      : { kind: "branch", branches: targets.filter(isDefined) };
   const remove = (
     fields: Omit<ActionFields, "group" | "run">,
     chosen: RefDeletion | undefined,
@@ -76,19 +74,27 @@ export function branchDeleteMenu(
         }),
       ),
     ),
-    ...remotes.map((remote) =>
-      remove(
-        { id: `deleteOn:${remote}`, label: `On ${remote}`, reason: readOnly },
+    ...remotes.map((remote) => {
+      const there = pairs.filter(
+        ({ counterpart }) => counterpart?.remote === remote,
+      );
+      return remove(
+        {
+          id: `deleteOn:${remote}`,
+          label:
+            there.length === pairs.length
+              ? `On ${remote}`
+              : `On ${remote} (${there.length.toLocaleString()})`,
+          reason: readOnly,
+        },
         deletion(
-          pairs
-            .filter(({ counterpart }) => counterpart?.remote === remote)
-            .map(({ counterpart }) => {
-              const target = targeted(counterpart);
-              return target && { remote: target };
-            }),
+          there.map(({ counterpart }) => {
+            const target = targeted(counterpart);
+            return target && { remote: target };
+          }),
         ),
-      ),
-    ),
+      );
+    }),
     ...(remotes.length === 1
       ? [
           remove(
@@ -107,7 +113,6 @@ export function remoteDeleteMenu(
   refs: RepositoryRefs,
   readOnly: string | undefined,
   request: RequestDeletion,
-  ask = false,
 ): readonly RefAction[] {
   const chosen = new Set(targets.map(refTargetName));
   const branches = refs.remoteBranches.flatMap((branch) => {
@@ -127,7 +132,7 @@ export function remoteDeleteMenu(
         reason: readOnly,
         keys: shortcutKeys("delete"),
       },
-      { kind: "branch", ask, branches },
+      { kind: "branch", branches },
       request,
     ),
   ]);
@@ -158,9 +163,6 @@ export function tagDeleteMenu(
         tags,
         local,
         ...(remote === undefined ? {} : { remote }),
-        ...(local && remote === undefined && remotes.length > 0
-          ? { otherRemotes: remotes }
-          : {}),
       },
       request,
     );

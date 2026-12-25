@@ -1,8 +1,8 @@
 import type { Icon } from "@tabler/icons-react";
 import { type JSX, useId } from "react";
+import { cn } from "#web/lib/utils.ts";
 
-const groupClassName =
-  "flex shrink-0 gap-0.5 rounded-surface border border-sidebar-border bg-muted/30 p-0.5";
+const groupClassName = "flex shrink-0 gap-0.5";
 const itemClassName =
   "grid h-6 place-items-center rounded-control text-muted-foreground";
 
@@ -54,6 +54,8 @@ export function IconSwitch<Value extends string>({
 
 export interface IconToggle {
   readonly label: string;
+  readonly text?: string;
+  readonly roomy?: boolean;
   readonly Icon: Icon;
   readonly pressed: boolean;
   readonly onChange: (pressed: boolean) => void;
@@ -73,9 +75,27 @@ export function IconToggles({
           aria-label={toggle.label}
           aria-pressed={toggle.pressed}
           onClick={() => toggle.onChange(!toggle.pressed)}
-          className={`${itemClassName} w-7 outline-none aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground focus-visible:ring-1 focus-visible:ring-sidebar-ring`}
+          className={`${itemClassName} min-w-7 grid-flow-col gap-1.5 text-meta outline-none hover:bg-sidebar-accent/50 aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground focus-visible:ring-1 focus-visible:ring-sidebar-ring`}
         >
-          <toggle.Icon aria-hidden="true" className="size-4" />
+          <toggle.Icon
+            aria-hidden="true"
+            className={cn(
+              "size-4",
+              toggle.text &&
+                (toggle.roomy ? "@min-[32rem]:ml-1.5" : "@min-[26rem]:ml-1.5"),
+            )}
+          />
+          {toggle.text ? (
+            <span
+              aria-hidden="true"
+              className={cn(
+                "hidden pr-2",
+                toggle.roomy ? "@min-[32rem]:block" : "@min-[26rem]:block",
+              )}
+            >
+              {toggle.text}
+            </span>
+          ) : null}
         </button>
       ))}
     </div>

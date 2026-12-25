@@ -8,16 +8,20 @@ import {
   ContextMenuSubmenuTrigger,
 } from "#web/components/ui/context-menu.tsx";
 import { isPressed, keyLabel } from "#web/lib/keys.ts";
+import { revealHiddenOption } from "#web/lib/reveal-option.ts";
+import { cn } from "#web/lib/utils.ts";
 
 export interface Action<Id extends string = string> {
   readonly id: Id;
   readonly label: string;
   readonly enabled: boolean;
   readonly reason?: string;
+  readonly pending?: boolean;
   readonly detail?: ReactNode;
   readonly icon?: ReactNode;
   readonly keys?: readonly string[];
-  readonly group?: "operation" | "edit" | "delete";
+  readonly group?: "operation" | "edit" | "leave" | "delete";
+  readonly danger?: boolean;
   readonly takesFocus?: boolean;
   readonly onHighlight?: (highlighted: boolean) => void;
   readonly submenu?: {
@@ -39,6 +43,10 @@ export function ActionMenuItems({
   const actions = typeof listed === "function" ? listed() : listed;
   return actions.map((action, index) => {
     const previous = actions[index - 1];
+    const danger =
+      (action.group === "delete" || action.danger) && action.enabled
+        ? "text-destructive data-highlighted:text-destructive"
+        : undefined;
     const hint = action.enabled
       ? (action.detail ??
         (keys && action.keys?.[0] ? keyLabel(action.keys[0]) : undefined))
@@ -51,7 +59,14 @@ export function ActionMenuItems({
     );
     const hinted =
       hint === undefined ? null : (
-        <span className="shrink-0 whitespace-nowrap text-meta text-muted-foreground">
+        <span
+          className={cn(
+            "shrink-0 pl-4 whitespace-nowrap text-meta",
+            action.enabled
+              ? "text-muted-foreground"
+              : "text-placeholder dark:text-inherit",
+          )}
+        >
           {hint}
         </span>
       );
@@ -62,6 +77,7 @@ export function ActionMenuItems({
         ) : null}
         {action.submenu === undefined ? (
           <ContextMenuItem
+            className={danger}
             disabled={!action.enabled}
             onFocus={() => action.onHighlight?.(true)}
             onBlur={() => action.onHighlight?.(false)}
@@ -76,15 +92,18 @@ export function ActionMenuItems({
         ) : (
           <ContextMenuSubmenu disabled={!action.enabled}>
             <ContextMenuSubmenuTrigger
+              className={danger}
               onFocus={() => action.onHighlight?.(true)}
               onBlur={() => action.onHighlight?.(false)}
             >
               {label}
               {hinted}
-              <IconChevronRight
-                aria-hidden="true"
-                className="size-3.5 text-muted-foreground"
-              />
+              {action.enabled ? (
+                <IconChevronRight
+                  aria-hidden="true"
+                  className="size-3.5 text-muted-foreground"
+                />
+              ) : null}
             </ContextMenuSubmenuTrigger>
             <ContextMenuContent
               submenu
@@ -122,6 +141,20 @@ export function submenu<Id extends string>(
 export function runAction(action: Action | undefined): boolean {
   if (action?.enabled) action.run();
   return action !== undefined;
+}
+
+export function runKeyAction(
+  actions: readonly Action[],
+  event: Parameters<typeof isPressed>[1] & {
+    readonly repeat: boolean;
+    readonly target: EventTarget | null;
+  },
+  row: Element | null = event.target instanceof Element ? event.target : null,
+) {
+  const action = keyAction(actions, event);
+  if (action === undefined) return false;
+  if (!event.repeat && !revealHiddenOption(row)) runAction(action);
+  return true;
 }
 
 export function keyAction(

@@ -31,6 +31,7 @@ import {
   dropEntry,
   requireStashIndex,
   stashRejected,
+  storeEntry,
 } from "#server/features/repository-stashes/stash-entries.ts";
 
 interface StashPart {
@@ -104,13 +105,7 @@ async function moveToStash(
   { oid, message }: { readonly oid: string; readonly message: string },
 ) {
   const directory = command.worktreePath;
-  await runRepositoryGit(git, directory, [
-    "stash",
-    "store",
-    "--message",
-    message,
-    oid,
-  ]);
+  await storeEntry(git, directory, { oid, subject: message });
   try {
     for (const [index, { section, files }] of parts.entries())
       await applyChanges(

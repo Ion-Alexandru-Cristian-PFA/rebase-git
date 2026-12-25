@@ -5,13 +5,15 @@ export interface DiffPreferences {
   readonly split: boolean;
   readonly wrap: boolean;
   readonly tree: boolean;
+  readonly commitTree: boolean;
   readonly hideWhitespace: boolean;
 }
 
 export const defaultDiffPreferences: DiffPreferences = {
   split: false,
-  wrap: false,
+  wrap: true,
   tree: true,
+  commitTree: false,
   hideWhitespace: false,
 };
 
@@ -36,6 +38,7 @@ function decodeDiffPreferences(saved: unknown): DiffPreferences {
     split: read("split"),
     wrap: read("wrap"),
     tree: read("tree"),
+    commitTree: read("commitTree"),
     hideWhitespace: read("hideWhitespace"),
   };
 }

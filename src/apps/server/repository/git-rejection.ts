@@ -15,10 +15,7 @@ export function rejectionFromGit(detail: string): RepositoryRejected {
       detail,
     )
   )
-    return repositoryRejected(
-      "IdentityMissing",
-      "Add your name and email to commit.",
-    );
+    return repositoryRejected("IdentityMissing", "Add your name and email.");
   if (
     /'git-lfs' was not found on your path|git-lfs: (?:command )?not found|'lfs' is not a git command/.test(
       detail,

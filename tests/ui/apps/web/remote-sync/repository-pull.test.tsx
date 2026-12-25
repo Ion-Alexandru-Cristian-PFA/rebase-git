@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import type { CommandProgressUpdate } from "#contracts/command-progress/command-progress.contract.ts";
 import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
+import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
 import {
   type BranchPulled,
   type PullBranch,
@@ -20,12 +21,14 @@ import {
   historyReader,
 } from "#tests-support/commit-graph-fixture.tsx";
 import {
+  branchKept,
   fakeRequests,
   idleOperation,
   rejected,
   respond,
 } from "#tests-support/fake-requests.ts";
 import {
+  commitId,
   conflictedRebase,
   fetchStatus,
   pullStash,
@@ -88,6 +91,7 @@ describe("repository pull", () => {
     const pulled = vi.fn<(command: unknown) => void>();
     const finished = Promise.withResolvers<void>();
     const requests = fakeRequests(
+      branchKept,
       idleOperation,
       respond(RepositoryRefsApi.read, async () =>
         remoteSyncRefs("main", { behind: 3 }),
@@ -139,6 +143,7 @@ describe("repository pull", () => {
     const fetched = Promise.withResolvers<RepositoryFetchStatus>();
     const pulled = Promise.withResolvers<typeof pulledCleanly>();
     const requests = fakeRequests(
+      branchKept,
       idleOperation,
       respond(RepositoryRefsApi.read, async () =>
         remoteSyncRefs("main", { behind: 1 }),
@@ -180,6 +185,7 @@ describe("repository pull", () => {
     const pulled = Promise.withResolvers<typeof pulledCleanly>();
     let report: (update: CommandProgressUpdate) => void = () => {};
     const requests = fakeRequests(
+      branchKept,
       idleOperation,
       respond(RepositoryRefsApi.read, async () =>
         remoteSyncRefs("main", { behind: 1 }),
@@ -221,6 +227,7 @@ describe("repository pull", () => {
     const requested = vi.fn();
     const merged = Promise.withResolvers<BranchPulled>();
     const requests = fakeRequests(
+      branchKept,
       idleOperation,
       respond(RepositoryRefsApi.read, async () =>
         remoteSyncRefs("main", { behind: 1 }),
@@ -295,9 +302,7 @@ describe("repository pull", () => {
 
     upstreamCommit = "e".repeat(40);
     await page.getByRole("button", { name: "Rebase" }).click();
-    await expect
-      .element(page.getByText("main has diverged further"))
-      .toBeVisible();
+    await expect.element(page.getByText("main has diverged")).toBeVisible();
     await page.getByRole("button", { name: "Rebase" }).click();
 
     await expect
@@ -352,9 +357,7 @@ describe("repository pull", () => {
     await expect
       .element(page.getByText("Pulled topic, but your changes conflict"))
       .toBeVisible();
-    await expect
-      .element(page.getByText("A copy is saved in Stashes."))
-      .toBeVisible();
+    await expect.element(page.getByText("Saved in Stashes.")).toBeVisible();
     await page.getByRole("button", { name: "Open changes" }).click();
     expect(f.shownWorktree).toHaveBeenCalledExactlyOnceWith("/topic");
   });
@@ -369,7 +372,7 @@ describe("repository pull", () => {
     await expect
       .element(
         page.getByText(
-          "Another Git operation is running. Your changes from linked are in Stashes.",
+          "Another Git operation is running. Your changes are in Stashes.",
         ),
       )
       .toBeVisible();
@@ -407,19 +410,36 @@ describe("repository pull", () => {
       .element(page.getByText("Pulled main", { exact: true }))
       .toBeVisible();
     await expect
-      .element(page.getByText("Your changes from linked are in Stashes."))
+      .element(page.getByText("Your changes are in Stashes."))
       .toBeVisible();
     f.applied.mockImplementationOnce(() => {
       throw rejected(repositoryRejected("Missing", "Worktree removed"));
     });
     await page.getByRole("button", { name: "Apply" }).click();
     await expect
-      .element(
-        page.getByText(
-          "The linked worktree is no longer available. The stash was kept.",
-        ),
-      )
+      .element(page.getByText("The linked worktree is no longer available."))
       .toBeVisible();
+  });
+
+  it("puts the branch back where it was before a pull that merged", async () => {
+    const moved = { branch: "main", from: "b".repeat(40), to: commitId };
+    const f = await fixture({
+      pulled: { outcome: "Merged", stashKept: false, moved },
+    });
+    await f.pull();
+
+    await expect
+      .element(page.getByText("Pulled and merged main"))
+      .toBeVisible();
+    await page.getByRole("button", { name: "Undo" }).click();
+
+    await expect.element(page.getByText("Restored main")).toBeVisible();
+    expect(f.undone).toHaveBeenCalledWith({
+      repositoryId,
+      worktreePath: "/repo",
+      ...moved,
+      mode: "hard",
+    });
   });
 
   it("hands a pull that stopped on conflicts over to the operation and closes its toast", async () => {
@@ -501,6 +521,7 @@ async function fixture({
   });
   const requested = vi.fn();
   const applied = vi.fn();
+  const undone = vi.fn();
   const shownWorktree = vi.fn();
   const { queryClient, publish } = testChanges();
   let refs = {
@@ -508,6 +529,7 @@ async function fixture({
     worktrees: [worktree("/repo", "main"), worktree("/topic", "topic")],
   };
   const requests = fakeRequests(
+    branchKept,
     idleOperation,
     respond(RepositoryRefsApi.read, async () => refs),
     respond(RepositoryPullApi.fetchStatus, async () => status),
@@ -521,6 +543,9 @@ async function fixture({
     respond(RepositoryStashesApi.apply, async (command) => {
       applied(command);
       return { conflicts: 0 };
+    }),
+    respond(RepositoryOperationsApi.undo, async (command) => {
+      undone(command);
     }),
   );
   const tree = (worktreePath: string) => (
@@ -549,6 +574,7 @@ async function fixture({
     fetch,
     requested,
     applied,
+    undone,
     shownWorktree,
     moveWorktrees: (worktrees: RepositoryWorktree[]) => {
       refs = { ...refs, worktrees };

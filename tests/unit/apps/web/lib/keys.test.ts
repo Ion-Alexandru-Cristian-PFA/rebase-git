@@ -59,6 +59,20 @@ describe.each([
     expect(isPressed("Mod+Alt+1", { ...azerty, code: "Digit1" })).toBe(true);
   });
 
+  it("takes a digit without modifiers by what it types", async () => {
+    const { isPressed } = await import("#web/lib/keys.ts");
+
+    expect(isPressed("1", { ...pressed, key: "1", code: "Numpad1" })).toBe(
+      true,
+    );
+    expect(
+      isPressed("1", { ...pressed, key: "1", code: "Digit1", shiftKey: true }),
+    ).toBe(true);
+    expect(isPressed("1", { ...pressed, key: "&", code: "Digit1" })).toBe(
+      false,
+    );
+  });
+
   it("wants exactly the modifiers it names", async () => {
     const { isPressed } = await import("#web/lib/keys.ts");
     const e = { ...pressed, key: "e", code: "KeyE" };

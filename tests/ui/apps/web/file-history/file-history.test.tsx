@@ -201,7 +201,6 @@ describe("file history", () => {
     const tab = screen.getByRole("tab", { name: "History: app.ts" });
     await expect.element(tab).toHaveAttribute("aria-selected", "true");
     await expect.element(tab).toHaveFocus();
-    await expect.element(screen.getByText("Commits (3)")).toBeInTheDocument();
     await screen.getByRole("option", { name: /Move the app/ }).click();
     await expect
       .poll(() => diffs.mock.calls.at(-1)?.[0])
@@ -263,10 +262,10 @@ describe("file history", () => {
     expect(details.mock.calls.at(-1)).toEqual([historyOid(2)]);
   });
   it("keeps the commits left of the diff in the new interface", async () => {
+    const { screen, openHistory } = await fixture();
+    await openHistory("src/app.ts");
     saveNewUi(true);
     try {
-      const { screen, openHistory } = await fixture();
-      await openHistory("src/app.ts");
       const left = (element: Element) => element.getBoundingClientRect().left;
       const diff = screen.getByRole("region", { name: "Commit file diff" });
       await expect.element(diff).toBeVisible();
@@ -303,22 +302,22 @@ describe("file history", () => {
 
     await openHistory("src/long.ts");
     const list = screen.getByRole("listbox", { name: "Commits" });
-    await expect
-      .element(screen.getByText("Commits (100+)"))
-      .toBeInTheDocument();
+    const change = (index: number) =>
+      list.getByRole("option", { name: new RegExp(`Change ${index}\\b`) });
+    await expect.element(change(0)).toBeVisible();
     expect(list.getByRole("option").elements().length).toBeLessThan(100);
-    await list.getByRole("option", { name: /Change 0/ }).click();
+    await change(0).click();
     await userEvent.keyboard("{End}");
-    await expect
-      .element(screen.getByText("Commits (200+)"))
-      .toBeInTheDocument();
+    await expect.element(change(99)).toBeInViewport();
+    await expect.poll(() => skips.at(-1)).toBe("100");
+    await expect.element(change(100)).toBeInTheDocument();
+    await userEvent.keyboard("{End}");
+    await expect.element(change(199)).toBeInViewport();
+    await expect.poll(() => skips.at(-1)).toBe("200");
+    await expect.element(change(200)).toBeInTheDocument();
     await userEvent.keyboard("{End}");
 
-    await expect.element(screen.getByText("Commits (250)")).toBeInTheDocument();
-    await userEvent.keyboard("{End}");
-    await expect
-      .element(list.getByRole("option", { name: /Change 249/ }))
-      .toBeInViewport();
+    await expect.element(change(249)).toBeInViewport();
     expect(skips.filter((skip) => skip !== "0")).toEqual(["100", "200"]);
     const viewport = list.element();
     viewport.scrollTop = 0;
@@ -339,7 +338,7 @@ describe("file history", () => {
     await list.getByRole("option", { name: /Change 0/ }).click();
     await userEvent.keyboard("{End}");
     await expect
-      .element(screen.getByText("Commits (200+)"))
+      .element(list.getByRole("option", { name: /Change 100/ }))
       .toBeInTheDocument();
     await userEvent.keyboard("{End}");
     await userEvent.keyboard("{ArrowUp>49/}");
@@ -356,13 +355,10 @@ describe("file history", () => {
       .not.toBeInTheDocument();
     expect(diffs.mock.calls.at(-1)?.[0].oid).toBe(pickedOid);
     release();
-    await expect
-      .element(screen.getByText("Commits (200+)"))
-      .toBeInTheDocument();
+    await expect.poll(() => picked.query()?.textContent).toBe(pickedText);
     expect(skips.filter((skip) => skip.startsWith("moved"))).toEqual([
       "moved 0",
     ]);
-    expect(picked.element().textContent).toBe(pickedText);
     await expect.element(picked).toBeInViewport();
   });
 });

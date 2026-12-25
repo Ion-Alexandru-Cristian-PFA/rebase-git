@@ -11,14 +11,11 @@ import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel
 import {
   commitTabs,
   screenOf,
+  showsDetails,
 } from "#web/features/workspace-panel/workspace-panel-state.ts";
+import { detailsHidden } from "#web/features/workspace-panel/workspace-panel-store.ts";
 import { useWorktreeState } from "#web/platform/query/repository-scope.tsx";
-import { createStoredStore } from "#web/platform/store/stored-store.ts";
-
-const detailsClosed = createStoredStore(
-  "rebase:commit-details-closed:v1",
-  (saved) => saved === true,
-);
+import { useStore } from "#web/platform/store/use-store.ts";
 
 export type Screens = ReturnType<typeof useScreens>;
 
@@ -27,24 +24,27 @@ export function useScreens(history: RepositoryHistory | undefined) {
   const selection = useRef<string | undefined>(undefined);
   const selectedIn = useRef<typeof store>(undefined);
   const followed = useRef<string | undefined>(undefined);
+  const hidChanges = useRef(false);
   const [lastTab, setLastTab] = useWorktreeState<WorkspacePanelTab>();
   const changes = screenOf(state) === "changes";
   useEffect(() => {
-    let had = hasDetails(store.getSnapshot());
+    let before = store.getSnapshot();
     return store.subscribe(() => {
-      const has = hasDetails(store.getSnapshot());
-      if (has !== had && usesNewUi()) detailsClosed.set(!has);
-      had = has;
+      const now = store.getSnapshot();
+      const closed = hasDetails(before) && !hasDetails(now);
+      const shown = !showsDetails(before) && showsDetails(now);
+      if ((closed || shown) && usesNewUi()) detailsHidden.set(closed);
+      before = now;
     });
   }, [store]);
   useEffect(() => {
     if (history === undefined) return;
     const hideDetails = () => {
       if (history.getSnapshot().synchronization !== "paused") return;
-      const closed = detailsClosed.getSnapshot();
+      const hidden = detailsHidden.getSnapshot();
       selection.current = undefined;
       store.dispatch({ type: "close", tab: "commit" });
-      detailsClosed.set(closed);
+      detailsHidden.set(hidden);
     };
     hideDetails();
     return history.subscribe(hideDetails);
@@ -58,8 +58,9 @@ export function useScreens(history: RepositoryHistory | undefined) {
       ? lastTab
       : (tabs.at(-1) ?? null));
 
-  const keepsClosed = () =>
-    detailsClosed.getSnapshot() && !hasDetails(store.getSnapshot());
+  const hidden = useStore(detailsHidden);
+  const keepsHidden = () =>
+    detailsHidden.getSnapshot() && !showsDetails(store.getSnapshot());
   const openCommit = (oid: string) =>
     store.dispatch({
       type: "open",
@@ -71,14 +72,36 @@ export function useScreens(history: RepositoryHistory | undefined) {
 
   return {
     screen: screenOf(state),
-    tab: changes || state.open ? tab : null,
-    showChanges: () => dispatch({ type: "open", kind: "changes" }),
+    tab: (changes ? !hidden : state.open) ? tab : null,
+    toggleDetails: () => {
+      const snapshot = store.getSnapshot();
+      if (snapshot.open && snapshot.active === "changes") {
+        hidChanges.current = true;
+        detailsHidden.set(true);
+        dispatch({ type: "visibility", open: false });
+      } else if (hidChanges.current && !snapshot.open) {
+        detailsHidden.set(false);
+        dispatch({ type: "open", kind: "changes" });
+      } else if (showsDetails(snapshot)) {
+        detailsHidden.set(true);
+        dispatch({ type: "visibility", open: false });
+      } else if (tab !== null) dispatch({ type: "select", tab });
+      else if (selection.current !== undefined) openCommit(selection.current);
+      else dispatch({ type: "open", kind: "changes" });
+    },
+    showChanges: () => {
+      hidChanges.current = false;
+      dispatch({ type: "open", kind: "changes" });
+    },
     showCommits: () => {
+      const { active } = store.getSnapshot();
+      if (active === "stash" && selection.current !== undefined)
+        return openCommit(selection.current);
       if (screenOf(store.getSnapshot()) !== "changes") return;
-      if (tab !== null && tab !== "commit")
+      if (keepsHidden()) store.dispatch({ type: "visibility", open: false });
+      else if (tab !== null && tab !== "commit")
         store.dispatch({ type: "select", tab });
-      else if (selection.current !== undefined && !keepsClosed())
-        openCommit(selection.current);
+      else if (selection.current !== undefined) openCommit(selection.current);
       else store.dispatch({ type: "visibility", open: false });
     },
     keepTab: (oid: string) => {
@@ -86,13 +109,18 @@ export function useScreens(history: RepositoryHistory | undefined) {
     },
     select: (oid: string | undefined) => {
       if (oid === undefined) return;
+      hidChanges.current &&= selection.current === oid;
       const snapshot = store.getSnapshot();
       const first = selectedIn.current !== store;
       const following = followed.current === oid;
       selection.current = oid;
       selectedIn.current = store;
       followed.current = undefined;
-      if (keepsClosed()) return;
+      if (keepsHidden()) {
+        if (snapshot.tabs.includes("commit"))
+          store.dispatch({ type: "input", kind: "commit", input: oid });
+        return;
+      }
       const elsewhere =
         screenOf(snapshot) === "changes" ||
         following ||

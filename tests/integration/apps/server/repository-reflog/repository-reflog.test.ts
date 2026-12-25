@@ -191,31 +191,6 @@ describe("repository reflog", () => {
     expect(await readFile(join(path, "cache/other"), "utf8")).toBe("keep");
   });
 
-  it("asks before a reset takes commits off the branch that are only there or already pushed", async () => {
-    const path = await temporaryRepository();
-    const base = await commitFile(path, "base\n");
-    const pushed = await commitFile(path, "pushed\n");
-    await git(path, "remote", "add", "origin", path);
-    await git(path, "update-ref", "refs/remotes/origin/main", pushed);
-    await git(path, "branch", "--set-upstream-to=origin/main");
-    const head = await commitFile(path, "local\n");
-    const reflog = await reflogClient(path);
-    const reset = (mode: ResetToCommit["mode"], discard?: string) =>
-      reflog.reset({ target: base, mode, expectedHead: head, discard });
-
-    const hard = await discardWarning(reset("hard"));
-    expect(hard).toMatchObject({ count: 0, onlyHere: 1, onUpstream: 1 });
-    const soft = await discardWarning(reset("soft"));
-    expect(soft).toMatchObject({ count: 0, onlyHere: 0, onUpstream: 1 });
-    await expect(reset("hard", soft.fingerprint)).rejects.toMatchObject({
-      _tag: "ResetDiscardsChanges",
-    });
-    expect(await git(path, "rev-parse", "HEAD")).toBe(head);
-
-    await reset("hard", hard.fingerprint);
-    expect(await git(path, "rev-parse", "HEAD")).toBe(base);
-  });
-
   it("refuses a stale head and a reset during a rebase", async () => {
     const path = await temporaryRepository();
     const first = await commitFile(path, "one\n");

@@ -2,8 +2,12 @@ import type { KeyboardEvent } from "react";
 import type { RepositoryChanges } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { useLargeFiles } from "#web/features/large-files/large-files.tsx";
 import { useWorktreeOperation } from "#web/features/operation-recovery/use-operation.ts";
+import { isPaused } from "#web/features/operation-recovery/use-operation-recovery.ts";
 import { isShortcut } from "#web/features/shortcuts/shortcuts.tsx";
-import { useDraftText } from "#web/features/working-changes/hooks/use-commit-draft.ts";
+import {
+  draftVersion,
+  useDraftText,
+} from "#web/features/working-changes/hooks/use-commit-draft.ts";
 import {
   commitSubjectId,
   type WorkingChangesView,
@@ -27,6 +31,7 @@ export type CommitEditorView = Pick<
   | "commit"
   | "conflicts"
   | "scope"
+  | "rootId"
 >;
 
 export function useCommitForm(view: CommitEditorView, writable: boolean) {
@@ -54,38 +59,53 @@ export function useCommitForm(view: CommitEditorView, writable: boolean) {
       ? 0
       : (changes?.unstaged.length ?? 0)
     : staged;
+  const stageFirst = amend || conflicted ? undefined : view.stageFirst;
   const needsLfs =
-    all && largeFiles.missing && changes?.unstaged.some(({ lfs }) => lfs);
-  const stageFirst = view.stageFirst && !amend && !conflicted;
+    all &&
+    largeFiles.missing &&
+    (stageFirst ?? changes?.unstaged)?.some(({ lfs }) => lfs);
   const ready = !disabled && !blocked && !conflicted;
-  const canCommit =
-    ready &&
-    !stageFirst &&
-    Boolean(draft.subject.trim()) &&
-    (amend || (count > 0 && !needsLfs));
-  const canSubmit = stageFirst ? ready && !needsLfs : canCommit;
+  const committable =
+    ready && stageFirst === undefined && (amend || (count > 0 && !needsLfs));
+  const needsSubject = committable && draft.subject.trim() === "";
+  const canCommit = committable && !needsSubject;
+  const canSubmit =
+    stageFirst === undefined
+      ? canCommit
+      : ready && !needsLfs && stageFirst.length > 0;
+  const filtered = stageFirst !== undefined && stageFirst.length < count;
   const submit = () => {
+    if (needsSubject) document.getElementById(commitSubjectId)?.focus();
     if (!canSubmit) return;
-    if (stageFirst)
-      void view.act("stage", "unstaged", { _tag: "All" }, [commitSubjectId]);
-    else void view.commit();
+    if (stageFirst === undefined) void view.commit();
+    else
+      void view.act(
+        "stage",
+        "unstaged",
+        filtered
+          ? { _tag: "Files", paths: stageFirst.map(({ path }) => path) }
+          : { _tag: "All" },
+        [commitSubjectId],
+      );
   };
-  const files = `${count.toLocaleString()} ${all ? "" : "staged "}${count === 1 ? "file" : "files"}`;
-  const scope = `${all && count > 1 ? "all " : ""}${files}`;
-  const label = count === 0 ? "Commit" : `Commit ${scope}`;
+  const scope = all && count > 1 ? " all" : "";
   return {
     draft,
     editDraft,
+    operation: operation != null && isPaused(operation) ? operation : undefined,
+    idle: operation?.kind === "idle",
+    version: JSON.stringify([changes?.revision, draftVersion(draft)]),
     canCommit,
     canSubmit,
+    needsSubject,
     submit,
-    pushLabel: amend || stageFirst ? undefined : `${label} and push`,
+    canPush: !amend && stageFirst === undefined,
     preparedMessage:
       !continues || amend
         ? null
         : operation.stagesOnly
-          ? "Continue stages the remaining changes without committing."
-          : "Continue uses the message Git prepared.",
+          ? "Continues without a commit"
+          : "Uses Git's message",
     canAmend: amend
       ? writable && !busy
       : !disabled && changes?.head != null && !blocked,
@@ -94,9 +114,11 @@ export function useCommitForm(view: CommitEditorView, writable: boolean) {
       ? "Committing…"
       : amend
         ? "Amend commit"
-        : stageFirst
-          ? `Stage ${scope}`
-          : label,
+        : stageFirst === undefined
+          ? `Commit${scope}`
+          : stageFirst.length === 0
+            ? "Stage"
+            : `Stage${filtered ? "" : scope}`,
     onFieldKeyDown: (event: KeyboardEvent<HTMLElement>) => {
       if (event.nativeEvent.isComposing || !isShortcut("submit", event)) return;
       event.preventDefault();

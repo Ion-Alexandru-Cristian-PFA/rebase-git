@@ -98,7 +98,7 @@ function WorktreeFiles({
   const searchingText = kind === "text" && query.trim() !== "";
   const failedSearch = kind === "text" ? text : names;
   return (
-    <section aria-label="Working tree" className="flex h-full min-h-0 flex-col">
+    <section aria-label="Files" className="flex h-full min-h-0 flex-col">
       <ListSplit
         id="worktree-files"
         handle="Resize file tree"
@@ -307,6 +307,7 @@ function SourceFile({
       style={
         {
           "--diffs-font-family": "var(--font-mono)",
+          "--diffs-header-font-family": "var(--font-sans)",
           "--diffs-font-size": "var(--text-meta)",
           "--diffs-line-height": `${lineHeight}px`,
         } as CSSProperties

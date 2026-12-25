@@ -20,6 +20,7 @@ import {
   repositoryChanges,
 } from "#tests-support/fixtures.ts";
 import { reconnecting, render } from "#tests-support/render.tsx";
+import { availableCommands } from "#web/features/commands/commands.ts";
 import { LazyPanel } from "#web/features/workspace-panel/components/lazy-panel.tsx";
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import { useWorkspacePanel } from "#web/features/workspace-panel/workspace-panel-provider.tsx";
@@ -194,13 +195,25 @@ function Inspect() {
 
 async function openChanges() {
   await page.getByRole("button", { name: "Show side panel" }).click();
-  await page
-    .getByRole("button", { name: "Changes Review and commit working changes" })
-    .click();
+  await page.getByRole("button", { name: "Changes", exact: true }).click();
   await expect
     .element(page.getByRole("button", { name: "Stage first.bin", exact: true }))
     .toBeEnabled();
 }
+
+it("offers only the commands of the project on screen", async () => {
+  const f = await fixture();
+  await openChanges();
+  const discards = () =>
+    availableCommands().filter(({ label }) => label.startsWith("Discard"));
+  await expect.poll(() => discards().length).toBeGreaterThan(0);
+
+  await f.show(f.projectB);
+  await expect.poll(discards).toEqual([]);
+
+  await f.show(f.projectA);
+  await expect.poll(() => discards().length).toBeGreaterThan(0);
+});
 
 it("keeps the active diff, files and commit draft usable as the workspace narrows", async () => {
   await fixture();
@@ -213,7 +226,7 @@ it("keeps the active diff, files and commit draft usable as the workspace narrow
   });
   const filter = page.getByRole("textbox", { name: "Filter changed files" });
   const subject = page.getByRole("textbox", { name: "Commit subject" });
-  const commit = page.getByRole("button", { name: "Stage all 2 files" });
+  const commit = page.getByRole("button", { name: "Stage", exact: true });
   workspace.style.width = "944px";
   await expect.poll(() => diff.element().clientWidth).toBeGreaterThan(350);
   await file.click();

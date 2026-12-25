@@ -76,13 +76,12 @@ export function useLargeFiles(files: readonly LargeFile[]) {
   const lock = async (path: string, action: LockAction) =>
     errorToast.failure("lockFile", await setLock.run({ path, action }));
   const patternActions = (
-    id: string,
     patterns: readonly string[],
     tracked: boolean,
   ): readonly Action[] =>
     patterns.map((pattern) => ({
-      id: `${id}-${pattern}`,
-      label: pattern,
+      id: `track-${pattern}`,
+      label: `${tracked ? "Track" : "Stop tracking"} ${pattern}`,
       enabled: true,
       run: () => track(pattern, tracked),
     }));
@@ -106,15 +105,14 @@ export function useLargeFiles(files: readonly LargeFile[]) {
       const file = paths[0] === undefined ? undefined : byPath.get(paths[0]);
       if (read?.installed !== true || paths.length !== 1 || file === undefined)
         return [];
+      const group = (actions: readonly Action[]) =>
+        actions.length === 0
+          ? []
+          : [submenu({ id: "lfs", label: "Git LFS", group: "edit" }, actions)];
       if (!file.lfs)
         return file.status === "D"
           ? []
-          : [
-              submenu(
-                { id: "track-lfs", label: "Track with LFS", group: "edit" },
-                patternActions("track", trackingPatterns(file.path), true),
-              ),
-            ];
+          : group(patternActions(trackingPatterns(file.path), true));
       const untrack = trackingPatterns(file.path).filter((pattern) =>
         read.patterns.includes(pattern),
       );
@@ -125,19 +123,7 @@ export function useLargeFiles(files: readonly LargeFile[]) {
           : current.ours
             ? "Unlock"
             : "ForceUnlock";
-      return [
-        ...(untrack.length === 0
-          ? []
-          : [
-              submenu(
-                {
-                  id: "untrack-lfs",
-                  label: "Stop tracking with LFS",
-                  group: "edit",
-                },
-                patternActions("untrack", untrack, false),
-              ),
-            ]),
+      return group([
         ...(locks.data === undefined
           ? []
           : [
@@ -145,14 +131,14 @@ export function useLargeFiles(files: readonly LargeFile[]) {
                 id: "lock",
                 label: lockLabels[action],
                 enabled: !setLock.running,
-                group: "edit" as const,
                 run: () => {
                   if (action === "ForceUnlock") setUnlocking(current);
                   else void lock(file.path, action);
                 },
               },
             ]),
-      ];
+        ...patternActions(untrack, false),
+      ]);
     },
   };
 }
@@ -178,7 +164,7 @@ export function trackingPatterns(path: string) {
 
 export function LockMark({ lock }: { readonly lock: LfsLock }) {
   return (
-    <span className="flex min-w-14 items-center justify-end gap-1 pr-1 text-badge text-muted-foreground">
+    <span className="ml-auto flex min-w-14 items-center justify-end gap-1 pr-1 text-badge text-muted-foreground">
       <IconLock aria-hidden="true" className="size-3 shrink-0" />
       <span className="sr-only">Locked by</span>
       <span className="truncate">{lock.ours ? "you" : lock.owner}</span>
@@ -201,7 +187,7 @@ export function UnlockConfirmation({
       onConfirm={() => void confirm()}
       title={`Force unlock ${fileName(lock.path)}?`}
     >
-      {lock.owner} locked it and may still be changing it.
+      Locked by {lock.owner}
     </ConfirmNotice>
   );
 }

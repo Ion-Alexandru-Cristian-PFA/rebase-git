@@ -1,5 +1,4 @@
 import { skipToken } from "@tanstack/react-query";
-import { useState } from "react";
 import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import {
@@ -10,7 +9,6 @@ import {
 import { MessageFields } from "#web/features/rebase/message-fields.tsx";
 import {
   isShortcut,
-  ShortcutKeys,
   shortcutAria,
 } from "#web/features/shortcuts/shortcuts.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
@@ -18,13 +16,15 @@ import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 
 export function RewordDialog({
   commit,
-  pushed,
+  edited,
+  edit,
   running,
   reword,
   cancel,
 }: {
   readonly commit: string;
-  readonly pushed: boolean;
+  readonly edited: string | undefined;
+  readonly edit: (message: string) => void;
   readonly running: boolean;
   readonly reword: (message: string) => void;
   readonly cancel: () => void;
@@ -42,7 +42,6 @@ export function RewordDialog({
     { changes: "none" },
   );
   const original = read.data?.[0]?.message.trim();
-  const [edited, setEdited] = useState<string>();
   const typed = edited ?? original;
   const message = typed?.trim();
   const ready =
@@ -64,33 +63,21 @@ export function RewordDialog({
       <DialogContent className="max-w-120">
         <form
           className="flex flex-col gap-3 p-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            submit();
-          }}
+          onSubmit={(event) => event.preventDefault()}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || !isShortcut("submit", event))
               return;
             event.preventDefault();
-            submit();
+            if (!event.repeat) submit();
           }}
         >
           <DialogTitle className="text-control font-semibold">
-            Reword commit
+            Reword <span className="font-mono">{commit.slice(0, 8)}</span>
           </DialogTitle>
-          <MessageFields
-            message={typed}
-            readOnly={running}
-            onChange={setEdited}
-          />
+          <MessageFields message={typed} readOnly={running} onChange={edit} />
           {read.isError ? (
             <p role="alert" className="text-body text-destructive">
               Message unavailable
-            </p>
-          ) : null}
-          {pushed ? (
-            <p className="text-body text-muted-foreground">
-              It was already pushed, so you'll need to force-push afterwards.
             </p>
           ) : null}
           <div className="flex justify-end gap-1.5">
@@ -98,7 +85,6 @@ export function RewordDialog({
               disabled={running}
               onClick={cancel}
               size="sm"
-              type="button"
               variant="ghost"
             >
               Cancel
@@ -106,11 +92,10 @@ export function RewordDialog({
             <Button
               aria-keyshortcuts={shortcutAria("submit")}
               disabled={!ready}
+              onClick={submit}
               size="sm"
-              type="submit"
             >
               {running ? "Rewording" : "Reword"}
-              <ShortcutKeys name="submit" />
             </Button>
           </div>
         </form>

@@ -6,11 +6,13 @@ import {
   type RepositoryChanges,
   RepositoryChangesApi,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
+import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   type ApplyStash,
   RepositoryStashesApi,
   type SaveStash,
+  type StashContents,
   type StashRejected,
   type StashTarget,
 } from "#contracts/repository-stashes/repository-stashes.contract.ts";
@@ -27,6 +29,7 @@ import {
   mainPath,
   repositoryChanges,
   repositoryId,
+  repositoryOperation,
   repositoryRefs,
   repositoryScope,
   repositoryStash,
@@ -63,6 +66,7 @@ const stashTab = (dispatch: () => void) => (
       },
       environment: { environmentId: "local", connected: true, writable: true },
       active: true,
+      current: true,
       input: { _tag: "Stash", oid: limits.oid },
       expanded: false,
       expand: () => undefined,
@@ -83,26 +87,52 @@ describe("stashes", () => {
 
   it("restores or drops the open stash from its tab and closes the tab once it is gone", async () => {
     const dispatch = vi.fn();
-    const { screen, applied } = await renderStashes(stashTab(dispatch));
+    const { screen, applied, restored } = await renderStashes(
+      stashTab(dispatch),
+    );
     const stash = screen.getByRole("region", { name: "Stash" });
     await stash.getByRole("button", { name: "Apply" }).click();
-    await screen.getByRole("menuitem", { name: "Unstage everything" }).click();
+    await screen.getByRole("menuitem", { name: "Restore as unstaged" }).click();
     await expect
       .poll(() => applied)
       .toEqual([expect.objectContaining({ restoreIndex: false, drop: false })]);
     expect(dispatch).not.toHaveBeenCalled();
 
-    await stash.getByRole("button", { name: "Drop…" }).click();
-    await screen
-      .getByRole("alertdialog", { name: "Drop Try larger limits?" })
-      .getByRole("button", { name: "Drop" })
-      .click();
+    await stash.getByRole("button", { name: "Drop" }).click();
     await expect
       .poll(() => dispatch)
       .toHaveBeenCalledWith({ type: "close", tab: "stash" });
     await expect
       .element(screen.getByText("Dropped Try larger limits"))
       .toBeVisible();
+
+    await screen.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(() => restored).toEqual(["On main: dropped"]);
+  });
+
+  it("opens the history a stashed file had where it was committed", async () => {
+    const dispatch = vi.fn();
+    const file = { lines: null, lfs: false, untracked: false };
+    const { screen } = await renderStashes(
+      stashTab(dispatch),
+      [],
+      [
+        { ...file, path: "new.ts", previousPath: "old.ts", status: "R" },
+        { ...file, path: "added.ts", previousPath: null, status: "A" },
+      ],
+    );
+    await screen.getByRole("button", { name: "new.ts actions" }).click();
+    await screen.getByRole("menuitem", { name: "File history" }).click();
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "open",
+      kind: "history",
+      input: { _tag: "FileHistory", path: "old.ts", from: "4".repeat(40) },
+    });
+
+    await screen.getByRole("button", { name: /added\.ts/ }).click();
+    await expect
+      .element(screen.getByRole("button", { name: /\.ts actions$/ }))
+      .not.toBeInTheDocument();
   });
 
   it("keeps the stash tab of a project open while another project is shown", async () => {
@@ -142,7 +172,7 @@ describe("stashes", () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it("applies with the staged state and drops after confirming from the sidebar", async () => {
+  it("applies with the staged state and drops from the sidebar", async () => {
     const { screen, applied, dropped, opened } = await renderStashes();
     await screen.getByRole("treeitem", { name: /^Stashes/ }).click();
     const row = screen.getByRole("treeitem", { name: /Try larger limits/ });
@@ -151,9 +181,7 @@ describe("stashes", () => {
     expect(opened).toHaveBeenCalledWith(limits.oid);
     await row.click({ button: "right" });
     await screen.getByRole("menuitem", { name: "Apply" }).click();
-    await screen
-      .getByRole("menuitem", { name: "Keep staged files staged" })
-      .click();
+    await screen.getByRole("menuitem", { name: "Restore staging" }).click();
     await vi.waitFor(() =>
       expect(applied).toEqual([
         expect.objectContaining({
@@ -166,10 +194,6 @@ describe("stashes", () => {
 
     await row.click({ button: "right" });
     await screen.getByRole("menuitem", { name: /^Drop/ }).click();
-    await screen
-      .getByRole("alertdialog", { name: "Drop Try larger limits?" })
-      .getByRole("button", { name: "Drop" })
-      .click();
     await vi.waitFor(() =>
       expect(dropped).toEqual([expect.objectContaining({ oid: limits.oid })]),
     );
@@ -177,6 +201,75 @@ describe("stashes", () => {
     await expect
       .element(screen.getByRole("tree", { name: "Branches" }))
       .toHaveFocus();
+  });
+
+  it("puts back several dropped stashes, the latest first", async () => {
+    const { screen } = await renderStashes();
+    await screen.getByRole("treeitem", { name: /^Stashes/ }).click();
+    const undo = screen.getByRole("button", { name: "Undo" });
+    for (const { name } of [limits, reflog]) {
+      const row = screen.getByRole("treeitem", { name: new RegExp(name) });
+      await row.click({ button: "right" });
+      await screen.getByRole("menuitem", { name: /^Drop/ }).click();
+      await expect.element(row).not.toBeInTheDocument();
+      await expect.element(screen.getByText(`Dropped ${name}`)).toBeVisible();
+    }
+
+    for (const { name } of [reflog, limits]) {
+      await expect.element(screen.getByText(`Dropped ${name}`)).toBeVisible();
+      await undo.click();
+      await expect
+        .element(screen.getByRole("treeitem", { name: new RegExp(name) }))
+        .toBeVisible();
+    }
+  });
+
+  it("drops one stash while Delete is held", async () => {
+    const { screen, dropped } = await renderStashes();
+    await screen.getByRole("treeitem", { name: /^Stashes/ }).click();
+    const row = screen.getByRole("treeitem", { name: /Try larger limits/ });
+    await row.click();
+    await userEvent.keyboard("{Delete}");
+    await expect.element(row).not.toBeInTheDocument();
+    const next = screen.getByRole("treeitem", { name: /Reflog copy/ });
+    await expect.element(next).toHaveAttribute("aria-selected", "true");
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Delete",
+        repeat: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await expect.element(next).toBeVisible();
+    expect(dropped).toHaveLength(1);
+  });
+
+  it("puts back a stash dropped from its tab after one dropped from the sidebar", async () => {
+    const { screen } = await renderStashes(stashTab(vi.fn()));
+    await screen
+      .getByRole("region", { name: "Stash" })
+      .getByRole("button", { name: "Drop" })
+      .click();
+    await expect
+      .element(screen.getByText("Dropped Try larger limits"))
+      .toBeVisible();
+    await screen.getByRole("treeitem", { name: /^Stashes/ }).click();
+    await screen
+      .getByRole("treeitem", { name: /Reflog copy/ })
+      .click({ button: "right" });
+    await screen.getByRole("menuitem", { name: /^Drop/ }).click();
+    await expect.element(screen.getByText("Dropped Reflog copy")).toBeVisible();
+
+    const undo = screen.getByRole("button", { name: "Undo" });
+    await undo.click();
+    await expect
+      .element(screen.getByText("Dropped Try larger limits"))
+      .toBeVisible();
+    await undo.click();
+    await expect
+      .element(screen.getByRole("treeitem", { name: /Try larger limits/ }))
+      .toBeVisible();
   });
 
   it("stashes the files selected in Changes into a stash or a new named one", async () => {
@@ -197,12 +290,12 @@ describe("stashes", () => {
       .poll(() => into.elements().map((item) => item.textContent))
       .toEqual(
         expect.arrayContaining([
-          "New stash",
-          "Try larger limits",
-          "Reflog copy",
+          "New stash…",
+          "Add to Try larger limits",
+          "Add to Reflog copy",
         ]),
       );
-    await screen.getByRole("menuitem", { name: "Reflog copy" }).click();
+    await screen.getByRole("menuitem", { name: "Add to Reflog copy" }).click();
     await vi.waitFor(() =>
       expect(saved).toEqual([
         {
@@ -224,13 +317,13 @@ describe("stashes", () => {
     await first.click();
     await first.click({ button: "right" });
     await screen.getByRole("menuitem", { name: "Stash" }).click();
-    await screen.getByRole("menuitem", { name: "New stash" }).click();
+    await screen.getByRole("menuitem", { name: "New stash…" }).click();
     const name = screen.getByRole("textbox", { name: "Stash name" });
     await expect.element(name).toHaveValue("WIP on main");
     await expect.element(name).toHaveFocus();
     changeOutside();
     await userEvent.keyboard("Split reads");
-    await screen.getByRole("textbox", { name: "Filter branches" }).click();
+    screen.getByRole("tree", { name: "Branches" }).element().focus();
     await expect.element(name).toHaveValue("Split reads");
     await name.click();
     await userEvent.keyboard("{Enter}");
@@ -271,7 +364,7 @@ describe("stashes", () => {
         .getByRole("button", { name: "Unstaged a.ts", exact: true })
         .click({ button: "right" });
       await screen.getByRole("menuitem", { name: "Stash" }).click();
-      await screen.getByRole("menuitem", { name: "New stash" }).click();
+      await screen.getByRole("menuitem", { name: "New stash…" }).click();
       const name = screen.getByRole("textbox", { name: "Stash name" });
       await expect.element(name).toHaveFocus();
 
@@ -279,7 +372,9 @@ describe("stashes", () => {
 
       await expect.element(name).not.toBeInTheDocument();
       await expect
-        .element(screen.getByRole("button", { name: "Collapse unstaged" }))
+        .element(
+          screen.getByRole("button", { name: "Unstaged a.ts", exact: true }),
+        )
         .toHaveFocus();
       expect(saved).toEqual([]);
     },
@@ -304,13 +399,47 @@ describe("stashes", () => {
     await expect
       .element(screen.getByText("Popped Reflog copy to main"))
       .toBeVisible();
-    expect(applied).toHaveLength(1);
+    expect(applied).toEqual([expect.objectContaining({ onlyOn: "main" })]);
+  });
+
+  it("explains why a stash can't be applied while files have conflicts", async () => {
+    const { screen } = await renderStashes(undefined, ["a.ts"]);
+    await screen.getByRole("treeitem", { name: /^Stashes/ }).click();
+
+    await screen
+      .getByRole("treeitem", { name: /Reflog copy/ })
+      .click({ button: "right" });
+
+    await expect
+      .element(
+        screen.getByRole("menuitem", { name: /^Pop.*Resolve conflicts first/ }),
+      )
+      .toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("says in its panel why a stash can't be applied, and still lets it be dropped", async () => {
+    const { screen } = await renderStashes(stashTab(vi.fn()), ["a.ts"]);
+    const stash = screen.getByRole("region", { name: "Stash" });
+    const apply = stash.getByRole("button", { name: "Apply" });
+
+    await expect.element(apply).toHaveAttribute("aria-disabled", "true");
+    await expect
+      .element(apply)
+      .toHaveAccessibleDescription("Resolve conflicts first");
+    await expect
+      .element(stash.getByRole("button", { name: "Drop" }))
+      .toBeEnabled();
   });
 });
 
-async function renderStashes(panel?: ReactNode) {
+async function renderStashes(
+  panel?: ReactNode,
+  unresolvedPaths: string[] = [],
+  files: StashContents["files"] = [],
+) {
   const applied: ApplyStash[] = [];
   const dropped: StashTarget[] = [];
+  const restored: string[] = [];
   const saved: SaveStash[] = [];
   const opened = vi.fn<(oid: string) => void>();
   let revision = "r1";
@@ -319,7 +448,9 @@ async function renderStashes(panel?: ReactNode) {
   let saveRejection: StashRejected | undefined;
   let applying = Promise.resolve();
   const requests = fakeRequests(
-    idleOperation,
+    respond(RepositoryOperationsApi.read, async () =>
+      repositoryOperation({ unresolvedPaths }),
+    ),
     respond(RepositoryRefsApi.read, async () =>
       repositoryRefs({
         branches: [{ name: "main", worktreePath: mainPath }],
@@ -345,11 +476,19 @@ async function renderStashes(panel?: ReactNode) {
     }),
     respond(RepositoryStashesApi.drop, async (command) => {
       dropped.push(command);
+      return { subject: "On main: dropped" };
+    }),
+    respond(RepositoryStashesApi.restore, async ({ oid, subject }) => {
+      restored.push(subject);
+      dropped.splice(
+        dropped.findIndex((stash) => stash.oid === oid),
+        1,
+      );
       return {};
     }),
     respond(RepositoryStashesApi.contents, async () => ({
       base: "4".repeat(40),
-      files: [],
+      files,
       truncated: false,
       untracked: null,
     })),
@@ -387,6 +526,7 @@ async function renderStashes(panel?: ReactNode) {
                 worktreePath: mainPath,
                 draftKey: "stashes",
                 active: true,
+                current: true,
               }}
               writable
             />
@@ -400,6 +540,7 @@ async function renderStashes(panel?: ReactNode) {
     screen,
     applied,
     dropped,
+    restored,
     saved,
     opened,
     changeOutside: () => {

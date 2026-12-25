@@ -57,8 +57,7 @@ export function RepositoryCacheSettings(
         >
           {cache.exhausted
             ? "Browser storage is full."
-            : "Browser storage is unavailable."}{" "}
-          Clear unused history, then download it again.
+            : "Browser storage is unavailable."}
         </p>
       ) : null}
       {cache.snapshot.failure !== undefined && !cache.storageUnavailable ? (
@@ -66,9 +65,7 @@ export function RepositoryCacheSettings(
           role="alert"
           className="px-3 py-3 text-meta text-destructive sm:px-4"
         >
-          {cache.snapshot.failure._tag === "Offline"
-            ? "Reconnect to finish downloading the history."
-            : "The history didn't finish downloading."}
+          The history didn't finish downloading.
         </p>
       ) : null}
       {cache.pending ? (

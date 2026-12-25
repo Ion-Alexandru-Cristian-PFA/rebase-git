@@ -92,7 +92,7 @@ describe("Git identity", () => {
 
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("Enter an email address, like you@example.com.");
+      .toHaveTextContent("Not an email address.");
     expect(saved).toEqual([]);
   });
 
@@ -152,9 +152,7 @@ describe("Git identity", () => {
       },
     );
 
-    await expect
-      .element(page.getByText("This project sets a blank name."))
-      .toBeVisible();
+    await expect.element(page.getByText("Blank name")).toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "Remove override" }))
       .toBeEnabled();

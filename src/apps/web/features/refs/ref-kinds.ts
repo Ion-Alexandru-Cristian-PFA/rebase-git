@@ -42,10 +42,10 @@ export type RefRoute =
   | (typeof RepositoryTagsApi)[keyof typeof RepositoryTagsApi];
 
 export function commitStartPoint(oid: string): StartPoint {
-  return { label: oid.slice(0, 7), name: "", oid };
+  return { label: oid.slice(0, 8), name: "", oid };
 }
 
-export const unbornProblem = "Make a first commit before creating a branch.";
+export const unbornProblem = "No commits yet.";
 
 export function refNameFrom(text: string) {
   return text.trim().replaceAll(/\s+/g, "-");

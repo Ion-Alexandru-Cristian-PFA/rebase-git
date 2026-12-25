@@ -10,6 +10,8 @@ const macModifiers = { Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Meta: "⌘" };
 const keyNames: Readonly<Record<string, string>> = {
   " ": "Space",
   ArrowDown: "↓",
+  ArrowLeft: "←",
+  ArrowRight: "→",
   ArrowUp: "↑",
   Backquote: "`",
   Delete: "Del",
@@ -18,13 +20,14 @@ const keyNames: Readonly<Record<string, string>> = {
 
 export function isPressed(keys: string, event: KeyPress) {
   const { modifiers, key } = parsed(keys);
-  const symbol = /^[^\p{L}\d ]$/u.test(key) || key === "Plus";
+  const bareDigit = /^\d$/.test(keys);
+  const symbol = bareDigit || /^[^\p{L}\d ]$/u.test(key) || key === "Plus";
   return (
     event.ctrlKey === modifiers.includes("Ctrl") &&
     event.metaKey === modifiers.includes("Meta") &&
     event.altKey === modifiers.includes("Alt") &&
     (symbol || event.shiftKey === modifiers.includes("Shift")) &&
-    isKey(key, event)
+    (bareDigit ? event.key === key : isKey(key, event))
   );
 }
 

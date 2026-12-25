@@ -142,9 +142,28 @@ export async function confirmRemoval(
   if (confirmation !== current)
     throw {
       _tag: "WorktreeChanged",
-      paths: files.slice(0, 3),
-      count: files.length,
+      uncommitted: filesToLose(files),
+      ignored: filesToLose(await ignoredEntries(git, path)),
       fingerprint: current,
     } satisfies WorktreeChanged;
   return { force: files.length > 0 };
+}
+
+const listedLosses = 1_000;
+
+function filesToLose(files: readonly string[]) {
+  return { paths: files.slice(0, listedLosses), count: files.length };
+}
+
+async function ignoredEntries(git: GitCommandRunner, directory: string) {
+  const output = await runRepositoryGit(git, directory, [
+    "ls-files",
+    "-z",
+    "--others",
+    "--ignored",
+    "--exclude-standard",
+    "--directory",
+    "--no-empty-directory",
+  ]);
+  return output.split("\0").filter((entry) => entry !== "");
 }

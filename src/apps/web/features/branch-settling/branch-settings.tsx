@@ -1,4 +1,3 @@
-import { skipToken } from "@tanstack/react-query";
 import { useId } from "react";
 import {
   BranchSettlingApi,
@@ -13,28 +12,11 @@ import { Switch } from "#web/components/ui/switch.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { useSettingDraft } from "#web/features/settings/setting-rows.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
-import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import { describeFailure } from "#web/platform/query/request-failure.ts";
 import { answer, useCommand } from "#web/platform/query/use-command.ts";
 
 const suggestedDays = 3;
 const noSettings: Settings = { autoSettle: true, deleteSettledAfter: 0 };
-
-function SettleDetail() {
-  const scope = useRepositoryScope();
-  const settings = useEnvironmentQuery(
-    BranchSettlingApi.settings,
-    scope === undefined
-      ? skipToken
-      : { repositoryId: scope.repositoryId, worktreePath: scope.worktreePath },
-    { changes: "refs" },
-  );
-  const days = settings.data?.deleteSettledAfter;
-  if (days === undefined || days === 0) return null;
-  return `May remove branches and worktrees after ${days} ${days === 1 ? "day" : "days"}`;
-}
-
-export const settleDetail = <SettleDetail />;
 
 export function BranchSettings({
   repositoryId,
@@ -67,15 +49,12 @@ export function BranchSettings({
     <SettingsSection title="Branches">
       <SettingsRow
         title="Settle merged branches"
-        description={
-          settings.error === null
-            ? "Move a branch to Settled once its pull request merges."
-            : describeFailure(settings.error)
-        }
-        descriptionId={descriptionId}
+        {...(settings.error === null
+          ? {}
+          : { description: describeFailure(settings.error), descriptionId })}
       >
         <Switch
-          aria-describedby={descriptionId}
+          aria-describedby={settings.error === null ? undefined : descriptionId}
           aria-label="Settle merged branches"
           checked={autoSettle}
           disabled={disabled}
@@ -107,28 +86,22 @@ function SettledDeletionRow({
     problem: (text) =>
       /^\d+$/.test(text) && Number(text) >= 1 && Number(text) <= 365
         ? undefined
-        : "Enter a whole number from 1 to 365.",
+        : "1 to 365",
     save: (text) => save(Number(text)),
   });
   return (
     <SettingsRow
-      title="Delete settled branches"
+      title="Delete settled branches and worktrees"
       description={
-        <>
-          <span id={`${id}-description`}>
-            Their worktrees go too. Locked worktrees, ignored files, uncommitted
-            changes and commits found on no other branch are kept.
+        field.error === undefined ? undefined : (
+          <span
+            className="block text-destructive"
+            id={`${id}-error`}
+            role="alert"
+          >
+            {field.error}
           </span>
-          {field.error === undefined ? null : (
-            <span
-              className="block text-destructive"
-              id={`${id}-error`}
-              role="alert"
-            >
-              {field.error}
-            </span>
-          )}
-        </>
+        )
       }
     >
       <span className="text-control text-muted-foreground">After</span>
@@ -145,8 +118,7 @@ function SettledDeletionRow({
       />
       <span className="text-control text-muted-foreground">days</span>
       <Switch
-        aria-describedby={`${id}-description`}
-        aria-label="Delete settled branches"
+        aria-label="Delete settled branches and worktrees"
         checked={enabled}
         disabled={disabled}
         onCheckedChange={(on) => {

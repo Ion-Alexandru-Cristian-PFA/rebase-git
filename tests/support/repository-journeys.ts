@@ -1,8 +1,8 @@
 import { expect, type Page } from "@playwright/test";
 
 export async function openRepository(page: Page, name: string) {
-  await page.getByRole("button", { name: "Browse files" }).click();
-  const picker = page.getByRole("dialog", { name: "Choose project" });
+  await page.getByRole("button", { name: "Open a folder" }).click();
+  const picker = page.getByRole("dialog", { name: "Open a folder" });
   await picker
     .getByRole("button", { name: new RegExp(`^${name} Repository`) })
     .click();

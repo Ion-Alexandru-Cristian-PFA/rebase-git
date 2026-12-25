@@ -25,19 +25,12 @@ import {
   editedPlanQuestion,
   isRebasePlanTarget,
 } from "#web/features/rebase/rebase-plan.ts";
-import {
-  isStashInput,
-  type StashInput,
-} from "#web/features/stashes/stashes.ts";
-import {
-  isShowChangeInput,
-  type ShowChangeInput,
-} from "#web/features/working-changes/show-change.ts";
+import { isStashInput } from "#web/features/stashes/stashes.ts";
+import { isShowChangeInput } from "#web/features/working-changes/show-change.ts";
 import type { WorkspacePanelDefinition } from "#web/features/workspace-panel/workspace-panel-model.ts";
 
 export const workingChangesPanel = {
-  acceptsInput: (input: unknown): input is ShowChangeInput | StashInput =>
-    isShowChangeInput(input) || isStashInput(input),
+  acceptsInput: isShowChangeInput,
   Content: lazy(() =>
     import("#web/features/working-changes/working-changes.tsx").then(
       (module) => ({ default: module.WorkingChangesPanel }),
@@ -46,7 +39,6 @@ export const workingChangesPanel = {
   label: "Changes",
   icon: IconFileDiff,
   launchable: true,
-  description: "Review and commit working changes",
 } satisfies WorkspacePanelDefinition;
 
 export const worktreeFilesPanel = {
@@ -55,10 +47,9 @@ export const worktreeFilesPanel = {
       (module) => ({ default: module.WorktreeFilesPanel }),
     ),
   ),
-  label: "Working tree",
+  label: "Files",
   icon: IconFolder,
   launchable: true,
-  description: "Browse files as they are on disk",
 } satisfies WorkspacePanelDefinition;
 
 export const reflogPanel = {
@@ -71,7 +62,6 @@ export const reflogPanel = {
   label: "Reflog",
   icon: IconHistory,
   launchable: true,
-  description: "Find where branches pointed before",
 } satisfies WorkspacePanelDefinition;
 
 export const rebasePanel = {

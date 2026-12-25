@@ -10,7 +10,7 @@ export function RepositorySettingsButton({
   return (
     <button
       aria-label={`Project settings for ${name}`}
-      className="grid size-7.5 shrink-0 place-items-center border-0 bg-transparent text-muted-foreground opacity-0 outline-none hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/40 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+      className="grid size-7.5 shrink-0 place-items-center border-0 bg-transparent text-muted-foreground opacity-0 outline-none hover:text-sidebar-accent-foreground focus-ring group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
       onClick={onOpen}
       type="button"
     >

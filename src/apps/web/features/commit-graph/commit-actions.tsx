@@ -29,7 +29,7 @@ import type { RebaseActions } from "#web/features/rebase/rebase-actions.ts";
 import type { RewriteCommits } from "#web/features/rebase/rewrite-commits.tsx";
 import {
   checkoutCommitAction,
-  createRefActions,
+  createRefMenu,
 } from "#web/features/refs/ref-actions.ts";
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import type { HistoryScopeQuery } from "#web/features/repository-history/history-view.ts";
@@ -56,9 +56,9 @@ export function useCommitActions({
   readonly scope: HistoryScopeQuery | undefined;
   readonly cherryPick: Pick<CherryPick, "action" | "plan" | "staged">;
   readonly merge: Pick<MergeActions, "actionFor">;
-  readonly rebase: Pick<RebaseActions, "actionFor">;
+  readonly rebase: Pick<RebaseActions, "actionFor" | "fromHere">;
   readonly rewrite: Pick<RewriteCommits, "actions">;
-  readonly reset: Pick<ResetActions, "actionFor">;
+  readonly reset: Pick<ResetActions, "actionFor" | "undoCommitFor">;
   readonly compare: CompareActions;
   readonly shownDetails: string | undefined;
   readonly onOpenDetails: (oid: string) => void;
@@ -121,10 +121,10 @@ export function useCommitActions({
             : undefined,
           cherryPick.action(selected.count),
           revert.actionFor(selected),
-          ...rewrite.actions(),
+          ...directOrRewriteMenu(rewrite.actions()),
           {
             id: "copySha",
-            label: `Copy ${selected.count.toLocaleString()} SHAs`,
+            label: "Copy SHAs",
             group: "edit" as const,
             keys: shortcutKeys("copySha"),
             enabled: true,
@@ -137,14 +137,15 @@ export function useCommitActions({
             ? undefined
             : checkoutCommitAction(oid, access.connected, checkoutBlocked),
           compare.actionFor(oid),
+          reset.undoCommitFor(oid),
           cherryPick.action(1),
           merge.actionFor(oid),
           rebase.actionFor(oid),
-          revert.actionFor(selected),
-          ...rewrite.actions(),
           reset.actionFor(oid),
-          ...createRefActions(oid, access),
-          copyActions({
+          revert.actionFor(selected),
+          rewriteMenu([...rewrite.actions(), rebase.fromHere(oid)]),
+          createRefMenu(oid, access),
+          copyMenu({
             refNames: refNames(oid),
             copySha: () => void copyShas(selected),
             readCommit: async () =>
@@ -165,7 +166,24 @@ export function onlyCommit(oid: string): SelectedCommits {
   return { count: 1, oids: [oid], has: (candidate) => candidate === oid };
 }
 
-function copyActions({
+function rewriteMenu(actions: readonly (Action | undefined)[]) {
+  const choices = actions
+    .filter((action) => action !== undefined)
+    .sort(
+      (left, right) => Number(left.danger ?? 0) - Number(right.danger ?? 0),
+    );
+  return choices.length === 0
+    ? undefined
+    : submenu({ id: "rewrite", label: "Rewrite", group: "operation" }, choices);
+}
+
+function directOrRewriteMenu(actions: readonly Action[]) {
+  return actions.length === 1
+    ? actions.map((action) => ({ ...action, group: "operation" as const }))
+    : [rewriteMenu(actions)];
+}
+
+function copyMenu({
   refNames,
   copySha,
   readCommit,

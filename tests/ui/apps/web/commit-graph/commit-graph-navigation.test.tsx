@@ -225,7 +225,7 @@ describe("commit graph navigation", () => {
     await expect.element(search).toHaveFocus();
   });
 
-  it("jumps between the ends of a far edge by its arrows and by Alt+Arrow", async () => {
+  it("jumps between the ends of a far edge by its arrows and by Alt+Shift+Arrow", async () => {
     const reader = historyReader({
       commits: [
         historyCommit("feature", [historyOid(100)], 1),
@@ -247,9 +247,9 @@ describe("commit graph navigation", () => {
       })
       .click();
     await expect.element(parent).toHaveAttribute("aria-selected", "true");
-    await userEvent.keyboard("{Alt>}{ArrowUp}{/Alt}");
+    await userEvent.keyboard("{Alt>}{Shift>}{ArrowUp}{/Shift}{/Alt}");
     await expect.element(child).toHaveAttribute("aria-selected", "true");
-    await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    await userEvent.keyboard("{Alt>}{Shift>}{ArrowDown}{/Shift}{/Alt}");
     await expect.element(parent).toHaveAttribute("aria-selected", "true");
   });
 
@@ -527,11 +527,32 @@ describe("commit graph navigation", () => {
     grid.element().dispatchEvent(new Event("scroll"));
     await expect
       .element(screen.getByRole("alert"))
-      .toMatchTextContent(/^The browser blocked storage for commits\./);
+      .toMatchTextContent(/^The browser's storage is full or blocked\./);
     await screen.getByRole("button", { name: "Retry" }).click();
     await expect
       .element(grid.getByRole("row", { name: /^Commit 801,/ }))
       .toBeVisible();
+  });
+
+  it("shows the selected commit again before the keyboard opens its menu", async () => {
+    const screen = await renderGraph(
+      historyReader({ commits: history(1_000), status: "ready" }),
+    );
+    const grid = screen.getByRole("grid");
+    const first = grid.getByRole("row", { name: /^Commit 0,/ });
+    await first.click();
+    grid.element().scrollTop = 600 * 26;
+    grid.element().dispatchEvent(new Event("scroll"));
+    await expect
+      .element(grid.getByRole("row", { name: /^Commit 600,/ }))
+      .toBeVisible();
+    await expect.element(first).not.toBeInTheDocument();
+
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    await expect.element(first).toBeVisible();
+    await expect.element(screen.getByRole("menu")).not.toBeInTheDocument();
+    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+    await expect.element(screen.getByRole("menu")).toBeVisible();
   });
 
   it("reads only the rows a scrolled window lacks", async () => {

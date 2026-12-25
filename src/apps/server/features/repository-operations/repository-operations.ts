@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import {
   RepositoryRejected,
   repositoryRejected,
@@ -28,6 +29,7 @@ import {
 } from "#server/features/repository-operations/operation-outcome.ts";
 import {
   continueStagedSequence,
+  gitPaths,
   readPausedSequence,
 } from "#server/features/repository-operations/staged-sequence.ts";
 import { startOperation } from "#server/features/repository-operations/start-operation.ts";
@@ -156,8 +158,17 @@ async function recoverRepositoryOperation(
       return await coordination.operation(directory);
     }
   }
+  const message =
+    command.action === "continue" && state.message !== null
+      ? command.message
+      : undefined;
+  if (message !== undefined)
+    await replaceMessage(git, command.worktreePath, state.kind, message);
   const exit = await runChange(git, {
     directory: command.worktreePath,
+    globalArguments: /^#/m.test(message ?? "")
+      ? ["-c", "core.commentChar=auto"]
+      : [],
     arguments:
       state.kind === "squash"
         ? ["reset", "--merge"]
@@ -181,6 +192,19 @@ async function recoverRepositoryOperation(
         ...operation,
         ...(await movedFrom(git, command.worktreePath, state.origin)),
       };
+}
+
+async function replaceMessage(
+  git: GitCommandRunner,
+  directory: string,
+  kind: RepositoryOperation["kind"],
+  message: string,
+) {
+  const files = await gitPaths(git, directory, [
+    "MERGE_MSG",
+    ...(kind === "rebase" ? ["rebase-merge/message"] : []),
+  ]);
+  await Promise.all(files.map((file) => writeFile(file, `${message}\n`)));
 }
 
 function advancedToStop(

@@ -9,11 +9,15 @@ import {
 import { page, userEvent } from "vite-plus/test/browser";
 import {
   type FetchFailed,
+  type PullBranch,
+  type PullStrategy,
+  PullStrategyApi,
   RepositoryPullApi,
 } from "#contracts/repository-pull/repository-pull.contract.ts";
 import {
   type PushBranch,
   type RemoteBranchUpdated,
+  type RemoteOnlyCommits,
   RepositoryPushApi,
 } from "#contracts/repository-push/repository-push.contract.ts";
 import {
@@ -36,6 +40,7 @@ import {
   repositoryScope,
 } from "#tests-support/fixtures.ts";
 import { reconnecting, render } from "#tests-support/render.tsx";
+import { availableCommands } from "#web/features/commands/commands.ts";
 import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { RemoteSync } from "#web/features/remote-sync/remote-sync.tsx";
 import type { RequestOptions } from "#web/platform/query/environment-context.tsx";
@@ -69,9 +74,9 @@ describe("sync button", () => {
       runs: "push",
     },
     {
-      state: "unpublished",
+      state: "new",
       refs: remoteSyncRefs("topic", undefined, ["fork"]),
-      name: "Publish to fork/topic",
+      name: "Push to fork/topic",
       runs: "push",
     },
   ])("offers $name when the branch is $state", async ({ refs, name, runs }) => {
@@ -84,34 +89,35 @@ describe("sync button", () => {
       .toContain(runs);
   });
 
-  it("asks which remote to publish to when there are several", async () => {
+  it("pushes a new branch to origin and offers the other remotes in the menu", async () => {
     const ran = await fixture(remoteSyncRefs("topic"));
+    const pushedTo = (remote: string) =>
+      expect
+        .poll(() => ran)
+        .toHaveBeenLastCalledWith(
+          "push",
+          expect.objectContaining({
+            destination: { remote, branch: "topic" },
+            setUpstream: true,
+          }),
+        );
 
-    await page.getByRole("button", { name: "Publish topic" }).click();
-    await expect
-      .element(page.getByRole("menuitem", { name: "Publish to origin/topic" }))
-      .toBeVisible();
-    await page.getByRole("menuitem", { name: "Publish to fork/topic" }).click();
+    await page.getByRole("button", { name: "Push to origin/topic" }).click();
+    await pushedTo("origin");
+    await page.getByRole("button", { name: "More sync actions" }).click();
+    await page.getByRole("menuitem", { name: "Push to fork/topic" }).click();
 
-    await expect
-      .poll(() => ran)
-      .toHaveBeenCalledWith(
-        "push",
-        expect.objectContaining({
-          destination: { remote: "fork", branch: "topic" },
-          setUpstream: true,
-        }),
-      );
+    await pushedTo("fork");
   });
 
-  it("asks before publishing a branch again whose remote branch was deleted", async () => {
+  it("asks before pushing a branch again whose remote branch was deleted", async () => {
     const ran = await fixture(remoteSyncRefs("topic", { gone: true }));
 
     await page
       .getByRole("button", { name: "Remote branch of topic deleted" })
       .click();
     await expect
-      .element(page.getByRole("menuitem", { name: "Publish to origin/main" }))
+      .element(page.getByRole("menuitem", { name: "Push to origin/main" }))
       .toBeVisible();
 
     expect(ran).not.toHaveBeenCalled();
@@ -130,6 +136,61 @@ describe("sync button", () => {
           .map(({ textContent }) => textContent),
       )
       .toEqual(["Fetch", "Force push…", "Pull from origin/main"]);
+  });
+
+  it("offers no one-click pull while the branch could not be compared", async () => {
+    const ran = await fixture(remoteSyncRefs("topic", { behind: 1 }), {
+      compare: async () => {
+        throw new Error("Unreachable");
+      },
+    });
+
+    await page.getByRole("button", { name: "1 behind origin/main" }).click();
+
+    await expect
+      .element(page.getByRole("menuitem", { name: "Pull from origin/main" }))
+      .toBeVisible();
+    expect(ran).not.toHaveBeenCalledWith("pull", expect.anything());
+  });
+
+  it("names Force push and both ways to pull as commands when the branch was rewritten", async () => {
+    const ran = await fixture(
+      remoteSyncRefs("topic", { ahead: 1, behind: 1 }),
+      {
+        rewritten: true,
+        strategy: "rebase",
+      },
+    );
+    const commands = () =>
+      new Map(availableCommands().map((command) => [command.label, command]));
+
+    await expect.poll(() => commands().get("Push")?.reason).toBe("Pull first");
+    expect(commands().get("Force push…")?.enabled).toBe(true);
+    expect(commands().has("Pull…")).toBe(false);
+    commands().get("Pull and rebase")?.run();
+
+    await expect
+      .poll(() => ran)
+      .toHaveBeenCalledWith(
+        "pull",
+        expect.objectContaining({ strategy: { kind: "rebase" } }),
+      );
+  });
+
+  it("names both ways to pull as commands when the branch diverged", async () => {
+    const ran = await fixture(
+      remoteSyncRefs("topic", { ahead: 1, behind: 1 }),
+      { strategy: "ask" },
+    );
+    const pull = () =>
+      availableCommands().find(({ label }) => label === "Pull and merge");
+
+    await expect.poll(() => pull()?.enabled).toBe(true);
+    pull()?.run();
+
+    await expect
+      .poll(() => ran)
+      .toHaveBeenCalledWith("pull", expect.anything());
   });
 
   it("shows a push in the button, where it can be cancelled", async () => {
@@ -164,10 +225,10 @@ describe("sync button", () => {
     await page.getByRole("button", { name: "More sync actions" }).click();
     await expect
       .element(page.getByRole("menuitem", { name: "Fetch" }))
-      .toMatchTextContent("Up to date · just now");
+      .toMatchTextContent(/Up to date$/);
   });
 
-  it("offers no Publish before the first commit", async () => {
+  it("offers no Push before the first commit", async () => {
     const unborn = remoteSyncRefs("main");
     await fixture({
       ...unborn,
@@ -184,10 +245,10 @@ describe("sync button", () => {
     await expect
       .element(page.getByRole("menuitem", { name: "Fetch" }))
       .toBeVisible();
-    await expect.element(page.getByText(/Publish/)).not.toBeInTheDocument();
+    await expect.element(page.getByText(/^Push/)).not.toBeInTheDocument();
   });
 
-  it("adds a remote and then offers to publish to it", async () => {
+  it("adds a remote and then offers to push to it", async () => {
     const published: RepositoryRefs = {
       ...remoteSyncRefs("topic"),
       remoteProviders: [{ remote: "origin", provider: "git" }],
@@ -230,7 +291,7 @@ describe("sync button", () => {
     await userEvent.keyboard("{Enter}");
 
     await expect
-      .element(page.getByRole("button", { name: "Publish to origin/topic" }))
+      .element(page.getByRole("button", { name: "Push to origin/topic" }))
       .toBeVisible();
     await expect
       .element(page.getByRole("button", { name: "More sync actions" }))
@@ -270,6 +331,43 @@ describe("sync button", () => {
           },
         }),
       );
+  });
+
+  it("keeps the chosen way to pull whatever commit the remote is at", async () => {
+    const ran = await fixture(
+      remoteSyncRefs("topic", { ahead: 3, behind: 2 }),
+      { strategy: "merge" },
+    );
+
+    await page.getByRole("button", { name: "More sync actions" }).click();
+    await page.getByRole("menuitem", { name: "Pull and rebase" }).click();
+
+    await expect
+      .poll(() => ran)
+      .toHaveBeenCalledWith(
+        "pull",
+        expect.objectContaining({ strategy: { kind: "rebase" } }),
+      );
+  });
+
+  it("pulls a diverged branch the way that was saved without asking", async () => {
+    const ran = await fixture(
+      remoteSyncRefs("topic", { ahead: 3, behind: 2 }),
+      {
+        strategy: "rebase",
+      },
+    );
+
+    await page
+      .getByRole("button", {
+        name: "Pull 2 commits from origin/main and rebase",
+        exact: true,
+      })
+      .click();
+
+    await expect
+      .poll(() => ran)
+      .toHaveBeenCalledWith("pull", expect.anything());
   });
 
   it.each([
@@ -353,19 +451,24 @@ async function fixture(
     failure,
     fetchedAt,
     rewritten = false,
+    compare = async () => ({ commits: [], leftByBranch: rewritten }),
+    strategy = "ask",
     push = async (command) => remoteBranchUpdated(command.destination),
   }: {
     readonly connected?: boolean;
     readonly failure?: FetchFailed;
     readonly fetchedAt?: number;
     readonly rewritten?: boolean;
+    readonly compare?: () => Promise<RemoteOnlyCommits>;
+    readonly strategy?: PullStrategy;
     readonly push?: (
       command: PushBranch,
       options: RequestOptions,
     ) => Promise<RemoteBranchUpdated>;
   } = {},
 ) {
-  const ran = vi.fn<(step: string, command?: PushBranch) => void>();
+  const ran =
+    vi.fn<(step: string, command?: PushBranch | PullBranch) => void>();
   const requests = fakeRequests(
     idleOperation,
     respond(RepositoryRefsApi.read, async () => refs),
@@ -375,12 +478,16 @@ async function fixture(
         ...(fetchedAt === undefined ? {} : { fetchedAt }),
       }),
     ),
+    respond(PullStrategyApi.readRepository, async () => ({
+      repository: null,
+      server: strategy,
+    })),
     respond(RepositoryPullApi.fetch, async () => {
       ran("fetch");
       return fetchStatus();
     }),
-    respond(RepositoryPullApi.pull, async () => {
-      ran("pull");
+    respond(RepositoryPullApi.pull, async (command) => {
+      ran("pull", command);
       return branchUpToDate;
     }),
     respond(RepositoryPushApi.verify, async () => remoteCommitId),
@@ -388,10 +495,7 @@ async function fixture(
       ran("push", command);
       return push(command, options);
     }),
-    respond(RepositoryPushApi.remoteOnly, async () => ({
-      commits: [],
-      leftByBranch: rewritten,
-    })),
+    respond(RepositoryPushApi.remoteOnly, compare),
   );
   await render(
     <RepositoryScopeProvider scope={repositoryScope({ connected })}>

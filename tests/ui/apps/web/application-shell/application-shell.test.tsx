@@ -286,7 +286,7 @@ describe("application shell", () => {
       .element(page.getByRole("searchbox", { name: "Search repositories" }))
       .toHaveFocus();
     await expect
-      .element(page.getByRole("button", { name: "Browse files" }))
+      .element(page.getByRole("button", { name: "Open a folder" }))
       .toBeDisabled();
   });
 
@@ -302,7 +302,7 @@ describe("application shell", () => {
       .toBeVisible();
     await expect
       .element(page.getByRole("alert"))
-      .toMatchTextContent("Run “rebase open” to get a new link.");
+      .toMatchTextContent("Run “rebase open”.");
     await expect.element(page.getByRole("button")).not.toBeInTheDocument();
   });
 
@@ -552,8 +552,8 @@ const connectingSession: LocalEnvironmentSession = {
 const connecting = { _tag: "Connecting" } as const;
 
 async function chooseFolder(name: string) {
-  await page.getByRole("button", { name: "Browse files" }).click();
-  const picker = page.getByRole("dialog", { name: "Choose project" });
+  await page.getByRole("button", { name: "Open a folder" }).click();
+  const picker = page.getByRole("dialog", { name: "Open a folder" });
   await picker
     .getByRole("button", { name: new RegExp(`^${name} Repository`) })
     .click();

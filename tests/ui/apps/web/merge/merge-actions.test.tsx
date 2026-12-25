@@ -162,7 +162,7 @@ describe("merge actions", () => {
       .toHaveTextContent("changes");
   });
 
-  it("leaves up-to-date sources and busy worktrees disabled with a reason", async () => {
+  it("offers no merge of a commit the branch already contains", async () => {
     const screen = await renderMerge(() => {
       throw new Error("Unexpected merge");
     });
@@ -171,11 +171,11 @@ describe("merge actions", () => {
       .getByRole("row", { name: /^Base,/ })
       .click({ button: "right" });
     await expect
-      .element(screen.getByRole("menuitem", { name: /^Merge into main/ }))
-      .toMatchTextContent("Up to date");
+      .element(screen.getByRole("menuitem", { name: /^Copy/ }).first())
+      .toBeVisible();
     await expect
       .element(screen.getByRole("menuitem", { name: /^Merge into main/ }))
-      .toHaveAttribute("aria-disabled", "true");
+      .not.toBeInTheDocument();
   });
 });
 

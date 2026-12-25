@@ -103,17 +103,14 @@ function ProjectViews({
     session.update({ files });
   };
   const view = useStore(session);
+  const current = environment?.visible !== false && view.mounted;
   return tabs.map((tab) => (
     <RetainedPanelView key={tab} target={view.targets[tab]}>
       <PanelFeatureScope
         scope={session.scope}
         environment={environment}
-        active={
-          environment?.visible !== false &&
-          view.mounted &&
-          open &&
-          active === tab
-        }
+        active={current && open && active === tab}
+        current={current}
         input={inputs?.[tab]}
         expanded={expanded}
         expand={expand}
@@ -130,6 +127,7 @@ function PanelFeatureScope({
   scope,
   environment,
   active,
+  current,
   input,
   expanded,
   expand,
@@ -140,6 +138,7 @@ function PanelFeatureScope({
   readonly scope: WorkspacePanelScope;
   readonly environment: WorkspacePanelEnvironment | undefined;
   readonly active: boolean;
+  readonly current: boolean;
   readonly input: unknown;
   readonly expanded: boolean;
   readonly expand: (expanded: boolean) => void;
@@ -151,6 +150,7 @@ function PanelFeatureScope({
     scope,
     environment,
     active,
+    current,
     input,
     expanded,
     expand,

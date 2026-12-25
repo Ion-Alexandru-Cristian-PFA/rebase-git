@@ -103,7 +103,7 @@ packagedTest(
       window.getByRole("heading", { level: 1, name: "General" }),
     ).toBeVisible();
     await expect(window.getByText(version, { exact: true })).toBeVisible();
-    await window.getByRole("button", { name: "View diagnostics" }).click();
+    await window.getByRole("button", { name: "Diagnostics" }).click();
     await expect(
       window.getByText("Process monitor", { exact: true }),
     ).toBeVisible();

@@ -6,6 +6,7 @@ import {
 } from "@tabler/icons-react";
 import { useEffect, useRef } from "react";
 import type { RebaseStep } from "#contracts/repository-operations/repository-operations.contract.ts";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { OperationHeader } from "#web/features/operation-recovery/operation-controls.tsx";
 import { useOperation } from "#web/features/operation-recovery/use-operation.ts";
 import { PlanEditor } from "#web/features/rebase/plan-editor.tsx";
@@ -51,6 +52,7 @@ function WorktreeRebase({
   history,
   onClose = () => undefined,
 }: RebasePanelProps & { readonly scope: RepositoryScope }) {
+  const newUi = useNewUi();
   const feature = usePanelFeature();
   const operation = useOperation(scope).data;
   const running = operation?.kind === "rebase" && operation.steps !== null;
@@ -70,12 +72,12 @@ function WorktreeRebase({
       tabIndex={-1}
       className="outline-none flex h-full min-h-0 flex-col bg-background text-body"
     >
-      <OperationHeader scope={scope} />
+      {newUi ? null : <OperationHeader scope={scope} />}
       {running ? (
         <RebaseProgress steps={operation.steps ?? []} />
       ) : target === undefined || head === undefined ? null : (
         <PlanEditor
-          key={`${head.commit}:${target.commit}:${target.from}`}
+          key={`${target.id}:${head.commit}`}
           scope={scope}
           history={history}
           head={head}
@@ -107,7 +109,7 @@ function RebaseProgress({ steps }: { readonly steps: readonly RebaseStep[] }) {
             aria-current={state === "current" ? "step" : undefined}
             className={cn(
               "flex h-7 items-center gap-2 px-3 whitespace-nowrap",
-              state === "current" && "bg-warning-surface",
+              state === "current" && "bg-accent",
               (state === "pending" || state === "dropped") && "opacity-60",
               folds(step.action) && "pl-8",
             )}

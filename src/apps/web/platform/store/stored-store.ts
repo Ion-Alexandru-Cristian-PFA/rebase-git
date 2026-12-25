@@ -74,8 +74,12 @@ export function createStoredStore<T>(
 export function useStoredStore<T>(
   key: string,
   decode: (saved: unknown) => T,
+  { followOtherWindows = false }: StoredStoreOptions = {},
 ): Store<T> {
-  return useMemo(() => createStoredStore(key, decode), [key, decode]);
+  return useMemo(
+    () => createStoredStore(key, decode, { followOtherWindows }),
+    [key, decode, followOtherWindows],
+  );
 }
 
 function storage({ session }: StoredStoreOptions) {

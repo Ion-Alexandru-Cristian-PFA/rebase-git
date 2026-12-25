@@ -30,6 +30,7 @@ describe("signature status", () => {
     await expect.element(glyph).toBeVisible();
     await userEvent.tab();
     await userEvent.tab();
+    await userEvent.tab();
     await expect.element(glyph).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await expect.element(explanation).toBeVisible();

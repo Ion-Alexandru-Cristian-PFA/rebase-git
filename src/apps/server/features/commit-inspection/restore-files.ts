@@ -38,7 +38,7 @@ import { fingerprint } from "#server/repository/comparison/fingerprint.ts";
 import { objectFile } from "#server/repository/comparison/read-object-file.ts";
 import { readCheckout } from "#server/repository/read-head.ts";
 
-const listedOverwrites = 20;
+const listedOverwrites = 1_000;
 
 export async function previewRestore(
   git: GitCommandRunner,

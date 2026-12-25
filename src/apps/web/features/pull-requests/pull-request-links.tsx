@@ -139,7 +139,7 @@ export function LinkPullRequestField({
       </div>
       {found === undefined ? null : (
         <button
-          className="mt-1.5 flex h-6 w-full min-w-0 items-center gap-2.5 rounded-control pl-6 text-left text-body outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30"
+          className="mt-1.5 flex h-6 w-full min-w-0 items-center gap-2.5 rounded-control pl-6 text-left text-body outline-none hover:bg-accent focus-ring"
           onClick={() => link(found)}
           type="button"
         >

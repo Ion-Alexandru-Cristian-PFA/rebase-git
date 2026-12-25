@@ -116,7 +116,7 @@ function TerminalPane({ terminals }: { readonly terminals: Terminals }) {
       onValueChange={(id) => {
         if (typeof id === "string") terminals.select(id);
       }}
-      className="h-full flex-row bg-repository [anchor-name:--terminal]"
+      className="group/terminal relative h-full flex-row bg-repository [anchor-name:--terminal]"
     >
       {busy === undefined ? null : (
         <ConfirmNotice
@@ -159,7 +159,7 @@ function SingleTerminalActions({
   readonly terminals: Terminals;
 }) {
   return (
-    <div className="flex w-10 flex-none flex-col items-center gap-0.5 p-1.5">
+    <div className="absolute top-1 right-2 z-10 flex gap-0.5 rounded-control bg-repository opacity-0 group-hover/terminal:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
       <NewTerminalButton terminals={terminals} />
       {terminals.terminals.map(({ id, number }) => (
         <Button
@@ -346,13 +346,14 @@ export function TerminalToggle({
     }
     wasOpen.current = open;
   }, [open]);
-  useShortcut("terminal", button);
+  const label = open ? "Hide terminal" : "Show terminal";
+  useShortcut("terminal", button, undefined, label);
   useShortcut("newTerminal", button, terminals.create);
   return (
     <Button
       ref={button}
       aria-keyshortcuts={shortcutAria("terminal")}
-      aria-label={open ? "Hide terminal" : "Show terminal"}
+      aria-label={label}
       aria-expanded={open}
       variant="ghost"
       size="icon-sm"

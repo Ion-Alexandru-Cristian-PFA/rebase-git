@@ -141,6 +141,10 @@ describe("repository worktrees", () => {
     await writeFile(join(topic, "notes.md"), "draft\n");
     await writeFile(join(topic, "plan.md"), "steps\n");
     await git(topic, "add", "plan.md");
+    await writeFile(join(main, ".git", "info", "exclude"), ".env\nbuild/\n");
+    await mkdir(join(topic, "build"));
+    await writeFile(join(topic, "build", "app.js"), "built\n");
+    await writeFile(join(topic, ".env"), "KEY=1\n");
     const target = { repositoryId, worktreePath: main, target: topic };
 
     expect(await readWorktreeStatus(runner, main)).toEqual({
@@ -152,7 +156,11 @@ describe("repository worktrees", () => {
     const review = WorktreeChanged.parse(
       await fail(removeWorktree(runner, coordination, target)),
     );
-    expect(review.paths).toEqual(["plan.md", "notes.md"]);
+    expect(review.uncommitted.paths).toEqual(["plan.md", "notes.md"]);
+    expect(review.ignored).toEqual({
+      paths: [".env", "build/"],
+      count: 2,
+    });
     await expect(
       fail(removeWorktree(runner, coordination, { ...target, target: main })),
     ).resolves.toEqual({ _tag: "WorktreeRejected", reason: "Main" });
@@ -206,7 +214,9 @@ describe("repository worktrees", () => {
     release.resolve();
     await write;
 
-    expect(WorktreeChanged.parse(await removal).paths).toEqual(["written.txt"]);
+    expect(WorktreeChanged.parse(await removal).uncommitted.paths).toEqual([
+      "written.txt",
+    ]);
   });
 
   it("requires a fresh decision when a single untracked file moves or its contents change", async () => {
@@ -224,11 +234,11 @@ describe("repository worktrees", () => {
     const second = join(target, "drafts", "second.txt");
     await writeFile(first, "draft");
     const review = WorktreeChanged.parse(await fail(remove()));
-    expect(review.paths).toEqual(["drafts/first.txt"]);
+    expect(review.uncommitted.paths).toEqual(["drafts/first.txt"]);
 
     await rename(first, second);
     const moved = WorktreeChanged.parse(await fail(remove(review.fingerprint)));
-    expect(moved.paths).toEqual(["drafts/second.txt"]);
+    expect(moved.uncommitted.paths).toEqual(["drafts/second.txt"]);
 
     await writeFile(second, "final");
     const edited = WorktreeChanged.parse(await fail(remove(moved.fingerprint)));

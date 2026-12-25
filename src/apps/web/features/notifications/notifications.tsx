@@ -10,6 +10,8 @@ import {
   type Notice,
   type PlaceOfProgress,
   PlacesOfProgress,
+  type UndoOffer,
+  UndoOffers,
   useActionToasts,
 } from "#web/features/notifications/action-toasts.ts";
 import {
@@ -30,6 +32,7 @@ import {
   rejection,
   type TaggedFailure,
 } from "#web/platform/query/request-failure.ts";
+import { createStore } from "#web/platform/store/store.ts";
 
 const errorTitles = {
   checkout: "Couldn't switch branches",
@@ -43,6 +46,7 @@ const errorTitles = {
   unlinkPullRequest: "Couldn't unlink the pull request",
   deleteTag: "Couldn't delete the tag",
   restoreBranch: "Couldn't restore the branch",
+  branchTaken: "Couldn't restore the branch",
   pushTags: "Couldn't push tags",
   push: "Couldn't push",
   fetch: "Couldn't fetch",
@@ -52,6 +56,7 @@ const errorTitles = {
   cherryPick: "Couldn't cherry-pick",
   reset: "Couldn't reset the branch",
   undoMove: "Couldn't undo",
+  undoCommit: "Couldn't undo the commit",
   keptChanges: "Couldn't bring your changes back",
   revert: "Couldn't revert the commit",
   restore: "Couldn't restore the files",
@@ -69,10 +74,12 @@ const errorTitles = {
   undoDiscard: "Couldn't undo the discard",
   ignore: "Couldn't ignore the files",
   commit: "Couldn't commit",
+  pasteMessage: "Couldn't paste the text",
   leaveAmend: "Couldn't turn off Amend",
   stash: "Couldn't stash the changes",
   applyStash: "Couldn't apply the stash",
   dropStash: "Couldn't drop the stash",
+  restoreStash: "Couldn't restore the stash",
   removeWorktree: "Couldn't remove the worktree",
   unlockWorktree: "Couldn't unlock the worktree",
   resolveConflict: "Couldn't resolve the conflict",
@@ -121,6 +128,9 @@ export type LastingUndo = {
   readonly run: () => void;
   readonly applies: StillApplies;
   readonly inAnyWorktree?: boolean;
+  readonly outdated?: () => void;
+  readonly label?: string;
+  readonly at?: number;
 };
 
 type ProgressOptions = {
@@ -139,19 +149,36 @@ export function onceTrue(applies: StillApplies): StillApplies {
 
 export function useOffersThatStillApply(situation: OfferSituation | undefined) {
   const { close, toasts, update } = Toast.useToastManager<NoticeData>();
+  const offers = useContext(UndoOffers);
   const repositoryId = useRepositoryScope()?.repositoryId;
   useEffect(() => {
     if (situation === undefined) return;
+    const standing = offers.getSnapshot();
+    const outdated = standing.filter(
+      ({ data }) =>
+        data.repositoryId === repositoryId &&
+        data.applies?.(situation) === false,
+    );
+    if (outdated.length > 0) {
+      offers.set(standing.filter((offer) => !outdated.includes(offer)));
+      for (const { id, data } of outdated) {
+        close(id);
+        data.outdated?.();
+      }
+    }
     for (const { id, data, transitionStatus, type } of toasts) {
       if (
         data?.applies === undefined ||
+        outdated.some((offer) => offer.id === id) ||
         data.repositoryId !== repositoryId ||
         transitionStatus === "ending" ||
         data.applies(situation)
       )
         continue;
-      if (type !== "error" || data.choices !== undefined) close(id);
-      else update(id, { actionProps: {}, data: { repositoryId } });
+      if (type !== "error" || data.choices !== undefined) {
+        close(id);
+        data.outdated?.();
+      } else update(id, { actionProps: {}, data: { repositoryId } });
     }
   });
 }
@@ -206,7 +233,7 @@ export function useErrorToast() {
             }
           : undo === undefined
             ? undefined
-            : { label: "Undo", run: undo.run },
+            : { label: undo.label ?? "Undo", run: undo.run },
         undo && onceTrue(undo.applies),
         undo?.inAnyWorktree,
       );
@@ -224,7 +251,6 @@ export function useStatusToast() {
       title: string,
       { cancel, percent }: ProgressOptions = {},
     ) => {
-      askToNotifyFromTheBackground();
       toasts.put(action, {
         type: "loading",
         title,
@@ -249,14 +275,23 @@ export function useStatusToast() {
     undoable: (
       action: ErrorAction,
       title: string,
-      { run, applies, inAnyWorktree }: LastingUndo,
+      {
+        run,
+        applies,
+        inAnyWorktree,
+        label = "Undo",
+        at = Date.now(),
+        outdated,
+      }: LastingUndo,
     ) =>
       toasts.put(action, {
         type: "success",
         title,
-        applies: onceTrue(applies),
+        applies: outdated === undefined ? onceTrue(applies) : applies,
         inAnyWorktree,
-        action: { label: "Undo", run },
+        undo: { at, key: label === "Undo" ? run : undefined },
+        outdated,
+        action: { label, run },
       }),
     done: (action: ErrorAction, title: string, brief: string) =>
       toasts.put(action, { type: "success", title, brief }),
@@ -290,14 +325,6 @@ export function useStatusToast() {
   };
 }
 
-function askToNotifyFromTheBackground() {
-  if (
-    typeof Notification !== "undefined" &&
-    Notification.permission === "default"
-  )
-    void Notification.requestPermission();
-}
-
 export function NotificationsProvider({
   repositories,
   currentRepositoryId,
@@ -315,15 +342,17 @@ export function NotificationsProvider({
 }) {
   const [outlet, setOutlet] = useState<HTMLDivElement | null>(null);
   const [places] = useState(() => new Map<string, PlaceOfProgress>());
+  const [offers] = useState(() => createStore<readonly UndoOffer[]>([]));
   return (
     <Toast.Provider timeout={8_000} limit={Number.POSITIVE_INFINITY}>
       <OpenGitSettings.Provider value={openGitSettings}>
         <PersistentNotificationOutlet.Provider value={outlet}>
           <PlacesOfProgress.Provider value={places}>
-            {children}
+            <UndoOffers.Provider value={offers}>{children}</UndoOffers.Provider>
           </PlacesOfProgress.Provider>
           <NotificationStack
             currentRepositoryId={currentRepositoryId}
+            undoOffers={offers}
             currentWorktreePath={currentWorktreePath}
             openRepository={openRepository}
             persistentOutlet={setOutlet}

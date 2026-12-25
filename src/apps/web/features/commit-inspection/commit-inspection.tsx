@@ -1,6 +1,7 @@
 import { IconCode, IconX } from "@tabler/icons-react";
 import { skipToken } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   type CommitInspection as CommitDetails,
   CommitInspectionApi,
@@ -11,8 +12,8 @@ import { Button } from "#web/components/ui/button.tsx";
 import { QueryStatus } from "#web/components/ui/query-status.tsx";
 import { CommitFiles } from "#web/features/commit-inspection/commit-files.tsx";
 import {
-  type CodeMatchTarget,
   type CommitFocus,
+  type CommitMatch,
   commitInputOid,
   isCommitInput,
 } from "#web/features/commit-inspection/commit-input.ts";
@@ -23,10 +24,16 @@ import {
   useRestoreFiles,
 } from "#web/features/commit-inspection/restore-files.tsx";
 import { useBlameAction } from "#web/features/file-blame/file-blame.ts";
+import { DiffLoading } from "#web/features/file-diff/diff-loading.tsx";
 import { DiffWorkerPool } from "#web/features/file-diff/diff-worker-pool.tsx";
-import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
+import {
+  type DiffPreferences,
+  useDiffPreferences,
+} from "#web/features/file-diff/hooks/use-diff-preferences.ts";
 import { useDiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
 import { useFileHistoryAction } from "#web/features/file-history/file-history.ts";
+import { usePathActions } from "#web/features/file-paths/path-actions.ts";
+import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { useSignatureCheck } from "#web/features/signature-verification/signature-status.tsx";
 import {
   usePanelFeature,
@@ -34,9 +41,9 @@ import {
 } from "#web/features/workspace-panel/api.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 
-const loadCommitDiff = () =>
-  import("#web/features/commit-inspection/commit-diff.tsx");
-const CommitDiff = lazy(loadCommitDiff);
+const loadCommitDiffs = () =>
+  import("#web/features/commit-inspection/commit-diffs.tsx");
+const CommitDiffs = lazy(loadCommitDiffs);
 
 interface SelectedFile {
   readonly oid: string;
@@ -65,16 +72,26 @@ export function CommitInspection({
     active,
   );
   useEffect(() => {
-    loadCommitDiff().catch(() => undefined);
+    loadCommitDiffs().catch(() => undefined);
   }, []);
+  const pathActions = usePathActions(scope.worktreePath);
   const [widened, setWidened] = useState<unknown>();
+  const opened =
+    typeof input === "object" && "match" in input ? input.match : undefined;
   const match =
-    typeof input === "object" && "match" in input && widened !== input
-      ? input.match
-      : undefined;
+    opened?._tag === "Changes" && widened !== input ? opened : undefined;
+  const [opening, setOpening] = useState({ opened, count: 0 });
+  if (opening.opened !== opened)
+    setOpening({
+      opened,
+      count: opening.count + (opened === undefined ? 0 : 1),
+    });
   const focus =
     typeof input === "object" && "lines" in input ? input : undefined;
-  const details = narrowToMatch(inspection.data, match);
+  const details = useMemo(
+    () => narrowToMatch(inspection.data, match),
+    [inspection.data, match],
+  );
   const [selected, setSelected] = useState<SelectedFile>();
   const path =
     details === undefined ? null : selectedPath(details, selected, focus);
@@ -91,17 +108,66 @@ export function CommitInspection({
   const fileHistory = useFileHistoryAction();
   const blame = useBlameAction();
   const preview = useRestorePreview(scope, details, restore.preview, active);
-  const diff = useCommitDiff(scope, details, path, active);
-  const shown = restore.preview === undefined ? diff : preview;
-  const [preferences, choosePreferences] = useDiffPreferences();
+  const [saved, savePreferences] = useDiffPreferences();
+  const [filtering, setFiltering] = useState<number>();
+  const searched =
+    opened?._tag === "Changes"
+      ? {
+          text: opened.text,
+          paths: opened.paths,
+          preferences: {
+            ...saved,
+            hideWhitespace: filtering === opening.count,
+          },
+          choosePreferences: (next: DiffPreferences) => {
+            setFiltering(next.hideWhitespace ? opening.count : undefined);
+            savePreferences({ ...next, hideWhitespace: saved.hideWhitespace });
+          },
+        }
+      : undefined;
   const select = (next: string) => {
     if (details !== undefined)
       setSelected({ oid: details.oid, path: next, focus });
   };
+  const widen = () => {
+    if (path !== null) select(path);
+    setWidened(input);
+  };
+  const fileActions = (paths: readonly string[]) => {
+    const deleted = new Set(
+      details?.files
+        .filter((file) => file.status === "D")
+        .map((file) => file.path),
+    );
+    return details === undefined
+      ? []
+      : [
+          ...fileHistory(paths, details.oid),
+          ...blame(
+            paths.filter((path) => !deleted.has(path)),
+            details.oid,
+          ),
+          ...pathActions(
+            paths,
+            paths.every((path) => !deleted.has(path)),
+          ),
+        ];
+  };
+  const metadata = details && (
+    <CommitMetadata
+      key={details.oid}
+      details={inspection.data ?? details}
+      match={opened?._tag === "Message" ? opened : undefined}
+      signature={details.oid === oid ? signature : undefined}
+      onOpenCommit={onOpenCommit}
+    />
+  );
+  const framed =
+    useNewUi() && details !== undefined && details.files.length > 0;
   return (
     <section
       aria-label="Commit details"
-      aria-busy={inspection.isLoading}
+      aria-busy={inspection.isFetching}
       className="flex h-full min-h-0 flex-col"
     >
       {!connected ? (
@@ -115,15 +181,10 @@ export function CommitInspection({
       />
       {details ? (
         <>
-          <CommitMetadata
-            key={details.oid}
-            details={details}
-            signature={signature}
-            onOpenCommit={onOpenCommit}
-          />
+          {framed ? null : metadata}
           {details.truncated ? (
             <p role="status" className="p-3 text-meta text-muted-foreground">
-              The changed-file list is too large to show in full.
+              Not all files shown
             </p>
           ) : null}
           {details.files.length === 0 ? (
@@ -133,58 +194,65 @@ export function CommitInspection({
           ) : (
             <CommitFiles
               files={details.files}
+              header={framed ? metadata : undefined}
+              total={inspection.data?.files.length ?? details.files.length}
+              opening={`${details.oid}:${opening.count}`}
+              showAll={
+                details.files.length <
+                (inspection.data?.files.length ?? details.files.length)
+                  ? widen
+                  : undefined
+              }
               path={path}
               lead={
-                match === undefined ? undefined : (
+                match === undefined ||
+                details.files.length === 1 ? undefined : (
                   <MatchFilter
                     text={match.text}
                     shown={details.files.length}
                     total={inspection.data?.files.length ?? 0}
-                    onClear={() => setWidened(input)}
+                    onClear={widen}
                   />
                 )
               }
               select={select}
-              preferences={preferences}
-              choosePreferences={choosePreferences}
-              actionsFor={(paths, anchor) => {
-                const deleted = new Set(
-                  details.files
-                    .filter((file) => file.status === "D")
-                    .map((file) => file.path),
-                );
-                return [
-                  ...restore.actionsFor(paths, anchor),
-                  ...fileHistory(paths, details.oid),
-                  ...blame(
-                    paths.filter((path) => !deleted.has(path)),
-                    details.oid,
-                  ),
-                ];
-              }}
+              preferences={saved}
+              choosePreferences={savePreferences}
+              actionsFor={(paths, anchor) => [
+                ...restore.actionsFor(paths, anchor),
+                ...fileActions(paths),
+              ]}
               onMenuClose={restore.endPreview}
             >
-              {(treeToggle) => (
-                <Suspense
-                  fallback={
-                    <p className="p-4 text-body text-muted-foreground">
-                      Loading diff viewer…
-                    </p>
-                  }
-                >
-                  <CommitDiff
-                    key={`${details.oid}:${details.parentOid}`}
-                    file={shownFile}
-                    diff={shown}
-                    preview={restore.preview !== undefined}
+              {(shown) => (
+                <Suspense fallback={<DiffLoading />}>
+                  <CommitDiffs
+                    key={`${details.oid}:${details.parentOid}:${opening.count}`}
+                    {...shown}
+                    files={details.files}
+                    path={path}
+                    source={{
+                      route: CommitInspectionApi.inspectDiff,
+                      inputFor: (file) => commitDiffInput(scope, details, file),
+                      enabled: active,
+                    }}
+                    menuFor={({ path }) =>
+                      () => [
+                        ...restore.actionsFor([path], path),
+                        ...fileActions([path]),
+                      ]}
+                    onFileMenuClose={restore.endPreview}
+                    preview={
+                      restore.preview === undefined ? undefined : preview
+                    }
                     focus={
                       focus?.oid === details.oid && focus.path === path
                         ? focus.lines
                         : undefined
                     }
-                    preferences={preferences}
-                    choosePreferences={choosePreferences}
-                    treeToggle={treeToggle}
+                    searched={searched}
+                    preferences={saved}
+                    choosePreferences={savePreferences}
                   />
                 </Suspense>
               )}
@@ -193,9 +261,7 @@ export function CommitInspection({
         </>
       ) : !inspection.isError ? (
         <p role="status" className="p-4 text-body text-muted-foreground">
-          {inspection.isLoading
-            ? "Loading commit…"
-            : "Select a commit in the graph."}
+          {inspection.isLoading ? "Loading commit…" : "Select a commit"}
         </p>
       ) : null}
       <RestoreConfirmation restore={restore} />
@@ -205,7 +271,7 @@ export function CommitInspection({
 
 function narrowToMatch(
   details: CommitDetails | undefined,
-  match: CodeMatchTarget | undefined,
+  match: Extract<CommitMatch, { _tag: "Changes" }> | undefined,
 ) {
   if (details === undefined || match === undefined) return details;
   const files = details.files.filter((file) => match.paths.includes(file.path));
@@ -224,16 +290,27 @@ function MatchFilter({
   readonly onClear: () => void;
 }) {
   return (
-    <div className="mx-1 mt-1 flex h-7 shrink-0 items-center gap-1.5 rounded-control bg-primary/10 pr-0.5 pl-2 text-body">
-      <IconCode aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+    <div className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-control bg-hover pr-0.5 pl-2 text-body">
+      <IconCode
+        aria-hidden="true"
+        className="size-3.5 shrink-0 text-muted-foreground"
+      />
       <span className="min-w-0 flex-1 truncate">{text}</span>
-      <span className="shrink-0 text-muted-foreground">
-        {shown} of {total} files
-      </span>
+      {shown === total ? null : (
+        <span className="shrink-0 text-muted-foreground">
+          {shown} of {total} files
+        </span>
+      )}
       <Button
-        aria-label="Show all files"
+        aria-label="Clear search filter"
         className="shrink-0 text-muted-foreground"
-        onClick={onClear}
+        onClick={({ currentTarget }) => {
+          const files = currentTarget.closest("section");
+          flushSync(onClear);
+          files
+            ?.querySelector<HTMLElement>('[data-file-row][tabindex="0"]')
+            ?.focus();
+        }}
         size="icon-xs"
         variant="ghost"
       >
@@ -294,29 +371,11 @@ export function CommitInspectionPanel({
   );
 }
 
-function useCommitDiff(
-  scope: InspectionScope,
-  details: CommitDetails | undefined,
-  path: string | null,
-  enabled: boolean,
-) {
-  return useDiffRead(
-    CommitInspectionApi.inspectDiff,
-    details === undefined || path === null
-      ? skipToken
-      : commitDiffInput(scope, details, path),
-    { enabled, changes: "none" },
-  );
-}
-
 function commitDiffInput(
   { repositoryId, worktreePath }: InspectionScope,
   details: CommitDetails,
-  path: string,
+  { path, previousPath }: CommitDetails["files"][number],
 ): InspectCommitDiff {
-  const previousPath = details.files.find(
-    (file) => file.path === path,
-  )?.previousPath;
   return {
     repositoryId,
     worktreePath,
@@ -360,6 +419,6 @@ function useCommitInspection(
   return useEnvironmentQuery(
     CommitInspectionApi.inspect,
     oid === undefined ? skipToken : { repositoryId, worktreePath, oid },
-    { enabled, changes: "none" },
+    { enabled, changes: "none", keepPrevious: true },
   );
 }

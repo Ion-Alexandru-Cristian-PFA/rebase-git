@@ -14,6 +14,10 @@ export type RewritePlan =
       readonly _tag: "Blocked";
       readonly selected: readonly RepositoryCommit[];
       readonly reason: string;
+      readonly instead?: {
+        readonly from: string;
+        readonly commits: readonly string[];
+      };
     }
   | {
       readonly _tag: "Ready";
@@ -21,7 +25,6 @@ export type RewritePlan =
       readonly head: string;
       readonly onto: string;
       readonly steps: readonly PlanStep[];
-      readonly pushed: boolean;
     };
 
 export type ReadyPlan = Extract<RewritePlan, { readonly _tag: "Ready" }>;
@@ -32,7 +35,6 @@ export async function rewritePlan(
   head: string,
   rewrite: Exclude<Rewrite, "reword">,
   oids: readonly string[],
-  unpushed: number,
 ): Promise<RewritePlan | undefined> {
   const [rows, found] = await Promise.all([
     history.ask({ _tag: "Locate", scope, oids }),
@@ -71,8 +73,10 @@ export async function rewritePlan(
     return undefined;
   if (onto === undefined)
     return { _tag: "Blocked", selected, reason: "Root commit" };
-  if ([base, ...selected].some(({ parents }) => parents.length > 1))
+  if (selected.some(({ parents }) => parents.length > 1))
     return { _tag: "Blocked", selected, reason: "Merge commit" };
+  if (base.parents.length > 1)
+    return { _tag: "Blocked", selected, reason: "Parent is a merge" };
   if (range.count > maximumPlanCommits)
     return {
       _tag: "Blocked",
@@ -85,7 +89,15 @@ export async function rewritePlan(
     ),
   );
   if ([...commits.values()].some(({ parents }) => parents.length > 1))
-    return { _tag: "Blocked", selected, reason: "Merges in range" };
+    return {
+      _tag: "Blocked",
+      selected,
+      reason: "Merge commit above",
+      instead: {
+        from: base.oid,
+        commits: oids.filter((oid) => rewrite !== "squash" || oid !== base.oid),
+      },
+    };
   const chain: RepositoryCommit[] = [];
   for (let oid = head; oid !== onto; ) {
     const commit = commits.get(oid);
@@ -113,7 +125,6 @@ export async function rewritePlan(
     selected,
     head,
     onto,
-    pushed: chain.length > unpushed,
     steps,
   };
 }

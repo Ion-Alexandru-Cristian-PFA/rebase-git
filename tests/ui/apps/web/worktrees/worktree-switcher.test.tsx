@@ -37,23 +37,22 @@ const spikePath = "/repo/.worktrees/spike";
 const cleanPath = "/repo/.worktrees/clean";
 
 describe("worktree switcher", () => {
-  it("keeps Delete in search and lets the user cancel removing a clean worktree", async () => {
+  it("does not remove on Delete and lets the user cancel removing a clean worktree", async () => {
     const { screen, removed } = await renderSwitcher();
 
-    await screen.getByRole("button", { name: "Worktree repo" }).click();
-    const search = screen.getByRole("combobox", { name: "Filter worktrees" });
-    await userEvent.keyboard("{ArrowDown}{ArrowDown}{Delete}");
-    await expect.element(search).toHaveFocus();
+    await screen.getByRole("button", { name: "Main worktree" }).click();
+    await userEvent.keyboard("{ArrowDown}{Delete}");
+    await expect
+      .element(screen.getByRole("listbox", { name: "Worktrees" }))
+      .toHaveFocus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
     await screen.getByRole("menuitem", { name: "Remove…" }).click();
     const dialog = screen.getByRole("alertdialog", {
       name: "Remove worktree clean?",
     });
     await expect
-      .element(dialog)
-      .toMatchTextContent(
-        `This deletes ${cleanPath}, including any ignored files. The branch clean stays.`,
-      );
+      .element(dialog.getByRole("button", { name: "Remove" }))
+      .toBeEnabled();
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect.element(dialog).not.toBeInTheDocument();
     expect(removed).toEqual([]);
@@ -62,11 +61,11 @@ describe("worktree switcher", () => {
   it("switches from the keyboard and removes, unlocks or prunes from the list", async () => {
     const { screen, switched, removed, unlocked } = await renderSwitcher();
 
-    await screen.getByRole("button", { name: "Worktree repo" }).click();
-    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await screen.getByRole("button", { name: "Main worktree" }).click();
+    await userEvent.keyboard("{Enter}");
     expect(switched).toHaveBeenCalledWith(topicPath);
 
-    await screen.getByRole("button", { name: "Worktree repo" }).click();
+    await screen.getByRole("button", { name: "Main worktree" }).click();
     await screen.getByRole("option", { name: /^topic/ }).click({
       button: "right",
     });
@@ -76,7 +75,16 @@ describe("worktree switcher", () => {
     });
     await expect.element(dialog.getByText(/notes.md/)).toBeVisible();
     await dialog.getByRole("button", { name: "Remove" }).click();
-    await expect.element(dialog.getByText(/worktree changed/i)).toBeVisible();
+    await expect
+      .element(dialog.getByRole("button", { name: "Cancel" }))
+      .toHaveFocus();
+    await expect.element(dialog.getByText("1 ignored file")).toBeVisible();
+    await expect.element(dialog.getByText(".env")).toBeVisible();
+    await userEvent.keyboard("{Tab}");
+    await expect
+      .element(dialog.getByRole("button", { name: "Remove" }))
+      .toHaveFocus();
+    await userEvent.keyboard("{Tab}");
     await expect
       .element(dialog.getByRole("button", { name: "Cancel" }))
       .toHaveFocus();
@@ -88,10 +96,10 @@ describe("worktree switcher", () => {
       ]),
     );
     await expect
-      .element(screen.getByRole("button", { name: "Worktree repo" }))
+      .element(screen.getByRole("button", { name: "Main worktree" }))
       .toHaveFocus();
 
-    await screen.getByRole("button", { name: "Worktree repo" }).click();
+    await screen.getByRole("button", { name: "Main worktree" }).click();
     await screen.getByRole("option", { name: /^fix/ }).click({
       button: "right",
     });
@@ -113,11 +121,73 @@ describe("worktree switcher", () => {
     );
   });
 
+  it("doesn't create a worktree when Enter follows a filter without matches", async () => {
+    const { screen, switched, created } = await renderSwitcher(
+      undefined,
+      repositoryRefs({
+        worktrees: [
+          worktree(mainPath, "main"),
+          ...Array.from({ length: 7 }, (_, index) =>
+            worktree(`/trees/number-${index}`, `number-${index}`),
+          ),
+        ],
+      }),
+    );
+    await screen.getByRole("button", { name: "Main worktree" }).click();
+    const filter = screen.getByRole("combobox", { name: "Filter worktrees" });
+    await filter.fill("nowhere");
+    await expect
+      .element(screen.getByText("No matching worktrees"))
+      .toBeVisible();
+
+    await userEvent.keyboard("{Enter}");
+
+    await expect.element(filter).toHaveFocus();
+    expect(switched).not.toHaveBeenCalled();
+    expect(created).toEqual([]);
+  });
+
+  it("points at the filtered worktree and not at the row chosen before typing", async () => {
+    const { screen, switched, created } = await renderSwitcher(
+      undefined,
+      repositoryRefs({
+        worktrees: [
+          worktree(mainPath, "main"),
+          ...Array.from({ length: 7 }, (_, index) =>
+            worktree(`/trees/number-${index}`, `number-${index}`),
+          ),
+        ],
+      }),
+    );
+    await screen.getByRole("button", { name: "Main worktree" }).click();
+    await screen.getByRole("option", { name: "New worktree…" }).hover();
+
+    await screen
+      .getByRole("combobox", { name: "Filter worktrees" })
+      .fill("number-5");
+    await userEvent.keyboard("{Enter}");
+
+    expect(switched).toHaveBeenCalledWith("/trees/number-5");
+    expect(created).toEqual([]);
+  });
+
+  it("stays open on Enter over a worktree whose folder is missing", async () => {
+    const { screen, switched } = await renderSwitcher();
+    await screen.getByRole("button", { name: "Main worktree" }).click();
+    await screen.getByRole("option", { name: /^spike/ }).hover();
+    await userEvent.keyboard("{Enter}");
+
+    await expect
+      .element(screen.getByRole("button", { name: "Prune spike" }))
+      .toBeVisible();
+    expect(switched).not.toHaveBeenCalled();
+  });
+
   it("starts counting changes on hover, keeps counting past a pointer leave and marks the list busy until they arrive", async () => {
     const counted = Promise.withResolvers<void>();
     const { screen, counting } = await renderSwitcher(counted.promise);
 
-    const trigger = screen.getByRole("button", { name: "Worktree repo" });
+    const trigger = screen.getByRole("button", { name: "Main worktree" });
     await trigger.hover();
     await vi.waitFor(() => expect(counting).toHaveBeenCalledOnce());
     await trigger.unhover();
@@ -137,7 +207,7 @@ describe("worktree switcher", () => {
   it("creates a branch worktree in the repository folder, or offers the worktree that already has it", async () => {
     const { screen, switched, created } = await renderSwitcher();
 
-    await screen.getByRole("button", { name: "Worktree repo" }).click();
+    await screen.getByRole("button", { name: "Main worktree" }).click();
     await screen.getByRole("option", { name: "New worktree…" }).click();
     await userEvent.keyboard("topic");
     await expect.element(screen.getByText("Open in topic")).toBeInTheDocument();
@@ -172,7 +242,7 @@ describe("worktree switcher", () => {
   it("checks out a remote branch from origin with tracking unless a local branch has the name", async () => {
     const { screen, created } = await renderSwitcher();
 
-    await screen.getByRole("button", { name: "Worktree repo" }).click();
+    await screen.getByRole("button", { name: "Main worktree" }).click();
     await screen.getByRole("option", { name: "New worktree…" }).click();
     await userEvent.keyboard("topic");
     await expect.element(screen.getByText("Open in topic")).toBeInTheDocument();
@@ -198,7 +268,7 @@ describe("worktree switcher", () => {
   it("suggests existing branches and takes a remote branch by its full name", async () => {
     const { screen, created } = await renderSwitcher();
 
-    await screen.getByRole("button", { name: "Worktree repo" }).click();
+    await screen.getByRole("button", { name: "Main worktree" }).click();
     await screen.getByRole("option", { name: "New worktree…" }).click();
     await userEvent.keyboard("{Escape}");
     await screen.getByRole("option", { name: "New worktree…" }).click();
@@ -244,7 +314,7 @@ describe("worktree switcher", () => {
     });
     const shown = async (worktreePath: string) => {
       const { screen } = await renderSwitcher(undefined, refs, worktreePath);
-      const trigger = screen.getByRole("button", { name: /^Worktree / });
+      const trigger = screen.getByRole("button", { name: /worktree/i });
       await expect.element(trigger).toBeVisible();
       const { textContent } = trigger.element();
       await screen.unmount();
@@ -270,15 +340,11 @@ describe("worktree switcher", () => {
       }),
     );
 
-    await screen.getByRole("button", { name: "Worktree repo" }).click();
+    await screen.getByRole("button", { name: "Main worktree" }).click();
     await screen.getByRole("option", { name: "New worktree…" }).click();
     await userEvent.keyboard("develop{Enter}");
 
-    await expect
-      .element(
-        screen.getByText("Make a first commit before creating a branch."),
-      )
-      .toBeVisible();
+    await expect.element(screen.getByText("No commits yet.")).toBeVisible();
     await expect
       .element(screen.getByRole("button", { name: "Create" }))
       .toBeDisabled();
@@ -322,7 +388,7 @@ async function renderSwitcher(
         );
       removed.push(command);
       if (command.target === topicPath && removed.length === 1)
-        throw rejected(worktreeReview(["notes.md"], "b".repeat(64)));
+        throw rejected(worktreeReview(["notes.md"], "b".repeat(64), [".env"]));
       return {};
     }),
     respond(RepositoryWorktreesApi.unlock, async (command) => {

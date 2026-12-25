@@ -1,12 +1,15 @@
 import { IconFolder, IconSelector } from "@tabler/icons-react";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "#web/components/ui/popover.tsx";
 import { useNewUi } from "#web/features/new-ui/new-ui.tsx";
-import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
+import {
+  ConfirmNotice,
+  LostFiles,
+} from "#web/features/notifications/persistent-notification.tsx";
 import { headStartPoint } from "#web/features/refs/repository-refs.ts";
 import {
   type WorktreeDraft,
@@ -41,6 +44,7 @@ export function WorktreeSwitcher() {
   useRefocus(worktrees.confirmation.row, () => triggerRef.current?.focus());
   const active = worktrees.rows.find((row) => row.active);
   if (worktrees.refs === undefined || active === undefined) return null;
+  if (newUi && worktrees.rows.length === 1 && !open) return null;
   const label = newUi
     ? worktreeLabel(active)
     : active.worktree.main
@@ -60,11 +64,13 @@ export function WorktreeSwitcher() {
         }}
       >
         <PopoverTrigger
-          aria-label={`Worktree ${active.name}`}
+          aria-label={
+            active.worktree.main ? active.name : `Worktree ${active.name}`
+          }
           onPointerEnter={() => setHovered(true)}
           onPointerLeave={() => setHovered(false)}
           ref={triggerRef}
-          className="flex h-7 min-w-0 items-center gap-1.5 rounded-control px-1.5 text-body text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 aria-expanded:bg-muted aria-expanded:text-foreground"
+          className="flex h-7 min-w-0 items-center gap-1.5 rounded-control px-1.5 text-body text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-ring aria-expanded:bg-muted aria-expanded:text-foreground"
         >
           {label === undefined ? null : (
             <>
@@ -77,6 +83,7 @@ export function WorktreeSwitcher() {
         </PopoverTrigger>
         <PopoverContent
           align="start"
+          sideOffset={newUi ? 11 : 5}
           aria-label="Worktrees"
           className="w-[22rem] p-1"
         >
@@ -115,8 +122,15 @@ function RemoveConfirmation({
 }: {
   readonly confirmation: Worktrees["confirmation"];
 }) {
-  const { row, review, changed, busy, confirm, cancel } = confirmation;
+  const { row, review, busy, confirm, cancel } = confirmation;
   if (row === undefined) return null;
+  const [first, ...others] =
+    review === undefined
+      ? []
+      : [
+          { kind: "uncommitted", ...review.uncommitted },
+          { kind: "ignored", ...review.ignored },
+        ].filter(({ count }) => count > 0);
   return (
     <ConfirmNotice
       key={review?.fingerprint}
@@ -125,31 +139,45 @@ function RemoveConfirmation({
       busy={busy ? "Removing" : undefined}
       onCancel={cancel}
       onConfirm={confirm}
+      summary={first && filesOf(first)}
       title={`Remove worktree ${row.name}?`}
     >
-      {changed && "The worktree changed. "}
       {review === undefined ? (
         "Checking for changes…"
-      ) : (
-        <span className="wrap-anywhere">
-          This deletes {row.worktree.path}, including{" "}
-          {review.count === 0
-            ? "any ignored files."
-            : "uncommitted changes and ignored files."}
-          {row.worktree.head.branch === undefined
-            ? null
-            : ` The branch ${row.worktree.head.branch} stays.`}
-        </span>
-      )}
-      {review !== undefined && review.count > 0 && (
-        <p className="mt-1 wrap-anywhere">
-          {review.paths.join(", ")}
-          {review.count > review.paths.length &&
-            ` and ${review.count - review.paths.length} more`}
-        </p>
+      ) : first === undefined ? null : (
+        <>
+          <LostFiles paths={first.paths} count={first.count} />
+          {others.map((lost) => (
+            <Fragment key={lost.kind}>
+              <p className="mt-2 font-medium text-foreground">
+                {filesOf(lost)}
+              </p>
+              <LostFiles paths={lost.paths} count={lost.count} />
+            </Fragment>
+          ))}
+        </>
       )}
     </ConfirmNotice>
   );
+}
+
+function filesOf({
+  kind,
+  paths,
+  count,
+}: {
+  readonly kind: string;
+  readonly paths: readonly string[];
+  readonly count: number;
+}) {
+  const folders = paths.filter((path) => path.endsWith("/")).length;
+  const items =
+    folders === 0
+      ? `file${count === 1 ? "" : "s"}`
+      : folders === paths.length
+        ? `folder${count === 1 ? "" : "s"}`
+        : "files and folders";
+  return `${count.toLocaleString()} ${kind} ${items}`;
 }
 
 function insideMenu(event: Event | undefined) {

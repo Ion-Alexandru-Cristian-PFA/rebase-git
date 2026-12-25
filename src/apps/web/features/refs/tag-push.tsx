@@ -81,10 +81,10 @@ export function TagPushConfirmation({
       title={`Push ${tagList(tags)} to ${remote}?`}
     >
       {commits === null
-        ? `${remote} pushes to another address than it fetches from, so this may also publish commits that aren't there yet.`
+        ? "May also push commits"
         : commits === 1
-          ? `This also publishes 1 commit that no branch on ${remote} has.`
-          : `This also publishes ${commits.toLocaleString()} commits that no branch on ${remote} has.`}
+          ? "Also pushes 1 commit"
+          : `Also pushes ${commits.toLocaleString()} commits`}
     </ConfirmNotice>
   );
 }
@@ -92,18 +92,15 @@ export function TagPushConfirmation({
 function describePushed({ remote, pushed, upToDate }: TagsPushed) {
   if (pushed.length === 0)
     return `${tagList(upToDate)} ${upToDate.length === 1 ? "is" : "are"} already on ${remote}`;
-  const sent = `Pushed ${tagList(pushed)} to ${remote}`;
-  return upToDate.length === 0
-    ? sent
-    : `${sent}. ${tagList(upToDate)} ${upToDate.length === 1 ? "was" : "were"} already there.`;
+  return `Pushed ${tagList(pushed)} to ${remote}`;
 }
 
 function describeRejection({ reason, detail }: PushRejected) {
   switch (reason) {
     case "TagExists":
-      return `The remote already has ${detail} on another commit. Nothing was pushed.`;
+      return `The remote already has ${detail} on another commit.`;
     case "SourceMoved":
-      return "The tags changed since you confirmed. Nothing was pushed.";
+      return "The tags changed.";
     case "PartlyPushed":
       return `Only some of the addresses this remote pushes to took ${detail}.`;
     case "HookDeclined":

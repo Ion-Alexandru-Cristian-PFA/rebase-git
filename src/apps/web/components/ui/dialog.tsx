@@ -16,19 +16,13 @@ function DialogTitle(props: DialogPrimitive.Title.Props) {
   return <DialogPrimitive.Title data-slot="dialog-title" {...props} />;
 }
 
-function DialogDescription(props: DialogPrimitive.Description.Props) {
-  return (
-    <DialogPrimitive.Description data-slot="dialog-description" {...props} />
-  );
-}
-
 function DialogContent({
   className,
   ...props
 }: ComponentProps<typeof DialogPrimitive.Popup>) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/30 dark:bg-black/70" />
+      <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/24 dark:bg-black/70" />
       <DialogPrimitive.Viewport className="fixed inset-0 z-50 grid place-items-center overflow-y-auto p-4">
         <DialogPrimitive.Popup
           className={cn(
@@ -43,4 +37,4 @@ function DialogContent({
   );
 }
 
-export { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle };
+export { Dialog, DialogClose, DialogContent, DialogTitle };

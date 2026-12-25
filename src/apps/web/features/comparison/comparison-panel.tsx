@@ -1,6 +1,7 @@
 import { IconArrowsLeftRight } from "@tabler/icons-react";
 import { skipToken } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useState } from "react";
+import type { RouteInput } from "#contracts/environment-connection/environment-route.contract.ts";
 import {
   CompareApi,
   type Comparison,
@@ -20,9 +21,9 @@ import {
   ComparisonCommits,
 } from "#web/features/comparison/comparison-commits.tsx";
 import { RefPicker } from "#web/features/comparison/ref-picker.tsx";
+import { DiffLoading } from "#web/features/file-diff/diff-loading.tsx";
 import { DiffWorkerPool } from "#web/features/file-diff/diff-worker-pool.tsx";
 import { useDiffPreferences } from "#web/features/file-diff/hooks/use-diff-preferences.ts";
-import { useDiffRead } from "#web/features/file-diff/hooks/use-diff-read.ts";
 import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import {
@@ -35,9 +36,9 @@ import {
   useRepositoryScope,
 } from "#web/platform/query/repository-scope.tsx";
 
-const loadCommitDiff = () =>
-  import("#web/features/commit-inspection/commit-diff.tsx");
-const CommitDiff = lazy(loadCommitDiff);
+const loadCommitDiffs = () =>
+  import("#web/features/commit-inspection/commit-diffs.tsx");
+const CommitDiffs = lazy(loadCommitDiffs);
 
 type History = Pick<RepositoryHistory, "ask"> | undefined;
 
@@ -99,7 +100,7 @@ function ComparisonView({
     { changes: "none", enabled: active },
   );
   useEffect(() => {
-    loadCommitDiff().catch(() => undefined);
+    loadCommitDiffs().catch(() => undefined);
   }, []);
   const { refs } = useScopedRepositoryRefs();
   const moved =
@@ -135,7 +136,7 @@ function ComparisonView({
       {moved.length === 0 ? null : (
         <div
           role="status"
-          className="flex shrink-0 items-center gap-2 border-border border-b bg-warning-surface px-3 py-1.5 text-warning text-meta"
+          className="flex shrink-0 items-center gap-2 border-border border-b bg-background py-1.5 pr-2 pl-3 text-meta"
         >
           <span className="min-w-0 flex-1 truncate">
             {moved.join(" and ")} moved
@@ -217,27 +218,12 @@ function ComparisonFiles({
       deleted: file.status === "D",
     },
   );
-  const diff = useDiffRead(
-    CompareApi.diff,
-    file === undefined
-      ? skipToken
-      : {
-          ...target,
-          oid: shown.to,
-          ...(shown.base === null ? {} : { parentOid: shown.base }),
-          path: file.path,
-          ...(file.previousPath === null
-            ? {}
-            : { previousPath: file.previousPath }),
-        },
-    { changes: "none", enabled: active },
-  );
   const [preferences, choosePreferences] = useDiffPreferences();
   return (
     <>
       {shown.truncated ? (
         <p role="status" className="p-3 text-meta text-muted-foreground">
-          The changed-file list is too large to show in full.
+          Not all files shown
         </p>
       ) : null}
       <CommitFiles
@@ -257,7 +243,7 @@ function ComparisonFiles({
           />
         }
       >
-        {(treeToggle) =>
+        {(list) =>
           file === undefined ? (
             <div className="flex items-start justify-between gap-2 p-2 pl-4">
               {narrowed.isLoadingError ? (
@@ -271,24 +257,31 @@ function ComparisonFiles({
                   No changes.
                 </p>
               )}
-              {treeToggle}
+              {list.treeToggle}
             </div>
           ) : (
-            <Suspense
-              fallback={
-                <p className="p-4 text-body text-muted-foreground">
-                  Loading diff viewer…
-                </p>
-              }
-            >
-              <CommitDiff
+            <Suspense fallback={<DiffLoading />}>
+              <CommitDiffs
                 key={`${shown.base}:${shown.to}`}
-                file={file}
-                diff={diff}
-                preview={false}
+                {...list}
+                files={files}
+                path={file.path}
+                source={{
+                  route: CompareApi.diff,
+                  inputFor: ({
+                    path,
+                    previousPath,
+                  }): RouteInput<typeof CompareApi.diff> => ({
+                    ...target,
+                    oid: shown.to,
+                    ...(shown.base === null ? {} : { parentOid: shown.base }),
+                    path,
+                    ...(previousPath === null ? {} : { previousPath }),
+                  }),
+                  enabled: active,
+                }}
                 preferences={preferences}
                 choosePreferences={choosePreferences}
-                treeToggle={treeToggle}
               />
             </Suspense>
           )

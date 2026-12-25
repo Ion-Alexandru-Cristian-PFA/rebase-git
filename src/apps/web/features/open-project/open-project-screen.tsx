@@ -17,7 +17,6 @@ import {
   RepositoryCatalogApi,
   type RepositoryCatalogEntry,
 } from "#contracts/repository-catalog/repository-catalog.contract.ts";
-import { Button } from "#web/components/ui/button.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { cloneDestinationId } from "#web/features/open-project/clone-line.tsx";
 import {
@@ -39,6 +38,8 @@ import {
   repositorySelectionError,
 } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 import type { FolderStart } from "#web/features/repository-folder-picker/use-folder-browser.ts";
+import { revealHiddenOption } from "#web/lib/reveal-option.ts";
+import { cn } from "#web/lib/utils.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
@@ -79,10 +80,14 @@ export function OpenProjectScreen({
     folderLoading,
     recentPath,
   } = useOpenProjectResults(query, showAllProjects, collapsedGroupIds);
+  const suggested = query.trim() === "" ? undefined : keyboardItems[0];
   const activeItem =
-    keyboardItems.find((item) => item.key === chosenKey) ??
-    (query.trim() === "" ? undefined : keyboardItems[0]);
+    chosenKey === undefined
+      ? suggested
+      : keyboardItems.find((item) => item.key === chosenKey);
   const activeKey = activeItem?.key;
+  if (chosenKey === undefined && activeKey !== undefined)
+    setChosenKey(activeKey);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -144,8 +149,19 @@ export function OpenProjectScreen({
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
     if (event.key === "Enter") {
-      if (activeItem === undefined) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (activeItem === undefined) {
+        setChosenKey(suggested?.key);
+        return;
+      }
       event.preventDefault();
+      if (
+        event.repeat ||
+        revealHiddenOption(
+          document.getElementById(openProjectItemId(activeItem.key)),
+        )
+      )
+        return;
       if ("repository" in activeItem) onOpenRepository(activeItem.repository);
       else if ("folder" in activeItem) void openFolder(activeItem.folder);
       else if (expandedKey !== activeItem.key) setExpandedKey(activeItem.key);
@@ -177,24 +193,24 @@ export function OpenProjectScreen({
     if (expandedKey === pastedUrl?.key) setExpandedKey(undefined);
   };
 
+  const alone =
+    !hasCloneSources && pastedUrl === undefined && folder === undefined;
   return (
     <main
       aria-label="Open project"
       className="h-full overflow-x-hidden overflow-y-auto bg-repository"
     >
-      <div className="mx-auto w-[min(56rem,calc(100%-3rem))] pt-16 pb-20 max-[900px]:w-[calc(100%-2rem)] max-[650px]:pt-10">
+      <div className="mx-auto w-full max-w-[46rem] px-4 pt-10 pb-20 sm:px-8 sm:pt-12">
         <OpenProjectToolbar
           activeDescendant={
             activeKey === undefined ? undefined : openProjectItemId(activeKey)
           }
           browseAvailable={available}
           inputRef={inputRef}
-          onBrowse={() => browse()}
+          onBrowse={firstRun ? undefined : () => browse()}
           onChange={handleQueryChange}
           onKeyDown={handleSearchKeyDown}
-          placeholder={
-            cloning ? "Paste a Git URL" : "Search, or paste a path or Git URL"
-          }
+          purpose={cloning ? "clone" : firstRun ? "paste" : "search"}
           query={query}
         />
         {environmentStatus.detail === undefined ? null : (
@@ -207,6 +223,7 @@ export function OpenProjectScreen({
         )}
         {firstRun ? (
           <FirstRun
+            cloning={cloning}
             onBrowse={() => browse()}
             onClone={() => {
               setCloning(true);
@@ -221,7 +238,7 @@ export function OpenProjectScreen({
         hasCloneSources ? (
           <div
             aria-label="Repositories"
-            className="mt-6 space-y-8"
+            className={cn("space-y-8", alone ? "mt-4" : "mt-6")}
             id="open-project-results"
             role="listbox"
           >
@@ -237,6 +254,7 @@ export function OpenProjectScreen({
             )}
             <ProjectList
               activeKey={activeKey}
+              alone={alone}
               disabled={!available}
               hiddenCount={hiddenProjectCount}
               items={projects}
@@ -286,36 +304,39 @@ export function OpenProjectScreen({
 }
 
 function FirstRun({
+  cloning,
   onBrowse,
   onClone,
   onCreate,
 }: {
+  readonly cloning: boolean;
   readonly onBrowse: () => void;
   readonly onClone: () => void;
   readonly onCreate: () => void;
 }) {
   const choices = [
     { label: "Open a folder", Icon: IconFolderOpen, onChoose: onBrowse },
-    { label: "Clone from a URL", Icon: IconDownload, onChoose: onClone },
+    {
+      label: "Clone a repository",
+      Icon: IconDownload,
+      onChoose: onClone,
+      chosen: cloning,
+    },
     { label: "Create a repository", Icon: IconFolderPlus, onChoose: onCreate },
   ];
   return (
-    <div className="grid grid-cols-3 gap-3 py-12 max-[650px]:grid-cols-1 max-[650px]:py-6">
-      {choices.map(({ label, Icon, onChoose }) => (
-        <Button
-          className="h-28 flex-col gap-3 text-body max-[650px]:h-14 max-[650px]:flex-row sm:h-28"
+    <div className="mt-4 divide-y divide-border overflow-hidden rounded-surface border border-border bg-card">
+      {choices.map(({ label, Icon, onChoose, chosen }) => (
+        <button
+          className="flex h-12 w-full items-center gap-3 px-3 text-left text-body font-medium outline-none hover:bg-accent focus-visible:bg-accent aria-pressed:bg-accent"
+          aria-pressed={chosen}
           key={label}
           onClick={onChoose}
           type="button"
-          variant="outline"
         >
-          <Icon
-            aria-hidden="true"
-            className="size-6 text-primary"
-            stroke={1.5}
-          />
+          <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
           {label}
-        </Button>
+        </button>
       ))}
     </div>
   );

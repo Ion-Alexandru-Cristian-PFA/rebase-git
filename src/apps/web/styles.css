@@ -1,4 +1,5 @@
 @import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/geist-mono/wght.css";
 @import "tailwindcss";
 @import "shadcn/tailwind.css";
 
@@ -6,113 +7,139 @@
 
 :root {
   --grey-1: #ffffff;
-  --grey-2: #f5f7fa;
-  --grey-3: #e6ebf1;
-  --grey-4: #dce2eb;
-  --grey-5: #d0d8e4;
-  --grey-6: #c3cddb;
-  --grey-7: #768192;
-  --grey-8: #3b4555;
-  --grey-9: #1a2230;
+  --grey-2: #f8f8f8;
+  --grey-3: #f2f2f2;
+  --grey-4: #e8e8e8;
+  --grey-5: #dadada;
+  --grey-6: #c9c9c9;
+  --grey-7: #6e6e6e;
+  --grey-8: #444444;
+  --grey-9: #1f1f1f;
   --popover: var(--grey-1);
   --dialog: var(--grey-1);
-  --repository: var(--grey-2);
-  --card: var(--grey-2);
-  --background: var(--grey-3);
+  --repository: var(--grey-1);
+  --card: var(--grey-1);
+  --background: var(--grey-2);
   --hover: var(--grey-3);
-  --sidebar: var(--grey-4);
-  --field: var(--grey-4);
+  --sidebar: var(--grey-3);
+  --field: var(--grey-1);
   --cursor: var(--grey-4);
+  --row-hover: var(--cursor);
+  --cursor-focused: color-mix(in srgb, var(--selected) 65%, var(--cursor));
+  --disabled: #6e6e6e;
+  --primary-hover: #1048c4;
   --muted: var(--grey-4);
   --secondary: var(--grey-4);
   --border: var(--grey-5);
   --sidebar-border: var(--grey-5);
   --sidebar-accent: var(--grey-5);
-  --accent: var(--grey-6);
+  --accent: var(--grey-5);
   --input: var(--grey-6);
-  --muted-foreground: var(--grey-8);
-  --sidebar-foreground: var(--grey-8);
+  --field-border: #8a8a8a;
+  --muted-foreground: #5c5c5c;
+  --sidebar-foreground: #525252;
+  --placeholder: var(--grey-7);
   --foreground: var(--grey-9);
   --card-foreground: var(--grey-9);
   --popover-foreground: var(--grey-9);
   --secondary-foreground: var(--grey-9);
   --accent-foreground: var(--grey-9);
   --sidebar-accent-foreground: var(--grey-9);
-  --popover-accent: #d6dde8;
-  --primary: #2a54bf;
+  --popover-accent: #e6e6e6;
+  --primary: #1453dd;
   --primary-foreground: #ffffff;
-  --ring: #2a54bf;
-  --sidebar-primary: #2a54bf;
+  --ring: #1453dd;
+  --sidebar-primary: #1453dd;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-ring: #2a54bf;
-  --selected: color-mix(in srgb, var(--primary) 24%, var(--repository));
+  --sidebar-ring: #1453dd;
+  --selected: #dadada;
+  --selected-focused: #c9c9c9;
+  --popover-selected: var(--selected);
+  --popover-selected-muted: #525252;
+  --popover-selected-destructive: var(--destructive);
+  --popover-placeholder: var(--grey-7);
   --success: #065f46;
   --destructive: #a61b1b;
+  --danger: #b42323;
   --warning: #903e0b;
   --warning-surface: #fef3c7;
   --info: #075985;
-  --special: #6b25d7;
+  --special: #6520cc;
   --lane-0: #1453dd;
   --lane-1: #126f35;
   --lane-2: #722bec;
   --lane-3: #aa390b;
   --lane-4: #426b0d;
   --lane-5: #0d6982;
-  --lane-6: #b71d1d;
-  --lane-7: #9c4808;
+  --lane-6: #be185d;
+  --lane-7: #966b00;
   --lane-foreground: #ffffff;
-  --tag-label: #556276;
+  --tag-label: #5c5c5c;
   --elevation-raised:
-    inset 0 1px 0 rgb(255 255 255 / 18%), 0 1px 3px rgb(20 40 80 / 10%),
-    0 1px 2px rgb(20 40 80 / 14%);
-  --elevation-menu:
-    0 12px 28px rgb(20 40 80 / 16%), 0 4px 8px rgb(20 40 80 / 8%);
-  --elevation-dialog: 0 24px 56px rgb(20 40 80 / 24%);
+    inset 0 1px 0 rgb(255 255 255 / 18%), 0 1px 2px rgb(0 0 0 / 10%);
+  --elevation-menu: 0 12px 28px rgb(0 0 0 / 16%), 0 4px 8px rgb(0 0 0 / 8%);
+  --elevation-dialog: 0 24px 56px rgb(0 0 0 / 24%);
   color-scheme: light;
 }
 
 .dark {
-  --grey-1: #08080a;
-  --grey-2: #0c0c0f;
-  --grey-3: #111115;
-  --grey-4: #1a1a20;
-  --grey-5: #25252d;
-  --grey-6: #2e2e37;
-  --grey-7: #6b6b76;
-  --grey-8: #a1a1aa;
-  --grey-9: #f4f4f5;
+  --grey-1: #080808;
+  --grey-2: #0c0c0c;
+  --grey-3: #111111;
+  --grey-4: #1a1a1a;
+  --grey-5: #262626;
+  --grey-6: #2f2f2f;
+  --grey-7: #6c6c6c;
+  --grey-8: #a2a2a2;
+  --grey-9: #f4f4f4;
   --sidebar: var(--grey-1);
   --background: var(--grey-2);
   --repository: var(--grey-3);
   --card: var(--grey-3);
   --field: var(--grey-3);
   --hover: var(--grey-4);
-  --cursor: var(--grey-5);
-  --popover: #27272f;
-  --popover-accent: #363641;
-  --dialog: #202027;
+  --cursor: #2b2b2b;
+  --row-hover: color-mix(in srgb, var(--cursor) 65%, var(--background));
+  --cursor-focused: color-mix(in srgb, var(--selected) 65%, var(--cursor));
+  --disabled: color-mix(in srgb, var(--grey-9) 55%, transparent);
+  --primary-hover: color-mix(in srgb, var(--primary) 80%, transparent);
+  --popover: #262626;
+  --popover-accent: #363636;
+  --selected: #353535;
+  --selected-focused: #424242;
+  --popover-selected: #424242;
+  --popover-selected-muted: #bcbcbc;
+  --popover-selected-destructive: #ff9992;
+  --popover-placeholder: #969696;
+  --dialog: #202020;
   --primary: #7c8cff;
-  --primary-foreground: #0c0c0f;
+  --primary-foreground: #0c0c0c;
   --ring: #7c8cff;
   --sidebar-primary: #7c8cff;
-  --sidebar-primary-foreground: #0c0c0f;
+  --sidebar-primary-foreground: #0c0c0c;
   --sidebar-ring: #7c8cff;
+  --muted-foreground: var(--grey-8);
+  --sidebar-foreground: var(--grey-8);
+  --placeholder: #868686;
+  --input: #3d3d3d;
+  --field-border: #626262;
   --success: #34d399;
   --destructive: #ef7a78;
+  --danger: #cf3a3a;
   --warning: #fcd34d;
   --warning-surface: #302b22;
   --info: #38bdf8;
   --special: #c4b5fd;
-  --lane-0: #4c9aff;
+  --lane-0: #7c8cff;
   --lane-1: #22c55e;
-  --lane-2: #b38aff;
+  --lane-2: #d879f0;
   --lane-3: #f97316;
   --lane-4: #84cc16;
   --lane-5: #06b6d4;
-  --lane-6: #ef4444;
-  --lane-7: #f59e0b;
-  --lane-foreground: #0e141c;
-  --tag-label: #a8b4c8;
+  --lane-6: #f472b6;
+  --lane-7: #eab308;
+  --lane-foreground: #121212;
+  --tag-label: #b3b3b3;
   --elevation-raised:
     inset 0 1px 0 rgb(255 255 255 / 5%), 0 1px 2px rgb(0 0 0 / 40%);
   --elevation-menu:
@@ -142,6 +169,7 @@
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: "Inter Variable", sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --radius-*: initial;
   --radius-control: 6px;
   --radius-surface: 8px;
@@ -161,6 +189,8 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-danger: var(--danger);
+  --color-placeholder: var(--placeholder);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -174,6 +204,7 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-field: var(--field);
+  --color-field-border: var(--field-border);
   --color-hover: var(--hover);
   --color-success: var(--success);
   --color-warning: var(--warning);
@@ -190,6 +221,26 @@
   box-shadow: var(--elevation-menu);
   --accent: var(--popover-accent);
   --border: var(--popover-accent);
+  --placeholder: var(--popover-placeholder);
+}
+
+@utility focus-ring {
+  &:focus-visible {
+    box-shadow:
+      0 0 0 1px var(--ring),
+      0 0 0 3px color-mix(in srgb, var(--ring) 30%, transparent);
+  }
+}
+
+::highlight(message-match) {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+@utility menu-selected {
+  background-color: var(--popover-selected);
+  --muted-foreground: var(--popover-selected-muted);
+  --destructive: var(--popover-selected-destructive);
 }
 
 @utility notices-above-inputs {
@@ -213,6 +264,7 @@
   background-color: var(--dialog);
   color: var(--popover-foreground);
   box-shadow: var(--elevation-dialog);
+  --accent: var(--popover-accent);
   --border: var(--popover-accent);
 }
 
@@ -226,6 +278,31 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  *::-webkit-scrollbar-corner {
+    background-color: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    min-width: 30px;
+    min-height: 30px;
+    border: 3px solid transparent;
+    border-radius: 9999px;
+    background-color: color-mix(
+      in srgb,
+      var(--muted-foreground) 65%,
+      transparent
+    );
+    background-clip: padding-box;
+    &:hover {
+      background-color: var(--muted-foreground);
+    }
   }
 
   html {

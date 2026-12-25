@@ -23,7 +23,7 @@ interface TerminalPanelState {
 
 const initialState: TerminalPanelState = {
   open: false,
-  size: 35,
+  size: 25,
   collapsed: false,
   active: null,
 };

@@ -22,7 +22,10 @@ import {
   readStashContents,
 } from "#server/features/repository-stashes/repository-stashes.ts";
 import { saveStash } from "#server/features/repository-stashes/save-stash.ts";
-import { listStashes } from "#server/features/repository-stashes/stash-entries.ts";
+import {
+  listStashes,
+  storeEntry,
+} from "#server/features/repository-stashes/stash-entries.ts";
 import { createRepository, git } from "#tests-support/git.ts";
 import { interruptGit } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
@@ -262,7 +265,7 @@ describe("repository stashes", () => {
     );
   });
 
-  it("drops a stash by identity after the list moved", async () => {
+  it("drops a stash by identity after the list moved and puts it back with its message", async () => {
     const worktreePath = await fixture();
     await edit(worktreePath, "a.txt", "first\n");
     await git(worktreePath, "stash", "push", "-m", "First");
@@ -270,12 +273,19 @@ describe("repository stashes", () => {
     await edit(worktreePath, "b.txt", "second\n");
     await git(worktreePath, "stash", "push", "-m", "Second");
 
-    await dropStash(runner, { repositoryId, worktreePath, oid: first });
+    const { subject } = await dropStash(runner, {
+      repositoryId,
+      worktreePath,
+      oid: first,
+    });
 
     await expect(names(worktreePath)).resolves.toEqual(["Second"]);
     await expect(
       dropStash(runner, { repositoryId, worktreePath, oid: first }),
     ).rejects.toMatchObject({ _tag: "StashMissing" });
+
+    await storeEntry(runner, worktreePath, { oid: first, subject });
+    await expect(names(worktreePath)).resolves.toEqual(["First", "Second"]);
   });
 
   it("stashes only the unstaged part of a file and keeps its staged part", async () => {

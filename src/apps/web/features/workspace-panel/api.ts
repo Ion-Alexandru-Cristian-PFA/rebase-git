@@ -20,6 +20,7 @@ export const PanelFeatureContext = createContext<
       readonly scope: WorkspacePanelScope;
       readonly environment: WorkspacePanelEnvironment | undefined;
       readonly active: boolean;
+      readonly current: boolean;
       readonly input: unknown;
       readonly expanded: boolean;
       readonly expand: (expanded: boolean) => void;

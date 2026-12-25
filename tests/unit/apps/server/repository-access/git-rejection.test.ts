@@ -8,7 +8,7 @@ describe("rejection from Git", () => {
     [
       "*** Please tell me who you are.\n\nfatal: unable to auto-detect email address",
       "IdentityMissing",
-      "Add your name and email to commit.",
+      "Add your name and email.",
     ],
     [
       "git-lfs filter-process: git-lfs: command not found",

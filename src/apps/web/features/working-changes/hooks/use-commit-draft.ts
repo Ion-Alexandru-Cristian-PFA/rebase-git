@@ -46,6 +46,34 @@ function branchDraftsOf(key: string) {
   return drafts;
 }
 
+export function commitDraftKey(
+  environmentId: string,
+  repositoryId: string,
+  worktreePath: string,
+) {
+  return JSON.stringify([environmentId, repositoryId, worktreePath]);
+}
+
+export function restoreCommitDraft(
+  key: string,
+  branch: string | null,
+  message: string,
+) {
+  const drafts = branchDraftsOf(key);
+  const store = draftOf(
+    drafts,
+    branch === null ? detached : `refs/heads/${branch}`,
+  );
+  drafts.catchUp();
+  if (isEdited(store.getSnapshot())) return undefined;
+  store.set(draftFromMessage(message));
+  return () => {
+    drafts.catchUp();
+    if (commitMessage(store.getSnapshot() ?? emptyCommitDraft) === message)
+      store.set(null);
+  };
+}
+
 export function useCommitDraft(
   key: string,
   amendHead: string | null | undefined,
@@ -133,7 +161,12 @@ export function useCommitDraft(
         ? undefined
         : {
             on: checkedOutBranch(left) ?? "detached HEAD",
-            use: () => moveDraft(branchDrafts, left, checkout),
+            use: () => {
+              branchDrafts.catchUp();
+              const { drafts } = branchDrafts.getSnapshot();
+              if (drafts[checkout] === undefined)
+                moveDraft(branchDrafts, left, checkout);
+            },
           },
     notice: interrupted && {
       ...interrupted,
@@ -194,10 +227,10 @@ function draftOf(
 }
 
 function moveDraft(store: StoredStore<BranchDrafts>, from: string, to: string) {
-  const source = draftOf(store, from);
-  const draft = source.getSnapshot();
-  source.set(null);
-  draftOf(store, to).set(draft);
+  store.catchUp();
+  const { [from]: moved, ...others } = store.getSnapshot().drafts;
+  if (moved !== undefined)
+    store.set({ latest: to, drafts: { ...others, [to]: moved } });
 }
 
 function decodeDrafts(saved: unknown): BranchDrafts {
@@ -222,7 +255,7 @@ function decodeHeads(saved: unknown): string[] {
     : [];
 }
 
-function decodeDraft(saved: unknown): CommitDraft | null {
+export function decodeDraft(saved: unknown): CommitDraft | null {
   if (
     typeof saved !== "object" ||
     saved === null ||
@@ -238,6 +271,13 @@ function decodeDraft(saved: unknown): CommitDraft | null {
 export function commitMessage({ subject, description }: CommitDraft) {
   const body = description.trim();
   return subject.trim() + (body ? `\n\n${body}` : "");
+}
+
+export function draftVersion(draft: CommitDraft) {
+  let hash = 0;
+  for (const character of commitMessage(draft))
+    hash = (Math.imul(hash, 31) + (character.codePointAt(0) ?? 0)) | 0;
+  return hash.toString(36);
 }
 
 export function draftFromMessage(message: string): CommitDraft {

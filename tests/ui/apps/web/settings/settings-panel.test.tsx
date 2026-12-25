@@ -73,7 +73,7 @@ describe("settings panel", () => {
       .element(settings.getByRole("button", { name: "Licenses" }))
       .not.toBeInTheDocument();
 
-    await page.getByRole("button", { name: "View licenses" }).click();
+    await page.getByRole("button", { name: "Open source licenses" }).click();
 
     await expect
       .element(page.getByRole("heading", { level: 1, name: "Licenses" }))
@@ -87,7 +87,7 @@ describe("settings panel", () => {
       .click();
 
     await expect
-      .element(page.getByRole("button", { name: "View licenses" }))
+      .element(page.getByRole("button", { name: "Open source licenses" }))
       .toHaveFocus();
   });
 
@@ -98,12 +98,12 @@ describe("settings panel", () => {
     await expect.element(page.getByText("Search history")).toBeVisible();
     await expect.element(page.getByText("Stage or unstage")).toBeVisible();
     await expect
-      .element(page.getByText("Switch branch"))
+      .element(page.getByText("Checkout branch"))
       .not.toBeInTheDocument();
 
     saveNewUi(true);
 
-    await expect.element(page.getByText("Switch branch")).toBeVisible();
+    await expect.element(page.getByText("Checkout branch")).toBeVisible();
   });
 
   it("shows a failed update check as a notification and keeps the update state", async () => {
@@ -146,16 +146,14 @@ describe("settings panel", () => {
     expect(restart.elements()).toHaveLength(0);
     await expect
       .element(page.getByRole("switch", { name: "Check automatically" }))
-      .toHaveAccessibleDescription(/Automatic and manual checks download/);
+      .toBeVisible();
 
     publish({
       settings: { checkAutomatically: true, releaseChannel: "stable" },
       status: { _tag: "Ready", version: "0.0.3" },
     });
 
-    await expect
-      .element(restart)
-      .toHaveAccessibleDescription("Version 0.0.3 is ready to install.");
+    await expect.element(restart).toHaveAccessibleDescription("Version 0.0.3");
     await restart.click();
     const dialog = page.getByRole("alertdialog", {
       name: "Restart Rebase to install 0.0.3?",

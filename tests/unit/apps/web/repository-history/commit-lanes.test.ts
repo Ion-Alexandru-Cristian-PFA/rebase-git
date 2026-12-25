@@ -64,6 +64,54 @@ describe("commit lanes", () => {
       ),
     ).toBe(1);
   });
+  it("gives nearby branch tips different colours even when their names hash alike", () => {
+    const seed = { color: 3, remote: false };
+    const { rows } = appendCommitLanes(
+      createCommitLaneCheckpoint(),
+      [
+        { oid: "first", parents: [] },
+        { oid: "second", parents: [] },
+      ],
+      new Map([
+        ["first", { ...seed, branch: "feature/one" }],
+        ["second", { ...seed, branch: "feature/two" }],
+      ]),
+    );
+
+    const [first, second] = rows.map(
+      ({ lanesBefore, nodeLaneId }) =>
+        lanesBefore.find(({ id }) => id === nodeLaneId)?.color,
+    );
+    expect(first).toBe(3);
+    expect(second).not.toBe(3);
+  });
+
+  it("keeps a merged branch in one colour that no other nearby tip has", () => {
+    const seed = { color: 3, remote: false, boundary: true };
+    const { rows } = appendCommitLanes(
+      createCommitLaneCheckpoint(),
+      [
+        { oid: "other", parents: [] },
+        { oid: "merge", parents: ["base", "merged"] },
+        { oid: "merged", parents: ["base"] },
+        { oid: "base", parents: [] },
+      ],
+      new Map([
+        ["other", { ...seed, branch: "feature/other" }],
+        ["merge", { ...seed, color: 0, branch: "main" }],
+        ["merged", { ...seed, branch: "feature/merged" }],
+      ]),
+    );
+
+    const colors = rows.map(({ lanesBefore, nodeLaneId }) => {
+      const lane = lanesBefore.find(({ id }) => id === nodeLaneId);
+      return [lane?.incomingColor, lane?.color];
+    });
+    expect(colors[0]).toEqual([undefined, 3]);
+    expect(colors[2]?.[0]).toBeUndefined();
+    expect(colors[2]?.[1]).not.toBe(3);
+  });
+
   it("keeps surviving rails in their slots when a neighboring branch ends", () => {
     const result = appendCommitLanes(createCommitLaneCheckpoint(), [
       { oid: a, parents: [b, c, d] },

@@ -1,18 +1,44 @@
 import { usesNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { workspacePanelDefinitions } from "#web/features/workspace-panel/workspace-panel-definitions.ts";
 import type {
+  WorkspacePanelAction,
   WorkspacePanelState,
   WorkspacePanelStore,
 } from "#web/features/workspace-panel/workspace-panel-model.ts";
 import {
+  commitTabs,
   initialWorkspacePanelState,
   isPanelTab,
   readWorkspaceWidths,
   reduceWorkspacePanel,
+  type ScreenName,
   stayOnScreen,
   tabKind,
 } from "#web/features/workspace-panel/workspace-panel-state.ts";
 import { createStoredStore } from "#web/platform/store/stored-store.ts";
+
+export const detailsHidden = createStoredStore(
+  "rebase:commit-details-closed:v1",
+  (saved) => saved === true,
+);
+
+export function showScreen(
+  {
+    state,
+    dispatch,
+  }: {
+    readonly state: WorkspacePanelState;
+    readonly dispatch: (action: WorkspacePanelAction) => void;
+  },
+  screen: ScreenName,
+) {
+  const tab = commitTabs(state).at(-1);
+  if (screen === "changes")
+    dispatch({ type: "open", kind: "changes", focus: false });
+  else if (tab === undefined || detailsHidden.getSnapshot())
+    dispatch({ type: "visibility", open: false });
+  else dispatch({ type: "select", tab });
+}
 
 export function createWorkspacePanelStore(key: string): WorkspacePanelStore {
   const store = createStoredStore(
@@ -25,11 +51,7 @@ export function createWorkspacePanelStore(key: string): WorkspacePanelStore {
     dispatch: (action) => {
       const previous = store.getSnapshot();
       const next = reduceWorkspacePanel(previous, action);
-      store.set(
-        usesNewUi() && action.type === "close"
-          ? stayOnScreen(previous, next)
-          : next,
-      );
+      store.set(usesNewUi() ? stayOnScreen(previous, next) : next);
     },
   };
 }

@@ -25,6 +25,7 @@ import {
   requireStashIndex,
   stashMissing,
   stashRejected,
+  storeEntry,
 } from "#server/features/repository-stashes/stash-entries.ts";
 import type { RepositoryWritePolicy } from "#server/repository/repository-coordination.ts";
 
@@ -55,6 +56,10 @@ export function repositoryStashesFeature(
         applyStash(git, input),
       ),
       command(api.drop, dropPolicy, (input, git) => dropStash(git, input)),
+      command(api.restore, dropPolicy, async (input, git) => {
+        await storeEntry(git, input.worktreePath, input);
+        return {};
+      }),
       command(api.save, worktreePolicy, (input, git) =>
         saveStash(git, dependencies.lfs, input),
       ),
@@ -150,7 +155,7 @@ async function restoreEntry(git: GitCommandRunner, command: ApplyStash) {
 export async function dropStash(git: GitCommandRunner, target: StashTarget) {
   const entry = await requireStashIndex(git, target.worktreePath, target.oid);
   await dropEntry(git, target.worktreePath, entry);
-  return {};
+  return { subject: entry.subject.slice(0, 1_024) };
 }
 
 async function moveToTop(
@@ -160,13 +165,7 @@ async function moveToTop(
 ) {
   const entry = await requireStashIndex(git, directory, oid);
   if (entry.index === 0) return;
-  await runRepositoryGit(git, directory, [
-    "stash",
-    "store",
-    "--message",
-    entry.subject,
-    oid,
-  ]);
+  await storeEntry(git, directory, { oid, subject: entry.subject });
   await dropEntry(git, directory, { index: entry.index + 1 });
 }
 

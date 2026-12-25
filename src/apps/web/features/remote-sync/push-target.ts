@@ -81,7 +81,13 @@ function pushDestination({
   );
 }
 
-export function publishChoices(
+export function needsRemoteChoice({ remotes, upstream }: PushTarget) {
+  return (
+    upstream === undefined && remotes.length > 1 && !remotes.includes("origin")
+  );
+}
+
+export function pushChoices(
   target: PushTarget,
 ): readonly [PushTarget, ...PushTarget[]] {
   if (target.upstream !== undefined) return [target];
@@ -93,15 +99,15 @@ export function publishChoices(
   ];
 }
 
-export function asksToPublish(target: PushTarget) {
-  return target.upstream?.gone === true || publishChoices(target).length > 1;
+export function pushRemote(target: PushTarget) {
+  return pushDestination(target)?.remote ?? "";
 }
 
-export function publishLabel(target: PushTarget) {
+export function pushLabel(target: PushTarget) {
   const destination = pushDestination(target);
   return destination === undefined
-    ? `Publish ${target.branch}`
-    : `Publish to ${destinationName(destination)}`;
+    ? `Push ${target.branch}`
+    : `Push to ${destinationName(destination)}`;
 }
 
 export function sameDestination(left: PushTarget, right: PushTarget) {
@@ -128,9 +134,8 @@ function splitUpstream(
 
 export function forcePushReview(
   target: PushTarget,
-  sourceOid: string | undefined,
 ): ForcePushReview | undefined {
-  const upstream = target.upstream;
+  const { tip: sourceOid, upstream } = target;
   if (
     sourceOid === undefined ||
     upstream?.remoteOid === undefined ||
@@ -179,12 +184,8 @@ export function describeProgress({ mode }: PushSummary) {
   return mode._tag === "ForceWithLease" ? "Force pushing" : "Pushing";
 }
 
-export function pushedVerb({
-  mode,
-  setUpstream,
-}: Pick<PushRequest, "mode" | "setUpstream">) {
-  if (mode._tag === "ForceWithLease") return "Force pushed";
-  return setUpstream ? "Published" : "Pushed";
+export function pushedVerb({ mode }: PushSummary) {
+  return mode._tag === "ForceWithLease" ? "Force pushed" : "Pushed";
 }
 
 export function describePushed(request: PushRequest) {
@@ -224,7 +225,7 @@ function describePushRejection(
     case "LeaseRejected":
       return `The remote branch of ${branch} moved since your last fetch.`;
     case "SourceMoved":
-      return "Your branch changed since you reviewed it. Nothing was pushed.";
+      return "Your branch changed.";
     case "HookDeclined":
       return gitMessage(detail, "The remote rejected the push.");
     case "Authentication":

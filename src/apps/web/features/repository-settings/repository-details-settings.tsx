@@ -67,11 +67,9 @@ export function RepositoryDetailsSettings({
       </SettingsRow>
       <SettingsRow
         title="Remove from Rebase"
-        description={
-          connected
-            ? "Its files stay on disk."
-            : "Reconnect to remove this project."
-        }
+        {...(connected
+          ? {}
+          : { description: "Reconnect to remove this project." })}
       >
         <RemoveRepositoryButton
           onRemoved={onRemoved}

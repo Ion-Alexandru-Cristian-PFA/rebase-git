@@ -3,7 +3,6 @@ import type { EnvironmentDirectoryEntry } from "#contracts/environment-filesyste
 import {
   filterDirectoryEntries,
   folderName,
-  modifiedDateLabel,
   pathFromHome,
   repositorySelectionError,
 } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
@@ -57,14 +56,6 @@ describe("repository folder picker state", () => {
     expect(folderName("/home/alex/code/rebase-git/")).toBe("rebase-git");
     expect(folderName("C:\\Users\\alex\\notes")).toBe("notes");
     expect(folderName("/")).toBe("/");
-  });
-
-  it("uses compact modified-date labels", () => {
-    const now = new Date(2026, 7, 25, 12).getTime();
-    const today = new Date(2026, 7, 25, 8).toISOString();
-    const yesterday = new Date(2026, 7, 24, 8).toISOString();
-    expect(modifiedDateLabel(today, now)).toBe("Today");
-    expect(modifiedDateLabel(yesterday, now)).toBe("Yesterday");
   });
 
   it("explains Git validation only after selection", () => {

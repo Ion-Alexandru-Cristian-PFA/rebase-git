@@ -5,7 +5,6 @@ import type {
 import {
   type GitCommandRunner,
   runRepositoryGit,
-  worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
 import {
   hasStagedChanges,
@@ -61,7 +60,6 @@ export async function undoMove(
       "Incompatible",
       "Commit or unstage the staged changes first.",
     );
-  const { onUpstream } = await leavingCommits(git, directory, head, from);
   const exit = await runChange(git, {
     directory,
     arguments:
@@ -80,38 +78,4 @@ export async function undoMove(
     exit,
     async () => (await readCommit(git, directory, "HEAD")) === from,
   );
-  return { onUpstream };
-}
-
-export async function leavingCommits(
-  git: GitCommandRunner,
-  directory: string,
-  { commit, branch }: Awaited<ReturnType<typeof readCheckedOut>>,
-  target: string,
-) {
-  const count = async (...excluded: readonly string[]) =>
-    Number(
-      await runRepositoryGit(
-        git,
-        directory,
-        ["rev-list", "--count", commit, "--not", target, ...excluded],
-        { timeoutMilliseconds: worktreeTimeoutMilliseconds },
-      ),
-    );
-  const upstream =
-    branch === null ? "" : await readCommit(git, directory, "@{upstream}");
-  const [leaving, beyondUpstream, onlyHere] = await Promise.all([
-    count(),
-    upstream === "" ? undefined : count(upstream),
-    count(
-      ...(branch === null ? [] : [`--exclude=${branch}`]),
-      "--branches",
-      "--remotes",
-      "--tags",
-    ),
-  ]);
-  return {
-    onlyHere,
-    onUpstream: beyondUpstream === undefined ? 0 : leaving - beyondUpstream,
-  };
 }

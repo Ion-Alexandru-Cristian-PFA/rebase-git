@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BrowserWindow, type IpcMainInvokeEvent } from "electron";
+import { isEditorLink } from "#contracts/desktop-host/editors.contract.ts";
 import { isPullRequestLink } from "#contracts/pull-requests/pull-requests.contract.ts";
 import {
   GitHostKind,
@@ -33,6 +34,7 @@ export function isTrustedRendererLocation(
 
 export function isExternalLink(target: string) {
   return (
+    isEditorLink(target) ||
     Object.values<string>(setupLinks).includes(target) ||
     GitHostKind.options.some((kind) => isPullRequestLink(target, kind))
   );

@@ -9,12 +9,16 @@ import {
   useFirstCommitScreen,
   useScreens,
 } from "#web/app/workspace/use-screens.ts";
+import { useWorkspaceCommands } from "#web/app/workspace/workspace-commands.tsx";
 import { BranchesSidebar } from "#web/features/branches-sidebar/branches-sidebar.tsx";
 import { useCherryPick } from "#web/features/cherry-pick/cherry-pick-menu.tsx";
+import { useCommitActions } from "#web/features/commit-graph/commit-actions.tsx";
 import { CommitGraph } from "#web/features/commit-graph/commit-graph.tsx";
 import {
+  allBranches,
   automaticHistoryScope,
   type HistorySelection,
+  historyRefKey,
 } from "#web/features/commit-graph/scope/history-scope.ts";
 import { useHistoryScope } from "#web/features/commit-graph/scope/use-history-scope.ts";
 import { commitInputOid } from "#web/features/commit-inspection/commit-input.ts";
@@ -33,7 +37,7 @@ import {
 } from "#web/features/rebase/open-plan.tsx";
 import { useRebaseActions } from "#web/features/rebase/rebase-actions.ts";
 import {
-  RewriteConfirmation,
+  RewordCommit,
   useRewriteCommits,
 } from "#web/features/rebase/rewrite-commits.tsx";
 import {
@@ -54,7 +58,10 @@ import {
 import { useTerminals } from "#web/features/terminal/use-terminals.ts";
 import { useUncommittedChanges } from "#web/features/working-changes/hooks/use-working-changes.ts";
 import { LazyPanel } from "#web/features/workspace-panel/components/lazy-panel.tsx";
-import type { PanelLaunch } from "#web/features/workspace-panel/components/workspace-panel-launcher.tsx";
+import type {
+  CommitMenu,
+  PanelLaunch,
+} from "#web/features/workspace-panel/components/workspace-panel-launcher.tsx";
 import { WorkspacePanel } from "#web/features/workspace-panel/workspace-panel.tsx";
 import {
   blamePanel,
@@ -148,8 +155,8 @@ function Workspace({
   const rebasePlan = useOpenPlan();
   const rebase = useRebaseActions(history, rebasePlan.open);
   const cherryPick = useCherryPick(history);
-  const rewrite = useRewriteCommits(history);
-  const reset = useResetActions();
+  const rewrite = useRewriteCommits(history, rebasePlan.open);
+  const reset = useResetActions(history);
   const pullRequests = usePullRequests();
   const repositoryRefs = useScopedRepositoryRefs();
   const { refs } = repositoryRefs;
@@ -163,10 +170,11 @@ function Workspace({
   const openStash = (oid: string) =>
     dispatch({
       type: "open",
-      kind: newUi && screens.screen === "changes" ? "changes" : "stash",
+      kind: "stash",
       input: { _tag: "Stash", oid },
       focus: false,
     });
+  const openChanges = () => dispatch({ type: "open", kind: "changes" });
   const closeRebasePlan = () => dispatch({ type: "close", tab: "rebase" });
   const compare = useCompareActions(history, (input) =>
     dispatch({ type: "open", kind: "compare", input }),
@@ -176,19 +184,36 @@ function Workspace({
     graphRef,
     open: openDetails,
     openInGraph: openCommit,
-    openMatch: openCodeMatch,
+    openMatch,
     select: selectCommit,
   } = useCommitInspection(scope.connected);
   const newUi = useNewUi();
   const screens = useScreens(history);
   useFirstCommitScreen(refs && activeHead(refs, worktreePath)?.commit);
   const sidebar = useBranchesPanel();
+  useWorkspaceCommands({
+    enabled: newUi,
+    committing: screens.screen === "changes",
+    reset,
+    showAllBranches: resolved?.selectedRefKeys.has(historyRefKey(allBranches))
+      ? undefined
+      : () => toggleHistoryRef(allBranches),
+    showCurrentBranch:
+      historyScope.reset &&
+      (() => {
+        screens.showCommits();
+        historyScope.reset?.();
+      }),
+  });
   const followCommit = (oid: string) => {
     if (newUi) screens.keepTab(oid);
     graphRef.current?.followOid(oid);
   };
-  const showTip = (oid: string) => {
-    if (newUi && screens.screen !== "commits") return;
+  const showTip = (oid: string, how: "opened" | "followed") => {
+    if (newUi && (screens.screen !== "commits" || screens.tab === "stash")) {
+      if (how === "followed" && screens.screen !== "commits") return;
+      screens.showCommits();
+    }
     if (newUi) screens.keepTab(oid);
     void graphRef.current
       ?.navigateToOid(oid, undefined, { keepFocus: true })
@@ -211,6 +236,7 @@ function Workspace({
       onShowReflog={showReflog}
       onOpenCommit={openDetails}
       onOpenStash={openStash}
+      stashShown={!newUi || screens.tab === "stash"}
       onShowTip={showTip}
       onToggleHistoryRef={toggleHistoryRef}
       removableHistoryRefKeys={resolved?.removableRefKeys ?? noRefKeys}
@@ -271,7 +297,7 @@ function Workspace({
   const launch: PanelLaunch = () => {
     const oid = graphRef.current?.activeOid();
     if (oid === undefined) return {};
-    const comparing = compare.offerFor(oid);
+    const comparing = compare.actionFor(oid);
     return {
       commit: { enabled: true, run: () => openDetails(oid) },
       ...(comparing && {
@@ -279,6 +305,35 @@ function Workspace({
       }),
     };
   };
+  const shownCommit = commitInputOid(panelState.inputs?.commit);
+  const commitActions = useCommitActions({
+    history,
+    scope: undefined,
+    cherryPick,
+    merge,
+    rebase,
+    rewrite,
+    reset,
+    compare,
+    shownDetails: shownCommit,
+    onOpenDetails: openDetails,
+    onOpenChanges: openChanges,
+    refNames: (oid) =>
+      [...(refs?.branches ?? []), ...(refs?.tags ?? [])]
+        .filter(({ target }) => target === oid)
+        .map(({ name }) => name),
+  });
+  const commitMenu: CommitMenu | undefined =
+    shownCommit === undefined
+      ? undefined
+      : {
+          open: () => {
+            merge.inspect(shownCommit);
+            rebase.inspect(shownCommit);
+            graphRef.current?.inspect([shownCommit]);
+          },
+          actions: () => commitActions.actionsFor(shownCommit),
+        };
   const graphProps = {
     ref: graphRef,
     merge,
@@ -289,11 +344,11 @@ function Workspace({
     rewrite,
     shownDetails:
       panelState.open && panelState.active === "commit"
-        ? commitInputOid(panelState.inputs?.commit)
+        ? shownCommit
         : undefined,
     onOpenDetails: openDetails,
-    onOpenCodeMatch: openCodeMatch,
-    onOpenChanges: () => dispatch({ type: "open", kind: "changes" }),
+    onOpenMatch: openMatch,
+    onOpenChanges: openChanges,
     onActiveCommitChange: newUi ? screens.select : selectCommit,
     remoteProviders: refs?.remoteProviders,
     historyScope: {
@@ -318,12 +373,16 @@ function Workspace({
         <ScreensLayout
           screens={screens}
           sidebar={sidebar}
-          topBar={
+          topBar={(bar) => (
             <TopBar
+              {...bar}
               graphRef={graphRef}
               history={history}
-              onOpenCodeMatch={openCodeMatch}
+              onOpenMatch={openMatch}
               onClearSearch={() => historyScope.reveal(undefined)}
+              compare={compare}
+              merge={merge}
+              rebase={rebase}
               pullRequests={pullRequests}
               repositoryName={repositoryName}
               scope={scope}
@@ -332,18 +391,24 @@ function Workspace({
               sync={sync}
               terminals={terminals}
             />
-          }
+          )}
           branches={branches}
           focusGraph={() => graphRef.current?.focusSelection()}
-          graph={
+          graph={(changes) => (
             <CommitGraph
               {...graphProps}
+              changes={changes}
               titleActions={null}
               toolbarActions={null}
               toolbarInset={false}
             />
-          }
-          panel={{ contents, lockedTab, launch }}
+          )}
+          panel={{
+            contents,
+            lockedTab,
+            launch,
+            ...(commitMenu && { commitMenu }),
+          }}
           terminals={terminals}
         />
       )}
@@ -400,7 +465,7 @@ function Workspace({
       />
       <ResetConfirmation reset={reset} />
       <ReplacePlanConfirmation plan={rebasePlan} />
-      <RewriteConfirmation rewrite={rewrite} />
+      <RewordCommit rewrite={rewrite} />
       {layout}
     </>
   );

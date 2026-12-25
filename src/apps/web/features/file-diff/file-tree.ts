@@ -11,6 +11,17 @@ export function fileFilter(filter: string) {
   return (path: string) => query === "" || path.toLowerCase().includes(query);
 }
 
+export function shownPaths(
+  files: readonly { readonly path: string }[],
+  filter: string,
+) {
+  const matches = fileFilter(filter);
+  return files
+    .filter(({ path }) => matches(path))
+    .sort(comparePaths)
+    .map(({ path }) => path);
+}
+
 export interface ChangeTreeFile<File extends { readonly path: string }> {
   readonly folders: readonly ChangeTreeRow<File>[];
   readonly row: ChangeTreeRow<File>;
@@ -60,7 +71,7 @@ export function changeTree<File extends { readonly path: string }>(
       },
     }));
   const folderPaths = new Map<string, string[]>();
-  for (const file of files) {
+  for (const file of visible) {
     const parts = file.path.split("/");
     for (let depth = 1; depth < parts.length; depth++) {
       const key = parts.slice(0, depth).join("/");
@@ -135,4 +146,15 @@ export function changeTreeRows<File extends { readonly path: string }>(
     if (!hidden) rows.push(row);
   }
   return rows;
+}
+
+export function nearestFile<File extends { readonly path: string }>(
+  rows: readonly ChangeTreeRow<File>[],
+  index: number,
+  included: (path: string) => boolean,
+) {
+  for (let away = 1; away < rows.length; away++)
+    for (const row of [rows[index + away], rows[index - away]])
+      if (row?.file !== undefined && included(row.key)) return row.key;
+  return undefined;
 }

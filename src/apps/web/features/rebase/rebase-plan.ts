@@ -2,7 +2,8 @@ import { z } from "zod";
 import { ObjectId, RefName } from "#contracts/git/git-values.contract.ts";
 import type { RepositoryCommit } from "#contracts/repository-history/repository-history.contract.ts";
 import {
-  type PlanAction,
+  maximumMessage,
+  PlanAction,
   type PlanStep,
   RebaseStep,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
@@ -24,12 +25,16 @@ const PlanEdit = z.object({
 export type PlanEdits = Readonly<Record<string, z.infer<typeof PlanEdit>>>;
 
 const RebasePlanTarget = z.object({
+  id: z.uuid(),
+  head: RepositoryHead,
   ref: RefName.nullable(),
   commit: ObjectId,
   from: z.boolean(),
+  preset: z
+    .object({ action: PlanAction, commits: z.array(ObjectId).readonly() })
+    .exactOptional(),
   draft: z
     .object({
-      head: RepositoryHead,
       onto: ObjectId,
       rows: z.array(PlanRow).min(1).max(maximumPlanCommits).readonly(),
       edits: z.record(ObjectId, PlanEdit),
@@ -37,6 +42,7 @@ const RebasePlanTarget = z.object({
     .exactOptional(),
 });
 export type RebasePlanTarget = Readonly<z.infer<typeof RebasePlanTarget>>;
+export type RebasePlanRequest = Omit<RebasePlanTarget, "id" | "head" | "draft">;
 
 export type PlanMessages = Readonly<Record<string, string | undefined>>;
 
@@ -44,7 +50,11 @@ export type PlanHistory = Pick<RepositoryHistory, "ask"> | undefined;
 
 export type LoadedPlan =
   | { readonly _tag: "Loading" }
-  | { readonly _tag: "Unavailable"; readonly text: string }
+  | {
+      readonly _tag: "Unavailable";
+      readonly text: string;
+      readonly failed?: boolean;
+    }
   | {
       readonly _tag: "Ready";
       readonly onto: string;
@@ -66,12 +76,11 @@ export function planMismatch(
   head: RepositoryHead,
   refs: RepositoryRefs,
 ) {
-  const original = target.draft?.head;
   if (
-    original &&
-    (original.commit !== head.commit || original.branch !== head.branch)
+    target.head.branch !== head.branch ||
+    (target.draft !== undefined && target.head.commit !== head.commit)
   )
-    return "HEAD changed. This plan is read-only.";
+    return "HEAD changed";
   if (target.ref === null) return;
   const matches = ({
     name,
@@ -89,13 +98,13 @@ export function planMismatch(
         branch.target === target.commit,
     )
   )
-    return "The rebase target changed. This plan is read-only.";
+    return `${target.ref} changed`;
 }
 
 export async function loadPlan(
   history: PlanHistory,
   head: string,
-  target: RebasePlanTarget,
+  target: RebasePlanRequest,
 ): Promise<LoadedPlan> {
   if (history === undefined) return { _tag: "Loading" };
   const onto = target.from
@@ -118,7 +127,13 @@ export async function loadPlan(
   if (range.count === 0)
     return { _tag: "Unavailable", text: "There are no commits to rebase." };
   const commits = await history.ask({ _tag: "Commits", oids: range.moving });
-  return { _tag: "Ready", onto, rows: planRows(commits) };
+  const { preset } = target;
+  const rows = planRows(commits).map((row) =>
+    preset?.commits.includes(row.commit) && !row.merge
+      ? { ...row, action: preset.action }
+      : row,
+  );
+  return { _tag: "Ready", onto, rows };
 }
 
 export function planRows(
@@ -135,17 +150,22 @@ export function planRows(
       }),
     );
   for (const row of [...replay]) {
-    const match = /^(fixup|squash)! (.+)$/.exec(row.subject);
-    if (match === null) continue;
-    const from = replay.indexOf(row);
-    const target = replay.findIndex(
-      (candidate, index) =>
-        index < from &&
-        !candidate.merge &&
-        !folds(candidate.action) &&
-        candidate.subject.startsWith(match[2] ?? ""),
+    const match = /^(fixup|squash)! (?:(?:fixup|squash|amend)! )*(.+)$/.exec(
+      row.subject,
     );
-    if (target < 0) continue;
+    const wanted = match?.[2];
+    if (match === null || wanted === undefined) continue;
+    const from = replay.indexOf(row);
+    const older = replay
+      .slice(0, from)
+      .filter(({ merge, action }) => !merge && !folds(action));
+    const exact = older.filter(({ subject }) => subject === wanted);
+    const [receiver, ...others] =
+      exact.length > 0
+        ? exact
+        : older.filter(({ subject }) => subject.startsWith(wanted));
+    if (receiver === undefined || others.length > 0) continue;
+    const target = replay.indexOf(receiver);
     replay.splice(from, 1);
     let at = target + 1;
     while (at < replay.length && folds(replay[at]?.action)) at += 1;
@@ -154,28 +174,112 @@ export function planRows(
   return replay.reverse();
 }
 
-export function setAction(
-  rows: readonly PlanRow[],
-  index: number,
-  action: PlanAction,
-): readonly PlanRow[] {
-  const row = rows[index];
-  if (row === undefined || row.merge) return rows;
-  return rows.map((candidate, at) =>
-    at === index ? { ...candidate, action } : candidate,
+export interface PlanRange {
+  readonly first: number;
+  readonly last: number;
+}
+
+function foldBase(rows: readonly PlanRow[], { first, last }: PlanRange) {
+  if (rows.slice(last + 1).some(({ action }) => isFoldTarget(action)))
+    return undefined;
+  const base = rows.slice(first, last + 1).findLastIndex(({ merge }) => !merge);
+  return base < 0 ? undefined : first + base;
+}
+
+function isFoldTarget(action: PlanAction) {
+  return action !== "drop" && !folds(action);
+}
+
+export function foldsFromAbove(rows: readonly PlanRow[], index: number) {
+  const above = rows
+    .slice(0, index)
+    .findLast(({ action }) => action !== "drop")?.action;
+  return (
+    above !== undefined &&
+    folds(above) &&
+    rows.slice(index).some(({ action }) => isFoldTarget(action))
   );
 }
 
-export function moveRow(
+export function rangeFoldTarget(rows: readonly PlanRow[], range: PlanRange) {
+  if (range.first === range.last) return undefined;
+  const base = foldBase(rows, range);
+  return base === undefined
+    ? rows.slice(range.last + 1).find(({ action }) => isFoldTarget(action))
+    : rows[base];
+}
+
+export function foldReceiver(rows: readonly PlanRow[], index: number) {
+  return rows.findIndex(
+    ({ action }, at) => at >= index && isFoldTarget(action),
+  );
+}
+
+export function changedRows(
   rows: readonly PlanRow[],
-  from: number,
+  range: PlanRange,
+  action: PlanAction,
+) {
+  const base = folds(action) ? foldBase(rows, range) : undefined;
+  return rows.filter(
+    ({ merge }, index) =>
+      index >= range.first && index <= range.last && !merge && index !== base,
+  ).length;
+}
+
+export function setAction(
+  rows: readonly PlanRow[],
+  range: PlanRange,
+  action: PlanAction,
+): readonly PlanRow[] {
+  const base = folds(action) ? foldBase(rows, range) : undefined;
+  const next = rows.map((row, index) => {
+    if (index < range.first || index > range.last || row.merge) return row;
+    const chosen =
+      index !== base ? action : isFoldTarget(row.action) ? row.action : "pick";
+    return row.action === chosen ? row : { ...row, action: chosen };
+  });
+  return next.some((row, index) => row !== rows[index]) ? next : rows;
+}
+
+export function keepEditedMessages(
+  before: readonly PlanRow[],
+  after: readonly PlanRow[],
+  edits: PlanEdits,
+): readonly PlanRow[] {
+  if (after === before) return before;
+  const receivers = new Set(
+    [...messageSources(before).keys()].flatMap((index) => {
+      const row = before[index];
+      return row?.action === "pick" && edits[row.commit] !== undefined
+        ? [row.commit]
+        : [];
+    }),
+  );
+  const owners = messageSources(after);
+  return after.map((row, index) =>
+    row.action === "pick" && receivers.has(row.commit) && !owners.has(index)
+      ? { ...row, action: "reword" }
+      : row,
+  );
+}
+
+export function moveRows(
+  rows: readonly PlanRow[],
+  { first, last }: PlanRange,
   to: number,
 ): readonly PlanRow[] {
-  const row = rows[from];
-  if (row === undefined || row.merge || to < 0 || to >= rows.length)
+  const moved = rows.slice(first, last + 1);
+  if (
+    to === first ||
+    to < 0 ||
+    to + moved.length > rows.length ||
+    moved.length === 0 ||
+    moved.some((row) => row.merge)
+  )
     return rows;
-  const next = rows.filter((_, index) => index !== from);
-  next.splice(to, 0, row);
+  const next = rows.toSpliced(first, moved.length);
+  next.splice(to, 0, ...moved);
   return next;
 }
 
@@ -192,7 +296,7 @@ function planFolds(rows: readonly PlanRow[]) {
       owner.push(row.commit);
       sources.set(next, owner);
     }
-    if (row.action === "drop" || folds(row.action)) continue;
+    if (!isFoldTarget(row.action)) continue;
     next = index;
     if (row.action === "reword") sources.set(index, [row.commit]);
   }
@@ -219,7 +323,9 @@ export function planMessage(
   if (parts.includes(undefined)) return undefined;
   return parts.length === 1
     ? parts[0]
-    : parts.map((part) => part?.trim()).join("\n\n");
+    : parts
+        .map((part, index) => (index === 0 ? part?.trimEnd() : part?.trim()))
+        .join("\n\n");
 }
 
 export function messageOwner(rows: readonly PlanRow[], index: number) {
@@ -230,18 +336,39 @@ export function messageOwner(rows: readonly PlanRow[], index: number) {
   return owner !== undefined && sources.has(owner) ? owner : undefined;
 }
 
+export interface PlanProblem {
+  readonly index: number;
+  readonly text: string;
+  readonly tooLong?: boolean;
+}
+
 export function planProblem(
   rows: readonly PlanRow[],
   messages: PlanMessages,
-): { readonly index: number; readonly text: string } | undefined {
+): PlanProblem | undefined {
   const { targets, sources: owners } = planFolds(rows);
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     const row = rows[index];
     if (row === undefined) continue;
     if (folds(row.action) && targets[index] === undefined)
       return { index, text: `Nothing older to ${row.action} into.` };
-    if (owners.has(index) && messages[row.commit]?.trim() === "")
-      return { index, text: "Message is empty." };
+    if (
+      owners.has(index) &&
+      messages[row.commit]?.split("\n")[0]?.trim() === ""
+    )
+      return {
+        index,
+        text: `Enter a subject for ${row.commit.slice(0, 8)}.`,
+      };
+    const over =
+      (owners.has(index) ? (messages[row.commit]?.trim().length ?? 0) : 0) -
+      maximumMessage;
+    if (over > 0)
+      return {
+        index,
+        text: `Shorten the message for ${row.commit.slice(0, 8)} by ${over.toLocaleString()} ${over === 1 ? "character" : "characters"}.`,
+        tooLong: true,
+      };
   }
   return undefined;
 }

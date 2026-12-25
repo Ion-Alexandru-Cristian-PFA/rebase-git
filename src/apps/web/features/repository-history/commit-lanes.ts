@@ -1,6 +1,7 @@
 import type { RepositoryHistoryRefTarget } from "#contracts/repository-history/repository-history.contract.ts";
 
 export const laneColorCount = 8;
+const keptTipColors = 4;
 
 export interface CommitTopology {
   readonly oid: string;
@@ -27,12 +28,14 @@ export interface CommitLanePosition {
 export interface CommitLaneSeed {
   readonly color: number;
   readonly remote: boolean;
+  readonly branch?: string;
   readonly boundary?: boolean;
 }
 
 export interface CommitLane extends CommitLanePosition {
   readonly expectedOid: string;
   readonly branchDepth: number;
+  readonly branch?: string;
 }
 
 interface FarEdgeLook {
@@ -45,6 +48,7 @@ export interface CommitLaneCheckpoint {
   readonly lanes: readonly CommitLane[];
   readonly nextLaneId: number;
   readonly farEdges: readonly FarEdgeLook[];
+  readonly tipColors: readonly number[];
 }
 
 export interface CommitLaneRow {
@@ -71,6 +75,42 @@ export function graphBranchColorIndex(name: string) {
   return 1 + (hash % (laneColorCount - 1));
 }
 
+const similarColors: Readonly<Record<number, readonly number[]>> = {
+  1: [4],
+  3: [6, 7],
+  4: [1, 7],
+  6: [3],
+  7: [3, 4],
+};
+
+function defaultColor(laneId: number) {
+  return laneId === 0 ? 0 : 1 + ((laneId - 1) % (laneColorCount - 1));
+}
+
+function freeColor(
+  seed: Pick<CommitLaneSeed, "branch" | "color">,
+  lanes: readonly CommitLane[],
+  avoided: readonly number[] = [],
+): number {
+  const { branch, color } = seed;
+  if (color === 0) return 0;
+  const sameBranch = lanes.find(
+    (open) => branch !== undefined && open.branch === branch,
+  );
+  if (sameBranch !== undefined) return sameBranch.color;
+  const taken = new Set([...lanes.map((open) => open.color), ...avoided]);
+  const free = Array.from(
+    { length: laneColorCount - 1 },
+    (_, step) => 1 + ((color - 1 + step) % (laneColorCount - 1)),
+  ).filter((next) => !taken.has(next));
+  const next =
+    free.find(
+      (next) => !similarColors[next]?.some((similar) => taken.has(similar)),
+    ) ?? free[0];
+  if (next !== undefined) return next;
+  return avoided.length > 0 ? freeColor(seed, lanes) : color;
+}
+
 export function graphLaneSeeds(
   refs: readonly RepositoryHistoryRefTarget[],
   previousRows: readonly CommitLaneRow[] = [],
@@ -80,9 +120,11 @@ export function graphLaneSeeds(
   for (const ref of refs) {
     if (ref.type !== "branch" && ref.type !== "remote-branch") continue;
     if (seeds.get(ref.oid)?.remote === false) continue;
+    const branch = graphRefName(ref);
     seeds.set(ref.oid, {
-      color: graphBranchColorIndex(graphRefName(ref)),
+      color: graphBranchColorIndex(branch),
       remote: ref.type === "remote-branch",
+      branch,
     });
   }
   for (const row of previousRows) {
@@ -99,9 +141,11 @@ export function graphLaneSeeds(
     if (!selectedRefs.has(`${ref.type}\0${ref.name}`)) continue;
     const seed = seeds.get(ref.oid);
     if (seed?.boundary) continue;
+    const branch = graphRefName(ref);
     seeds.set(ref.oid, {
-      color: graphBranchColorIndex(graphRefName(ref)),
+      color: graphBranchColorIndex(branch),
       remote: seed?.remote ?? ref.type === "remote-branch",
+      branch,
       boundary: true,
     });
   }
@@ -109,7 +153,7 @@ export function graphLaneSeeds(
 }
 
 export function createCommitLaneCheckpoint(): CommitLaneCheckpoint {
-  return { lanes: [], nextLaneId: 0, farEdges: [] };
+  return { lanes: [], nextLaneId: 0, farEdges: [], tipColors: [] };
 }
 
 export function appendCommitLanes(
@@ -121,19 +165,25 @@ export function appendCommitLanes(
   const lanes = checkpoint.lanes.map((lane) => ({ ...lane }));
   const farEdges = [...checkpoint.farEdges];
   let nextLaneId = checkpoint.nextLaneId;
+  let { tipColors } = checkpoint;
   const rows: CommitLaneRow[] = [];
 
   for (const commit of commits) {
     let nodeIndex = arrivingLaneIndex(lanes, commit.oid);
     const nodeHasIncomingLane = nodeIndex >= 0;
+    const seed = seeds.get(commit.oid);
     if (nodeIndex < 0) {
+      const opened = seed ?? {
+        color: defaultColor(nextLaneId),
+        remote: false,
+      };
+      const color = freeColor(opened, lanes, tipColors);
+      tipColors = [color, ...tipColors].slice(0, keptTipColors);
       lanes.push(
-        lane(
-          nextLaneId,
-          commit.oid,
-          availableSlot(lanes),
-          seeds.get(commit.oid),
-        ),
+        lane(nextLaneId, commit.oid, availableSlot(lanes), {
+          ...opened,
+          color,
+        }),
       );
       nodeIndex = lanes.length - 1;
       nextLaneId += 1;
@@ -142,12 +192,23 @@ export function appendCommitLanes(
     if (nodeLane === undefined) {
       throw new Error("Missing commit lane");
     }
-    const seed = seeds.get(commit.oid);
-    if (seed?.boundary && seed.color !== nodeLane.color) {
+    if (
+      nodeHasIncomingLane &&
+      seed?.boundary &&
+      nodeLane.color !== 0 &&
+      (seed.branch === undefined || nodeLane.branch !== seed.branch)
+    ) {
+      const incomingColor = nodeLane.color;
+      const color = freeColor(
+        seed,
+        lanes.filter(({ expectedOid }) => expectedOid !== commit.oid),
+        tipColors,
+      );
+      tipColors = [color, ...tipColors].slice(0, keptTipColors);
       nodeLane = {
         ...nodeLane,
-        incomingColor: nodeLane.color,
-        color: seed.color,
+        ...(color === incomingColor ? {} : { incomingColor, color }),
+        ...(seed.branch === undefined ? {} : { branch: seed.branch }),
       };
       lanes[nodeIndex] = nodeLane;
     }
@@ -203,6 +264,14 @@ export function appendCommitLanes(
           (current) => current.expectedOid === parent,
         );
         const far = commit.farParents?.includes(parent) === true;
+        const parentSeed = seeds.get(parent) ?? {
+          color: defaultColor(nextLaneId),
+          remote: false,
+        };
+        const color =
+          existing?.color ?? freeColor(parentSeed, lanes, tipColors);
+        if (existing === undefined)
+          tipColors = [color, ...tipColors].slice(0, keptTipColors);
         const created = lane(
           nextLaneId,
           parent,
@@ -215,8 +284,8 @@ export function appendCommitLanes(
                 ),
               ]),
           {
-            color:
-              existing?.color ?? seeds.get(parent)?.color ?? nextLaneId % 8,
+            ...parentSeed,
+            color,
             remote: nodeLane.remote,
           },
           nodeLane.branchDepth + 1,
@@ -260,7 +329,12 @@ export function appendCommitLanes(
     });
   }
   return {
-    checkpoint: { lanes, nextLaneId, farEdges } satisfies CommitLaneCheckpoint,
+    checkpoint: {
+      lanes,
+      nextLaneId,
+      farEdges,
+      tipColors,
+    } satisfies CommitLaneCheckpoint,
     rows,
   };
 }
@@ -301,7 +375,7 @@ function lane(
   id: number,
   expectedOid: string,
   slot: number,
-  seed: CommitLaneSeed = { color: id % 8, remote: false },
+  seed: CommitLaneSeed = { color: defaultColor(id), remote: false },
   branchDepth = 0,
 ): CommitLane {
   return {
@@ -311,6 +385,7 @@ function lane(
     id,
     slot,
     branchDepth,
+    ...(seed.branch === undefined ? {} : { branch: seed.branch }),
   };
 }
 

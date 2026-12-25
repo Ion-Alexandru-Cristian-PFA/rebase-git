@@ -120,7 +120,7 @@ export function SourceControlSettings() {
 
   return (
     <SettingsPage title="Source control">
-      <SettingsSection action={rescan} title="Git">
+      <SettingsSection action={rescan} title="Tools">
         {discovery.data === undefined ? (
           <Checking failed={discovery.isError} />
         ) : (
@@ -130,10 +130,10 @@ export function SourceControlSettings() {
           </>
         )}
         <ServerSigningRow />
+      </SettingsSection>
+      <SettingsSection>
         <ServerSettingRow setting={pullStrategySetting} />
         <ServerSettingRow setting={fetchPruneSetting} />
-      </SettingsSection>
-      <SettingsSection title="Cloning">
         <CloneFolderRow />
       </SettingsSection>
       <SettingsSection title="Hosts">
@@ -149,13 +149,15 @@ export function SourceControlSettings() {
   );
 }
 
-const gitIcon = (
-  <IconBrandGit aria-hidden="true" className="size-4.5 text-[#f05032]" />
-);
+function versionNumber(version: string) {
+  return /\d+(?:\.\d+)+/.exec(version)?.[0] ?? version;
+}
+
+const gitIcon = <IconBrandGit aria-hidden="true" className="size-4.5" />;
 
 function GitRow({ git }: { readonly git: GitStatus }) {
   return git._tag === "Available" ? (
-    <ServerIdentityRow icon={gitIcon} version={git.version} />
+    <ServerIdentityRow icon={gitIcon} version={versionNumber(git.version)} />
   ) : (
     <SettingsRow
       badge="Not installed"
@@ -165,32 +167,31 @@ function GitRow({ git }: { readonly git: GitStatus }) {
         </>
       }
       icon={gitIcon}
-      status="attention"
       title="Git"
     />
   );
 }
 
-const lfsIcon = (
-  <IconDatabase aria-hidden="true" className="size-4.5 text-[#f64935]" />
-);
-
 function LfsRow({ lfs }: { readonly lfs: GitStatus }) {
   return lfs._tag === "Available" ? (
     <SettingsRow
-      icon={lfsIcon}
-      status="ready"
+      icon={<IconDatabase aria-hidden="true" className="size-4.5" />}
       title="Git LFS"
-      value={lfs.version}
+      value={versionNumber(lfs.version)}
     />
   ) : (
     <SettingsRow
       description={
         <>
-          Not installed. Get it from <WebLink url={setupLinks.lfs} />
+          Not installed · <WebLink url={setupLinks.lfs} />
         </>
       }
-      icon={lfsIcon}
+      icon={
+        <IconDatabase
+          aria-hidden="true"
+          className="size-4.5 text-muted-foreground"
+        />
+      }
       title="Git LFS"
     />
   );
@@ -200,14 +201,14 @@ function HostRow({ host }: { readonly host: GitHostStatus }) {
   const descriptor = hostDescriptors[host.kind];
   const errorToast = useErrorToast();
   const setEnabled = useCommand(SourceControlApi.setHostEnabled);
+  const signedIn =
+    host._tag === "SignedIn" || (host._tag === "Token" && host.saved !== null);
   const icon = (
     <descriptor.icon
       aria-hidden="true"
-      className={`size-4.5 ${descriptor.color}`}
+      className={`size-4.5 ${signedIn ? descriptor.color : "text-muted-foreground"}`}
     />
   );
-  const signedIn =
-    host._tag === "SignedIn" || (host._tag === "Token" && host.saved !== null);
   const enabled = setEnabled.running
     ? (setEnabled.input?.enabled ?? host.enabled)
     : host.enabled;
@@ -235,36 +236,31 @@ function HostRow({ host }: { readonly host: GitHostStatus }) {
     );
   return (
     <SettingsRow
-      {...(host._tag === "SignedOut" ? { badge: "Not signed in" } : {})}
-      {...(host._tag === "Missing" ? {} : { value: host.version })}
       description={
         host._tag === "SignedIn" ? (
-          <>
-            Signed in as{" "}
-            {host.accounts.map(({ host: server, account }, index) => (
-              <Fragment key={`${account}@${server}`}>
-                {index === 0 ? null : ", "}
-                <HiddenText
-                  hideLabel={`Hide account ${account} on ${server}`}
-                  showLabel={`Show account on ${server}`}
-                  value={account}
-                />{" "}
-                on {server}
-              </Fragment>
-            ))}
-          </>
+          host.accounts.map(({ host: server, account }, index) => (
+            <Fragment key={`${account}@${server}`}>
+              {index === 0 ? null : ", "}
+              <HiddenText
+                hideLabel={`Hide account ${account} on ${server}`}
+                showLabel={`Show account on ${server}`}
+                value={account}
+              />{" "}
+              on {server}
+            </Fragment>
+          ))
         ) : descriptor.tool === undefined ? undefined : host._tag ===
           "SignedOut" ? (
           <>
-            Run <Code>{descriptor.tool.signIn}</Code> where Rebase runs
+            Not signed in · <Code>{descriptor.tool.signIn}</Code>
           </>
         ) : (
           <>
-            Not installed. Get <Code>{descriptor.tool.command}</Code>{" "}
+            Needs <Code>{descriptor.tool.command}</Code>{" "}
             {descriptor.tool.minimum === undefined
               ? null
               : `${descriptor.tool.minimum} `}
-            from <WebLink url={descriptor.tool.url} />
+            · <WebLink url={descriptor.tool.url} />
           </>
         )
       }
@@ -298,18 +294,15 @@ function TokenRow({
       {...(missingScopes ? { badge: "Missing scopes" } : {})}
       description={
         saved === null ? (
-          "Not signed in. Add a token to show pull requests."
+          "Not signed in"
         ) : saved._tag === "AccessToken" ? (
-          "Signed in with an access token"
+          "Access token"
         ) : (
-          <>
-            Signed in as{" "}
-            <HiddenText
-              hideLabel={`Hide account ${saved.account} on bitbucket.org`}
-              showLabel="Show account on bitbucket.org"
-              value={saved.account}
-            />
-          </>
+          <HiddenText
+            hideLabel={`Hide account ${saved.account} on bitbucket.org`}
+            showLabel="Show account on bitbucket.org"
+            value={saved.account}
+          />
         )
       }
       details={{

@@ -1,15 +1,10 @@
-import { useEffect, useEffectEvent } from "react";
 import { z } from "zod";
 import {
   DiscardedChanges,
   type RepositoryChanges,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { fileName } from "#web/features/file-diff/file-row-name.tsx";
-import {
-  isInPopup,
-  isShortcut,
-  isTyping,
-} from "#web/features/shortcuts/shortcuts.tsx";
+import { useUndoKey } from "#web/features/notifications/undo.ts";
 import { createStore, type Store } from "#web/platform/store/store.ts";
 import { createStoredStore } from "#web/platform/store/stored-store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
@@ -19,6 +14,7 @@ const Discard = z.object({
   paths: z.array(z.string()).readonly(),
   lines: z.boolean(),
   at: z.number(),
+  dismissed: z.boolean().optional(),
 });
 type Discard = z.infer<typeof Discard>;
 const Discards = z.array(Discard).readonly();
@@ -46,8 +42,8 @@ const histories = new Map<string, DiscardHistory>();
 export function useDiscardUndo(
   worktreeKey: string,
   now: Pick<RepositoryChanges, "head" | "checkout"> | undefined,
-  restore: (discarded: DiscardedChanges) => Promise<RestoreOutcome>,
-  active: boolean,
+  restore: (discard: Discard) => Promise<RestoreOutcome>,
+  inWorktree: boolean,
   blocked: string | undefined,
 ) {
   const { discards, restoring, sinceOtherWrite } = discardHistory(worktreeKey);
@@ -62,7 +58,7 @@ export function useDiscardUndo(
       next !== undefined;
       next = restoring.getSnapshot()[0]
     ) {
-      const outcome = await restore(next.discarded);
+      const outcome = await restore(next);
       if (outcome === "Failed") return restoring.set([]);
       const others = notRestoring(discards.getSnapshot(), [next]);
       discards.set(outcome === "Changed" ? [next, ...others] : others);
@@ -79,17 +75,25 @@ export function useDiscardUndo(
   const next = offered.at(-1);
   const heads = useStore(sinceOtherWrite);
   const last = next !== undefined && heads.get(next.at) === now?.head;
-  useUndoKey(active && last && blocked === undefined, undo);
+  useUndoKey(
+    inWorktree && last && blocked === undefined ? next.at : undefined,
+    undo,
+    next && discardTitle("Discarded", next),
+  );
   return {
     notice:
-      next === undefined
+      next === undefined || next.dismissed
         ? null
         : ({
-            title: discardTitle(next),
+            title: discardTitle("Discarded", next),
             undo,
             dismiss: () =>
               discards.set(
-                discards.getSnapshot().filter((discard) => !here(discard)),
+                discards
+                  .getSnapshot()
+                  .map((discard) =>
+                    here(discard) ? { ...discard, dismissed: true } : discard,
+                  ),
               ),
             last,
             blocked,
@@ -138,32 +142,11 @@ function decodeDiscards(saved: unknown): readonly Discard[] {
   return discards.success ? recent(discards.data) : [];
 }
 
-function useUndoKey(enabled: boolean, undo: () => void) {
-  const onUndo = useEffectEvent(undo);
-  useEffect(() => {
-    if (!enabled) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.isComposing ||
-        !isShortcut("undo", event) ||
-        isTyping(event.target) ||
-        isInPopup(event.target)
-      )
-        return;
-      event.preventDefault();
-      if (!event.repeat) onUndo();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [enabled]);
-}
-
-function discardTitle({ paths, lines }: Discard) {
+export function discardTitle(done: string, { paths, lines }: Discard) {
   const [only] = paths;
   if (paths.length !== 1 || only === undefined)
-    return `Discarded ${paths.length} files`;
+    return `${done} ${paths.length} files`;
   return lines
-    ? `Discarded lines in ${fileName(only)}`
-    : `Discarded ${fileName(only)}`;
+    ? `${done} lines in ${fileName(only)}`
+    : `${done} ${fileName(only)}`;
 }

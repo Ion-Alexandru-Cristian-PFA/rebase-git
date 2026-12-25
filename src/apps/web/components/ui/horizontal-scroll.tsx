@@ -8,7 +8,7 @@ import {
 } from "react";
 
 export const horizontalScrollViewport =
-  "h-full overflow-x-auto overflow-y-hidden overscroll-x-contain outline-none [scrollbar-width:none] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30 [&::-webkit-scrollbar]:hidden";
+  "h-full overflow-x-auto overflow-y-hidden overscroll-x-contain outline-none [scrollbar-width:none] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-scrollbar]:hidden";
 
 const resized = new WeakMap<Element, () => void>();
 let resizeObserver: ResizeObserver | undefined;

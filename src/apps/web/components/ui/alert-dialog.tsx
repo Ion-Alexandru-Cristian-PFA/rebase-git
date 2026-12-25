@@ -16,7 +16,7 @@ function AlertDialogContent({
 }: AlertDialogPrimitive.Popup.Props) {
   return (
     <AlertDialogPrimitive.Portal>
-      <AlertDialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/30 dark:bg-black/65" />
+      <AlertDialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/24 dark:bg-black/65" />
       <AlertDialogPrimitive.Viewport className="fixed inset-0 z-50 grid place-items-center overflow-y-auto p-4">
         <AlertDialogPrimitive.Popup
           className={cn(
@@ -78,7 +78,7 @@ function AlertDialogCancel({
 }: AlertDialogPrimitive.Close.Props) {
   return (
     <AlertDialogPrimitive.Close
-      className={cn(buttonVariants({ variant: "outline" }), className)}
+      className={cn(buttonVariants({ variant: "ghost" }), className)}
       data-slot="alert-dialog-cancel"
       {...props}
     />
@@ -90,16 +90,16 @@ function ConfirmDialog({
   title,
   description,
   action,
-  variant = "destructive",
+  variant = "danger",
   cancelLabel = "Cancel",
   onConfirm,
   onClose,
 }: {
   readonly open: boolean;
   readonly title: string;
-  readonly description: ReactNode;
+  readonly description?: ReactNode;
   readonly action: string;
-  readonly variant?: "default" | "destructive";
+  readonly variant?: "default" | "danger";
   readonly cancelLabel?: string;
   readonly onConfirm: () => void;
   readonly onClose: () => void;
@@ -113,7 +113,9 @@ function ConfirmDialog({
     >
       <AlertDialogContent>
         <AlertDialogTitle>{title}</AlertDialogTitle>
-        <AlertDialogDescription>{description}</AlertDialogDescription>
+        {description === undefined ? null : (
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
           <AlertDialogPrimitive.Close

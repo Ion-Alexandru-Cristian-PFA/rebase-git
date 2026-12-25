@@ -106,6 +106,7 @@ export type ConflictExcerpt = z.infer<typeof ConflictExcerpt>;
 export const ConflictDocument = z.object({
   file: ConflictFile,
   excerpts: z.array(ConflictExcerpt).readonly(),
+  whole: z.boolean(),
 });
 export type ConflictDocument = z.infer<typeof ConflictDocument>;
 
@@ -125,8 +126,11 @@ export const EditConflict = z.object({
 export type EditConflict = z.infer<typeof EditConflict>;
 
 export const ChooseConflict = z.object({
-  ...ConflictPath.shape,
-  revision: Revision,
+  ...WorktreeScope.shape,
+  files: z
+    .array(z.object({ path: RepositoryPath, revision: Revision }))
+    .min(1)
+    .readonly(),
   choice: WholeFileChoice,
 });
 export type ChooseConflict = z.infer<typeof ChooseConflict>;

@@ -82,7 +82,7 @@ export function reflogRows(
 }
 
 export function short(oid: string) {
-  return oid.slice(0, 7);
+  return oid.slice(0, 8);
 }
 
 export function dayHeadings(rows: readonly ReflogRow[], now: number) {

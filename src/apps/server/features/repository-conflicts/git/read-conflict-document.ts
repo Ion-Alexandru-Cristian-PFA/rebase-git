@@ -24,8 +24,10 @@ export async function readConflictDocument(
 ) {
   const snapshot = await requireConflict(git, input.worktreePath, input.path);
   requireTextOnBothSides(snapshot);
-  const excerpts = documentExcerpts(snapshot, edited);
-  return { file: snapshot.file, excerpts } satisfies ConflictDocument;
+  return {
+    file: snapshot.file,
+    ...documentExcerpts(snapshot, edited),
+  } satisfies ConflictDocument;
 }
 
 function requireTextOnBothSides({ stages, file }: ConflictSnapshot) {
@@ -51,23 +53,30 @@ function documentExcerpts(
   { worktree, text }: ConflictSnapshot,
   edited: ConflictBlock | undefined,
 ) {
-  if (worktree.identity === "missing") return [];
+  if (worktree.identity === "missing") return { excerpts: [], whole: true };
   if (text === null)
     throw conflictFailed(
       "Unsupported",
       "The working file is not text. Resolve it as a whole file.",
     );
   const { content, blocks } = text;
-  if (blocks.length > 0) return limitedExcerpts(text);
-  if (content.length === 0) return [];
+  if (blocks.length > 0)
+    return { excerpts: limitedExcerpts(text), whole: false };
+  if (content.length === 0) return { excerpts: [], whole: true };
   if (content.length <= excerptByteLimit)
-    return [{ line: 1, text: content.toString("utf8") }];
+    return {
+      excerpts: [{ line: 1, text: content.toString("utf8") }],
+      whole: true,
+    };
   if (edited === undefined)
     throw conflictFailed(
       "TooLarge",
       "This file is too large to show here. Check it in your editor, then mark it resolved.",
     );
-  return limitedExcerpts({ ...text, blocks: [edited] });
+  return {
+    excerpts: limitedExcerpts({ ...text, blocks: [edited] }),
+    whole: false,
+  };
 }
 
 function limitedExcerpts(text: ConflictText) {

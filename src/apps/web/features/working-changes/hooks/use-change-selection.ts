@@ -6,6 +6,7 @@ import type {
   ViewedChange,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import { comparePaths, fileFilter } from "#web/features/file-diff/file-tree.ts";
+import type { CheckedPaths } from "#web/features/working-changes/hooks/use-change-row-selection.ts";
 import type { ShowChangeInput } from "#web/features/working-changes/show-change.ts";
 
 export interface ConflictSelection {
@@ -38,6 +39,7 @@ export function useChangeSelection(
   changes: RepositoryChanges | undefined,
   conflicted: readonly string[],
   filter: string,
+  checked: CheckedPaths,
   requested: ShowChangeInput | undefined,
 ) {
   const visible = useMemo(
@@ -77,7 +79,7 @@ export function useChangeSelection(
         : firstChange(changes, conflicted)
       : settled(selection, changes, conflicted, visible);
   if (selection !== shown) setSelection(shown);
-  return [matching(shown, visible), setSelection] as const;
+  return [matching(shown, visible, checked), setSelection] as const;
 }
 
 type VisibleChanges = ReturnType<typeof filtered>;
@@ -102,6 +104,7 @@ function filtered(
 function matching(
   selection: SelectedChange | null,
   { changes, conflicted }: VisibleChanges,
+  checked: CheckedPaths,
 ) {
   if (selection === null || changes === undefined) return selection;
   const { section } = selection;
@@ -109,7 +112,40 @@ function matching(
     section === "conflicts"
       ? conflicted.includes(selection.path)
       : holds(changes[section], selection);
-  return shown ? selection : firstChange(changes, conflicted);
+  if (shown) return selection;
+  return (
+    (section === "conflicts"
+      ? undefined
+      : nearestChecked(selection, changes, checked)) ??
+    firstChange(changes, conflicted)
+  );
+}
+
+function nearestChecked(
+  selection: ViewedChange | FolderSelection,
+  changes: RepositoryChanges,
+  checked: CheckedPaths,
+): ViewedChange | undefined {
+  const { section } = selection;
+  const other = section === "staged" ? "unstaged" : "staged";
+  for (const side of [section, other] as const) {
+    const near = fileNear(
+      changes[side].filter(({ path }) => checked[side].has(path)),
+      selection,
+    );
+    if (near !== undefined) return { section: side, path: near.path };
+  }
+  return undefined;
+}
+
+function fileNear(
+  files: readonly ChangedFile[],
+  selection: ViewedChange | FolderSelection,
+) {
+  const left = {
+    path: "folder" in selection ? selection.folder : selection.path,
+  };
+  return files.find((file) => comparePaths(file, left) > 0) ?? files.at(-1);
 }
 
 function holds(
@@ -128,12 +164,7 @@ function nextChange(
   { changes }: VisibleChanges,
 ): ViewedChange | undefined {
   const { section } = selection;
-  const files = changes?.[section] ?? [];
-  const left = {
-    path: "folder" in selection ? selection.folder : selection.path,
-  };
-  const next =
-    files.find((file) => comparePaths(file, left) > 0) ?? files.at(-1);
+  const next = fileNear(changes?.[section] ?? [], selection);
   return next && { section, path: next.path };
 }
 

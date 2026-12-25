@@ -74,16 +74,41 @@ export async function searchHistory(
     query.text.length > 256
   )
     throw new Error("History search query exceeds its limits");
+  const { found, cursor } = await scanHistory(
+    repository,
+    graph,
+    refTargets,
+    query,
+    signal,
+  );
+  const commits =
+    found.length === 0 ? [] : await readCommits(repository, found);
+  signal.throwIfAborted();
+  return { commits, ...(cursor === undefined ? {} : { cursor }) };
+}
+
+export async function scanHistory(
+  repository: number,
+  graph: HistoryGraph,
+  refTargets: readonly RepositoryHistoryRefTarget[],
+  query: {
+    readonly text: string;
+    readonly limit?: number;
+    readonly cursor?: string;
+  },
+  signal: AbortSignal,
+): Promise<{ readonly found: readonly string[]; readonly cursor?: string }> {
+  const limit = query.limit ?? Number.POSITIVE_INFINITY;
   const after = decodeCursor(repository, query.text, query.cursor);
   const matcher = createSearchMatcher(query.text, refTargets);
-  if (matcher === undefined) return { commits: [] };
+  if (matcher === undefined) return { found: [] };
   const newest = graph.newest();
   let next = resumePosition(graph, newest, after);
   const end = Math.min(newest.length, next + maximumScannedCommits);
   const index = searchIndexes.get(graph) ?? new SearchIndex();
   searchIndexes.set(graph, index);
   const found: string[] = [];
-  while (next < end && found.length < query.limit) {
+  while (next < end && found.length < limit) {
     signal.throwIfAborted();
     const slice = newest.subarray(next, Math.min(end, next + chunkSize));
     const missing = Array.from(slice, (id) => graph.oid(id)).filter(
@@ -102,22 +127,19 @@ export async function searchHistory(
       const oid = graph.oid(id);
       const entry = read.get(oid) ?? index.get(id);
       if (entry !== undefined && matcher.matches(oid, entry)) found.push(oid);
-      if (found.length === query.limit) break;
+      if (found.length === limit) break;
     }
   }
-  const commits =
-    found.length === 0 ? [] : await readCommits(repository, found);
-  signal.throwIfAborted();
   return next < newest.length
     ? {
-        commits,
+        found,
         cursor: encodeCursor(
           repository,
           query.text,
           graph.oid(newest[next - 1] ?? -1),
         ),
       }
-    : { commits };
+    : { found };
 }
 
 export interface SearchToken {
@@ -126,18 +148,33 @@ export interface SearchToken {
 }
 
 export function parseSearchTokens(text: string): readonly SearchToken[] {
-  const words = normalizeHistorySearch(text).split(" ").filter(Boolean);
-  const tokens: SearchToken[] = [];
-  for (const word of words) {
-    if (word.startsWith("author:") && word.length > "author:".length) {
-      tokens.push({ kind: "author", value: word.slice("author:".length) });
-    } else if (word.startsWith("ref:") && word.length > "ref:".length) {
-      tokens.push({ kind: "ref", value: word.slice("ref:".length) });
-    } else {
-      tokens.push({ kind: "any", value: word });
-    }
-  }
-  return tokens;
+  const words = normalizeHistorySearch(text).matchAll(
+    /(?<!\S)(author|ref):(?:"([^"]*)"?|(\S*))|(\S+)/g,
+  );
+  return [...words].flatMap(([, field, quoted, plain, word]): SearchToken[] => {
+    const value = (quoted ?? plain ?? word ?? "").trim();
+    if (value === "") return [];
+    return [
+      { kind: field === "author" || field === "ref" ? field : "any", value },
+    ];
+  });
+}
+
+export function withoutField(text: string) {
+  const whole = /^\s*(?:author|ref):(?:"([^"]*)"?|(\S*))\s*$/.exec(text);
+  return whole === null ? text : (whole[1] ?? whole[2] ?? "");
+}
+
+export function hasField(text: string) {
+  return /(?<!\S)(?:author|ref):/.test(text);
+}
+
+export function searchByField(field: "author" | "ref", text: string) {
+  const typed = text.trim();
+  const plain = withoutField(typed);
+  const value = plain === "" || typed.startsWith(`${field}:`) ? plain : typed;
+  if (hasField(value)) return `${value} ${field}:""`;
+  return `${field}:"${value.replaceAll('"', "")}"`;
 }
 
 function createSearchMatcher(

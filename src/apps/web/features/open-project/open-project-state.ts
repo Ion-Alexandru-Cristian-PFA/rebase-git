@@ -4,7 +4,6 @@ import type {
   GitHostKind,
   HostRepositories,
 } from "#contracts/source-control/source-control.contract.ts";
-import { shortDate } from "#web/lib/age-label.ts";
 
 const repositoryNameCollator = new Intl.Collator(undefined, {
   numeric: true,
@@ -31,34 +30,6 @@ export function projectItems(
     .sort(compareRecentRepositories);
 }
 
-export function formatLastOpened(
-  lastOpenedAt: string,
-  nowMilliseconds: number,
-): string {
-  const now = new Date(nowMilliseconds);
-  const openedAt = new Date(lastOpenedAt);
-  const elapsedMilliseconds = Math.max(0, now.getTime() - openedAt.getTime());
-  const elapsedHours = Math.floor(elapsedMilliseconds / 3_600_000);
-
-  if (elapsedHours < 1) {
-    const elapsedMinutes = Math.max(
-      1,
-      Math.floor(elapsedMilliseconds / 60_000),
-    );
-    return `${elapsedMinutes}m`;
-  }
-
-  if (elapsedHours < 24 && sameCalendarDay(openedAt, now)) {
-    return `${elapsedHours}h`;
-  }
-
-  const yesterday = new Date(now);
-  yesterday.setDate(yesterday.getDate() - 1);
-  if (sameCalendarDay(openedAt, yesterday)) return "Yesterday";
-
-  return shortDate(openedAt, now);
-}
-
 function compareRecentRepositories(
   left: OpenProjectRepositoryItem,
   right: OpenProjectRepositoryItem,
@@ -69,14 +40,6 @@ function compareRecentRepositories(
   return (
     recency ||
     repositoryNameCollator.compare(left.repository.name, right.repository.name)
-  );
-}
-
-function sameCalendarDay(left: Date, right: Date): boolean {
-  return (
-    left.getFullYear() === right.getFullYear() &&
-    left.getMonth() === right.getMonth() &&
-    left.getDate() === right.getDate()
   );
 }
 

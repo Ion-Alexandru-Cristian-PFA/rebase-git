@@ -1,7 +1,10 @@
 import { skipToken } from "@tanstack/react-query";
 import { RepositoryPushApi } from "#contracts/repository-push/repository-push.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
-import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
+import {
+  ConfirmNotice,
+  LossList,
+} from "#web/features/notifications/persistent-notification.tsx";
 import type { Push } from "#web/features/remote-sync/push.tsx";
 import {
   destinationName,
@@ -37,13 +40,13 @@ function ForcePushConfirmation({
       onCancel={push.cancel}
       onConfirm={push.confirm}
       onStop={push.stop}
+      summary={
+        removed === 1
+          ? "Removes 1 commit"
+          : `Removes ${removed.toLocaleString()} commits`
+      }
       title={`Force push ${review.branch} to ${destinationName(review.destination)}?`}
     >
-      <p>
-        {removed === 1
-          ? "1 commit will be removed from the remote branch:"
-          : `${removed.toLocaleString()} commits will be removed from the remote branch:`}
-      </p>
       {data !== undefined ? null : isError ? (
         <div role="alert" className="mt-1 flex items-center gap-2">
           Couldn't list them.
@@ -56,21 +59,24 @@ function ForcePushConfirmation({
           Loading…
         </p>
       )}
-      <ul className="mt-1 max-h-40 space-y-0.5 overflow-y-auto">
+      <LossList label="Commits" className="space-y-0.5">
         {commits.map(({ oid, subject, author }) => (
           <li key={oid} className="flex min-w-0 items-baseline gap-2">
             <span className="min-w-0 flex-1 truncate text-foreground">
               {subject}
             </span>
-            <span className="max-w-2/5 shrink-0 truncate text-meta">
+            <span className="max-w-1/4 shrink-0 truncate text-meta">
               {author}
+            </span>
+            <span className="shrink-0 font-mono text-meta">
+              {oid.slice(0, 8)}
             </span>
           </li>
         ))}
         {commits.length > 0 && removed > commits.length ? (
           <li>and {(removed - commits.length).toLocaleString()} more</li>
         ) : null}
-      </ul>
+      </LossList>
     </ConfirmNotice>
   );
 }

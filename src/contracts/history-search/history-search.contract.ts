@@ -7,10 +7,11 @@ import {
   WorktreeScope,
 } from "#contracts/git/git-values.contract.ts";
 
-export const maximumCodeMatches = 1_000;
+export const maximumMatches = 1_000;
 
-export const SearchCode = z.object({
+export const SearchRequest = z.object({
   ...WorktreeScope.shape,
+  within: z.enum(["Changes", "Messages"]),
   text: z
     .string()
     .min(1)
@@ -19,30 +20,31 @@ export const SearchCode = z.object({
   path: RepositoryPath.exactOptional(),
   roots: z.array(ObjectId).min(1).max(40_512).readonly(),
 });
-export type SearchCode = z.infer<typeof SearchCode>;
+export type SearchRequest = z.infer<typeof SearchRequest>;
 
-export const CodeMatch = z.object({
+export const SearchMatch = z.object({
   oid: ObjectId,
   paths: z.array(RepositoryPath).max(10_000).readonly(),
+  line: z.string().max(1_000).exactOptional(),
 });
-export type CodeMatch = z.infer<typeof CodeMatch>;
+export type SearchMatch = z.infer<typeof SearchMatch>;
 
-export const CodeSearchUpdate = z.discriminatedUnion("_tag", [
+export const SearchUpdate = z.discriminatedUnion("_tag", [
   z.object({
-    _tag: z.literal("CodeMatches"),
-    matches: z.array(CodeMatch).max(256).readonly(),
+    _tag: z.literal("SearchMatches"),
+    matches: z.array(SearchMatch).max(256).readonly(),
   }),
   z.object({
-    _tag: z.literal("CodeSearchProgress"),
+    _tag: z.literal("SearchProgress"),
     percent: z.int().min(0).max(100),
   }),
 ]);
-export type CodeSearchUpdate = z.infer<typeof CodeSearchUpdate>;
+export type SearchUpdate = z.infer<typeof SearchUpdate>;
 
 export const HistorySearchApi = {
-  code: streamRoute("repositories/history/code-search", {
-    request: SearchCode,
-    success: CodeSearchUpdate,
+  search: streamRoute("repositories/history/search", {
+    request: SearchRequest,
+    success: SearchUpdate,
     failure: RepositoryRejected,
   }),
 };

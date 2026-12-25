@@ -87,21 +87,30 @@ async function readGitFiles(
   directory: string,
   names: readonly string[],
 ) {
+  const paths = await gitPaths(git, directory, names);
+  return Promise.all(
+    paths.map((path) =>
+      readFile(path, "utf8").catch((error: unknown) => {
+        if (isMissingPath(error)) return "";
+        throw error;
+      }),
+    ),
+  );
+}
+
+export async function gitPaths(
+  git: GitCommandRunner,
+  directory: string,
+  names: readonly string[],
+) {
   const paths = await runRepositoryGit(git, directory, [
     "rev-parse",
     ...names.flatMap((name) => ["--git-path", name]),
   ]);
-  return Promise.all(
-    paths
-      .trim()
-      .split("\n")
-      .map((path) =>
-        readFile(resolve(directory, path), "utf8").catch((error: unknown) => {
-          if (isMissingPath(error)) return "";
-          throw error;
-        }),
-      ),
-  );
+  return paths
+    .trim()
+    .split("\n")
+    .map((path) => resolve(directory, path));
 }
 
 async function hasUnmergedPaths(git: GitCommandRunner, directory: string) {

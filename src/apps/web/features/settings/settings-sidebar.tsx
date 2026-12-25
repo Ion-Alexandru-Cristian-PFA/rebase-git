@@ -1,6 +1,5 @@
 import { IconArrowLeft } from "@tabler/icons-react";
 import type { JSX } from "react";
-import { Button } from "#web/components/ui/button.tsx";
 import {
   type SettingsSectionId,
   settingsParents,
@@ -39,27 +38,26 @@ export function SettingsSidebar({
           return (
             <button
               aria-current={selected ? "page" : undefined}
-              className="flex h-10 w-full items-center gap-3 rounded-control px-3 text-left text-body text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/40"
+              className={navItem}
               key={item.id}
               onClick={() => selectSection(item.id)}
               type="button"
             >
-              <Icon aria-hidden="true" className="size-4.5" />
+              <Icon aria-hidden="true" className="size-4" />
               {item.label}
             </button>
           );
         })}
       </div>
-      <div className="shrink-0 px-3 pb-2">
-        <Button
-          className="h-10 w-full justify-start px-2 text-muted-foreground"
-          onClick={closeSettings}
-          variant="ghost"
-        >
-          <IconArrowLeft aria-hidden="true" data-icon="inline-start" />
+      <div className="shrink-0 px-2 pb-2">
+        <button className={navItem} onClick={closeSettings} type="button">
+          <IconArrowLeft aria-hidden="true" className="size-4" />
           Back
-        </Button>
+        </button>
       </div>
     </nav>
   );
 }
+
+const navItem =
+  "flex h-8 w-full items-center gap-3 rounded-control px-3 text-left text-body text-muted-foreground outline-none hover:bg-sidebar-accent/45 hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-sidebar-accent-foreground focus-ring";

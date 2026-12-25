@@ -51,7 +51,7 @@ import {
   CommitRefPill,
   GraphRefAppearance,
 } from "#web/features/commit-graph/components/commit-ref-labels.tsx";
-import { createRefActions } from "#web/features/refs/ref-actions.ts";
+import { createRefMenu } from "#web/features/refs/ref-actions.ts";
 import { revisionName } from "#web/features/refs/repository-refs.ts";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
@@ -84,11 +84,12 @@ describe("ref editing", () => {
     const environment = await refsEnvironment();
     const screen = await renderBranches(environment, spike);
     await screen
-      .getByRole("button", { name: `Commit ${spike.slice(0, 7)}` })
+      .getByRole("button", { name: `Commit ${spike.slice(0, 8)}` })
       .click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Create branch here…" }).click();
+    await screen.getByRole("menuitem", { name: "Create" }).click();
+    await screen.getByRole("menuitem", { name: "Branch…" }).click();
     const name = screen.getByRole("textbox", {
-      name: `New branch from ${spike.slice(0, 7)}`,
+      name: `New branch from ${spike.slice(0, 8)}`,
     });
     await expect.element(name).toHaveFocus();
 
@@ -123,11 +124,12 @@ describe("ref editing", () => {
     const environment = await refsEnvironment();
     const screen = await renderBranches(environment, spike);
     await screen
-      .getByRole("button", { name: `Commit ${spike.slice(0, 7)}` })
+      .getByRole("button", { name: `Commit ${spike.slice(0, 8)}` })
       .click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Create branch here…" }).click();
+    await screen.getByRole("menuitem", { name: "Create" }).click();
+    await screen.getByRole("menuitem", { name: "Branch…" }).click();
     const name = screen.getByRole("textbox", {
-      name: `New branch from ${spike.slice(0, 7)}`,
+      name: `New branch from ${spike.slice(0, 8)}`,
     });
     await name.fill("feature/my next");
     await screen.getByRole("textbox", { name: "Filter branches" }).click();
@@ -151,11 +153,12 @@ describe("ref editing", () => {
     const environment = await refsEnvironment();
     const screen = await renderBranches(environment, spike);
     await screen
-      .getByRole("button", { name: `Commit ${spike.slice(0, 7)}` })
+      .getByRole("button", { name: `Commit ${spike.slice(0, 8)}` })
       .click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Create branch here…" }).click();
+    await screen.getByRole("menuitem", { name: "Create" }).click();
+    await screen.getByRole("menuitem", { name: "Branch…" }).click();
     const field = screen.getByRole("textbox", {
-      name: `New branch from ${spike.slice(0, 7)}`,
+      name: `New branch from ${spike.slice(0, 8)}`,
     });
     await field.fill("feature/next");
 
@@ -176,11 +179,12 @@ describe("ref editing", () => {
     const environment = await refsEnvironment();
     const screen = await renderBranches(environment, spike);
     await screen
-      .getByRole("button", { name: `Commit ${spike.slice(0, 7)}` })
+      .getByRole("button", { name: `Commit ${spike.slice(0, 8)}` })
       .click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Create branch here…" }).click();
+    await screen.getByRole("menuitem", { name: "Create" }).click();
+    await screen.getByRole("menuitem", { name: "Branch…" }).click();
     const name = screen.getByRole("textbox", {
-      name: `New branch from ${spike.slice(0, 7)}`,
+      name: `New branch from ${spike.slice(0, 8)}`,
     });
 
     await name.fill("feature/next");
@@ -275,7 +279,7 @@ describe("ref editing", () => {
       .toHaveBeenCalledWith("delete", {
         ...scope,
         branches: [{ local: { name: "feature/merged", target: main } }],
-        force: false,
+        force: true,
       });
     const merged = screen.getByRole("treeitem", { name: "feature/merged" });
     await expect.element(merged).not.toBeInTheDocument();
@@ -283,11 +287,11 @@ describe("ref editing", () => {
     await expect.element(merged).toBeVisible();
     await expect
       .poll(() => environment.requested)
-      .toHaveBeenCalledWith("create", {
+      .toHaveBeenCalledWith("restore", {
         ...scope,
-        name: "feature/merged",
-        startPoint: main,
-        track: { name: "feature/merged", remote: "origin" },
+        branches: [
+          { name: "feature/merged", target: main, entries: [rebaseSetting] },
+        ],
       });
     expect(environment.requested).not.toHaveBeenCalledWith(
       "checkout",
@@ -295,47 +299,104 @@ describe("ref editing", () => {
     );
   });
 
-  it("asks in a warning notification before deleting commits that exist only on the branch", async () => {
+  it("restores branches deleted one after the other, the latest first, by button or key", async () => {
     const environment = await refsEnvironment();
-    environment.keepUnmerged("feature/spike", {
-      commits: [
-        { oid: spike, subject: "Try refs index" },
-        { oid: "c".repeat(40), subject: "Measure refs parse" },
-        { oid: "d".repeat(40), subject: "Spike reader" },
-      ],
-      count: 5,
-    });
-    const opened = vi.fn();
-    const screen = await renderBranches(
-      environment,
-      undefined,
-      undefined,
-      undefined,
-      opened,
-    );
-    await screen.getByRole("treeitem", { name: "feature/spike" }).click();
+    const screen = await renderBranches(environment);
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    const merged = tree.getByRole("treeitem", { name: "feature/merged" });
+    const spike = tree.getByRole("treeitem", { name: "feature/spike" });
+    for (const branch of [merged, spike]) {
+      await branch.click();
+      await userEvent.keyboard("{Delete}");
+      await expect.element(branch).not.toBeInTheDocument();
+    }
+    await expect
+      .element(screen.getByText("Deleted feature/spike"))
+      .toBeVisible();
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await expect.element(spike).toBeVisible();
+    await expect
+      .element(screen.getByText("Deleted feature/merged"))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Undo" }).click();
+    await expect.element(merged).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Undo" }))
+      .not.toBeInTheDocument();
+  });
 
+  it("stays among the branches after the last one of a folder is deleted", async () => {
+    const environment = await refsEnvironment();
+    environment.createElsewhere("zed/only");
+    const screen = await renderBranches(environment);
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    const only = tree.getByRole("treeitem", { name: "zed/only" });
+    await only.click();
     await userEvent.keyboard("{Delete}");
-    const warning = screen.getByRole("alertdialog", {
-      name: "Delete feature/spike?",
-    });
+    await expect.element(only).not.toBeInTheDocument();
+    await expect.element(tree).toHaveFocus();
     await expect
-      .element(warning)
-      .toMatchTextContent("5 commits exist nowhere else.");
-    await expect.element(warning).toMatchTextContent("and 2 more");
+      .poll(() =>
+        document
+          .getElementById(
+            tree.element().getAttribute("aria-activedescendant") ?? "",
+          )
+          ?.getAttribute("aria-label"),
+      )
+      .toMatch(/^feature\/wip/);
+  });
+
+  it("still offers an older deletion after a name of the latest one was taken", async () => {
+    const environment = await refsEnvironment();
+    const screen = await renderBranches(environment);
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    const merged = tree.getByRole("treeitem", { name: "feature/merged" });
+    const spike = tree.getByRole("treeitem", { name: "feature/spike" });
+    const done = tree.getByRole("treeitem", { name: "feature/done" });
+    await merged.click();
+    await userEvent.keyboard("{Delete}");
+    await expect.element(merged).not.toBeInTheDocument();
+    await spike.click();
+    await done.click({ modifiers: ["ControlOrMeta"] });
+    await userEvent.keyboard("{Delete}");
+    await expect.element(screen.getByText("Deleted 2 branches")).toBeVisible();
+    environment.createElsewhere("feature/spike");
+    await screen.getByRole("button", { name: "Undo" }).click();
+
+    await expect.element(done).toBeVisible();
     await expect
-      .element(warning.getByRole("button", { name: "Cancel" }))
-      .toHaveFocus();
-    await warning.getByRole("button", { name: /Measure refs parse/ }).click();
-    expect(opened).toHaveBeenCalledWith("c".repeat(40));
-    await warning.getByRole("button", { name: "Delete", exact: true }).click();
+      .element(screen.getByText("feature/spike already exists."))
+      .toBeVisible();
     await expect
-      .poll(() => environment.requested)
-      .toHaveBeenLastCalledWith("delete", {
-        ...scope,
-        branches: [{ local: { name: "feature/spike", target: spike } }],
-        force: true,
-      });
+      .element(screen.getByText("Deleted feature/merged"))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Undo" }).click();
+    await expect.element(merged).toBeVisible();
+  });
+
+  it("keeps Undo for the local-only branches deleted together with a published one", async () => {
+    const environment = await refsEnvironment();
+    const screen = await renderBranches(environment);
+    const tree = screen.getByRole("tree", { name: "Branches" });
+    const done = tree.getByRole("treeitem", { name: "feature/done" });
+    await tree.getByRole("treeitem", { name: "feature/merged" }).click();
+    await done.click({ modifiers: ["ControlOrMeta"] });
+    await done.click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Delete", exact: true }).click();
+    await expect
+      .element(screen.getByRole("menuitem", { name: "On origin (1)…" }))
+      .toBeVisible();
+    await screen.getByRole("menuitem", { name: "Both…" }).click();
+    await screen
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Delete", exact: true })
+      .click();
+    await expect
+      .element(screen.getByText("Deleted feature/merged"))
+      .toBeVisible();
+    await expect.element(done).not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Undo" }).click();
+    await expect.element(done).toBeVisible();
   });
 
   it("changes and removes the upstream of a branch, and says when a renamed branch still follows its old name", async () => {
@@ -391,14 +452,8 @@ describe("ref editing", () => {
       });
   });
 
-  it("deletes the selected branches in one request, confirms only those that would lose commits and restores all with Undo unselected", async () => {
+  it("deletes the selected branches in one request, without asking, and restores all with Undo unselected", async () => {
     const environment = await refsEnvironment();
-    const lost = {
-      commits: [{ oid: spike, subject: "Try refs index" }],
-      count: 1,
-    };
-    environment.keepUnmerged("feature/spike", lost);
-    environment.keepUnmerged("feature/wip", lost);
     const screen = await renderBranches(environment);
     const tree = screen.getByRole("tree", { name: "Branches" });
     await tree.getByRole("treeitem", { name: "feature/merged" }).click();
@@ -419,27 +474,6 @@ describe("ref editing", () => {
           { local: { name: "feature/spike", target: spike } },
           { local: { name: "feature/wip", target: spike } },
         ],
-        force: false,
-      });
-    await expect
-      .element(screen.getByText("Deleted feature/merged"))
-      .toBeVisible();
-    const warning = screen.getByRole("alertdialog", {
-      name: "Delete 2 branches?",
-    });
-    for (const name of ["feature/spike", "feature/wip"])
-      await expect
-        .element(warning.getByRole("listitem").filter({ hasText: name }))
-        .toMatchTextContent("1 commit exists nowhere else.");
-    await warning.getByRole("button", { name: "Delete", exact: true }).click();
-    await expect
-      .poll(() => environment.requested)
-      .toHaveBeenLastCalledWith("delete", {
-        ...scope,
-        branches: [
-          { local: { name: "feature/spike", target: spike } },
-          { local: { name: "feature/wip", target: spike } },
-        ],
         force: true,
       });
     await expect
@@ -453,35 +487,6 @@ describe("ref editing", () => {
     await expect
       .element(tree.getByRole("treeitem", { name: "feature/wip" }))
       .toHaveAttribute("aria-selected", "false");
-  });
-
-  it("offers Undo after deleting only an unmerged branch", async () => {
-    const environment = await refsEnvironment();
-    environment.keepUnmerged("feature/spike", {
-      commits: [{ oid: spike, subject: "Try refs index" }],
-      count: 1,
-    });
-    const screen = await renderBranches(environment);
-    const branch = screen.getByRole("treeitem", { name: "feature/spike" });
-    await branch.click();
-    await userEvent.keyboard("{Delete}");
-    await screen
-      .getByRole("alertdialog", { name: "Delete feature/spike?" })
-      .getByRole("button", { name: "Delete", exact: true })
-      .click();
-    await expect
-      .element(screen.getByText("Deleted feature/spike"))
-      .toBeVisible();
-    await expect.element(branch).not.toBeInTheDocument();
-
-    await screen.getByRole("button", { name: "Undo" }).click();
-
-    await expect.element(branch).toBeVisible();
-    expect(environment.requested).toHaveBeenLastCalledWith("create", {
-      ...scope,
-      name: "feature/spike",
-      startPoint: spike,
-    });
   });
 
   it("settles the selected branches into the Settled section and unsettles one from there", async () => {
@@ -502,7 +507,7 @@ describe("ref editing", () => {
         settled: true,
       });
     const settled = tree.getByRole("treeitem", { name: /^Settled \(\d+\)$/ });
-    await expect.element(settled).toHaveTextContent("Settled (2)");
+    await expect.element(settled).toHaveTextContent("Settled2");
     await expect.element(spike).not.toBeInTheDocument();
     await expect.element(tree).toHaveFocus();
     await expect
@@ -519,20 +524,14 @@ describe("ref editing", () => {
     await settled.click();
     await spike.click({ button: "right" });
     await screen.getByRole("menuitem", { name: "Move to Local" }).click();
-    await expect.element(settled).toHaveTextContent("Settled (1)");
+    await expect.element(settled).toHaveTextContent("Settled");
     expect(environment.requested).toHaveBeenLastCalledWith("settle", {
       ...scope,
       names: ["feature/spike"],
       settled: false,
     });
 
-    await screen
-      .getByRole("radio", { name: "Tree view" })
-      .click({ force: true });
-    await tree
-      .getByRole("treeitem", { name: "feature", exact: true })
-      .last()
-      .click();
+    await screen.getByRole("button", { name: "Tree view" }).click();
     await tree.getByRole("treeitem", { name: "feature/done" }).click();
     await userEvent.keyboard("{F2}");
     await userEvent.keyboard("{Control>}a{/Control}archive/done{Enter}");
@@ -541,7 +540,7 @@ describe("ref editing", () => {
     await expect
       .element(tree)
       .toHaveAttribute("aria-activedescendant", renamed.element().id);
-    await expect.element(settled).toHaveTextContent("Settled (1)");
+    await expect.element(settled).toHaveTextContent("Settled");
   });
 
   it("confirms before deleting a branch locally and on its remote", async () => {
@@ -572,6 +571,7 @@ describe("ref editing", () => {
           },
         ],
         force: false,
+        reviewed: [],
       });
     await expect.element(confirmation).not.toBeInTheDocument();
     await expect
@@ -618,24 +618,35 @@ describe("ref editing", () => {
     await expect.element(done).toBeVisible();
     await expect
       .poll(() => environment.requested)
-      .toHaveBeenCalledWith("create", {
+      .toHaveBeenCalledWith("restore", {
         ...scope,
-        name: "feature/done",
-        startPoint: main,
+        branches: [
+          { name: "feature/done", target: main, entries: [rebaseSetting] },
+        ],
       });
   });
 
   it("names the branches that would lose commits before deleting and reports a remote that refused part of it", async () => {
     const environment = await refsEnvironment();
     environment.keepUnmerged("feature/spike", {
-      commits: [{ oid: spike, subject: "Try refs index" }],
-      count: 1,
+      commits: [
+        { oid: spike, subject: "Try refs index" },
+        { oid: "c".repeat(40), subject: "Measure refs parse" },
+      ],
+      count: 4,
     });
     environment.failRemotesNext({
       _tag: "BranchMoved",
       name: "origin/feature/merged",
     });
-    const screen = await renderBranches(environment);
+    const opened = vi.fn();
+    const screen = await renderBranches(
+      environment,
+      undefined,
+      undefined,
+      undefined,
+      opened,
+    );
     const tree = screen.getByRole("tree", { name: "Branches" });
     await tree.getByRole("treeitem", { name: "feature/merged" }).click();
     await tree
@@ -649,13 +660,20 @@ describe("ref editing", () => {
     const confirmation = screen.getByRole("alertdialog", {
       name: "Delete 2 branches?",
     });
+    await expect
+      .element(confirmation)
+      .toHaveAccessibleDescription("1 of 2 lose commits");
     const targets = confirmation.getByRole("listitem");
     await expect
       .element(targets.nth(0))
       .toHaveTextContent("feature/mergedLocalOn origin");
     await expect
       .element(targets.nth(1))
-      .toMatchTextContent("1 commit exists nowhere else.");
+      .toMatchTextContent(/Loses 4 commits.*and 2 more/);
+    await confirmation
+      .getByRole("button", { name: /Measure refs parse/ })
+      .click();
+    expect(opened).toHaveBeenCalledWith("c".repeat(40));
     await confirmation
       .getByRole("button", { name: "Delete", exact: true })
       .click();
@@ -671,7 +689,13 @@ describe("ref editing", () => {
           },
           { local: { name: "feature/spike", target: spike } },
         ],
-        force: true,
+        force: false,
+        reviewed: [
+          {
+            branch: { local: { name: "feature/spike", target: spike } },
+            count: 4,
+          },
+        ],
       });
     await expect
       .element(
@@ -703,11 +727,12 @@ describe("ref editing", () => {
     const environment = await refsEnvironment();
     const screen = await renderBranches(environment, spike);
     await screen
-      .getByRole("button", { name: `Commit ${spike.slice(0, 7)}` })
+      .getByRole("button", { name: `Commit ${spike.slice(0, 8)}` })
       .click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Create tag here…" }).click();
+    await screen.getByRole("menuitem", { name: "Create" }).click();
+    await screen.getByRole("menuitem", { name: "Tag…" }).click();
     const name = screen.getByRole("textbox", {
-      name: `New tag at ${spike.slice(0, 7)}`,
+      name: `New tag at ${spike.slice(0, 8)}`,
     });
     await expect.element(name).toHaveFocus();
 
@@ -727,11 +752,7 @@ describe("ref editing", () => {
     const confirmation = screen.getByRole("alertdialog", {
       name: "Delete v1.0?",
     });
-    await expect
-      .element(confirmation)
-      .toMatchTextContent(
-        "If origin has it too, the next fetch brings it back.",
-      );
+    await expect.element(confirmation).toBeVisible();
     expect(environment.requested).not.toHaveBeenCalledWith(
       "deleteTag",
       expect.anything(),
@@ -751,9 +772,10 @@ describe("ref editing", () => {
     const environment = await refsEnvironment();
     const screen = await renderBranches(environment, spike);
     await screen
-      .getByRole("button", { name: `Commit ${spike.slice(0, 7)}` })
+      .getByRole("button", { name: `Commit ${spike.slice(0, 8)}` })
       .click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Create tag here…" }).click();
+    await screen.getByRole("menuitem", { name: "Create" }).click();
+    await screen.getByRole("menuitem", { name: "Tag…" }).click();
 
     await userEvent.keyboard("v2.0");
     await screen
@@ -781,7 +803,7 @@ describe("ref editing", () => {
     await expect
       .element(details)
       .toMatchTextContent(
-        `tag ${annotated.slice(0, 7)} → commit ${spike.slice(0, 7)}`,
+        `tag ${annotated.slice(0, 8)} → commit ${spike.slice(0, 8)}`,
       );
   });
 
@@ -797,9 +819,7 @@ describe("ref editing", () => {
     await screen
       .getByRole("treeitem", { name: "v0.8" })
       .click({ button: "right" });
-    await screen
-      .getByRole("menuitem", { name: "Push 2 tags to origin" })
-      .click();
+    await screen.getByRole("menuitem", { name: "Push tags to origin" }).click();
     await expect
       .element(screen.getByText("Pushed v0.9 and v0.8 to origin"))
       .toBeVisible();
@@ -851,7 +871,7 @@ describe("ref editing", () => {
     });
     await expect
       .element(confirmation)
-      .toMatchTextContent("3 commits that no branch on origin has");
+      .toMatchTextContent("Also pushes 3 commits");
     await confirmation.getByRole("button", { name: "Push" }).click();
 
     await expect
@@ -877,7 +897,7 @@ describe("ref editing", () => {
       .first()
       .click({ button: "right" });
     await expect
-      .element(screen.getByRole("menuitem", { name: "Create tag here…" }))
+      .element(screen.getByRole("menuitem", { name: "Create", exact: true }))
       .not.toBeInTheDocument();
     await screen.getByRole("menuitem", { name: "Delete" }).click();
     await screen.getByRole("menuitem", { name: /^Local/ }).click();
@@ -956,6 +976,8 @@ type RefFailure = RouteFailure<
   | typeof RepositoryPushApi.pushTags
 >;
 
+const rebaseSetting = { key: "rebase", value: "true" };
+
 async function refsEnvironment() {
   const requested = vi.fn<(route: RefRoute, command: unknown) => void>();
   const rejections = new Map<RefRoute, RefFailure>();
@@ -999,6 +1021,18 @@ async function refsEnvironment() {
       branches((all) => [...all, branch]);
       return branch;
     }),
+    reply("restore", RepositoryBranchesApi.restore, (command) => {
+      const taken = command.branches
+        .map(({ name }) => name)
+        .filter((name) => current.branches.some((same) => same.name === name));
+      branches((all) => [
+        ...all,
+        ...command.branches
+          .filter(({ name }) => !taken.includes(name))
+          .map(({ name, target }) => ({ name, target })),
+      ]);
+      return { taken };
+    }),
     reply("rename", RepositoryBranchesApi.rename, (command) => {
       const branch = {
         ...current.branches.find(({ name }) => name === command.name),
@@ -1030,13 +1064,21 @@ async function refsEnvironment() {
       },
     ),
     reply("delete", RepositoryBranchesApi.delete, (command) => {
-      const unmerged = command.force ? [] : lostOn(command.branches);
+      const unmerged =
+        command.force || command.reviewed?.length
+          ? []
+          : lostOn(command.branches);
       const failure = remoteFailure;
       remoteFailure = undefined;
       const deleted = command.branches.filter(
         (branch) =>
           !unmerged.some((entry) => entry.branch === branch) &&
           (failure === undefined || branch.remote === undefined),
+      );
+      const settings = deleted.flatMap(({ local }) =>
+        local === undefined
+          ? []
+          : [{ name: local.name, entries: [rebaseSetting] }],
       );
       const removed = (name: string, remote?: string) =>
         deleted.some((branch) =>
@@ -1052,8 +1094,8 @@ async function refsEnvironment() {
         ),
       };
       return failure === undefined
-        ? { deleted, unmerged }
-        : { deleted, unmerged, failure };
+        ? { deleted, settings, unmerged }
+        : { deleted, settings, unmerged, failure };
     }),
     respond(RepositoryBranchesApi.unmerged, async (command) =>
       lostOn(command.branches),
@@ -1123,6 +1165,8 @@ async function refsEnvironment() {
     requested,
     rejectNext: (route: RefRoute, failure: RefFailure) =>
       rejections.set(route, failure),
+    createElsewhere: (name: string) =>
+      branches((all) => [...all, { name, target: main }]),
     keepUnmerged: (name: string, lost: UnmergedCommits) =>
       unmergedBranches.set(name, lost),
     failRemotesNext: (
@@ -1178,10 +1222,9 @@ function BranchWorkspace({
     <>
       {createBranchAt === undefined ? null : (
         <CommitActionMenu
-          actions={createRefActions(createBranchAt, {
-            connected: true,
-            writable: true,
-          })}
+          actions={[
+            createRefMenu(createBranchAt, { connected: true, writable: true }),
+          ].filter((action) => action !== undefined)}
           restoreFocus={() => undefined}
         >
           {label !== undefined ? (
@@ -1200,7 +1243,7 @@ function BranchWorkspace({
               </GraphRefAppearance>
             </div>
           ) : (
-            <button type="button">Commit {createBranchAt.slice(0, 7)}</button>
+            <button type="button">Commit {createBranchAt.slice(0, 8)}</button>
           )}
         </CommitActionMenu>
       )}

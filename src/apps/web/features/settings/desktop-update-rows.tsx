@@ -14,6 +14,7 @@ import {
   type ErrorAction,
   useErrorToast,
 } from "#web/features/notifications/notifications.tsx";
+import { VersionNumber } from "#web/features/settings/setting-rows.tsx";
 
 const releaseChannelLabels: Record<ReleaseChannel, string> = {
   nightly: "Nightly",
@@ -87,8 +88,8 @@ export function DesktopUpdateRows({
         descriptionId="updates-description"
         liveDescription
         title="Version"
-        value={productVersion}
       >
+        <VersionNumber version={productVersion} />
         {snapshot.status._tag === "Ready" ? (
           <>
             <Button
@@ -103,7 +104,6 @@ export function DesktopUpdateRows({
             <ConfirmDialog
               open={confirming}
               title={`Restart Rebase to install ${snapshot.status.version}?`}
-              description="Restarting may interrupt Git operations started in this window."
               action="Restart and install"
               variant="default"
               cancelLabel="Later"
@@ -146,14 +146,9 @@ export function DesktopUpdateRows({
           value={snapshot.settings.releaseChannel}
         />
       </SettingsRow>
-      <SettingsRow
-        title="Check automatically"
-        description="Automatic and manual checks download available updates. You choose when to restart."
-        descriptionId="automatic-updates-description"
-      >
+      <SettingsRow title="Check automatically">
         <Switch
           aria-label="Check automatically"
-          aria-describedby="automatic-updates-description"
           checked={snapshot.settings.checkAutomatically}
           disabled={!desktopReady || settingsPending}
           onCheckedChange={(checked) => {
@@ -187,18 +182,16 @@ function updateDescription(
   if (!desktopReady) return "";
 
   switch (snapshot.status._tag) {
-    case "Checking":
-      return "Checking the selected release channel.";
     case "Downloading":
-      return `Downloading version ${snapshot.status.version}.`;
     case "Ready":
-      return `Version ${snapshot.status.version} is ready to install.`;
+      return `Version ${snapshot.status.version}`;
     case "UpToDate":
-      return "This is the latest version on the selected channel.";
+      return "Up to date";
     case "Error":
-      return `The update failed. ${snapshot.status.message}`;
+      return snapshot.status.message;
     case "Unavailable":
-      return "Updates are unavailable for this installation.";
+      return "Updates unavailable";
+    case "Checking":
     case "Idle":
       return "";
   }

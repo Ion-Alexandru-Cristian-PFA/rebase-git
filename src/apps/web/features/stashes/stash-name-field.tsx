@@ -14,7 +14,10 @@ import {
 } from "#web/features/stashes/stashes.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
-import { describeFailure } from "#web/platform/query/request-failure.ts";
+import {
+  describeFailure,
+  rejection,
+} from "#web/platform/query/request-failure.ts";
 import type { CommandFailure } from "#web/platform/query/use-command.ts";
 
 export function StashNameField({
@@ -30,6 +33,9 @@ export function StashNameField({
     `WIP on ${useActiveHead()?.branch ?? "(no branch)"}`,
   );
   const [name, setName] = useState(initialName);
+  const [reviewed, setReviewed] = useState<string | undefined>(
+    selection.revision,
+  );
   const [problem, setProblem] = useState<string>();
   const scope = useRepositoryScope();
   const revision = useEnvironmentQuery(
@@ -43,29 +49,33 @@ export function StashNameField({
         },
     { changes: "index" },
   ).data?.revision;
-  const rootRef = useRef<HTMLFieldSetElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     inputRef.current?.focus();
     inputRef.current?.select();
   }, []);
-  const close = () => {
-    const root = rootRef.current;
-    if (root?.contains(document.activeElement))
-      root.closest("section")?.querySelector("button")?.focus();
-    onDone();
-  };
   const submit = async () => {
     if (commands.saving) return;
     const chosen = name.trim();
+    const changed = revision !== undefined && revision !== reviewed;
+    if (reviewed !== undefined && changed) {
+      setReviewed(revision);
+      setProblem("The files changed.");
+      return;
+    }
     setProblem(undefined);
+    const shown = reviewed ?? revision ?? selection.revision;
     const failure = await commands.store(
-      { ...selection, ...(revision === undefined ? {} : { revision }) },
+      { ...selection, revision: shown },
       undefined,
       chosen === "" || chosen === initialName ? undefined : chosen,
     );
-    if (failure === undefined) close();
-    else setProblem(newStashFailure(failure, selection.paths));
+    if (failure === undefined) {
+      onDone();
+      return;
+    }
+    setReviewed(isStale(failure) ? undefined : shown);
+    setProblem(newStashFailure(failure, selection.paths));
   };
   const count = selection.paths.length;
   return (
@@ -75,19 +85,19 @@ export function StashNameField({
         event.stopPropagation();
         if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
         event.preventDefault();
-        close();
+        onDone();
       }}
-      ref={rootRef}
     >
       <Input
         aria-label="Stash name"
         autoComplete="off"
-        className="h-7 text-control sm:h-7"
+        className="h-7 text-body sm:h-7"
         onChange={(event) => setName(event.target.value)}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
           event.preventDefault();
-          void submit();
+          const plain = !(event.ctrlKey || event.metaKey || event.altKey);
+          if (plain && !event.repeat) void submit();
         }}
         readOnly={commands.saving}
         ref={inputRef}
@@ -103,11 +113,15 @@ export function StashNameField({
         </p>
       )}
       <div className="flex items-center justify-end gap-1.5">
-        <p className="mr-auto min-w-0 truncate px-1 text-meta text-muted-foreground [@container_changes_(max-height:28rem)]:sr-only">
-          {count} {selection.section === "all" ? "" : `${selection.section} `}
-          {count === 1 ? "file" : "files"}
+        <p className="mr-auto min-w-0 truncate px-1 text-meta text-muted-foreground">
+          {selection.section === "all" ? "Staged and unstaged" : null}
+          <span className="[@container_changes_(max-height:28rem)]:sr-only">
+            {selection.section === "all" ? " · " : null}
+            {count} {selection.section === "all" ? "" : `${selection.section} `}
+            {count === 1 ? "file" : "files"}
+          </span>
         </p>
-        <Button onClick={close} size="xs" variant="ghost">
+        <Button onClick={onDone} size="xs" variant="ghost">
           Cancel
         </Button>
         <Button
@@ -121,6 +135,11 @@ export function StashNameField({
       </div>
     </fieldset>
   );
+}
+
+function isStale(failure: CommandFailure<typeof RepositoryStashesApi.save>) {
+  const rejected = rejection(failure);
+  return rejected?._tag === "ChangesFailed" && rejected.reason === "Stale";
 }
 
 function newStashFailure(
@@ -142,5 +161,5 @@ function dependsOnStaged(paths: readonly string[]) {
     paths.length === 1 && only !== undefined
       ? `The unstaged edits in ${fileName(only)} change`
       : "Some unstaged edits change";
-  return `${subject} lines that are also staged. Use Stash all to take both. Nothing was stashed.`;
+  return `${subject} lines that are also staged.`;
 }

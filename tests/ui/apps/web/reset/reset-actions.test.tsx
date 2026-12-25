@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
+import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import type {
   RepositoryOperation,
   UndoMove,
@@ -70,15 +71,13 @@ describe("reset actions", () => {
     await expect
       .element(screen.getByRole("menuitem", { name: "Reset" }))
       .toBeVisible();
-    await userEvent.keyboard(
-      "{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowRight}",
-    );
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowRight}");
     await expect
-      .element(screen.getByRole("menuitem", { name: "Keep changes staged" }))
+      .element(screen.getByRole("menuitem", { name: "Soft" }))
       .toHaveFocus();
     await userEvent.keyboard("{ArrowDown}");
     await expect
-      .element(screen.getByRole("menuitem", { name: "Keep changes unstaged" }))
+      .element(screen.getByRole("menuitem", { name: "Mixed" }))
       .toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await expect
@@ -91,7 +90,7 @@ describe("reset actions", () => {
           branch: "main",
         }),
       ]);
-    await screen.getByRole("button", { name: "Undo" }).click();
+    await screen.getByRole("button", { name: "Restore main" }).click();
     await expect
       .poll(() => reset.undone)
       .toEqual([
@@ -104,16 +103,48 @@ describe("reset actions", () => {
       ]);
   });
 
+  it("undoes the latest commit and gives its message back to the draft", async () => {
+    const reset = resetFixture();
+    const screen = await renderReset(reset);
+    await screen
+      .getByRole("grid")
+      .getByRole("row", { name: /^Main,/ })
+      .click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Undo commit" }).click();
+    await expect
+      .poll(() => reset.calls)
+      .toEqual([
+        expect.objectContaining({
+          target: parent,
+          mode: "soft",
+          expectedHead: main,
+          branch: "main",
+        }),
+      ]);
+    await expect
+      .poll(() => Object.values(localStorage).join())
+      .toContain("Main subject");
+    await screen.getByRole("button", { name: "Restore commit" }).click();
+    await expect
+      .poll(() => Object.values(localStorage).join())
+      .not.toContain("Main subject");
+  });
+
   it("lists the files a hard reset discards and sends the confirmed fingerprint", async () => {
     const reset = resetFixture();
     reset.failures.push(resetDiscards("src/config.ts", "src/retry.ts"));
     const screen = await renderReset(reset);
     await openReset(screen, /^Base,/);
-    await screen.getByRole("menuitem", { name: "Discard changes…" }).click();
-    const confirmation = screen.getByRole("alertdialog");
+    await screen.getByRole("menuitem", { name: "Hard" }).click();
+    const confirmation = screen.getByRole("alertdialog", {
+      name: `Hard reset main to ${base.slice(0, 8)}?`,
+    });
     await expect
       .element(confirmation)
-      .toMatchTextContent("Uncommitted edits in 2 files will be lost.");
+      .toHaveAccessibleDescription("Edits in 2 files");
+    await expect
+      .element(confirmation.getByRole("listitem").nth(1))
+      .toHaveTextContent("src/retry.ts");
 
     await screen.getByRole("button", { name: "Discard and reset" }).click();
     await expect.element(confirmation).not.toBeInTheDocument();
@@ -122,29 +153,9 @@ describe("reset actions", () => {
       mode: "hard",
       discard: "f".repeat(64),
     });
-  });
-
-  it("asks before unpushed and pushed commits leave the branch", async () => {
-    const reset = resetFixture();
-    reset.failures.push({ ...resetDiscards(), onlyHere: 2, onUpstream: 1 });
-    const screen = await renderReset(reset);
-    await openReset(screen, /^Base,/);
-    await screen.getByRole("menuitem", { name: "Discard changes…" }).click();
-
-    const confirmation = screen.getByRole("alertdialog", {
-      name: /^Reset main to /,
-    });
     await expect
-      .element(confirmation)
-      .toMatchTextContent("2 commits on no other branch will leave main.");
-    await expect
-      .element(confirmation)
-      .toMatchTextContent("1 pushed commit will leave main.");
-    await expect
-      .element(confirmation)
-      .not.toHaveTextContent("Uncommitted edits");
-    await screen.getByRole("button", { name: "Reset", exact: true }).click();
-    await expect.poll(() => reset.calls).toHaveLength(2);
+      .element(screen.getByRole("button", { name: "Restore main" }))
+      .toBeVisible();
   });
 
   it("keeps a pending discard with the worktree it was asked for", async () => {
@@ -154,7 +165,7 @@ describe("reset actions", () => {
     const screen = await renderReset(reset);
     const confirmation = screen.getByRole("alertdialog");
     await openReset(screen, /^Base,/);
-    await screen.getByRole("menuitem", { name: "Discard changes…" }).click();
+    await screen.getByRole("menuitem", { name: "Hard" }).click();
     await expect.poll(() => reset.calls).toHaveLength(1);
 
     await screen.rerender(resetTree(topicPath));
@@ -178,10 +189,10 @@ describe("reset actions", () => {
     reset.failures.push(resetDiscards("src/config.ts"));
     const screen = await renderReset(reset);
     const confirmation = screen.getByRole("alertdialog", {
-      name: "Reset main and discard changes?",
+      name: `Hard reset main to ${base.slice(0, 8)}?`,
     });
     await openReset(screen, /^Base,/);
-    await screen.getByRole("menuitem", { name: "Discard changes…" }).click();
+    await screen.getByRole("menuitem", { name: "Hard" }).click();
     await expect.element(confirmation).toBeVisible();
 
     reset.checkOut("release");
@@ -197,9 +208,7 @@ describe("reset actions", () => {
     );
     const screen = await renderReset(reset);
     await openReset(screen, /^Parent,/);
-    await screen
-      .getByRole("menuitem", { name: "Keep changes unstaged" })
-      .click();
+    await screen.getByRole("menuitem", { name: "Mixed" }).click();
     await expect
       .poll(() => reset.calls.at(-1))
       .toMatchObject({ target: parent, mode: "mixed", expectedHead: main });
@@ -223,12 +232,8 @@ describe("reset actions", () => {
     moved.failures.push({ _tag: "HeadMoved", head: parent });
     const screen = await renderReset(moved);
     await openReset(screen, /^Base,/);
-    await screen.getByRole("menuitem", { name: "Keep changes staged" }).click();
-    await expect
-      .element(
-        screen.getByText("main moved before the reset ran. Nothing changed."),
-      )
-      .toBeVisible();
+    await screen.getByRole("menuitem", { name: "Soft" }).click();
+    await expect.element(screen.getByText("main moved.")).toBeVisible();
   });
 });
 
@@ -249,9 +254,11 @@ function resetFixture(operation: RepositoryOperation = repositoryOperation()) {
       if (failure !== undefined) throw rejected(failure);
       return { head: command.target };
     }),
+    respond(CommitInspectionApi.messages, async ({ oids }) =>
+      oids.map((oid) => ({ oid, message: "Main subject" })),
+    ),
     respond(RepositoryOperationsApi.undo, async (input) => {
       undone.push(input);
-      return { onUpstream: 0 };
     }),
   );
   return {
@@ -301,7 +308,7 @@ function resetTree(worktreePath: string) {
 }
 
 function ResetGraph({ history }: { readonly history: FakeRepositoryHistory }) {
-  const reset = useResetActions();
+  const reset = useResetActions(history);
   return (
     <>
       <CommitGraphFixture

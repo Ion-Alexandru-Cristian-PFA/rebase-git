@@ -64,6 +64,11 @@ export interface HistorySearchPage {
   readonly commitCount: number;
 }
 
+export interface HistorySearchCount {
+  readonly count: number;
+  readonly cursor?: string;
+}
+
 export interface HistoryCacheKey {
   readonly environmentId: string;
   readonly repositoryId: string;
@@ -119,6 +124,11 @@ export type HistoryQuery =
       readonly limit: number;
       readonly cursor?: string;
     }
+  | {
+      readonly _tag: "SearchCount";
+      readonly text: string;
+      readonly cursor: string;
+    }
   | { readonly _tag: "Commits"; readonly oids: readonly string[] }
   | { readonly _tag: "Relation"; readonly from: string; readonly to: string }
   | {
@@ -135,6 +145,7 @@ export interface HistoryAnswers {
   readonly Locate: readonly (number | undefined)[];
   readonly Find: HistoryTarget | undefined;
   readonly Search: HistorySearchPage;
+  readonly SearchCount: HistorySearchCount;
   readonly Commits: readonly RepositoryCommit[];
   readonly Relation: HistoryRelation | undefined;
   readonly Range: HistoryRange | undefined;

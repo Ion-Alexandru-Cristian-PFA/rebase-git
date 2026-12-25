@@ -72,13 +72,16 @@ describe("branch prefix tree", () => {
     ]);
   });
 
-  it("pins the current branch above the closed folders under its full name", () => {
+  it("pins the current branch above the folders under its full name", () => {
     const rows = tree();
     expect(rows.map((row) => row.id)).toEqual([
       "section:branches",
       "ref:branches:feature/api/current",
       "folder:branches:bugfix",
+      "ref:branches:bugfix/login",
       "folder:branches:feature",
+      "folder:branches:feature/api",
+      "ref:branches:feature/api/other",
       "ref:branches:main",
       "section:remote:origin",
       "section:tags",
@@ -94,11 +97,27 @@ describe("branch prefix tree", () => {
       checkout: { kind: "repository" },
     });
     expect(rows[2]).toMatchObject({
-      expanded: false,
+      expanded: true,
       label: "bugfix",
       level: 2,
       position: 2,
     });
+  });
+
+  it("closes the folders of a long section until they are opened", () => {
+    const rows = sidebarRows(
+      {
+        ...refs,
+        branches: Array.from({ length: 21 }, (_, index) => ({
+          name: `team/${index}`,
+        })),
+      },
+      "/repo",
+      defaultExpandedSections,
+      "",
+      { view: "tree", folders: new Map() },
+    );
+    expect(rows.map((row) => row.id)).not.toContain("ref:branches:team/1");
   });
 
   it("respects folder collapse and reveals every matching ancestor during search", () => {

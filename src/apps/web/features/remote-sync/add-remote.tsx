@@ -1,11 +1,5 @@
 import { IconCloudPlus } from "@tabler/icons-react";
-import {
-  type FormEvent,
-  type ReactElement,
-  type ReactNode,
-  useId,
-  useState,
-} from "react";
+import { type FormEvent, type ReactElement, useId, useState } from "react";
 import { RemoteUrl } from "#contracts/git/git-values.contract.ts";
 import { RepositoryPushApi } from "#contracts/repository-push/repository-push.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
@@ -20,13 +14,7 @@ import { pushFailureMessages } from "#web/features/remote-sync/push-target.ts";
 import { describeFailure } from "#web/platform/query/request-failure.ts";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
-export function AddRemote({
-  trigger,
-  keys,
-}: {
-  readonly trigger: ReactElement;
-  readonly keys?: ReactNode;
-}) {
+export function AddRemote({ trigger }: { readonly trigger: ReactElement }) {
   const id = useId();
   const [text, setText] = useState("");
   const add = useCommand(RepositoryPushApi.addRemote);
@@ -45,7 +33,6 @@ export function AddRemote({
       <PopoverTrigger disabled={!add.canRun} render={trigger}>
         <IconCloudPlus aria-hidden="true" />
         Add remote
-        {keys}
       </PopoverTrigger>
       <PopoverContent aria-label="Add remote" align="start">
         <form className="grid gap-3" onSubmit={submit}>

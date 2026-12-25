@@ -2,15 +2,15 @@ import {
   IconArrowBarToDown,
   IconArrowUp,
   IconCheck,
-  IconCloudUp,
   IconRefresh,
   type TablerIcon,
 } from "@tabler/icons-react";
+import type { DivergedPull } from "#contracts/repository-pull/repository-pull.contract.ts";
 import type { Push } from "#web/features/remote-sync/push.tsx";
 import {
   destinationName,
   type PushTarget,
-  publishLabel,
+  pushLabel,
 } from "#web/features/remote-sync/push-target.ts";
 import type { Pull } from "#web/features/remote-sync/use-pull.ts";
 
@@ -29,6 +29,7 @@ export function nextStep({
   pull,
   push,
   target,
+  strategy,
   percent,
   done,
   fetch,
@@ -38,6 +39,7 @@ export function nextStep({
   readonly pull: Pull;
   readonly push: Push;
   readonly target: PushTarget | undefined;
+  readonly strategy: DivergedPull | undefined;
   readonly percent: number | undefined;
   readonly done: string | undefined;
   readonly fetch: (() => void) | undefined;
@@ -54,10 +56,23 @@ export function nextStep({
   const upstream = target?.upstream;
   if (target !== undefined && upstream === undefined)
     return {
-      label: "Publish",
-      Icon: IconCloudUp,
-      describe: publishLabel(target),
+      label: "Push",
+      Icon: IconArrowUp,
+      describe: pushLabel(target),
       run: pushChanges,
+    };
+  if (
+    upstream !== undefined &&
+    upstream.behind > 0 &&
+    upstream.ahead > 0 &&
+    strategy !== undefined
+  )
+    return {
+      label: "Pull",
+      Icon: IconArrowBarToDown,
+      count: upstream.behind,
+      describe: `Pull ${commits(upstream.behind)} from ${destinationName(upstream.destination)} and ${strategy}`,
+      run: pullChanges,
     };
   if (upstream !== undefined && upstream.behind > 0)
     return {

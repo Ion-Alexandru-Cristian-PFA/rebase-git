@@ -19,7 +19,11 @@ export function ScrollTopButton({
       if (!(event.target instanceof Element)) return;
       if (event.target.scrollTop > 0) scrolled.current.add(event.target);
       else scrolled.current.delete(event.target);
-      setVisible(scrolledLists(scrolled.current).length > 0);
+      setVisible(
+        scrolledLists(scrolled.current).some(
+          ({ scrollTop, clientHeight }) => scrollTop > clientHeight / 2,
+        ),
+      );
     };
     element.addEventListener("scroll", track, { capture: true, passive: true });
     return () =>
@@ -28,7 +32,7 @@ export function ScrollTopButton({
   return (
     <Button
       aria-label="Scroll to top"
-      className={cn(visible ? undefined : "invisible", className)}
+      className={cn(!visible && "hidden", className)}
       onClick={() => {
         for (const list of scrolledLists(scrolled.current)) list.scrollTop = 0;
       }}

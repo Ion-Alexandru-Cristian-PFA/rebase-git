@@ -1,4 +1,3 @@
-import { isStashInput } from "#web/features/stashes/stashes.ts";
 import {
   isSingleKind,
   type WorkspacePanelKind,
@@ -141,7 +140,10 @@ function closeTab(
 }
 
 export function commitTabs({ tabs }: WorkspacePanelState) {
-  return tabs.filter((tab) => tab !== "changes");
+  const inPlaceOfCommit = tabs.includes("stash");
+  return tabs.filter(
+    (tab) => tab !== "changes" && !(tab === "commit" && inPlaceOfCommit),
+  );
 }
 
 export type ScreenName = "changes" | "commits";
@@ -150,28 +152,28 @@ export function screenOf({ active, open }: WorkspacePanelState): ScreenName {
   return open && active === "changes" ? "changes" : "commits";
 }
 
-export function showScreen(
-  {
-    state,
-    dispatch,
-  }: {
-    readonly state: WorkspacePanelState;
-    readonly dispatch: (action: WorkspacePanelAction) => void;
-  },
-  screen: ScreenName,
-) {
-  const tab = commitTabs(state).at(-1);
-  if (screen === "changes")
-    dispatch({ type: "open", kind: "changes", focus: false });
-  else if (tab === undefined) dispatch({ type: "visibility", open: false });
-  else dispatch({ type: "select", tab });
+export function showsDetails(state: WorkspacePanelState) {
+  return state.open && state.active !== null && screenOf(state) === "commits";
 }
 
 export function stayOnScreen(
   previous: WorkspacePanelState,
   next: WorkspacePanelState,
 ): WorkspacePanelState {
-  if (previous.active === "changes" || next.active !== "changes") return next;
+  if (next.active === "commit" && next.tabs.includes("stash"))
+    return closeTab(next, "stash");
+  if (
+    previous.active === "stash" &&
+    !next.tabs.includes("stash") &&
+    next.tabs.includes("commit")
+  )
+    return { ...next, active: next.active && "commit" };
+  if (
+    next.tabs.length >= previous.tabs.length ||
+    previous.active === "changes" ||
+    next.active !== "changes"
+  )
+    return next;
   const closed = commitTabs(previous).indexOf(previous.active ?? "");
   const remaining = commitTabs(next);
   const active = remaining[closed] ?? remaining[closed - 1] ?? null;
@@ -186,12 +188,6 @@ function setInput(
   return state.inputs?.[tab] === input
     ? state
     : { ...state, inputs: { ...state.inputs, [tab]: input } };
-}
-
-function withoutStash(state: WorkspacePanelState, kind: WorkspacePanelKind) {
-  return kind === "changes" && isStashInput(state.inputs?.changes)
-    ? setInput(state, kind, undefined)
-    : state;
 }
 
 function replaceTab(
@@ -226,7 +222,7 @@ export function reduceWorkspacePanel(
       if (isSingleKind(action.kind))
         return openTab(
           action.input === undefined
-            ? withoutStash(state, action.kind)
+            ? state
             : setInput(state, action.kind, action.input),
           action.kind,
         );

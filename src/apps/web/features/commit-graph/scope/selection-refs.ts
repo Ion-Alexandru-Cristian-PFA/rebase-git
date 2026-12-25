@@ -83,7 +83,7 @@ export function selectionRoots(
       ].filter(isDefined);
     case "Commit":
       return [
-        { name: selection.oid.slice(0, 7), oid: selection.oid, type: "commit" },
+        { name: selection.oid.slice(0, 8), oid: selection.oid, type: "commit" },
       ];
     case "LocalBranch": {
       const branch = refs.branches.find(

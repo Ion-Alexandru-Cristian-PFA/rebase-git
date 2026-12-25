@@ -11,10 +11,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "#web/components/ui/popover.tsx";
-import {
-  conflictedFiles,
-  operationKindLabel,
-} from "#web/features/operation-recovery/operation-messages.ts";
+import { pausedLabel } from "#web/features/operation-recovery/operation-messages.ts";
 import { useOpenWorktreePanel } from "#web/features/workspace-panel/api.ts";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
@@ -37,15 +34,7 @@ export function ProjectOperations({
   const [checking, setChecking] = useState(false);
   const openPanel = useOpenWorktreePanel(repository);
   const { id, name } = repository;
-  const paused = useEnvironmentQuery(
-    RepositoryOperationsApi.paused,
-    { repositoryId: id },
-    {
-      changes: "index",
-      staleTime: 0,
-      refetchOnWindowFocus: "always",
-    },
-  );
+  const paused = usePausedOperations(id);
   const operations = paused.data;
   if (!connected || paused.isError || !operations?.length) {
     if (open) setOpen(false);
@@ -70,15 +59,9 @@ export function ProjectOperations({
         }
       }}
     >
-      {collapsed ? (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 rounded-control outline-2 -outline-offset-2 outline-yellow-500 dark:outline-yellow-300"
-        />
-      ) : null}
       <PopoverTrigger
         aria-label={label}
-        className={`absolute focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${collapsed ? "-top-1 -right-0.5 grid size-4.5 place-items-center rounded-full bg-yellow-500 text-black dark:bg-yellow-300" : "left-2.5 size-7.5 rounded-control outline-2 outline-offset-1 outline-yellow-500 dark:outline-yellow-300"}`}
+        className={`absolute focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${collapsed ? "-top-1 -right-0.5 grid size-4.5 place-items-center rounded-full bg-popover text-warning ring-1 ring-border" : "left-2.5 size-7.5 rounded-control"}`}
       >
         {collapsed ? (
           <IconPlayerPauseFilled aria-hidden="true" className="size-3" />
@@ -112,8 +95,7 @@ export function ProjectOperations({
                 {duplicate ? worktreePath : folder}
                 <span className="flex items-center gap-1.5 text-meta text-warning">
                   <span className="size-1.5 rounded-full bg-current" />
-                  {operationKindLabel(kind)}
-                  {conflicts ? ` · ${conflictedFiles(conflicts)}` : " paused"}
+                  {pausedLabel({ kind, conflicts })}
                 </span>
               </span>
               <IconChevronRight
@@ -125,5 +107,31 @@ export function ProjectOperations({
         })}
       </PopoverContent>
     </Popover>
+  );
+}
+
+export function PausedOperation({
+  repositoryId,
+}: {
+  readonly repositoryId: string;
+}) {
+  const { connected } = useEnvironment();
+  const { data, isError } = usePausedOperations(repositoryId);
+  const [operation, ...others] = data ?? [];
+  if (!connected || isError || operation === undefined) return null;
+  return (
+    <span className="shrink-0 text-meta text-warning max-[650px]:ml-2">
+      {others.length === 0
+        ? pausedLabel(operation)
+        : `${others.length + 1} paused operations`}
+    </span>
+  );
+}
+
+function usePausedOperations(repositoryId: string) {
+  return useEnvironmentQuery(
+    RepositoryOperationsApi.paused,
+    { repositoryId },
+    { changes: "index", staleTime: 0, refetchOnWindowFocus: "always" },
   );
 }

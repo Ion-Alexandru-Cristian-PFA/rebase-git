@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import {
   type MutateChanges,
   RepositoryChangesApi,
@@ -202,18 +202,19 @@ async function fixture({
       saved = {
         file: { ...file, revision: `${file.revision}-saved`, openRegions: 0 },
         excerpts: [],
+        whole: false,
       };
       return saved;
     }),
     respond(RepositoryConflictsApi.choose, (command) => {
       choices.push(command);
-      if (command.path === logo)
+      if (command.files.some(({ path }) => path === logo))
         throw rejected({
           _tag: "ConflictFailed",
           reason: "Stale",
           detail: "The conflict changed on disk.",
         });
-      unresolved.delete(command.path);
+      for (const { path } of command.files) unresolved.delete(path);
       return list();
     }),
   );
@@ -225,6 +226,7 @@ async function fixture({
           worktreePath: "/repo",
           draftKey: JSON.stringify([crypto.randomUUID(), repositoryId]),
           active: true,
+          current: true,
         }}
         writable
       />
@@ -238,6 +240,10 @@ async function fixture({
   return {
     stop: () => {
       for (const path of paths) unresolved.add(path);
+      publish([repositoryId], "Index");
+    },
+    resolveOutside: (path: string) => {
+      unresolved.delete(path);
       publish([repositoryId], "Index");
     },
     stages,
@@ -271,8 +277,7 @@ describe("conflicts in the Changes tab", () => {
   it("lists each conflicted file once and keeps them out of bulk staging", async () => {
     const f = await fixture();
     const section = page.getByRole("region", { name: "Conflicted files" });
-    await expect.element(section).toMatchTextContent("Conflicts (3)");
-    await expect.element(section).toMatchTextContent("1 conflict");
+    await expect.element(section).toMatchTextContent("Conflicted files");
     await expect.element(section).toMatchTextContent("deleted in main");
     await expect.element(section).toMatchTextContent("binary");
     for (const path of [conflicted, removed, logo]) {
@@ -285,7 +290,7 @@ describe("conflicts in the Changes tab", () => {
     }
     await expect
       .element(page.getByRole("button", { name: "Collapse staged" }))
-      .toHaveTextContent("Staged (0)");
+      .not.toBeInTheDocument();
     await expect
       .element(page.getByRole("button", { name: "Commit", exact: true }))
       .toBeDisabled();
@@ -336,9 +341,41 @@ describe("conflicts in the Changes tab", () => {
     ]);
   });
 
+  it("offers no whole-file choice for a file whose edit is unfinished", async () => {
+    await fixture();
+    const file = page.getByRole("region", { name: "Working file" });
+    await file.getByRole("button", { name: "Edit" }).first().click();
+    await userEvent.keyboard("draft");
+
+    await row(conflicted).click({ button: "right" });
+
+    await expect
+      .element(page.getByRole("menuitem", { name: /^Keep topic/ }))
+      .toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("drops a whole-file question once its file is being edited", async () => {
+    const f = await fixture();
+    await row(conflicted).click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^Keep topic/ }).click();
+    const prompt = page.getByRole("alertdialog");
+    await expect.element(prompt).toBeVisible();
+
+    page
+      .getByRole("region", { name: "Working file" })
+      .getByRole("button", { name: "Edit" })
+      .first()
+      .element()
+      .focus();
+    await userEvent.keyboard("{Enter}");
+
+    await expect.element(prompt).not.toBeInTheDocument();
+    expect(f.choices).toEqual([]);
+  });
+
   it("keeps the undo of a file while another one is viewed", async () => {
     const f = await fixture();
-    const undo = page.getByRole("button", { name: "Undo", exact: true });
+    const undo = page.getByRole("button", { name: /^Undo line/ });
     await page.getByRole("button", { name: "Keep topic" }).click();
     await expect.element(undo).toBeEnabled();
 
@@ -346,11 +383,71 @@ describe("conflicts in the Changes tab", () => {
     await expect.element(page.getByText("No file")).toBeVisible();
     await row(conflicted).click();
 
-    await expect.element(page.getByText("0/1 open")).toBeVisible();
+    await expect.element(page.getByText("1 of 1 resolved")).toBeVisible();
     await undo.click();
     await expect
       .poll(() => f.edits.at(-1)?.text)
       .toBe(`${marker.join("\n")}\n`);
+  });
+
+  it("keeps a side with its key while the file list has the focus", async () => {
+    const f = await fixture();
+    await row(conflicted).click();
+    await expect.element(row(conflicted)).toHaveFocus();
+    await expect.element(page.getByText("0 of 1 resolved")).toBeVisible();
+
+    await userEvent.keyboard("2");
+
+    await expect.element(page.getByText("1 of 1 resolved")).toBeVisible();
+    expect(f.edits).toHaveLength(1);
+  });
+
+  it("keeps no side with a key while another selected file has the focus", async () => {
+    const f = await fixture();
+    await row(conflicted).click();
+    await expect.element(page.getByText("0 of 1 resolved")).toBeVisible();
+    await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
+    await expect.element(row(conflicted)).not.toHaveFocus();
+
+    await userEvent.keyboard("2");
+    expect(f.edits).toEqual([]);
+
+    await userEvent.keyboard("{Control>}{ArrowUp}{/Control}2");
+    await expect.element(page.getByText("1 of 1 resolved")).toBeVisible();
+  });
+
+  it("closes the menu of several conflicts once one is resolved elsewhere", async () => {
+    const f = await fixture();
+    await row(conflicted).click();
+    await row(removed).click({ modifiers: ["ControlOrMeta"] });
+    await row(conflicted).click({ button: "right" });
+    await expect
+      .element(page.getByRole("menuitem", { name: "Keep topic…" }))
+      .toBeVisible();
+
+    f.resolveOutside(removed);
+
+    await expect.element(row(removed)).not.toBeInTheDocument();
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("keeps no side with a key pressed outside the conflict and its file", async () => {
+    const f = await fixture();
+    await row(conflicted).click();
+    await expect.element(page.getByText("0 of 1 resolved")).toBeVisible();
+    const collapse = page.getByRole("button", { name: "Collapse unstaged" });
+    collapse.element().focus();
+
+    await userEvent.keyboard("2");
+    expect(f.edits).toEqual([]);
+
+    page
+      .getByRole("region", { name: "Conflict", exact: true })
+      .element()
+      .focus();
+    await userEvent.keyboard("2");
+    await expect.element(page.getByText("1 of 1 resolved")).toBeVisible();
+    expect(f.edits).toHaveLength(1);
   });
 
   it("opens the first conflict when an operation stops while another file is viewed", async () => {
@@ -375,7 +472,7 @@ describe("conflicts in the Changes tab", () => {
     await page.getByRole("menuitem", { name: "Keep deletion" }).click();
     await page
       .getByRole("alertdialog")
-      .getByRole("button", { name: "Keep deletion" })
+      .getByRole("button", { name: "Delete and stage", exact: true })
       .click();
 
     await expect.element(row(removed)).not.toBeInTheDocument();
@@ -406,7 +503,8 @@ describe("conflicts in the Changes tab", () => {
   it("asks about remaining markers again once the file changed outside the app", async () => {
     const f = await fixture();
     const resolve = page.getByRole("button", {
-      name: `Mark ${conflicted} resolved`,
+      name: "Mark resolved…",
+      exact: true,
     });
     const anyway = page.getByRole("button", { name: "Mark resolved anyway" });
     await resolve.click();
@@ -447,10 +545,10 @@ describe("conflicts in the Changes tab", () => {
     await fixture();
     await page.getByRole("textbox", { name: "Commit subject" }).fill("Merge");
     await page
-      .getByRole("button", { name: `Mark ${conflicted} resolved` })
+      .getByRole("button", { name: "Mark resolved…", exact: true })
       .click();
     await page.getByRole("button", { name: "Mark resolved anyway" }).click();
-    const commit = page.getByRole("button", { name: "Commit 1 staged file" });
+    const commit = page.getByRole("button", { name: "Commit", exact: true });
     await expect.element(commit).toBeDisabled();
 
     await page.getByRole("checkbox", { name: "Amend last commit" }).click();
@@ -463,7 +561,7 @@ describe("conflicts in the Changes tab", () => {
   it("keeps a block resolution and its undo when whole-file replacement is cancelled", async () => {
     const f = await fixture();
     await page.getByRole("button", { name: "Keep topic" }).click();
-    const undo = page.getByRole("button", { name: "Undo", exact: true });
+    const undo = page.getByRole("button", { name: /^Undo line/ });
     await expect.element(undo).toBeEnabled();
 
     await page.getByRole("button", { name: "Whole file" }).click();
@@ -492,16 +590,18 @@ describe("conflicts in the Changes tab", () => {
     await page.getByRole("menuitem", { name: "Keep topic" }).click();
     await page
       .getByRole("alertdialog")
-      .getByRole("button", { name: "Keep topic" })
+      .getByRole("button", { name: "Replace and stage", exact: true })
       .click();
     await expect.element(row(removed)).not.toBeInTheDocument();
 
-    await page
-      .getByRole("region", { name: "Resolved files" })
-      .getByRole("button", { name: `Restore conflict in ${removed}` })
-      .click();
+    const restore = page.getByRole("button", {
+      name: `Restore conflict in ${removed}`,
+    });
+    await restore.click();
     expect(f.restores).toEqual([]);
-    await page.getByRole("button", { name: "Restore", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Restore conflict", exact: true })
+      .click();
 
     await expect.element(row(removed)).toHaveAttribute("aria-pressed", "true");
     expect(f.restores).toEqual([
@@ -510,9 +610,7 @@ describe("conflicts in the Changes tab", () => {
         revision: "resolved-removed-1",
       }),
     ]);
-    await expect
-      .element(page.getByRole("region", { name: "Resolved files" }))
-      .not.toBeInTheDocument();
+    await expect.element(restore).not.toBeInTheDocument();
   });
 
   it("shows a file renamed on both sides as one conflict with one choice", async () => {
@@ -545,7 +643,7 @@ describe("conflicts in the Changes tab", () => {
     });
     await expect
       .element(page.getByRole("region", { name: "Conflicted files" }))
-      .toMatchTextContent("Conflicts (1)");
+      .toMatchTextContent("Conflicted files");
     await expect
       .element(row("was.txt"))
       .toHaveAttribute("aria-pressed", "true");
@@ -577,7 +675,8 @@ describe("conflicts in the Changes tab", () => {
   it("confirms before marking a file with markers resolved", async () => {
     const f = await fixture();
     const resolve = page.getByRole("button", {
-      name: `Mark ${conflicted} resolved`,
+      name: "Mark resolved…",
+      exact: true,
     });
     await resolve.click();
     const cancel = page.getByRole("button", { name: "Cancel", exact: true });
@@ -604,6 +703,32 @@ describe("conflicts in the Changes tab", () => {
     expect(f.stages[2]).toMatchObject({ path: conflicted, revision: "app-1" });
   });
 
+  it("asks one question at a time about a conflicted file", async () => {
+    await fixture();
+    const resolve = page.getByRole("button", {
+      name: "Mark resolved…",
+      exact: true,
+    });
+    await page.getByRole("button", { name: "Keep whole file" }).click();
+    await page.getByRole("menuitem", { name: "Keep main" }).click();
+
+    await expect
+      .element(
+        page.getByRole("button", { name: "Replace and stage", exact: true }),
+      )
+      .toBeVisible();
+    await expect.element(resolve).not.toBeInTheDocument();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await resolve.click();
+
+    await expect
+      .element(page.getByRole("button", { name: "Mark resolved anyway" }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Keep whole file" }))
+      .not.toBeInTheDocument();
+  });
+
   it("offers only the whole-file choices a file deleted on one side has", async () => {
     const f = await fixture();
     await row(removed).click();
@@ -621,15 +746,126 @@ describe("conflicts in the Changes tab", () => {
 
     await page.getByRole("button", { name: "Whole file" }).click();
     await page.getByRole("menuitem", { name: "Keep deletion" }).click();
-    await prompt.getByRole("button", { name: "Keep deletion" }).click();
+    await prompt
+      .getByRole("button", { name: "Delete and stage", exact: true })
+      .click();
     await expect.element(row(removed)).not.toBeInTheDocument();
     expect(f.choices).toEqual([
       expect.objectContaining({
-        path: removed,
-        revision: "removed-1",
+        files: [{ path: removed, revision: "removed-1" }],
         choice: "delete",
       }),
     ]);
+  });
+
+  it("keeps one side of every selected file at once", async () => {
+    const f = await fixture();
+    await row(conflicted).click();
+    await row(removed).click({ modifiers: ["ControlOrMeta"] });
+    await expect
+      .element(row(conflicted))
+      .toHaveAttribute("aria-pressed", "true");
+    await row(removed).click({ button: "right" });
+    await expect
+      .element(page.getByRole("menuitem", { name: /Keep main/ }))
+      .not.toBeInTheDocument();
+    await page.getByRole("menuitem", { name: "Keep topic…" }).click();
+    expect(f.choices).toEqual([]);
+    await page
+      .getByRole("button", { name: "Replace and stage", exact: true })
+      .click();
+
+    await expect.element(row(conflicted)).not.toBeInTheDocument();
+    await expect.element(row(removed)).not.toBeInTheDocument();
+    expect(f.choices).toEqual([
+      expect.objectContaining({
+        files: [
+          { path: conflicted, revision: "app-1" },
+          { path: removed, revision: "removed-1" },
+        ],
+        choice: "incoming",
+      }),
+    ]);
+  });
+
+  it("names every file a choice for several files replaces", async () => {
+    await fixture();
+    await row(removed).click();
+    await row(logo).click({ modifiers: ["ControlOrMeta"] });
+    await row(conflicted).click();
+    await row(removed).click({ modifiers: ["ControlOrMeta"] });
+    await row(conflicted).click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^Keep .*…$/ }).click();
+    const question = page.getByRole("alertdialog");
+    await expect.element(question.getByText("app.ts")).toBeVisible();
+    await expect.element(question.getByText("removed.ts")).toBeVisible();
+  });
+
+  it("offers the draft of a file that was resolved elsewhere", async () => {
+    const f = await fixture();
+    await row(conflicted).click();
+    await page.getByRole("button", { name: "Edit from line 1" }).click();
+    const field = page.getByRole("textbox", { name: "Conflict text" });
+    await field.fill("mine");
+
+    f.resolveOutside(conflicted);
+
+    const notice = page
+      .getByRole("alert")
+      .filter({ hasText: "app.ts was resolved elsewhere" });
+    await expect
+      .element(notice.getByRole("button", { name: "Copy draft" }))
+      .toBeVisible();
+    await notice.getByRole("button", { name: "Dismiss notification" }).click();
+    await expect.element(notice).not.toBeInTheDocument();
+  });
+
+  it("opens the file menu from the name above a conflict", async () => {
+    await fixture();
+    await row(conflicted).click();
+    await page.getByRole("button", { name: "app.ts actions" }).click();
+    await expect
+      .element(page.getByRole("menuitem", { name: "Copy path", exact: true }))
+      .toBeVisible();
+  });
+
+  it("finds a marker by the branch name it shows", async () => {
+    await fixture();
+    await row(conflicted).click();
+    await userEvent.keyboard("{ControlOrMeta>}f{/ControlOrMeta}");
+    await page.getByRole("textbox", { name: /^Find in/ }).fill("<<<<<<< main");
+    await expect.element(page.getByText("1/1", { exact: true })).toBeVisible();
+  });
+
+  it("opens the nearest selected file when the open one leaves the selection", async () => {
+    await fixture();
+    await row(conflicted).click();
+    await row(removed).click({ modifiers: ["ControlOrMeta"] });
+    await row(conflicted).click({ modifiers: ["ControlOrMeta"] });
+
+    await expect
+      .element(row(conflicted))
+      .toHaveAttribute("aria-pressed", "false");
+    await expect.element(row(removed)).toHaveAttribute("aria-pressed", "true");
+    await expect.element(row(removed)).toHaveFocus();
+  });
+
+  it("asks only about the files the filter shows and drops the question when one changes", async () => {
+    const f = await fixture();
+    await page
+      .getByRole("textbox", { name: "Filter changed files" })
+      .fill("app");
+    await page
+      .getByRole("button", { name: "Folder src/", exact: true })
+      .click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Keep topic…" }).click();
+    const question = page.getByRole("alertdialog");
+    await expect.element(question).toBeVisible();
+
+    f.editOutside("app-2", {});
+
+    await expect.element(question).not.toBeInTheDocument();
+    expect(f.choices).toEqual([]);
   });
 
   it("shows a failed whole-file choice as a toast and keeps the conflict", async () => {
@@ -637,7 +873,9 @@ describe("conflicts in the Changes tab", () => {
     await row(logo).click();
     await page.getByRole("button", { name: "Whole file" }).click();
     await page.getByRole("menuitem", { name: "Keep topic" }).click();
-    await page.getByRole("button", { name: "Keep topic" }).click();
+    await page
+      .getByRole("button", { name: "Replace and stage", exact: true })
+      .click();
     await expect
       .element(page.getByText("The conflict changed on disk."))
       .toBeVisible();

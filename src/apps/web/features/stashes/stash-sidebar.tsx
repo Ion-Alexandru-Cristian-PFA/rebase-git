@@ -9,14 +9,14 @@ import {
   ContextMenuTrigger,
 } from "#web/components/ui/context-menu.tsx";
 import { MiddleCutName } from "#web/components/ui/middle-cut-name.tsx";
-import { ConfirmNotice } from "#web/features/notifications/persistent-notification.tsx";
-import type { StashCommands } from "#web/features/stashes/stashes.ts";
+import { asideRow } from "#web/features/branches-sidebar/branches-sidebar-rows.tsx";
 import { ageLabel, useNow } from "#web/lib/age-label.ts";
 
 export function StashRow({
   stash,
   actions,
   active,
+  aside,
   elementId,
   position,
   setSize,
@@ -26,6 +26,7 @@ export function StashRow({
   readonly stash: RepositoryStash;
   readonly actions: readonly Action[];
   readonly active: boolean;
+  readonly aside: boolean;
   readonly elementId: string;
   readonly position: number;
   readonly setSize: number;
@@ -38,13 +39,13 @@ export function StashRow({
       <ContextMenuTrigger
         render={
           <div
-            className={`flex h-8 w-full cursor-default items-center rounded-control text-body text-sidebar-foreground outline-none select-none hover:bg-sidebar-accent/75 hover:text-sidebar-accent-foreground ${active ? "bg-sidebar-accent" : ""}`}
+            className={`relative flex h-7 w-full cursor-default items-center rounded-control text-body text-sidebar-foreground outline-none select-none hover:text-sidebar-accent-foreground ${active && !aside ? "bg-sidebar-accent" : "hover:bg-sidebar-accent/75"} ${active && aside ? asideRow : ""}`}
           >
             <button
               aria-label={stashLabel(stash)}
               aria-level={2}
               aria-posinset={position}
-              aria-selected={active}
+              aria-selected={active && !aside}
               aria-setsize={setSize}
               className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-control pr-2 pl-[1.6rem] text-left outline-none"
               id={elementId}
@@ -77,26 +78,6 @@ export function StashRow({
         <ActionMenuItems actions={actions} />
       </ContextMenuContent>
     </ContextMenu>
-  );
-}
-
-export function StashDropConfirmation({
-  commands,
-}: {
-  readonly commands: StashCommands;
-}) {
-  const { stash, busy, confirm, cancel } = commands.dropping;
-  if (stash === undefined) return null;
-  return (
-    <ConfirmNotice
-      action="Drop"
-      busy={busy ? "Dropping" : undefined}
-      onCancel={cancel}
-      onConfirm={confirm}
-      title={`Drop ${stash.name}?`}
-    >
-      Its saved changes will be deleted.
-    </ConfirmNotice>
   );
 }
 

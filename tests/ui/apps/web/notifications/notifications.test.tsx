@@ -1,6 +1,6 @@
 import { type ReactNode, useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { type Locator, page, userEvent } from "vite-plus/test/browser";
 import {
   type RepositoryRejected,
   repositoryRejected,
@@ -17,8 +17,10 @@ import {
 } from "#web/features/notifications/notifications.tsx";
 import {
   ConfirmNotice,
+  LostFiles,
   PersistentNotification,
 } from "#web/features/notifications/persistent-notification.tsx";
+import { useUndoKey } from "#web/features/notifications/undo.ts";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
 afterEach(() => {
@@ -83,6 +85,82 @@ describe("notifications", () => {
     await expect.element(undo).toBeVisible();
     await page.getByRole("button", { name: "Take the name" }).click();
     await expect.element(undo).not.toBeInTheDocument();
+  });
+
+  it("undoes with the key in the order the work was done, not the order it was offered", async () => {
+    const undone: string[] = [];
+    await render(
+      <RepositoryScopeProvider scope={repositoryScope()}>
+        <Offers undone={undone} />
+      </RepositoryScopeProvider>,
+    );
+    await page.getByRole("button", { name: "Offer" }).click();
+    await expect.element(page.getByText("Deleted old")).toBeVisible();
+    for (const done of [
+      ["newer"],
+      ["newer", "discard"],
+      ["newer", "discard", "old"],
+    ]) {
+      await userEvent.keyboard("{Control>}z{/Control}");
+      await expect.poll(() => undone).toEqual(done);
+    }
+  });
+
+  it.each([
+    {
+      by: "its button",
+      dismiss: (notice: Locator) =>
+        notice.getByRole("button", { name: "Dismiss notification" }).click(),
+    },
+    {
+      by: "Escape",
+      dismiss: async (notice: Locator) => {
+        notice.element().focus();
+        await userEvent.keyboard("{Escape}");
+      },
+    },
+  ])(
+    "undoes with the key after $by dismissed the notice",
+    async ({ dismiss }) => {
+      const undone: string[] = [];
+      await render(
+        <RepositoryScopeProvider scope={repositoryScope()}>
+          <Offers undone={undone} />
+        </RepositoryScopeProvider>,
+      );
+      await page.getByRole("button", { name: "Offer" }).click();
+      const newer = page.getByRole("dialog", { name: "Dropped newer" });
+      await dismiss(newer);
+      await expect.element(newer).not.toBeInTheDocument();
+
+      for (const done of [["newer"], ["newer", "discard"]]) {
+        await userEvent.keyboard("{Control>}z{/Control}");
+        await expect.poll(() => undone).toEqual(done);
+      }
+    },
+  );
+
+  it("lets the keyboard reach a list of lost files that has to scroll", async () => {
+    await render(
+      <ConfirmNotice
+        action="Discard"
+        onCancel={() => undefined}
+        onConfirm={() => undefined}
+        title="Discard?"
+      >
+        <LostFiles
+          paths={Array.from({ length: 40 }, (_, index) => `file-${index}.ts`)}
+          count={40}
+        />
+      </ConfirmNotice>,
+    );
+    await expect
+      .element(page.getByRole("button", { name: "Cancel" }))
+      .toHaveFocus();
+    const files = page.getByRole("list", { name: "Files" });
+    await expect.element(files).toHaveAttribute("tabindex", "0");
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    await expect.element(files).toHaveFocus();
   });
 
   it("shows three notices with failures first and brings up the next one", async () => {
@@ -472,6 +550,36 @@ function Deletion() {
         Take the name
       </button>
     </>
+  );
+}
+
+function Offers({ undone }: { readonly undone: string[] }) {
+  const statusToast = useStatusToast();
+  const [discardedAt, setDiscardedAt] = useState<number>();
+  useUndoKey(
+    discardedAt,
+    () => {
+      undone.push("discard");
+      setDiscardedAt(undefined);
+    },
+    "Discarded",
+  );
+  const offer = (name: string, at: number) => ({
+    run: () => undone.push(name),
+    applies: () => true,
+    at,
+  });
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        setDiscardedAt(2);
+        statusToast.undoable("dropStash", "Dropped newer", offer("newer", 3));
+        statusToast.undoable("restoreBranch", "Deleted old", offer("old", 1));
+      }}
+    >
+      Offer
+    </button>
   );
 }
 

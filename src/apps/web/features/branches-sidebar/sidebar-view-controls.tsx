@@ -1,8 +1,6 @@
-import { IconList, IconListTree, IconSearch, IconX } from "@tabler/icons-react";
 import { type JSX, type KeyboardEvent, type RefObject, useMemo } from "react";
 import { z } from "zod";
-import { Button } from "#web/components/ui/button.tsx";
-import { Input } from "#web/components/ui/input.tsx";
+import { SearchInput } from "#web/components/ui/input.tsx";
 import { rowElementId } from "#web/features/branches-sidebar/branches-sidebar-rows.tsx";
 import {
   type BranchesSidebarView,
@@ -13,11 +11,6 @@ import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import { useStoredStore } from "#web/platform/store/stored-store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
-
-export const branchViewOptions = [
-  { value: "linear", label: "List view", Icon: IconList },
-  { value: "tree", label: "Tree view", Icon: IconListTree },
-] as const;
 
 export function useBranchesSidebarView() {
   const store = useStoredStore("rebase:branches-view:v1", decodeView);
@@ -72,40 +65,20 @@ export function BranchesSidebarFilter({
   readonly targetRowId: string | undefined;
 }): JSX.Element {
   return (
-    <div className="flex h-8.5 min-w-0 flex-1 items-center gap-0.5 overflow-hidden rounded-control border border-input bg-field pr-1 pl-3 transition-colors has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-ring/30 sm:h-7.5">
-      <IconSearch
-        aria-hidden="true"
-        className="pointer-events-none size-4 shrink-0 text-muted-foreground"
-      />
-      <Input
-        aria-activedescendant={
-          targetRowId === undefined ? undefined : rowElementId(targetRowId)
-        }
-        aria-controls={treeElementId}
-        aria-label="Filter branches"
-        className="h-full min-w-0 flex-1 border-0 bg-transparent px-1.5 focus-visible:ring-0 sm:h-full dark:bg-transparent"
-        onChange={(event) => onQueryChange(event.target.value)}
-        onKeyDown={onKeyDown}
-        placeholder="Filter branches"
-        ref={inputRef}
-        value={query}
-      />
-      {query === "" ? null : (
-        <Button
-          aria-label="Clear filter"
-          className="shrink-0 text-muted-foreground"
-          onClick={() => {
-            onQueryChange("");
-            inputRef.current?.focus();
-          }}
-          size="icon-xs"
-          type="button"
-          variant="ghost"
-        >
-          <IconX aria-hidden="true" />
-        </Button>
-      )}
-    </div>
+    <SearchInput
+      aria-activedescendant={
+        targetRowId === undefined ? undefined : rowElementId(targetRowId)
+      }
+      aria-controls={treeElementId}
+      aria-label="Filter branches, tags and stashes"
+      className="flex-1"
+      onChange={(event) => onQueryChange(event.target.value)}
+      onClear={() => onQueryChange("")}
+      onKeyDown={onKeyDown}
+      placeholder="Filter"
+      ref={inputRef}
+      value={query}
+    />
   );
 }
 

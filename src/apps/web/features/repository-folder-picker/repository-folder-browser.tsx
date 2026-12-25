@@ -3,7 +3,6 @@ import {
   IconBrandGit,
   IconFolderPlus,
   IconGitBranch,
-  IconSearch,
   IconX,
 } from "@tabler/icons-react";
 import { type JSX, type KeyboardEvent, type ReactNode, useRef } from "react";
@@ -14,11 +13,11 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
-  DialogDescription,
   DialogTitle,
 } from "#web/components/ui/dialog.tsx";
-import { FilterInput, Input } from "#web/components/ui/input.tsx";
+import { Input, SearchInput } from "#web/components/ui/input.tsx";
 import {
+  confirmsRow,
   directoryOptionId,
   listedDirectories,
   RepositoryDirectoryList,
@@ -34,6 +33,7 @@ import {
   type FolderStart,
   useFolderBrowser,
 } from "#web/features/repository-folder-picker/use-folder-browser.ts";
+import { isPressed } from "#web/lib/keys.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 
 const actionLabels: Record<FolderAction, string> = {
@@ -112,9 +112,11 @@ export function RepositoryFolderBrowser({
     if (event.nativeEvent.isComposing) return;
     if (event.key === "ArrowDown") moveSelection(1);
     else if (event.key === "ArrowUp") moveSelection(-1);
-    else if (event.key === "Enter" && enterEntry !== undefined)
-      activate(enterEntry);
-    else return;
+    else if (event.key === "Enter" && enterEntry !== undefined) {
+      const row = directoryOptionId(directories.indexOf(enterEntry));
+      if (confirmsRow(event, document.getElementById(row)))
+        activate(enterEntry);
+    } else return;
     event.preventDefault();
   };
 
@@ -124,12 +126,9 @@ export function RepositoryFolderBrowser({
         <DialogTitle className="min-w-0 flex-1 text-heading font-semibold">
           {title}
         </DialogTitle>
-        <DialogDescription className="sr-only">
-          Browse folders and choose one.
-        </DialogDescription>
         <DialogClose
           aria-label="Close"
-          className="grid size-8 place-items-center rounded-control text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30"
+          className="grid size-8 place-items-center rounded-control text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-ring"
         >
           <IconX aria-hidden="true" className="size-4" />
         </DialogClose>
@@ -148,7 +147,13 @@ export function RepositoryFolderBrowser({
         </Button>
         <nav
           aria-label="Current directory"
-          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto text-body whitespace-nowrap text-muted-foreground"
+          className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] text-body whitespace-nowrap text-muted-foreground data-scrolled:mask-l-from-[calc(100%-2rem)]"
+          onScroll={({ currentTarget }) =>
+            currentTarget.toggleAttribute(
+              "data-scrolled",
+              currentTarget.scrollLeft > 0,
+            )
+          }
         >
           {directory?.breadcrumbs.map((breadcrumb, index) => (
             <span className="flex items-center gap-0.5" key={breadcrumb.path}>
@@ -161,7 +166,7 @@ export function RepositoryFolderBrowser({
                 aria-current={
                   breadcrumb.path === directory.path ? "page" : undefined
                 }
-                className="rounded-control px-1.5 py-1 outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-[current=page]:hover:bg-transparent"
+                className="rounded-control px-1.5 py-1 outline-none hover:bg-accent hover:text-foreground focus-ring aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-[current=page]:hover:bg-transparent"
                 disabled={breadcrumb.path === directory.path || loading}
                 onClick={() => navigate(breadcrumb.path)}
                 ref={
@@ -176,23 +181,17 @@ export function RepositoryFolderBrowser({
             </span>
           ))}
         </nav>
-        <div className="relative w-40 shrink-0">
-          <IconSearch
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-          />
-          <FilterInput
-            aria-label="Filter current directory"
-            autoFocus
-            className="h-8 pl-8 text-control sm:h-8"
-            onChange={(event) => browser.filter(event.target.value)}
-            onClear={() => browser.filter("")}
-            onKeyDown={handleFilterKeyDown}
-            placeholder="Filter"
-            ref={filterRef}
-            value={query}
-          />
-        </div>
+        <SearchInput
+          aria-label="Filter current directory"
+          autoFocus
+          className="w-40 shrink-0"
+          onChange={(event) => browser.filter(event.target.value)}
+          onClear={() => browser.filter("")}
+          onKeyDown={handleFilterKeyDown}
+          placeholder="Filter"
+          ref={filterRef}
+          value={query}
+        />
       </div>
 
       <RepositoryDirectoryList
@@ -226,7 +225,7 @@ export function RepositoryFolderBrowser({
       <footer className="flex h-14 shrink-0 items-center gap-2 border-t border-border px-3">
         {purpose._tag === "Open" ? (
           <Button
-            className="text-control"
+            className="text-body"
             disabled={
               directory === undefined ||
               directory.repositoryPath !== undefined ||
@@ -238,18 +237,16 @@ export function RepositoryFolderBrowser({
             variant="ghost"
           >
             <IconFolderPlus aria-hidden="true" />
-            New repository
+            Create a repository
           </Button>
         ) : null}
-        {purpose._tag === "Open" ? (
+        {purpose._tag === "Open" &&
+        directory !== undefined &&
+        directory.repositoryPath === undefined &&
+        (selectedIndex < 0 || browser.action === "Enter") ? (
           <Button
-            className="text-control"
-            disabled={
-              directory === undefined ||
-              directory.repositoryPath !== undefined ||
-              browser.initializes ||
-              (selectedIndex >= 0 && browser.action !== "Enter")
-            }
+            className="text-body"
+            disabled={browser.initializes}
             onClick={browser.startInitializing}
             size="sm"
             type="button"
@@ -269,23 +266,21 @@ export function RepositoryFolderBrowser({
             <Input
               aria-label="Initial branch"
               autoFocus={browser.initializing}
-              className="h-8 pl-8 text-control sm:h-8"
+              className="h-8 pl-8 text-body sm:h-8"
               onChange={(event) => browser.setBranch(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key !== "Enter" || event.nativeEvent.isComposing)
                   return;
                 event.preventDefault();
-                void browser.run();
+                if (!event.repeat && isPressed("Enter", event))
+                  void browser.run();
               }}
               value={browser.branch}
             />
           </div>
         ) : null}
-        <DialogClose className="inline-flex h-8 items-center justify-center rounded-control border border-border px-3 text-control shadow-raised font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/30 max-[540px]:hidden">
-          Cancel
-        </DialogClose>
         <Button
-          className="h-8 max-w-64 px-3 text-control sm:h-8"
+          className="h-8 max-w-64 px-3 text-body sm:h-8"
           disabled={
             browser.targetPath === undefined ||
             browser.running ||
@@ -340,7 +335,7 @@ export function RepositoryFolderPicker({
           },
         }}
         start={start}
-        title="Choose project"
+        title="Open a folder"
       />
     </FolderDialog>
   );

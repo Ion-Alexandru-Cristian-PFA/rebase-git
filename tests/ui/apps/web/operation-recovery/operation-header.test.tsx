@@ -1,11 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 import type { RepositoryChangeKind } from "#contracts/environment-connection/environment-rpc.contract.ts";
 import {
   type CommitChanges,
   RepositoryChangesApi,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
+  type ExecuteOperation,
   type OperationExecuted,
   type RepositoryOperation,
   RepositoryOperationsApi,
@@ -29,6 +37,7 @@ import {
   TestWorkspacePanel,
   workspacePanelScope,
 } from "#tests-support/workspace-panel.tsx";
+import { saveNewUi } from "#web/features/new-ui/new-ui.tsx";
 import { OperationChip } from "#web/features/operation-recovery/operation-chip.tsx";
 import { OperationRecoveryNotice } from "#web/features/operation-recovery/operation-recovery-toast.tsx";
 import { WorkingChanges } from "#web/features/working-changes/working-changes.tsx";
@@ -42,6 +51,7 @@ const panelFeature = {
   scope: { ...scope, environmentId: "local" },
   environment: undefined,
   active: true,
+  current: true,
   input: undefined,
   expanded: false,
   expand: () => undefined,
@@ -81,7 +91,7 @@ async function fixture({ headerVisible = true } = {}) {
   const environmentChanges = testChanges();
   let staged: string[] = [];
   const execute = vi.fn(
-    (_command: { readonly revision: string }): OperationExecuted => operation,
+    (_command: ExecuteOperation): OperationExecuted => operation,
   );
   const open = vi.fn();
   const commit = vi.fn((_command: CommitChanges) => undefined);
@@ -126,6 +136,7 @@ async function fixture({ headerVisible = true } = {}) {
                 worktreePath: scope.worktreePath,
                 draftKey: JSON.stringify([crypto.randomUUID()]),
                 active: true,
+                current: true,
               }}
               writable
             />
@@ -195,14 +206,40 @@ describe("operation header in the Changes tab", () => {
     );
   });
 
+  it("continues with the keyboard, but not at an edit stop where the keys commit", async () => {
+    showPanel(true);
+    const f = await fixture();
+    const next = header().getByRole("button", { name: "Continue" });
+    await expect.element(next).toBeDisabled();
+    const stopped = editStop();
+    f.set({
+      ...stopped,
+      actions: stopped.actions.map((action) => ({ ...action, enabled: true })),
+    });
+    f.change("Index");
+    await expect.element(next).toBeEnabled();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    expect(f.execute).not.toHaveBeenCalled();
+
+    f.set(ready());
+    f.change("Index");
+    await expect
+      .element(next)
+      .toHaveAttribute("aria-keyshortcuts", expect.stringContaining("Enter"));
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await expect
+      .poll(() => f.execute)
+      .toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ action: "continue", revision: "two" }),
+      );
+  });
+
   it("commits staged changes at a rebase edit stop but takes no message while Continue uses its own", async () => {
     showPanel(true);
     const f = await fixture();
     f.stage(["src/part.ts"]);
     f.change("Index");
-    await expect
-      .element(page.getByText("Continue uses the message Git prepared."))
-      .toBeVisible();
+    await expect.element(page.getByText("Uses Git's message")).toBeVisible();
     await expect
       .element(page.getByLabelText("Commit subject"))
       .not.toBeInTheDocument();
@@ -210,7 +247,7 @@ describe("operation header in the Changes tab", () => {
     f.set(editStop());
     f.change("Index");
     await page.getByLabelText("Commit subject").fill("First part");
-    const commit = page.getByRole("button", { name: "Commit 1 staged file" });
+    const commit = page.getByRole("button", { name: "Commit", exact: true });
     await commit.click();
     expect(f.commit).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ amend: false, message: "First part" }),
@@ -235,7 +272,7 @@ describe("operation header in the Changes tab", () => {
     f.stage(["src/part.ts", "src/other.ts"]);
     f.change("Index");
     await expect
-      .element(page.getByRole("button", { name: "Commit 2 staged files" }))
+      .element(page.getByRole("button", { name: "Commit", exact: true }))
       .toBeVisible();
     await expect.element(amend).not.toBeChecked();
   });
@@ -248,9 +285,7 @@ describe("operation header in the Changes tab", () => {
 
     await expect
       .element(header())
-      .toMatchTextContent(
-        "Your uncommitted edits come back when the rebase ends.",
-      );
+      .toMatchTextContent("Local changes autostashed.");
   });
 
   it("shows the operation in the top bar only while its header is out of sight, as a way to it", async () => {
@@ -260,7 +295,7 @@ describe("operation header in the Changes tab", () => {
 
     await expect
       .element(chip)
-      .toMatchTextContent("Rebasing topic· 1 file with conflicts · 3/8");
+      .toMatchTextContent("Rebase · 1 file with conflicts");
     await chip.click();
     expect(f.open).toHaveBeenCalledOnce();
   });
@@ -350,13 +385,7 @@ describe("operation header in the Changes tab", () => {
 
     await proceed.click();
 
-    await expect
-      .element(
-        page.getByText(
-          "The changes moved on. Review them, then continue again.",
-        ),
-      )
-      .toBeVisible();
+    await expect.element(page.getByText("The changes moved on.")).toBeVisible();
     expect(f.execute).toHaveBeenCalledOnce();
     await proceed.click();
     expect(f.execute).toHaveBeenLastCalledWith(
@@ -371,11 +400,7 @@ describe("operation header in the Changes tab", () => {
     f.change("Index");
 
     await expect
-      .element(
-        page.getByText(
-          "Continue stages the remaining changes without committing.",
-        ),
-      )
+      .element(page.getByText("Continues without a commit"))
       .toBeVisible();
   });
 
@@ -408,6 +433,141 @@ describe("operation header in the Changes tab", () => {
       .toHaveFocus();
   });
 });
+
+describe("paused operation in the new interface", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    saveNewUi(true);
+    showPanel(true);
+  });
+  afterEach(() => saveNewUi(false));
+
+  const subject = () => page.getByRole("textbox", { name: "Commit subject" });
+
+  it("finishes a merge from the commit form, with Git's message until you change it", async () => {
+    const f = await fixture();
+    f.set(merging({ phase: "conflicts", unresolvedPaths: [path] }));
+    f.change("Index");
+    const finish = page.getByRole("button", { name: "Commit merge" });
+    await expect.element(subject()).toHaveValue("Merge branch 'topic'");
+    await expect.element(finish).toBeDisabled();
+    await expect.element(page.getByText("Resolve conflicts")).toBeVisible();
+    await expect.element(header()).not.toBeInTheDocument();
+
+    const message = "Merge branch 'topic'\n\n    run this\n\n\nand that";
+    f.set(merging({ message }));
+    f.change("Index");
+    await finish.click();
+    expect(f.execute.mock.lastCall?.[0]).toMatchObject({ message });
+
+    await subject().fill("");
+    await page.getByRole("button", { name: "Commit merge…" }).click();
+    await expect.element(subject()).toHaveFocus();
+    await subject().fill("Bring in topic");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+
+    await expect
+      .poll(() => f.execute)
+      .toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          action: "continue",
+          message: expect.stringMatching(/^Bring in topic\n/),
+        }),
+      );
+    expect(f.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it("names the merge once the message no longer does", async () => {
+    const f = await fixture();
+    f.set(merging({ mergedBranch: "topic", message: "Release fixes" }));
+    f.change("Index");
+    const note = page.getByText(/^Merging topic into/);
+    await expect.element(subject()).toHaveValue("Release fixes");
+    await expect.element(note).toBeVisible();
+
+    await subject().fill("Merge branch 'topic'");
+
+    await expect.element(note).not.toBeInTheDocument();
+  });
+
+  it("starts the same merge with its own message after an aborted one was edited", async () => {
+    const f = await fixture();
+    f.set(merging());
+    f.change("Index");
+    await expect.element(subject()).toHaveValue("Merge branch 'topic'");
+    await subject().fill("Never committed");
+    f.set(idle());
+    f.change("Index");
+    await expect.element(subject()).toHaveValue("");
+
+    f.set(merging());
+    f.change("Index");
+
+    await expect.element(subject()).toHaveValue("Merge branch 'topic'");
+  });
+
+  it("offers to commit or to continue at a rebase edit stop, and to abort after asking", async () => {
+    const f = await fixture();
+    f.stage(["src/part.ts"]);
+    f.set(editStop());
+    f.change("Index");
+    await subject().fill("First part");
+    await expect
+      .element(page.getByRole("button", { name: "Continue rebase" }))
+      .toBeDisabled();
+    await page.getByRole("button", { name: "Commit", exact: true }).click();
+    expect(f.commit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: "First part" }),
+    );
+
+    const abort = page.getByRole("button", { name: "Abort…", exact: true });
+    await abort.click();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect.element(abort).toHaveFocus();
+    await abort.click();
+    await page.getByRole("alertdialog").getByText("Abort").last().click();
+
+    expect(f.execute).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ action: "abort", revision: "edit" }),
+    );
+  });
+
+  it("skips a commit with nothing to commit and says why", async () => {
+    const f = await fixture();
+    f.set(nothingToCommit());
+    f.change("Index");
+
+    await expect
+      .element(page.getByRole("region", { name: "Commit editor" }))
+      .toMatchTextContent(
+        "Cherry-picking “Add engine” onto release · commit 2 of 3",
+      );
+    await page.getByRole("button", { name: "Skip commit" }).click();
+
+    expect(f.execute).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "skip", revision: "empty" }),
+    );
+  });
+});
+
+function merging(
+  operation: Partial<RepositoryOperation> = {},
+): RepositoryOperation {
+  const ready = operation.phase !== "conflicts";
+  return repositoryOperation({
+    kind: "merge",
+    phase: "ready",
+    revision: ready ? "merged" : "merging",
+    branch: "main",
+    commit: commitId,
+    message: "Merge branch 'topic'",
+    actions: [
+      { action: "continue", enabled: ready, reason: null },
+      { action: "abort", enabled: true, reason: null },
+    ],
+    ...operation,
+  });
+}
 
 function editStop(): RepositoryOperation {
   return conflictedRebase({

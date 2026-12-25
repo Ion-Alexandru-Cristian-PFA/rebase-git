@@ -141,6 +141,7 @@ describe("Starting a merge", () => {
           phase: "conflicts",
           unresolvedPaths: ["file.txt"],
           commit: await f.revParse("topic"),
+          ...(mode === "merge" ? { message: "Merge branch 'topic'" } : {}),
           actions:
             mode === "merge"
               ? [

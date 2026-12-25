@@ -1,5 +1,5 @@
 import { skipToken } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { RepositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import type { WorktreeScope } from "#contracts/git/git-values.contract.ts";
 import type {
@@ -39,6 +39,12 @@ export interface ConflictRow {
   readonly path: string;
   readonly file: ConflictFile | undefined;
   readonly rename: ConflictRename | undefined;
+}
+
+interface ConflictVisit {
+  readonly path: string;
+  readonly direction: 1 | -1;
+  readonly focus: boolean;
 }
 
 interface ConflictActionOptions {
@@ -149,11 +155,12 @@ export function useConflictActions(
       if (!allowMarkers && markersRemain) setMarkers(request);
       else settled(path, result);
     },
-    choose: async (path: string, choice: WholeFileChoice) => {
-      const request = input(path);
-      if (request === undefined) return;
+    choose: async (paths: readonly string[], choice: WholeFileChoice) => {
+      const files = paths.flatMap((path) => input(path) ?? []);
+      const last = files.at(-1);
+      if (last === undefined) return;
       cancel();
-      settled(path, await choose.run({ ...request, choice }));
+      settled(last.path, await choose.run({ files, choice }));
     },
     chooseRename: async (
       { from: path, revision }: ConflictRename,
@@ -174,6 +181,7 @@ export function useConflicts(
   selected: string | null,
   show: (path: string, from?: string) => void,
   active: boolean,
+  visible: (path: string) => boolean,
 ) {
   const operation = useOperation(active ? scope : undefined).data;
   const paused = operation !== undefined && operation.kind !== "idle";
@@ -197,7 +205,7 @@ export function useConflicts(
       : skipToken,
     { ...fresh, enabled: active },
   );
-  const progress = useMergeProgress(conflicted, document.data);
+  const progress = useMergeProgress(conflicted, document.data, paused);
   const showNext = (path: string, left: ConflictList) => {
     const rename = rows.find((row) => row.path === path)?.rename;
     const after = conflicted.indexOf(path) + 1;
@@ -206,10 +214,19 @@ export function useConflicts(
         ...(rename === undefined ? [] : [rename.current, rename.incoming]),
         ...conflicted.slice(after),
         ...conflicted.slice(0, after),
-      ],
+      ].filter(visible),
       left,
     ).find(({ file }) => file !== undefined);
     if (next !== undefined) show(next.path, path);
+  };
+  const visiting = useRef<ConflictVisit>(undefined);
+  const beside = (path: string, direction: 1 | -1) => {
+    const from = rows.findIndex((row) => row.path === path);
+    const others = [...rows.slice(from + 1), ...rows.slice(0, from)];
+    return (direction === 1 ? others : others.reverse()).find(
+      ({ path, file }) =>
+        visible(path) && file !== undefined && file.openRegions > 0,
+    )?.path;
   };
   const actions = useConflictActions(scope, {
     revision: (path) => rows.find((row) => row.path === path)?.file?.revision,
@@ -234,6 +251,18 @@ export function useConflicts(
           (rename.current === selected || rename.incoming === selected)),
     ),
     progress,
+    beside,
+    visit: (from: string, direction: 1 | -1, focus: boolean) => {
+      const path = beside(from, direction);
+      if (path === undefined) return;
+      visiting.current = { path, direction, focus };
+      show(path);
+    },
+    arrive: (path: string) => {
+      const visit = visiting.current;
+      visiting.current = undefined;
+      return visit?.path === path ? visit : undefined;
+    },
     showNext,
     rows,
     sides: list.data?.sides,

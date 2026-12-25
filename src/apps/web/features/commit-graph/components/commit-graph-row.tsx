@@ -1,9 +1,12 @@
-import { type CSSProperties, memo } from "react";
+import { memo } from "react";
 import type {
   RepositoryCommit,
   RepositoryHistoryRefTarget,
 } from "#contracts/repository-history/repository-history.contract.ts";
-import { CommitGraphCommitCells } from "#web/features/commit-graph/components/commit-graph-commit-cells.tsx";
+import {
+  CommitGraphCommitCells,
+  type Unsynced,
+} from "#web/features/commit-graph/components/commit-graph-commit-cells.tsx";
 import {
   graphNodeColor,
   graphRemoteOpacity,
@@ -16,10 +19,6 @@ import {
   graphRowHeight,
 } from "#web/features/commit-graph/layout/graph-geometry.ts";
 import type { CommitLaneRow } from "#web/features/repository-history/commit-lanes.ts";
-
-const selectedRowStyle = {
-  "--graph-row-background": "var(--selected)",
-} as CSSProperties;
 
 export const CommitGraphRow = memo(function CommitGraphRow({
   commit,
@@ -34,6 +33,7 @@ export const CommitGraphRow = memo(function CommitGraphRow({
   busy,
   mark,
   current,
+  unsynced,
   copied,
   foldedCommits,
   reserve = 0,
@@ -50,6 +50,7 @@ export const CommitGraphRow = memo(function CommitGraphRow({
   readonly busy: boolean;
   readonly mark?: "moving" | "base" | undefined;
   readonly current: boolean;
+  readonly unsynced: Unsynced | undefined;
   readonly copied: boolean;
   readonly foldedCommits: number | undefined;
   readonly reserve?: number;
@@ -57,7 +58,7 @@ export const CommitGraphRow = memo(function CommitGraphRow({
   const graph = graphControls(lane, merge, commit.subject);
   return (
     <tr
-      aria-label={commitAriaLabel(commit, labels)}
+      aria-label={`${commitAriaLabel(commit, labels)}${unsynced === undefined ? "" : `, ${unsynced}`}`}
       aria-current={current ? "true" : undefined}
       aria-rowindex={rowIndex}
       aria-expanded={merge === undefined ? undefined : merge === "expanded"}
@@ -65,9 +66,9 @@ export const CommitGraphRow = memo(function CommitGraphRow({
       aria-selected={selected}
       className={`${start === undefined ? "relative" : "absolute left-0"} grid w-full cursor-default items-center bg-[var(--graph-row-background)] text-body text-foreground ${
         selected
-          ? "after:pointer-events-none after:absolute after:inset-0 after:z-[5] after:shadow-[inset_2px_0_0_var(--primary)]"
-          : "hover:[--graph-row-background:var(--hover)] data-[active=true]:[--graph-row-background:var(--cursor)] data-[active=true]:after:pointer-events-none data-[active=true]:after:absolute data-[active=true]:after:inset-0 data-[active=true]:after:z-[5] data-[active=true]:after:shadow-[inset_2px_0_0_var(--muted-foreground)]"
-      } ${lane?.nodeRemote ? "[&>td:nth-child(2)]:text-muted-foreground" : ""} ${mark === undefined ? "" : `before:pointer-events-none before:absolute before:inset-0 before:z-[5] before:border-primary ${mark === "base" ? "before:border" : "before:border-l-[3px]"}`}`}
+          ? `[--graph-row-background:var(--selected)] [--muted-foreground:var(--popover-selected-muted)] ${active ? "group-focus-within/history:[--graph-row-background:var(--selected-focused)]" : ""}`
+          : "hover:[--graph-row-background:var(--hover)] data-[active=true]:[--graph-row-background:var(--cursor)]"
+      } ${lane?.nodeRemote ? "[&>td:nth-child(2)]:text-[color-mix(in_oklab,var(--foreground)_55%,var(--muted-foreground))]" : ""} ${mark === undefined ? "" : `before:pointer-events-none before:absolute before:inset-0 before:z-[5] ${mark === "base" ? "before:border before:border-foreground/50" : "before:bg-foreground/7"}`}`}
       data-active={active ? "true" : undefined}
       data-oid={commit.oid}
       id={commitRowId(commit.oid)}
@@ -75,7 +76,6 @@ export const CommitGraphRow = memo(function CommitGraphRow({
         gridTemplateColumns: `${Math.max(reserve, lane === undefined ? 28 : commitGraphGutterWidth([lane]))}px minmax(0, 1fr) ${graphMetadataColumns}`,
         height: graphRowHeight,
         top: start,
-        ...(selected ? selectedRowStyle : {}),
       }}
       tabIndex={-1}
     >
@@ -85,6 +85,7 @@ export const CommitGraphRow = memo(function CommitGraphRow({
         graph={graph}
         order={order}
         copied={copied}
+        unsynced={unsynced}
         foldedCommits={foldedCommits}
       />
     </tr>
@@ -144,11 +145,11 @@ function CommitGraphMergeControl({
     >
       <svg
         aria-hidden="true"
-        className="size-3 text-repository"
-        viewBox="-6 -6 12 12"
+        className="size-3.5 text-repository"
+        viewBox="-7 -7 14 14"
       >
         <circle
-          r="5.5"
+          r="6.5"
           fill={
             remote
               ? `color-mix(in srgb, ${color} ${graphRemoteOpacity * 100}%, var(--graph-row-background, var(--repository)))`
@@ -156,11 +157,11 @@ function CommitGraphMergeControl({
           }
         />
         <path
-          d={state === "expanded" ? "M-2.5 0h5" : "M-2.5 0h5M0-2.5v5"}
+          d={state === "expanded" ? "M-4 0h8" : "M-4 0h8M0-4v8"}
           fill="none"
           stroke="currentColor"
           strokeLinecap="round"
-          strokeWidth="1"
+          strokeWidth="1.5"
         />
       </svg>
     </button>

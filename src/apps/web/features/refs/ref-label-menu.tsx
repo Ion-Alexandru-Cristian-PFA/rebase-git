@@ -120,6 +120,7 @@ function RefLabelActions({
         pull: pull.allowed
           ? { pulling: pull.pulling, run: ignored }
           : undefined,
+        push: { pushing: false, run: ignored },
         pushTags: { pushing: false, run: ignored },
         settle: ignored,
         copyNames: ignored,

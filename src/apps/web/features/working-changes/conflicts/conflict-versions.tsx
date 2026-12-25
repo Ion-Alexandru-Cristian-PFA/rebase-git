@@ -11,6 +11,7 @@ import {
 } from "#contracts/repository-conflicts/repository-conflicts.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { Confirmation } from "#web/components/ui/confirmation.tsx";
+import { FilesPaneToggle } from "#web/features/file-diff/diff-pane.tsx";
 import { quotedSubject } from "#web/features/operation-recovery/operation-messages.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 
@@ -116,6 +117,9 @@ export function RenameChoices({
       className="flex h-full min-h-0 min-w-0 flex-col overflow-auto bg-background"
       aria-label="Conflict"
     >
+      <div className="flex justify-end px-2 pt-1 @min-[40rem]/changes:hidden">
+        <FilesPaneToggle />
+      </div>
       <div className="m-auto flex max-w-2xl min-w-0 flex-col gap-4 p-4">
         <dl className="flex min-w-0 flex-col gap-3 text-control">
           <div>
