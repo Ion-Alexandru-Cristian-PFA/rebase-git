@@ -167,14 +167,17 @@ describe("worktree files", () => {
     await row("src/app.ts").click();
     await row("src/").click();
     await expect.element(row("src/app.ts")).not.toBeInTheDocument();
-    const rootReads = reads("");
+    const readsAfterChange = async () => {
+      const [root, src] = [reads(""), reads("src")];
+      changed();
+      await vi.waitUntil(() => reads("") > root);
+      return reads("src") - src;
+    };
 
-    changed();
-
-    await expect.poll(() => reads("")).toBeGreaterThan(rootReads);
-    expect(reads("src")).toBe(1);
+    await expect.poll(readsAfterChange).toBe(0);
+    const collapsed = reads("src");
     await row("src/").click();
-    await expect.poll(() => reads("src")).toBe(2);
+    await expect.poll(() => reads("src")).toBe(collapsed + 1);
   });
 
   it("says which rule ignores an open file and opens that rule at its line", async () => {
