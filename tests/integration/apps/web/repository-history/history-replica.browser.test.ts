@@ -123,6 +123,39 @@ describe("history replica in browser storage", () => {
     await expect(readTopology(record.id)).resolves.toBeUndefined();
   });
 
+  it("shows a preview at once and answers ancestry in Git's order once the full history arrives", async () => {
+    const merge = historyCommit("merge", ["main", "topic"], 4);
+    const topic = historyCommit("topic", ["base"], 2);
+    const main = historyCommit("main", ["base"], 3);
+    const base = historyCommit("base", [], 1);
+    const history = [merge, topic, main, base];
+    const preview = [merge, main, base];
+    const expanded = historyScope(["merge"], {
+      expanded: [{ childOid: "merge", parentOid: "topic" }],
+    });
+    const f = fixture();
+    await f.fail(tips(["merge"]), [], preview);
+    const shown = await f.oids(["merge"]);
+    const early = [
+      await f.replica.relation("merge", "main"),
+      await f.replica.range("merge", "main"),
+    ];
+    await f.replica.close();
+
+    const resumed = fixture(f.environmentId);
+    await resumed.synchronize(tips(["merge"]), history, preview);
+    const synchronized = await resumed.replica.oids(expanded, 0, 10);
+    const relation = await resumed.replica.relation("merge", "main");
+    await resumed.replica.close();
+    const reopened = fixture(f.environmentId);
+
+    expect(shown).toEqual(["merge", "main", "base"]);
+    expect(early).toEqual([undefined, undefined]);
+    expect(synchronized).toEqual(["merge", "topic", "main", "base"]);
+    expect(relation).toEqual({ ahead: 2, behind: 0 });
+    expect(await reopened.replica.oids(expanded, 0, 10)).toEqual(synchronized);
+  });
+
   it("follows a force push and keeps replaced commits out of the new scope", async () => {
     const f = fixture();
     await f.synchronize(tips(["c3"]), [
@@ -379,8 +412,9 @@ function fixture(
     fail: async (
       next: RepositoryHistoryUpdate,
       commits: readonly RepositoryCommit[] = [],
+      preview: readonly RepositoryCommit[] = [],
     ) => {
-      updates = historyUpdates(next, commits);
+      updates = historyUpdates(next, commits, preview);
       rejection = { _tag: "Unanswered" };
       replica.synchronize({ socket, repositoryId });
       await expect.poll(() => snapshot().synchronization).toBe("stale");
@@ -388,10 +422,11 @@ function fixture(
     synchronize: async (
       next: RepositoryHistoryUpdate,
       commits: readonly RepositoryCommit[],
+      preview: readonly RepositoryCommit[] = [],
     ) => {
       const count = requests.length;
       rejection = undefined;
-      updates = historyUpdates(next, commits);
+      updates = historyUpdates(next, commits, preview);
       replica.synchronize({ socket, repositoryId });
       await expect.poll(() => requests.length).toBe(count + 1);
       await expect.poll(() => snapshot().synchronization).toBe("complete");

@@ -20,7 +20,10 @@ import {
   type HistoryLayoutRead,
 } from "#server/features/repository-history/git/history-layout.ts";
 import { readHistoryTips } from "#server/features/repository-history/git/read-history-tips.ts";
-import { streamRepositoryHistory } from "#server/features/repository-history/git/stream-repository-history.ts";
+import {
+  previewRepositoryHistory,
+  streamRepositoryHistory,
+} from "#server/features/repository-history/git/stream-repository-history.ts";
 import type { RepositoryAccess } from "#server/repository/repository-access.ts";
 
 export function repositoryHistoryFeature({
@@ -53,6 +56,13 @@ async function* synchronizeRepositoryHistory(
     );
     const tips = await readHistoryTips(git, repository.path, readLayout);
     yield tips;
+    if (request.knownTips.length === 0)
+      for await (const batch of previewRepositoryHistory(
+        git,
+        repository.path,
+        tips,
+      ))
+        yield { _tag: "RepositoryHistoryPreview", commits: batch };
     const commits = streamRepositoryHistory(git, repository.path, {
       roots: tips.rootOids,
       knownTips: sameOids(request.shallowOids, tips.shallowOids)

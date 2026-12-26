@@ -61,6 +61,11 @@ export const RepositoryHistoryTips = z.object({
 });
 export type RepositoryHistoryTips = z.infer<typeof RepositoryHistoryTips>;
 
+export const RepositoryHistoryPreview = z.object({
+  _tag: z.literal("RepositoryHistoryPreview"),
+  commits: z.array(RepositoryCommit).max(512).readonly(),
+});
+
 export const RepositoryHistoryCommits = z.object({
   _tag: z.literal("RepositoryHistoryCommits"),
   commits: z.array(RepositoryCommit).max(512).readonly(),
@@ -69,6 +74,7 @@ export type RepositoryHistoryCommits = z.infer<typeof RepositoryHistoryCommits>;
 
 export const RepositoryHistoryUpdate = z.discriminatedUnion("_tag", [
   RepositoryHistoryTips,
+  RepositoryHistoryPreview,
   RepositoryHistoryCommits,
 ]);
 export type RepositoryHistoryUpdate = z.infer<typeof RepositoryHistoryUpdate>;

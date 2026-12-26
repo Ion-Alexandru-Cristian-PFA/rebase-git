@@ -66,9 +66,13 @@ export function historyCommit(
 export function historyUpdates(
   tips: RepositoryHistoryUpdate,
   commits: readonly RepositoryCommit[],
+  preview: readonly RepositoryCommit[] = [],
 ): readonly RepositoryHistoryUpdate[] {
   return [
     tips,
+    ...(preview.length === 0
+      ? []
+      : [{ _tag: "RepositoryHistoryPreview" as const, commits: preview }]),
     ...Array.from({ length: Math.ceil(commits.length / 512) }, (_, index) => ({
       _tag: "RepositoryHistoryCommits" as const,
       commits: commits.slice(index * 512, (index + 1) * 512),
