@@ -41,7 +41,7 @@ export function useRepositoryCatalog() {
   const queryClient = useQueryClient();
   const { environmentId } = useEnvironment();
   const catalog = useEnvironmentQuery(RepositoryCatalogApi.list, undefined, {
-    changes: "none",
+    changes: "refs",
     staleTime: 0,
     refetchOnWindowFocus: false,
     refetchOnMount: false,

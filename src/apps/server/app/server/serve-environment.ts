@@ -173,7 +173,12 @@ export function serveEnvironment(
           ? {}
           : { browserAssetsRoot: options.browserAssetsRoot }),
         control: {
-          mcp: createMcp(features, productVersion(), reportFailure),
+          mcp: createMcp(
+            features,
+            productVersion(),
+            dependencies.events,
+            reportFailure,
+          ),
           stopAdmittingWhenIdle: () => {
             const busy =
               options.foreground !== undefined ||

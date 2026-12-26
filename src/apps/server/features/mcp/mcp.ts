@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { EnvironmentRoute } from "#contracts/environment-connection/environment-route.contract.ts";
+import type { EnvironmentEventPublisher } from "#server/adapters/environment-transport/environment-event-publisher.ts";
 import {
   type EnvironmentFeature,
   inRequest,
@@ -36,7 +37,10 @@ const Message = z.object({
 });
 
 const RequestMeta = z.object({
-  _meta: z.object({ "io.modelcontextprotocol/protocolVersion": z.string() }),
+  _meta: z.object({
+    "io.modelcontextprotocol/protocolVersion": z.string(),
+    "io.modelcontextprotocol/clientCapabilities": z.looseObject({}).optional(),
+  }),
 });
 
 const ToolCall = z.object({
@@ -47,6 +51,7 @@ const ToolCall = z.object({
 export function createMcp(
   { routes }: EnvironmentFeature,
   version: string,
+  events: Pick<EnvironmentEventPublisher, "publishChanged">,
   report: (where: string, error: unknown, repositoryId?: string) => void,
 ) {
   const tools = new Map(
@@ -64,15 +69,21 @@ export function createMcp(
     { method, params }: z.infer<typeof Message>,
     signal: AbortSignal,
   ) => {
-    const requested =
-      RequestMeta.safeParse(params).data?._meta[
-        "io.modelcontextprotocol/protocolVersion"
-      ];
+    const meta = RequestMeta.safeParse(params).data?._meta;
+    const requested = meta?.["io.modelcontextprotocol/protocolVersion"];
     if (requested !== undefined && requested !== currentVersion)
       return failure(-32022, "Unsupported protocol version", {
         supported: [currentVersion],
         requested,
       });
+    if (
+      requested !== undefined &&
+      meta?.["io.modelcontextprotocol/clientCapabilities"] === undefined
+    )
+      return failure(
+        -32602,
+        "_meta needs io.modelcontextprotocol/clientCapabilities",
+      );
     switch (method) {
       case "initialize":
         return success({
@@ -100,7 +111,15 @@ export function createMcp(
         const tool = tools.get(call.data?.name ?? "");
         return tool === undefined
           ? failure(-32602, `Unknown tool: ${call.data?.name}`)
-          : success(await callTool(tool, call.data?.arguments, signal, report));
+          : success(
+              await callTool(
+                tool,
+                call.data?.arguments,
+                signal,
+                events,
+                report,
+              ),
+            );
       }
       default:
         return failure(-32601, `Unknown method: ${method}`);
@@ -169,9 +188,10 @@ function describeTool({ description, effect, name, route }: ServedTool) {
 }
 
 async function callTool(
-  { handle, route }: ServedTool,
+  { effect, handle, route }: ServedTool,
   input: unknown,
   signal: AbortSignal,
+  events: Pick<EnvironmentEventPublisher, "publishChanged">,
   report: (where: string, error: unknown, repositoryId?: string) => void,
 ) {
   const request = route.request.safeParse(
@@ -183,6 +203,10 @@ async function callTool(
     const value = await inRequest(scope, () =>
       handle(request.data, { ...localAgent, signal }),
     );
+    if (effect !== "read")
+      events.publishChanged(
+        scope.repositoryId === undefined ? undefined : [scope.repositoryId],
+      );
     const result = route.success.parse(value);
     return text(JSON.stringify(result === undefined ? {} : result));
   } catch (error) {

@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { readRuntimeMarker } from "#server/app/runtime/runtime-marker.ts";
 import { bridgeMcp } from "#server/cli/mcp-bridge.ts";
 import { environmentPaths } from "#server/persistence/storage/environment-paths.ts";
@@ -53,6 +53,21 @@ describe("MCP", () => {
     expect(
       (await call("read_branch_details", { repositoryId })).branches,
     ).toContainEqual(expect.objectContaining({ name: "idea", group: "Ideas" }));
+  });
+
+  it("tells the open app about a repository the agent added", async () => {
+    const { call, connect, home, owner } = await agent();
+    const changed = vi.fn();
+    await connect(owner, { changed });
+    const path = join(home, "repository");
+    await createRepository(path);
+    changed.mockClear();
+
+    await call("add_repository", { path });
+
+    await expect
+      .poll(() => changed.mock.calls)
+      .toContainEqual([undefined, undefined]);
   });
 
   it("tells the agent why a call was refused", async () => {
@@ -112,7 +127,10 @@ describe("MCP", () => {
   it("speaks to agents that open with a handshake and to those that do not", async () => {
     const { ask } = await agent();
     const meta = (version: string) => ({
-      _meta: { "io.modelcontextprotocol/protocolVersion": version },
+      _meta: {
+        "io.modelcontextprotocol/protocolVersion": version,
+        "io.modelcontextprotocol/clientCapabilities": {},
+      },
     });
 
     expect(
@@ -160,7 +178,9 @@ async function agent() {
       expect(result.isError, result.content[0].text).toBeUndefined();
       return JSON.parse(result.content[0].text);
     },
+    connect: server.connect,
     home: server.home,
+    owner: server.owner,
     reach,
   };
 }

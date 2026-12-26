@@ -91,7 +91,7 @@ export const mcpTools: readonly McpTool[] = [
   writes(
     "rename_branch",
     RepositoryBranchesApi.rename,
-    "Renames a local branch. It stays in its group.",
+    "Renames a local branch. It stays in its group. expectedTarget is the target of the branch from read_refs; leave it out only for a branch without commits.",
   ),
   writes(
     "set_branch_upstream",
@@ -171,12 +171,12 @@ export const mcpTools: readonly McpTool[] = [
   reads(
     "compare_revisions",
     CompareApi.compare,
-    "Compares two branches, tags or commits: changed files and the commits only one side has.",
+    "Compares two branches, tags or commits: the commits that to has and from does not, and the files changed in to since base, usually their common ancestor.",
   ),
   reads(
     "read_compare_diff",
     CompareApi.diff,
-    "Reads the diff of one file between two compared commits.",
+    "Reads the diff of one file from compare_revisions. Send its to as oid and its base as parentOid; without parentOid you get only the last commit.",
   ),
   reads(
     "read_operation",
@@ -208,7 +208,7 @@ export const mcpTools: readonly McpTool[] = [
     RepositoryConflictsApi.document,
     "Reads one conflicted file with both sides and its revision.",
   ),
-  writes(
+  destroys(
     "edit_conflict",
     RepositoryConflictsApi.edit,
     "Replaces lines of a conflicted file.",
@@ -233,15 +233,15 @@ export const mcpTools: readonly McpTool[] = [
     RepositoryConflictsApi.stage,
     "Marks a conflicted file as resolved.",
   ),
-  writes(
+  destroys(
     "fetch",
     RepositoryPullApi.fetch,
-    "Fetches from the remote of a branch, or from a named remote.",
+    "Fetches from the remote of a branch, or from a named remote. May remove remote branches that are gone there, and settled branches the user chose to delete after some days.",
   ),
-  writes(
+  destroys(
     "pull",
     RepositoryPullApi.pull,
-    "Brings a branch up to its upstream as last fetched, so call fetch first. Stops at conflicts.",
+    "Brings a branch up to its upstream as last fetched, so call fetch first. Without a strategy it uses the one set in Git, which can rebase local commits. Stops at conflicts.",
   ),
   destroys(
     "push",
