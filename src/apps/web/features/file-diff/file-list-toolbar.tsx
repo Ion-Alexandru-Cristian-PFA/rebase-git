@@ -1,4 +1,4 @@
-import { IconHierarchy2 } from "@tabler/icons-react";
+import { IconListTree } from "@tabler/icons-react";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { IconToggles } from "#web/components/ui/icon-switch.tsx";
 import { SearchInput } from "#web/components/ui/input.tsx";
@@ -53,7 +53,7 @@ export function FileListToolbar({
           toggles={[
             {
               label: "Tree view",
-              Icon: IconHierarchy2,
+              Icon: IconListTree,
               pressed: tree,
               onChange: onTree,
             },
