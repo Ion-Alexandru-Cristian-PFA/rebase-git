@@ -90,6 +90,12 @@ export class HistoryGraph {
     return parents;
   }
 
+  private someParent(id: number, matches: (parent: number) => boolean) {
+    for (let slot = 0; slot < this.parentCount(id); slot += 1)
+      if (matches(this.parentId(id, slot))) return true;
+    return false;
+  }
+
   parentOids(id: number) {
     return this.parentIds(id).map((parent, slot) =>
       parent < 0 ? (this.missing.get(`${id}:${slot}`) ?? "") : this.oid(parent),
@@ -201,7 +207,8 @@ export class HistoryGraph {
       moving: moving.slice(0, rangeOids).map((id) => this.oid(id)),
       count: moving.length,
       based:
-        head === onto || moving.some((id) => this.parentIds(id).includes(onto)),
+        head === onto ||
+        moving.some((id) => this.someParent(id, (parent) => parent === onto)),
     };
   }
 
@@ -459,10 +466,11 @@ export class HistoryGraph {
 
   private isTopological() {
     const positions = this.positionsOf();
-    this.topological ??= this.oids.every((_, id) =>
-      this.parentIds(id).every(
+    this.topological ??= !this.oids.some((_, id) =>
+      this.someParent(
+        id,
         (parent) =>
-          parent < 0 || (positions[parent] ?? 0) > (positions[id] ?? 0),
+          parent >= 0 && (positions[parent] ?? 0) <= (positions[id] ?? 0),
       ),
     );
     return this.topological;

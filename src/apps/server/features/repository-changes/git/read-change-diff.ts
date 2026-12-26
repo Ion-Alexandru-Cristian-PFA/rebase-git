@@ -126,6 +126,16 @@ async function cleanFileContent(
     !(await needsCleanFilter(git, index, directory, path))
   )
     return content;
+  return throughCleanFilter(git, index, directory, path, content);
+}
+
+async function throughCleanFilter(
+  git: GitCommandRunner,
+  index: GitCommandOptions,
+  directory: string,
+  path: string,
+  content: Buffer,
+) {
   const objectDirectory = await changeIo(() =>
     mkdtemp(join(tmpdir(), "rebase-scratch-")),
   );
@@ -149,6 +159,26 @@ async function cleanFileContent(
       () => undefined,
     );
   }
+}
+
+const inactiveSafeCrlfValues = new Set(["false", "0", "no", "off", "warn"]);
+
+export async function requireSafeLineEndings(
+  git: GitCommandRunner,
+  index: GitCommandOptions,
+  directory: string,
+  path: string,
+) {
+  const safeCrlf = await runRepositoryGit(
+    git,
+    directory,
+    ["config", "--default", "false", "--get", "core.safecrlf"],
+    index,
+  );
+  if (inactiveSafeCrlfValues.has(safeCrlf.trim().toLowerCase())) return;
+  const { mode, content } = await worktreeFile(directory, path);
+  if (isFileMode(mode) && content !== null)
+    await throughCleanFilter(git, index, directory, path, content);
 }
 
 async function needsCleanFilter(

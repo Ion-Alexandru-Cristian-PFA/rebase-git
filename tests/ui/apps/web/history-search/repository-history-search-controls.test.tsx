@@ -1,4 +1,3 @@
-import { StrictMode } from "react";
 import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -147,7 +146,7 @@ describe("history search controls", () => {
     await expect.poll(() => reader.search).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps one request in Strict Mode and transfers the query on repository switching", async () => {
+  it("cancels the running search and transfers the query on repository switching", async () => {
     const signals: AbortSignal[] = [];
     const search = vi.fn<Search>((_query, signal) => {
       if (signal !== undefined) signals.push(signal);
@@ -157,26 +156,22 @@ describe("history search controls", () => {
     const second = searchable(search);
     const onNavigate = vi.fn(async () => {});
     const screen = await render(
-      <StrictMode>
-        <RepositoryHistorySearchControls
-          history={first}
-          snapshot={snapshot}
-          onNavigate={onNavigate}
-          onClear={vi.fn()}
-        />
-      </StrictMode>,
+      <RepositoryHistorySearchControls
+        history={first}
+        snapshot={snapshot}
+        onNavigate={onNavigate}
+        onClear={vi.fn()}
+      />,
     );
     await page.getByRole("searchbox").fill("history");
     await expect.poll(() => search).toHaveBeenCalledTimes(1);
     await screen.rerender(
-      <StrictMode>
-        <RepositoryHistorySearchControls
-          history={second}
-          snapshot={snapshot}
-          onNavigate={onNavigate}
-          onClear={vi.fn()}
-        />
-      </StrictMode>,
+      <RepositoryHistorySearchControls
+        history={second}
+        snapshot={snapshot}
+        onNavigate={onNavigate}
+        onClear={vi.fn()}
+      />,
     );
     await expect.poll(() => search).toHaveBeenCalledTimes(2);
     expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);

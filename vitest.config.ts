@@ -93,7 +93,7 @@ export default defineConfig({
           GIT_CONFIG_NOSYSTEM: "1",
         },
         exclude: ["tests/integration/**/*.browser.test.ts"],
-        globalSetup: "./tests/support/bundled-cli.ts",
+        globalSetup: "./tests/support/environment-server.ts",
         expect: conditionTimeout,
         hookTimeout: 30_000,
         testTimeout: 30_000,

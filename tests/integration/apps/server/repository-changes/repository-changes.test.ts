@@ -564,6 +564,34 @@ describe("working changes through Git", () => {
     expect(await readFile(join(f.directory, "file.txt"), "utf8")).toBe(edited);
     expect(await readFile(join(f.directory, "mixed.txt"), "utf8")).toBe(mixed);
   });
+  it.each(["discard", "stage"] as const)(
+    "shows a file whose line endings Git protects but refuses to %s only some of its lines",
+    async (action) => {
+      const f = await fixture();
+      await f.git("config", "core.autocrlf", "true");
+      await f.git("config", "core.safecrlf", "true");
+      const edited = "ONE\ntwo\nTHREE\n";
+      await writeFile(join(f.directory, "file.txt"), edited);
+      const { revision, after } = await f.diff("unstaged");
+      expect(after).toBe(edited);
+
+      await expect(
+        f.mutate(action, "unstaged", {
+          _tag: "Lines",
+          path: "file.txt",
+          revision,
+          lines: ["-1", "+1"],
+        }),
+      ).rejects.toMatchObject({
+        detail: expect.stringContaining("LF would be replaced by CRLF"),
+      });
+
+      expect(await readFile(join(f.directory, "file.txt"), "utf8")).toBe(
+        edited,
+      );
+      expect((await f.read()).staged).toEqual([]);
+    },
+  );
   it("undoes a staged discard of text in another encoding byte for byte", async () => {
     const f = await fixture();
     const file = join(f.directory, "file.txt");

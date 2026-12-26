@@ -1,9 +1,28 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { once } from "node:events";
-import { resolve } from "node:path";
+import { mkdir, mkdtemp, symlink } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 
 export const cliPath =
   process.env.REBASE_TEST_CLI ?? resolve("src/apps/server/cli.ts");
+
+export async function setup() {
+  const { buildNode } = await import("#packaging/build-runtime.ts");
+  const builds = resolve("node_modules/.cache/rebase-cli");
+  await mkdir(builds, { recursive: true });
+  const directory = await mkdtemp(join(builds, "run-"));
+  const link = (target: string, name: string) =>
+    symlink(resolve(target), join(directory, name), "junction");
+  await Promise.all([
+    buildNode("src/apps/server/cli.ts", join(directory, "runtime.js")),
+    link("src/apps/server/persistence/migrations", "migrations"),
+    link("src/apps/web/dist/web", "web"),
+    link("native/process-monitor/dist", "process-monitor"),
+  ]);
+  process.env.REBASE_TEST_CLI = join(directory, "runtime.js");
+  return () => removeTemporaryDirectory(directory);
+}
 
 export function startEnvironmentServer(
   homeDirectory: string,
