@@ -1,6 +1,4 @@
 import {
-  IconArrowDown,
-  IconArrowUp,
   IconChevronDown,
   IconCloud,
   IconCloudOff,
@@ -14,20 +12,13 @@ import {
   IconStack2,
   IconTag,
 } from "@tabler/icons-react";
-import { type JSX, useRef } from "react";
+import type { JSX } from "react";
 import type { PullRequest } from "#contracts/pull-requests/pull-requests.contract.ts";
-import type { BranchUpstream } from "#contracts/repository-refs/repository-refs.contract.ts";
-import {
-  type Action,
-  ActionMenuItems,
-} from "#web/components/ui/action-menu.tsx";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuTrigger,
-} from "#web/components/ui/context-menu.tsx";
+import type { Action } from "#web/components/ui/action-menu.tsx";
 import { MiddleCutName } from "#web/components/ui/middle-cut-name.tsx";
+import { RowMenu } from "#web/components/ui/row-menu.tsx";
 import { SectionTitle } from "#web/components/ui/section-title.tsx";
+import { DetailedRowBody } from "#web/features/branch-details/detailed-row.tsx";
 import {
   type BranchCardHandle,
   BranchCardTrigger,
@@ -44,9 +35,8 @@ import {
   describePullRequest,
   PullRequestLink,
 } from "#web/features/pull-requests/pull-requests.tsx";
-import type { RefAction } from "#web/features/refs/ref-actions.ts";
 import { upstreamLabel } from "#web/features/refs/repository-refs.ts";
-import { compactCount } from "#web/lib/compact-count.ts";
+import { SyncCounts } from "#web/features/refs/sync-counts.tsx";
 
 export function rowElementId(rowId: string): string {
   return `branches-row-${rowId}`;
@@ -54,7 +44,7 @@ export function rowElementId(rowId: string): string {
 
 export const asideRow =
   "group-focus-within/branches:ring-1 group-focus-within/branches:ring-sidebar-ring group-focus-within/branches:ring-inset";
-const focusedRow =
+export const focusedRow =
   "hover:bg-sidebar-accent/75 group-focus-within/branches:bg-sidebar-accent data-popup-open:bg-sidebar-accent";
 
 const sectionLooks = {
@@ -167,43 +157,12 @@ export function SectionRow({
   );
 }
 
-function RowMenu({
-  actions,
-  children,
-}: {
-  readonly actions: () => readonly Action[];
-  readonly children: JSX.Element;
-}) {
-  const acted = useRef(false);
-  return (
-    <ContextMenu
-      onOpenChange={(open, details) => {
-        if (!open) return;
-        if (actions().length === 0) details.cancel();
-        acted.current = false;
-      }}
-    >
-      <ContextMenuTrigger render={children} />
-      <ContextMenuContent
-        className="w-max min-w-64 max-w-md"
-        finalFocus={() => !acted.current}
-      >
-        <ActionMenuItems
-          actions={actions}
-          onRun={(action) => {
-            acted.current = action.takesFocus ?? action.group !== undefined;
-          }}
-        />
-      </ContextMenuContent>
-    </ContextMenu>
-  );
-}
-
 export function RefRow({
   actions,
   active,
   aside,
   card,
+  changes = 0,
   selected,
   several,
   onActivate,
@@ -213,10 +172,11 @@ export function RefRow({
   row,
   selectedInHistory,
 }: {
-  readonly actions: () => readonly RefAction[];
+  readonly actions: () => readonly Action[];
   readonly active: boolean;
   readonly aside: boolean;
   readonly card: BranchCardHandle | undefined;
+  readonly changes?: number | undefined;
   readonly selected: boolean;
   readonly several: boolean;
   readonly onActivate: (mode: RefSelectionMode) => void;
@@ -227,13 +187,23 @@ export function RefRow({
   readonly selectedInHistory: boolean;
 }) {
   const follows = otherUpstream(row);
+  const { details } = row;
+  const history = (
+    <HistorySelectionButton
+      active={active}
+      onToggle={onToggleHistory}
+      removable={removableFromHistory}
+      row={row}
+      selected={selectedInHistory}
+    />
+  );
   return (
     <RowMenu actions={actions}>
       {withCard(
         card,
         row,
         <div
-          className={`group relative flex h-7 w-full cursor-default items-center rounded-control text-body outline-none text-sidebar-accent-foreground select-none ${row.current ? "font-semibold" : ""} ${several && selected ? "bg-sidebar-accent" : selected || (active && !aside) ? focusedRow : "hover:bg-sidebar-accent/75"} ${active && (several || aside) ? asideRow : ""}`}
+          className={`group relative flex w-full cursor-default items-center rounded-control ${details === undefined ? "h-7" : "h-full"} text-body outline-none text-sidebar-accent-foreground select-none ${row.current ? "font-semibold" : ""} ${several && selected ? "bg-sidebar-accent" : selected || (active && !aside) ? focusedRow : "hover:bg-sidebar-accent/75"} ${active && (several || aside) ? asideRow : ""}`}
         >
           <button
             aria-level={row.level}
@@ -242,8 +212,16 @@ export function RefRow({
             aria-label={refRowLabel(row, pullRequests)}
             aria-current={row.current ? "true" : undefined}
             aria-selected={selected || (active && !aside)}
-            className="relative flex h-full min-w-0 flex-1 items-center gap-2 rounded-control pr-1.5 text-left outline-none"
-            style={{ paddingLeft: rowIndent(row.level) }}
+            className={
+              details === undefined
+                ? "relative flex h-full min-w-0 flex-1 items-center gap-2 rounded-control pr-1.5 text-left outline-none"
+                : "absolute inset-0 rounded-control outline-none"
+            }
+            style={
+              details === undefined
+                ? { paddingLeft: rowIndent(row.level) }
+                : undefined
+            }
             id={rowElementId(row.id)}
             onClick={(event) => {
               onActivate(
@@ -259,23 +237,33 @@ export function RefRow({
             tabIndex={-1}
             type="button"
           >
-            {row.current ? <CurrentDot level={row.level} /> : null}
-            <MiddleCutName name={row.label} />
-            {follows === undefined ? null : (
-              <span className="min-w-0 shrink-[100] truncate text-meta font-normal text-muted-foreground">
-                {follows}
-              </span>
-            )}
-            <RowMarks row={row} />
+            {details === undefined ? (
+              <>
+                {row.current ? <CurrentDot level={row.level} /> : null}
+                <MiddleCutName name={row.label} />
+                {follows === undefined ? null : (
+                  <span className="min-w-0 shrink-[100] truncate text-meta font-normal text-muted-foreground">
+                    {follows}
+                  </span>
+                )}
+                <RowMarks row={row} />
+              </>
+            ) : null}
           </button>
-          <PullRequestLink pullRequests={pullRequests} />
-          <HistorySelectionButton
-            active={active}
-            onToggle={onToggleHistory}
-            removable={removableFromHistory}
-            row={row}
-            selected={selectedInHistory}
-          />
+          {details === undefined ? (
+            <>
+              <PullRequestLink pullRequests={pullRequests} />
+              {history}
+            </>
+          ) : (
+            <DetailedRowBody
+              changes={changes}
+              details={details}
+              history={history}
+              pullRequests={pullRequests}
+              row={row}
+            />
+          )}
         </div>,
       )}
     </RowMenu>
@@ -401,38 +389,6 @@ function RowMarks({ row }: { readonly row: BranchesSidebarRefRow }) {
       {row.upstream === undefined || row.current ? null : (
         <SyncCounts upstream={row.upstream} />
       )}
-    </span>
-  );
-}
-
-function SyncCounts({
-  upstream: { ahead = 0, behind = 0, gone },
-}: {
-  readonly upstream: BranchUpstream;
-}) {
-  if (gone || (ahead === 0 && behind === 0)) return null;
-  return (
-    <span className="flex items-center gap-1.5 tabular-nums">
-      {behind > 0 ? (
-        <span
-          aria-label={`${behind} commits to pull`}
-          className="flex items-center"
-          role="img"
-        >
-          <IconArrowDown aria-hidden="true" className="size-3" />
-          {compactCount(behind)}
-        </span>
-      ) : null}
-      {ahead > 0 ? (
-        <span
-          aria-label={`${ahead} commits to push`}
-          className="flex items-center"
-          role="img"
-        >
-          <IconArrowUp aria-hidden="true" className="size-3" />
-          {compactCount(ahead)}
-        </span>
-      ) : null}
     </span>
   );
 }

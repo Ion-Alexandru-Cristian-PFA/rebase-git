@@ -246,7 +246,7 @@ function checksLabel(pullRequest: PullRequest) {
   return checks === undefined ? "" : `, checks ${checks.toLowerCase()}`;
 }
 
-function visibleChecks(pullRequest: PullRequest) {
+export function visibleChecks(pullRequest: PullRequest) {
   return pullRequest.state === "Open" || pullRequest.state === "Draft"
     ? pullRequest.checks
     : undefined;

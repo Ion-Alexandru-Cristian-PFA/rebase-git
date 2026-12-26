@@ -42,6 +42,8 @@ const errorTitles = {
   setUpstream: "Couldn't change the upstream",
   deleteBranch: "Couldn't delete the branch",
   settleBranches: "Couldn't update the settled branches",
+  groupBranches: "Couldn't move the branch",
+  orderGroups: "Couldn't move the group",
   linkPullRequest: "Couldn't link the pull request",
   unlinkPullRequest: "Couldn't unlink the pull request",
   deleteTag: "Couldn't delete the tag",

@@ -1,9 +1,23 @@
+import {
+  IconChevronDown,
+  IconFolder,
+  IconLayoutList,
+  IconList,
+} from "@tabler/icons-react";
 import { type JSX, type KeyboardEvent, type RefObject, useMemo } from "react";
 import { z } from "zod";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "#web/components/ui/dropdown-menu.tsx";
 import { SearchInput } from "#web/components/ui/input.tsx";
 import { rowElementId } from "#web/features/branches-sidebar/branches-sidebar-rows.tsx";
 import {
   type BranchesSidebarView,
+  branchesSidebarViews,
   defaultExpandedSections,
 } from "#web/features/branches-sidebar/branches-sidebar-state.ts";
 import { treeElementId } from "#web/features/branches-sidebar/docked-tree.tsx";
@@ -82,8 +96,50 @@ export function BranchesSidebarFilter({
   );
 }
 
+const views = {
+  linear: { label: "List", Icon: IconList },
+  tree: { label: "Folders", Icon: IconFolder },
+  details: { label: "Details", Icon: IconLayoutList },
+};
+
+export function BranchesViewMenu({
+  onChange,
+  view,
+}: {
+  readonly onChange: (view: BranchesSidebarView) => void;
+  readonly view: BranchesSidebarView;
+}) {
+  const { label, Icon } = views[view];
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`Branch view: ${label}`}
+        className="flex h-6 shrink-0 items-center gap-0.5 rounded-control pr-1 pl-1.5 text-muted-foreground outline-none hover:bg-sidebar-accent/50 focus-visible:ring-1 focus-visible:ring-sidebar-ring data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground"
+      >
+        <Icon aria-hidden="true" className="size-4" />
+        <IconChevronDown aria-hidden="true" className="size-3" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent className="w-40">
+        <DropdownMenuRadioGroup onValueChange={onChange} value={view}>
+          {branchesSidebarViews.map((value) => {
+            const { label, Icon } = views[value];
+            return (
+              <DropdownMenuRadioItem key={value} value={value}>
+                <span className="flex items-center gap-2">
+                  <Icon aria-hidden="true" className="text-muted-foreground" />
+                  {label}
+                </span>
+              </DropdownMenuRadioItem>
+            );
+          })}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function decodeView(saved: unknown): BranchesSidebarView {
-  return saved === "linear" ? "linear" : "tree";
+  return saved === "linear" || saved === "details" ? saved : "tree";
 }
 
 const OpenRows = z.object({

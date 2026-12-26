@@ -29,7 +29,7 @@ export const settlePolicy: RepositoryWritePolicy = {
   duringOperation: "proceed",
 };
 
-const unlockedSettlePolicy: RepositoryWritePolicy = {
+export const unlockedSettlePolicy: RepositoryWritePolicy = {
   name: "settle",
   locks: [],
   duringOperation: "proceed",
@@ -124,12 +124,30 @@ async function readBranchSettings(git: GitCommandRunner, directory: string) {
   );
 }
 
-export async function writeSettlements(
+export function writeSettlements(
   git: GitCommandRunner,
   coordination: RepositoryCoordination,
   directory: string,
   names: readonly string[],
   value: string,
+) {
+  return writeBranchSetting(
+    git,
+    coordination,
+    directory,
+    names,
+    "rebaseSettled",
+    value,
+  );
+}
+
+export async function writeBranchSetting(
+  git: GitCommandRunner,
+  coordination: RepositoryCoordination,
+  directory: string,
+  names: readonly string[],
+  key: "rebaseSettled" | "rebaseGroup",
+  value: string | undefined,
 ) {
   for (const group of settledGroups(names))
     await coordination.run(directory, settlePolicy, async () => {
@@ -143,12 +161,14 @@ export async function writeSettlements(
         ).split("\n"),
       );
       for (const name of group.filter((name) => existing.has(name)))
-        await runRepositoryGit(git, directory, [
-          "config",
-          "--local",
-          `branch.${name}.rebaseSettled`,
-          value,
-        ]);
+        await runRepositoryGit(
+          git,
+          directory,
+          value === undefined
+            ? ["config", "--local", "--unset-all", `branch.${name}.${key}`]
+            : ["config", "--local", `branch.${name}.${key}`, value],
+          { exitCodes: value === undefined ? [0, 5] : [0] },
+        );
     });
 }
 

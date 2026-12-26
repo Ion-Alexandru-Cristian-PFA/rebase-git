@@ -74,20 +74,31 @@ export function worktreeRows(
   });
 }
 
-function useWorktreeQueries(enabled: boolean) {
+function useWorktreeInput() {
   const scope = useRepositoryScope();
-  const input =
-    scope === undefined
-      ? skipToken
-      : { repositoryId: scope.repositoryId, worktreePath: scope.worktreePath };
-  const status = useEnvironmentQuery(RepositoryWorktreesApi.status, input, {
-    changes: "index",
-    enabled,
-    cancelWhenDisabled: false,
-    staleTime: countsFreshness,
-    persist: "query",
-    gcTime: Number.POSITIVE_INFINITY,
-  });
+  return scope === undefined
+    ? skipToken
+    : { repositoryId: scope.repositoryId, worktreePath: scope.worktreePath };
+}
+
+export function useWorktreeStatus(enabled: boolean) {
+  return useEnvironmentQuery(
+    RepositoryWorktreesApi.status,
+    useWorktreeInput(),
+    {
+      changes: "index",
+      enabled,
+      cancelWhenDisabled: false,
+      staleTime: countsFreshness,
+      persist: "query",
+      gcTime: Number.POSITIVE_INFINITY,
+    },
+  );
+}
+
+function useWorktreeQueries(enabled: boolean) {
+  const input = useWorktreeInput();
+  const status = useWorktreeStatus(enabled);
   const folder = useEnvironmentQuery(RepositoryWorktreesApi.folder, input, {
     changes: "refs",
     enabled,

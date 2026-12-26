@@ -33,6 +33,7 @@ import {
   acquireAuthorAvatarsFeature,
   createAvatarImages,
 } from "#server/features/author-avatars/author-avatars.ts";
+import { branchDetailsFeature } from "#server/features/branch-details/branch-details.ts";
 import { branchSettlingFeature } from "#server/features/branch-settling/branch-settling.ts";
 import { settleBranchesAfterFetch } from "#server/features/branch-settling/settle-after-fetch.ts";
 import { cliUpdatesFeature } from "#server/features/cli-updates/cli-updates.ts";
@@ -340,6 +341,7 @@ export function environmentFeatures(
     repositoryReflogFeature(dependencies),
     scope.use(acquireRepositoryRefsFeature(dependencies)).feature,
     branchSettlingFeature(dependencies),
+    branchDetailsFeature(dependencies),
     repositoryStashesFeature(dependencies),
     repositoryWorktreesFeature(dependencies),
     gitIdentityFeature(dependencies),

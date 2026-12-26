@@ -8,6 +8,14 @@ import type {
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type { RepositoryStash } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import {
+  type BranchesSidebarGroupRow,
+  buildDetailedRows,
+  type DetailOptions,
+  detailedRowHeight,
+  groupRowHeight,
+  type RowDetails,
+} from "#web/features/branch-details/detailed-rows.ts";
+import {
   branchChoices,
   refMatcher,
   searchBranches,
@@ -35,11 +43,13 @@ export type BranchesSidebarSectionScope =
   | "remote"
   | "tags"
   | "stashes";
-export type BranchesSidebarView = "linear" | "tree";
+export const branchesSidebarViews = ["linear", "tree", "details"] as const;
+export type BranchesSidebarView = (typeof branchesSidebarViews)[number];
 
 export interface BranchesSidebarTreeOptions {
   readonly view: BranchesSidebarView;
   readonly folders: ReadonlyMap<string, boolean>;
+  readonly details?: DetailOptions | undefined;
 }
 
 export interface BranchesSidebarSectionRow extends RowHierarchy {
@@ -70,6 +80,7 @@ export interface BranchesSidebarRefRow extends RowHierarchy {
     readonly kind: "repository" | "worktree";
     readonly path: string;
   };
+  readonly details?: RowDetails;
 }
 
 export interface BranchesSidebarStashRow extends RowHierarchy {
@@ -83,6 +94,7 @@ export interface BranchesSidebarStashRow extends RowHierarchy {
 export type BranchesSidebarRow =
   | BranchesSidebarRefRow
   | BranchesSidebarFolderRow
+  | BranchesSidebarGroupRow
   | BranchesSidebarSectionRow
   | BranchesSidebarStashRow;
 
@@ -145,13 +157,15 @@ export function buildBranchesSidebarRows(
     const built = build(source);
     return { size: built.length, refs: () => built };
   };
-  const localRefs = (branches: readonly LocalBranch[]): readonly RefDraft[] =>
+  const byPriority = (left: LocalBranch, right: LocalBranch) =>
+    branchPriority(left.name, left.worktreePath, currentBranch) -
+    branchPriority(right.name, right.worktreePath, currentBranch);
+  const localRefs = (
+    branches: readonly LocalBranch[],
+    order = byPriority,
+  ): readonly RefDraft[] =>
     branches
-      .toSorted(
-        (left, right) =>
-          branchPriority(left.name, left.worktreePath, currentBranch) -
-          branchPriority(right.name, right.worktreePath, currentBranch),
-      )
+      .toSorted(order)
       .filter((branch) => matches(branch.name))
       .map((branch) => ({
         current: branch.name === currentBranch,
@@ -178,12 +192,15 @@ export function buildBranchesSidebarRows(
       }));
   const inLocal = ({ name, settled }: LocalBranch) =>
     settled === undefined || name === currentBranch;
+  const details = tree.view === "details" ? tree.details : undefined;
   const listedStashes = searching
     ? stashes.filter((stash) => matches(stash.name))
     : stashes;
   const sections: readonly SectionDraft[] = [
     {
-      ...listed(refs.branches.filter(inLocal), localRefs),
+      ...listed(refs.branches.filter(inLocal), (branches) =>
+        localRefs(branches),
+      ),
       sectionId: localBranchesSectionId,
       scope: "local",
       title: "Local",
@@ -192,7 +209,8 @@ export function buildBranchesSidebarRows(
     {
       ...listed(
         refs.branches.filter((branch) => !inLocal(branch)),
-        localRefs,
+        (branches) =>
+          localRefs(branches, details === undefined ? byPriority : lastSettled),
       ),
       sectionId: settledSectionId,
       scope: "settled",
@@ -309,7 +327,9 @@ export function buildBranchesSidebarRows(
             searching,
             keepOrder: section.scope === "tags",
           })
-        : refRows),
+        : details !== undefined && section.scope === "local"
+          ? buildDetailedRows(refRows, details, tree.folders, searching)
+          : refRows),
     ];
   });
 }
@@ -377,6 +397,9 @@ export const rowHeight = 28;
 export function estimateItemHeight(item: BranchesSidebarItem | undefined) {
   if (item?.kind === "draft") return 40;
   if (item?.kind === "details") return 56;
+  if (item?.kind === "row" && item.row.kind === "group") return groupRowHeight;
+  if (item?.kind === "row" && item.row.kind === "ref" && item.row.details)
+    return detailedRowHeight(item.row.name, item.row.details);
   return rowHeight;
 }
 
@@ -463,6 +486,10 @@ function draftPosition(rows: readonly BranchesSidebarRow[], sectionId: string) {
   );
   if (index >= 0) return index + 1;
   return sectionId === localBranchesSectionId ? 0 : rows.length;
+}
+
+function lastSettled(left: LocalBranch, right: LocalBranch) {
+  return (right.settled ?? "").localeCompare(left.settled ?? "");
 }
 
 function branchPriority(
