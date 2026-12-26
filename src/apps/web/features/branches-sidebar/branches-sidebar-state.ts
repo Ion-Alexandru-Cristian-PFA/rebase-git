@@ -45,7 +45,8 @@ export type BranchesSidebarSectionScope =
   | "remote"
   | "tags"
   | "stashes";
-export type BranchesSidebarView = "linear" | "tree" | "families";
+export const branchesSidebarViews = ["linear", "tree", "families"] as const;
+export type BranchesSidebarView = (typeof branchesSidebarViews)[number];
 
 export interface BranchesSidebarTreeOptions {
   readonly view: BranchesSidebarView;

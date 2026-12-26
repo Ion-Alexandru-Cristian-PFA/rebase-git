@@ -1,4 +1,4 @@
-import { IconGitFork, IconHierarchy2 } from "@tabler/icons-react";
+import { IconHierarchy2 } from "@tabler/icons-react";
 import {
   type JSX,
   type KeyboardEvent,
@@ -94,6 +94,7 @@ import { sectionActions } from "#web/features/branches-sidebar/section-actions.t
 import { SidebarStatus } from "#web/features/branches-sidebar/sidebar-status.tsx";
 import {
   BranchesSidebarFilter,
+  BranchesViewMenu,
   useBranchesSidebarView,
   useOpenRows,
 } from "#web/features/branches-sidebar/sidebar-view-controls.tsx";
@@ -948,27 +949,20 @@ export function BranchesSidebar({
               targetRowId={targetRowId}
             />
             <ScrollTopButton region={treeRef} />
-            <IconToggles
-              toggles={[
-                {
-                  label: "Tree view",
-                  Icon: IconHierarchy2,
-                  pressed: view === "tree",
-                  onChange: (tree) => setView(tree ? "tree" : "linear"),
-                },
-                ...(families.offered
-                  ? [
-                      {
-                        label: "Families",
-                        Icon: IconGitFork,
-                        pressed: view === "families",
-                        onChange: (shown: boolean) =>
-                          setView(shown ? "families" : "tree"),
-                      },
-                    ]
-                  : []),
-              ]}
-            />
+            {families.offered ? (
+              <BranchesViewMenu onChange={setView} view={view} />
+            ) : (
+              <IconToggles
+                toggles={[
+                  {
+                    label: "Tree view",
+                    Icon: IconHierarchy2,
+                    pressed: view === "tree",
+                    onChange: (tree) => setView(tree ? "tree" : "linear"),
+                  },
+                ]}
+              />
+            )}
           </>
         ) : null}
       </div>

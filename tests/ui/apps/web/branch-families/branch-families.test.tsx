@@ -20,23 +20,21 @@ describe("branch families", () => {
 
   it("offers the view only while the experiment is on", async () => {
     const { screen, experiment } = await renderFamilies({ on: false });
-    const toggle = screen.getByRole("button", { name: "Families" });
-    await expect
-      .element(screen.getByRole("button", { name: "Tree view" }))
-      .toBeVisible();
-    await expect.element(toggle).not.toBeInTheDocument();
+    const treeOnly = screen.getByRole("button", { name: "Tree view" });
+    await expect.element(treeOnly).toBeVisible();
 
     await experiment.click();
     await expect
       .element(screen.getByRole("switch", { name: "Branch groups" }))
       .not.toBeChecked();
-    await toggle.click();
+    await chooseView(screen, "Families");
+    await expect.element(treeOnly).not.toBeInTheDocument();
     await expect
       .element(screen.getByRole("treeitem", { name: "stack", exact: true }))
       .toHaveAttribute("aria-expanded", "true");
 
     await experiment.click();
-    await expect.element(toggle).not.toBeInTheDocument();
+    await expect.element(treeOnly).toBeVisible();
     await expect
       .element(screen.getByRole("treeitem", { name: "stack", exact: true }))
       .not.toHaveAttribute("aria-expanded");
@@ -166,7 +164,7 @@ async function renderFamilies({ on = true } = {}) {
   if (on) {
     await experiment.click();
     await screen.getByRole("switch", { name: "Branch groups" }).click();
-    await screen.getByRole("button", { name: "Families" }).click();
+    await chooseView(screen, "Families");
   }
   return {
     arranged,
@@ -178,4 +176,15 @@ async function renderFamilies({ on = true } = {}) {
     experiment,
     screen,
   };
+}
+
+async function chooseView(
+  screen: Awaited<ReturnType<typeof render>>,
+  name: string,
+) {
+  await screen.getByRole("button", { name: /^Branch view/ }).click();
+  await screen.getByRole("menuitemradio", { name }).click();
+  await expect
+    .element(screen.getByRole("button", { name: `Branch view: ${name}` }))
+    .toBeVisible();
 }
