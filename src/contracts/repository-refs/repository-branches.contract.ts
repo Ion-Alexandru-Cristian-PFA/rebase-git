@@ -35,7 +35,6 @@ export const RenameRepositoryBranch = z.object({
   expectedTarget: ObjectId.optional(),
   name: RefName,
   newName: RefName,
-  keepChildren: z.boolean().exactOptional(),
 });
 export type RenameRepositoryBranch = z.infer<typeof RenameRepositoryBranch>;
 

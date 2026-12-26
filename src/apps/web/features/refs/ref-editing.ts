@@ -6,7 +6,6 @@ import type {
   RepositoryRefs,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryTagsApi } from "#contracts/repository-refs/repository-tags.contract.ts";
-import { useExperiments } from "#web/features/experiments/experiments.tsx";
 import {
   type ErrorAction,
   useErrorToast,
@@ -66,7 +65,6 @@ export function useRefEditing({
   };
   const renameBranch = useCommand(RepositoryBranchesApi.rename);
   const changeUpstream = useCommand(RepositoryBranchesApi.setUpstream);
-  const { branchFamilies } = useExperiments();
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
   const [edit, setEdit] = useState<RefEdit>();
@@ -140,7 +138,6 @@ export function useRefEditing({
         ...(target === undefined ? {} : { expectedTarget: target }),
         name,
         newName,
-        ...(branchFamilies ? { keepChildren: true } : {}),
       });
       if (renamed._tag !== "Ok")
         return refused("renameBranch", newName, renamed);

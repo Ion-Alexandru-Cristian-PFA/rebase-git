@@ -29,7 +29,7 @@ import {
 import { parseForEachRef } from "#server/features/repository-refs/git/parse-for-each-ref.ts";
 import { mapConcurrently } from "#server/features/source-control/git-host.ts";
 
-const parentKey = "gh-merge-base";
+const parentKey = "rebaseParent";
 const groupKey = "rebaseGroup";
 const basesPerCount = 100;
 const countsAtOnce = 4;
@@ -177,18 +177,18 @@ async function readPlacements(git: GitCommandRunner, directory: string) {
       "config",
       "--local",
       "--get-regexp",
-      `^branch\\..*\\.(${parentKey}|${groupKey.toLowerCase()})$`,
+      "^branch\\..*\\.rebase(parent|group)$",
     ],
     { ...largeOutput, exitCodes: [0, 1] },
   );
   const placements = new Map<string, Placement>();
   for (const line of output.split("\n")) {
     const [, name, key, value] =
-      /^branch\.(.+)\.(gh-merge-base|rebasegroup) (.+)$/.exec(line) ?? [];
+      /^branch\.(.+)\.rebase(parent|group) (.+)$/.exec(line) ?? [];
     if (name !== undefined)
       placements.set(name, {
         ...placements.get(name),
-        [key === parentKey ? "parent" : "group"]: value,
+        [key === "parent" ? "parent" : "group"]: value,
       });
   }
   return placements;
