@@ -378,7 +378,10 @@ export function CommitGraph({
     history === undefined ||
     scopeQuery === undefined ||
     rows.loading ||
-    snapshot.status === "loading";
+    snapshot.status === "loading" ||
+    (total === 0 &&
+      snapshot.status === "ready" &&
+      snapshot.synchronization === "syncing");
   const retry = () => {
     history?.synchronize();
     rows.retry();
