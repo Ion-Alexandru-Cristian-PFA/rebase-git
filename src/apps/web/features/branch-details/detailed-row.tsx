@@ -1,12 +1,6 @@
 import {
-  IconArrowDown,
-  IconArrowUp,
   IconCircleX,
   IconClock,
-  IconCloudCheck,
-  IconCloudDown,
-  IconCloudOff,
-  IconCloudUp,
   IconFolder,
   IconPencil,
 } from "@tabler/icons-react";
@@ -21,6 +15,7 @@ import {
   PullRequestLink,
   visibleChecks,
 } from "#web/features/pull-requests/pull-requests.tsx";
+import { SyncCounts } from "#web/features/refs/sync-counts.tsx";
 import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { compactCount } from "#web/lib/compact-count.ts";
 import { cn } from "#web/lib/utils.ts";
@@ -92,20 +87,17 @@ function GroupLine({ last }: { readonly last: boolean }) {
 
 export function DetailedRowBody({
   changes,
-  details,
   history,
   pullRequests,
   row,
 }: {
   readonly changes: number;
-  readonly details: RowDetails;
   readonly history: ReactNode;
   readonly pullRequests: readonly PullRequest[];
   readonly row: DetailedBranch;
 }) {
   const at = row.name.lastIndexOf("/");
-  const prefix = row.name.slice(0, Math.max(at, 0));
-  const sync = syncState(row);
+  const lead = at > 0 ? row.name.slice(0, at) : syncLabel(row);
   const folder = checkoutFolder(row);
   return (
     <span className="pointer-events-none relative flex h-full min-w-0 flex-1 flex-col justify-center gap-0.5 px-2.5 font-normal [&_button]:pointer-events-auto">
@@ -134,13 +126,8 @@ export function DetailedRowBody({
         {history}
       </span>
       <span className="flex h-4 min-w-0 items-center gap-2 text-meta whitespace-nowrap text-muted-foreground tabular-nums">
-        {prefix === "" ? (
-          <span className="flex shrink-0 items-center gap-1">
-            <sync.Icon aria-hidden="true" className="size-3.5" />
-            {sync.label}
-          </span>
-        ) : (
-          <span className="max-w-1/2 shrink-0 truncate">{prefix}</span>
+        {lead === undefined ? null : (
+          <span className="max-w-1/2 shrink-0 truncate">{lead}</span>
         )}
         {folder === undefined ? null : (
           <span className="flex min-w-3.5 items-center gap-1 overflow-hidden">
@@ -148,19 +135,11 @@ export function DetailedRowBody({
             <span className="min-w-0 truncate">{folder}</span>
           </span>
         )}
-        <span className="ml-auto flex shrink-0 items-center gap-2">
-          {prefix === ""
-            ? null
-            : sync.marks.map(({ Icon, count, label }) => (
-                <Mark Icon={Icon} key={label} label={label}>
-                  {count === undefined ? null : compactCount(count)}
-                </Mark>
-              ))}
-          <TrunkCounts
-            className={cn(folder !== undefined && "@max-[17.5rem]:hidden")}
-            details={details}
-          />
-        </span>
+        {row.upstream === undefined ? null : (
+          <span className="ml-auto shrink-0">
+            <SyncCounts upstream={row.upstream} />
+          </span>
+        )}
       </span>
     </span>
   );
@@ -176,72 +155,12 @@ function changesLabel(changes: number) {
   return `${changes.toLocaleString()} uncommitted ${changes === 1 ? "change" : "changes"}`;
 }
 
-function syncState({ unpushed, upstream }: DetailedBranch) {
-  if (upstream?.gone) return alone(IconCloudOff, "Remote deleted");
-  if (unpushed) return alone(IconCloudUp, "Never pushed");
-  if (upstream === undefined)
-    return { Icon: IconCloudOff, label: "No upstream", marks: [] };
+function syncLabel({ unpushed, upstream }: DetailedBranch) {
+  if (upstream?.gone) return "Remote deleted";
+  if (unpushed) return "Never pushed";
+  if (upstream === undefined) return "No upstream";
   const { ahead = 0, behind = 0 } = upstream;
-  const marks = [
-    ...(behind > 0
-      ? [
-          {
-            Icon: IconCloudDown,
-            count: behind,
-            label: `${behind.toLocaleString()} to pull`,
-          },
-        ]
-      : []),
-    ...(ahead > 0
-      ? [
-          {
-            Icon: IconCloudUp,
-            count: ahead,
-            label: `${ahead.toLocaleString()} to push`,
-          },
-        ]
-      : []),
-  ];
-  return {
-    Icon: marks[0]?.Icon ?? IconCloudCheck,
-    label: marks.map(({ label }) => label).join(", ") || "In sync",
-    marks,
-  };
-}
-
-function alone(Icon: typeof IconCloudOff, label: string) {
-  return { Icon, label, marks: [{ Icon, count: undefined, label }] };
-}
-
-function TrunkCounts({
-  className,
-  details: { branch, trunk },
-}: {
-  readonly className: string;
-  readonly details: RowDetails;
-}) {
-  const { ahead = 0, behind = 0, name } = branch ?? {};
-  if (name === trunk || (ahead === 0 && behind === 0)) return null;
-  return (
-    <span
-      aria-label={`${ahead.toLocaleString()} ahead of ${trunk}, ${behind.toLocaleString()} behind`}
-      className={cn("flex items-center gap-2", className)}
-      role="img"
-    >
-      {ahead > 0 ? (
-        <span className="flex items-center">
-          <IconArrowUp aria-hidden="true" className="size-3" />
-          {compactCount(ahead)}
-        </span>
-      ) : null}
-      {behind > 0 ? (
-        <span className="flex items-center">
-          <IconArrowDown aria-hidden="true" className="size-3" />
-          {compactCount(behind)}
-        </span>
-      ) : null}
-    </span>
-  );
+  return ahead === 0 && behind === 0 ? "In sync" : undefined;
 }
 
 function ChecksMark({
@@ -271,7 +190,7 @@ function Mark({
 }: {
   readonly children?: ReactNode;
   readonly className?: string;
-  readonly Icon: typeof IconCloudOff;
+  readonly Icon: typeof IconFolder;
   readonly label: string;
 }) {
   return (

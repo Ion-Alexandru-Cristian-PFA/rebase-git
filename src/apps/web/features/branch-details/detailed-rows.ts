@@ -1,7 +1,4 @@
-import type {
-  BranchDetails,
-  RepositoryBranchDetails,
-} from "#contracts/branch-details/branch-details.contract.ts";
+import type { RepositoryBranchDetails } from "#contracts/branch-details/branch-details.contract.ts";
 import type { RowHierarchy } from "#web/features/branches-sidebar/branch-tree.ts";
 
 export interface DetailOptions {
@@ -10,8 +7,6 @@ export interface DetailOptions {
 }
 
 export interface RowDetails {
-  readonly branch: BranchDetails | undefined;
-  readonly trunk: string | undefined;
   readonly group: string | undefined;
   readonly last: boolean;
 }
@@ -86,8 +81,6 @@ export function buildDetailedRows<Ref extends DetailedRef>(
     ...ref,
     ...hierarchy,
     details: {
-      branch: branches.get(ref.name),
-      trunk: data.trunk,
       group,
       last: hierarchy.position === hierarchy.setSize,
     },

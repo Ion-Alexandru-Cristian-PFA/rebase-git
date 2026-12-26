@@ -21,8 +21,6 @@ export const BranchDetails = z.object({
   name: RefName,
   group: BranchGroupName.exactOptional(),
   committedAt: z.int(),
-  ahead: z.int().nonnegative().exactOptional(),
-  behind: z.int().nonnegative().exactOptional(),
 });
 export type BranchDetails = z.infer<typeof BranchDetails>;
 

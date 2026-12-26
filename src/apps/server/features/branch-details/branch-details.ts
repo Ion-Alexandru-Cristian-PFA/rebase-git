@@ -13,7 +13,6 @@ import {
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   type GitCommandRunner,
-  isGitFailed,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import {
@@ -67,19 +66,14 @@ async function readBranchDetails(
     listBranches(git, directory),
     readGroups(git, directory),
   ]);
-  const counts =
-    trunk === undefined
-      ? undefined
-      : await countCommits(git, directory, trunk.tip);
   return {
-    ...(trunk === undefined ? {} : { trunk: trunk.name }),
+    ...(trunk === undefined ? {} : { trunk }),
     branches: branches.map(({ name, committedAt }) => {
       const group = BranchGroupName.safeParse(groups.get(name)).data;
       return {
         name,
         committedAt,
         ...(group === undefined ? {} : { group }),
-        ...counts?.get(name),
       };
     }),
   };
@@ -92,7 +86,7 @@ async function listBranches(git: GitCommandRunner, directory: string) {
       directory,
       [
         "for-each-ref",
-        "--format=%(refname)%00%(objectname)%00%(committerdate:unix)%00%(symref)",
+        "--format=%(refname)%00%(committerdate:unix)%00%(symref)",
         "--sort=-committerdate",
         branchPrefix,
         "refs/remotes/**/HEAD",
@@ -101,29 +95,29 @@ async function listBranches(git: GitCommandRunner, directory: string) {
     ),
   );
   const branches = refs
-    .flatMap(([ref = "", tip = "", committedAt = ""]) =>
+    .flatMap(([ref = "", committedAt = ""]) =>
       ref.startsWith(branchPrefix)
         ? [
             {
               name: ref.slice(branchPrefix.length),
-              tip,
               committedAt: Number(committedAt),
             },
           ]
         : [],
     )
     .slice(0, maximumBranches);
-  const defaults = refs.flatMap(([ref = "", tip = "", , target = ""]) => {
+  const defaults = refs.flatMap(([ref = "", , target = ""]) => {
     const remote = ref.slice(0, -"HEAD".length);
     return ref.startsWith("refs/remotes/") && target.startsWith(remote)
-      ? [{ remote, name: target.slice(remote.length), tip }]
+      ? [{ remote, name: target.slice(remote.length) }]
       : [];
   });
-  const trunk =
+  const trunk = (
     defaults.find(({ remote }) => remote === "refs/remotes/origin/") ??
     defaults[0] ??
     branches.find(({ name }) => name === "main") ??
-    branches.find(({ name }) => name === "master");
+    branches.find(({ name }) => name === "master")
+  )?.name;
   return { branches, trunk };
 }
 
@@ -143,34 +137,4 @@ async function readGroups(git: GitCommandRunner, directory: string) {
         : [[name, group] as const];
     }),
   );
-}
-
-async function countCommits(
-  git: GitCommandRunner,
-  directory: string,
-  base: string,
-) {
-  try {
-    const refs = parseForEachRef(
-      await runRepositoryGit(
-        git,
-        directory,
-        [
-          "for-each-ref",
-          `--format=%(refname)%00%(ahead-behind:${base})`,
-          branchPrefix,
-        ],
-        largeOutput,
-      ),
-    );
-    return new Map(
-      refs.map(([ref = "", counts = ""]) => {
-        const [ahead = 0, behind = 0] = counts.split(" ").map(Number);
-        return [ref.slice(branchPrefix.length), { ahead, behind }];
-      }),
-    );
-  } catch (error) {
-    if (!isGitFailed(error)) throw error;
-    return undefined;
-  }
 }

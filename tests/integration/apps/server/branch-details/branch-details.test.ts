@@ -11,17 +11,12 @@ import {
 import { openTestEnvironment } from "#tests-support/server.ts";
 
 describe("branch details", () => {
-  it("counts every branch against the default branch and puts none in a group", async () => {
+  it("names the default branch and puts no branch in a group", async () => {
     const f = await detailsFixture();
 
     expect(await f.read()).toEqual({
       trunk: "main",
-      branches: {
-        main: { ahead: 0, behind: 0 },
-        stack: { ahead: 1, behind: 1 },
-        "stack-top": { ahead: 3, behind: 1 },
-        single: { ahead: 1, behind: 1 },
-      },
+      branches: { main: {}, stack: {}, "stack-top": {}, single: {} },
     });
   });
 

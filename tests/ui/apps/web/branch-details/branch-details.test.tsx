@@ -49,11 +49,8 @@ describe("detailed branches", () => {
     await expect.element(row("4 uncommitted changes")).toHaveTextContent("4");
     await expect.element(row("Checks failing")).toBeVisible();
     await expect.element(screen.getByText("new-look")).toBeVisible();
-    await expect.element(row("3 to pull")).toHaveTextContent("3");
-    await expect.element(row("2 to push")).toHaveTextContent("2");
-    await expect
-      .element(row("5 ahead of main, 11 behind"))
-      .toHaveTextContent("511");
+    await expect.element(row("3 commits to pull")).toHaveTextContent("3");
+    await expect.element(row("2 commits to push")).toHaveTextContent("2");
     await expect.element(screen.getByText("In sync")).toBeVisible();
   });
 
@@ -110,14 +107,10 @@ async function renderDetails({ on = true } = {}) {
   const { grouped, routes } = fakeBranchDetails(
     [
       branchDetails("main", {
-        ahead: 0,
-        behind: 0,
         ref: { upstream: { name: "origin/main", gone: false } },
       }),
       branchDetails("feature/look", {
         committedAt: 5,
-        ahead: 5,
-        behind: 11,
         ref: {
           worktreePath: featurePath,
           upstream: {

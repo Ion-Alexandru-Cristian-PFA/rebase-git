@@ -1,6 +1,4 @@
 import {
-  IconArrowDown,
-  IconArrowUp,
   IconChevronDown,
   IconCloud,
   IconCloudOff,
@@ -16,7 +14,6 @@ import {
 } from "@tabler/icons-react";
 import type { JSX } from "react";
 import type { PullRequest } from "#contracts/pull-requests/pull-requests.contract.ts";
-import type { BranchUpstream } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type { Action } from "#web/components/ui/action-menu.tsx";
 import { MiddleCutName } from "#web/components/ui/middle-cut-name.tsx";
 import { RowMenu } from "#web/components/ui/row-menu.tsx";
@@ -39,7 +36,7 @@ import {
   PullRequestLink,
 } from "#web/features/pull-requests/pull-requests.tsx";
 import { upstreamLabel } from "#web/features/refs/repository-refs.ts";
-import { compactCount } from "#web/lib/compact-count.ts";
+import { SyncCounts } from "#web/features/refs/sync-counts.tsx";
 
 export function rowElementId(rowId: string): string {
   return `branches-row-${rowId}`;
@@ -261,7 +258,6 @@ export function RefRow({
           ) : (
             <DetailedRowBody
               changes={changes}
-              details={details}
               history={history}
               pullRequests={pullRequests}
               row={row}
@@ -392,38 +388,6 @@ function RowMarks({ row }: { readonly row: BranchesSidebarRefRow }) {
       {row.upstream === undefined || row.current ? null : (
         <SyncCounts upstream={row.upstream} />
       )}
-    </span>
-  );
-}
-
-function SyncCounts({
-  upstream: { ahead = 0, behind = 0, gone },
-}: {
-  readonly upstream: BranchUpstream;
-}) {
-  if (gone || (ahead === 0 && behind === 0)) return null;
-  return (
-    <span className="flex items-center gap-1.5 tabular-nums">
-      {behind > 0 ? (
-        <span
-          aria-label={`${behind} commits to pull`}
-          className="flex items-center"
-          role="img"
-        >
-          <IconArrowDown aria-hidden="true" className="size-3" />
-          {compactCount(behind)}
-        </span>
-      ) : null}
-      {ahead > 0 ? (
-        <span
-          aria-label={`${ahead} commits to push`}
-          className="flex items-center"
-          role="img"
-        >
-          <IconArrowUp aria-hidden="true" className="size-3" />
-          {compactCount(ahead)}
-        </span>
-      ) : null}
     </span>
   );
 }
