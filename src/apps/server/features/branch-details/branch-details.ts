@@ -185,13 +185,15 @@ async function readGroups(git: GitCommandRunner, directory: string) {
     else if (BranchGroupName.safeParse(value).success) groupOf.set(name, value);
   }
   const existing = new Set(groupOf.values());
-  const placed = new Set(saved.filter((group) => existing.has(group)));
+  const placed = new Set(saved);
+  const places = [
+    ...[...existing].filter((group) => !placed.has(group)).sort(),
+    ...placed,
+  ];
   return {
     groupOf,
-    order: [
-      ...[...existing].filter((group) => !placed.has(group)).sort(),
-      ...placed,
-    ],
+    order: places.filter((group) => existing.has(group)),
+    places,
   };
 }
 
@@ -222,8 +224,9 @@ async function placeGroup(
   group: string,
   renames: string | undefined,
 ) {
-  const { order } = await readGroups(git, directory);
+  const { order, places } = await readGroups(git, directory);
   if (order.includes(group)) return;
-  const at = renames === undefined ? 0 : Math.max(0, order.indexOf(renames));
-  await writeGroupOrder(git, directory, order.toSpliced(at, 0, group));
+  const others = places.filter((place) => place !== group);
+  const at = renames === undefined ? 0 : Math.max(0, others.indexOf(renames));
+  await writeGroupOrder(git, directory, others.toSpliced(at, 0, group));
 }
