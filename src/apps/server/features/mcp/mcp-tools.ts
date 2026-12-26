@@ -66,7 +66,7 @@ export const mcpTools: readonly McpTool[] = [
   reads(
     "read_branch_details",
     BranchDetailsApi.read,
-    "Reads each local branch's group and last commit time, and the default branch as trunk.",
+    "Reads each local branch's group and when it was created, the groups in their order, and the default branch as trunk.",
   ),
   writes(
     "group_branches",
