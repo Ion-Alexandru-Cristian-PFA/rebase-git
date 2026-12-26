@@ -355,7 +355,7 @@ jobs:
           prerelease: ${{ needs.prepare.outputs.prerelease }}
           files: |
             release/*.dmg
-            release/*.zip
+            release/Rebase-*.zip
             release/*.AppImage
             release/*.deb
             release/*.exe
