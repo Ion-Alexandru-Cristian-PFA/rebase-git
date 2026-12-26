@@ -2,6 +2,7 @@ import { availableParallelism } from "node:os";
 import { resolve } from "node:path";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vite-plus";
+import { BalancedSequencer } from "#tests-support/balanced-sequencer.ts";
 
 process.env.NODE_ENV = "production";
 
@@ -10,9 +11,7 @@ setInterval(() => {
   if (process.ppid !== launcher) process.exit(1);
 }, 1_000).unref();
 
-const maxWorkers = process.env.CI
-  ? availableParallelism()
-  : Math.max(1, Math.min(6, availableParallelism() - 1));
+const maxWorkers = Math.max(1, Math.min(6, availableParallelism() - 1));
 
 const conditionTimeout = { poll: { interval: 10, timeout: 10_000 } };
 
@@ -81,6 +80,7 @@ const browserProject = (
 export default defineConfig({
   test: {
     maxWorkers,
+    sequence: { sequencer: BalancedSequencer },
     attachmentsDir: "tests/.artifacts/vitest",
     projects: [
       testProject("unit", {
