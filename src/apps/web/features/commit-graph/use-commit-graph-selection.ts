@@ -52,6 +52,7 @@ export function useCommitGraphSelection({
   history,
   scope,
   version,
+  revision,
   total,
   resident,
   opening,
@@ -67,6 +68,7 @@ export function useCommitGraphSelection({
   readonly history: RepositoryHistory | undefined;
   readonly scope: HistoryScopeQuery | undefined;
   readonly version: string | undefined;
+  readonly revision: number | undefined;
   readonly total: number;
   readonly resident: ResidentRows;
   readonly opening: GraphOpening;
@@ -109,6 +111,8 @@ export function useCommitGraphSelection({
     pending.current = undefined;
     return true;
   };
+  const finishAnswered = (request: number) =>
+    history?.getSnapshot().revision === revision && finish(request);
   const update = (next: CommitGraphSelection, chosen = false) => {
     const previous = inspectedOid(current.current);
     current.current = next;
@@ -132,10 +136,9 @@ export function useCommitGraphSelection({
     oid: string,
     index: number,
     mode: CommitGraphSelectionMode = "replace",
+    interrupted: PendingSelection = { type: "range", oid },
   ) => {
-    const request = begin(
-      mode === "range" ? { type: "range", oid } : undefined,
-    );
+    const request = begin(mode === "range" ? interrupted : undefined);
     const state = current.current;
     if (mode !== "range") {
       update(selectCommit(state, oid, index, mode), mode === "replace");
@@ -165,7 +168,7 @@ export function useCommitGraphSelection({
       Math.max(anchorIndex, index),
     ).then(
       (oids) => {
-        if (!finish(request) || oids === undefined) return;
+        if (!finishAnswered(request) || oids === undefined) return;
         update({
           selectedOids: oids,
           span: undefined,
@@ -191,21 +194,22 @@ export function useCommitGraphSelection({
           ? total - 1
           : Math.max(0, Math.min(total - 1, target));
     const oid = resident.oidAt(index);
+    const interrupted =
+      typeof target === "number"
+        ? undefined
+        : ({ type: "move", target, mode } as const);
     onSelectionIntent?.();
     scrollToIndex(index);
     if (oid !== undefined) {
-      select(oid, index, mode);
+      select(oid, index, mode, interrupted);
       return;
     }
-    const request = begin({
-      type: "move",
-      target: typeof target === "number" ? index : target,
-      mode,
-    });
+    const request = begin(interrupted ?? { type: "move", target: index, mode });
     void oidsBetween(index, index).then(
       (oids) => {
         const found = oids?.[0];
-        if (finish(request) && found !== undefined) select(found, index, mode);
+        if (finishAnswered(request) && found !== undefined)
+          select(found, index, mode, interrupted);
       },
       () => finish(request),
     );
@@ -221,7 +225,7 @@ export function useCommitGraphSelection({
     void selectAll(total, oidsBetween).then(
       (all) => {
         const finished = pending.current;
-        if (!finish(request) || all === undefined) return;
+        if (!finishAnswered(request) || all === undefined) return;
         update({ ...current.current, ...all });
         if (finished?.type === "all" && finished.menu !== undefined)
           openMenu(finished.menu);
