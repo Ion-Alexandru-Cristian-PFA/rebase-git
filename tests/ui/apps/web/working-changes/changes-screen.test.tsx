@@ -106,6 +106,59 @@ describe("changes screen", () => {
     await expect.element(stage).toHaveFocus();
   });
 
+  it("shows whole rows after leaving tree view", async () => {
+    await fixture({ height: 260 });
+    await expect
+      .element(page.getByRole("button", { name: "Stage hunk 2" }))
+      .toBeInTheDocument();
+
+    await page.getByRole("button", { name: "Tree view" }).click();
+
+    const list = page
+      .getByRole("button", { name: `Unstaged ${path}`, exact: true })
+      .element()
+      .closest<HTMLElement>(".overflow-auto");
+    await expect.poll(() => list?.scrollHeight).toBe(36);
+    expect(list?.clientHeight).toBe(36);
+  });
+
+  it("opens a long list at the selected file", async () => {
+    await fixture({
+      height: 260,
+      otherPaths: Array.from({ length: 20 }, (_, index) => `src/${index}.ts`),
+    });
+    await expect
+      .element(page.getByRole("button", { name: "Stage hunk 2" }).first())
+      .toBeInTheDocument();
+
+    const row = page
+      .getByRole("button", { name: `Unstaged ${path}`, exact: true })
+      .element();
+    const list = row.closest(".overflow-auto");
+    expect(row.getBoundingClientRect().top).toBe(
+      list?.getBoundingClientRect().top,
+    );
+  });
+
+  it("brings the selected file back into view when tree view changes", async () => {
+    await fixture({
+      height: 260,
+      otherPaths: Array.from({ length: 20 }, (_, index) => `src/${index}.ts`),
+    });
+    const row = page.getByRole("button", {
+      name: "Unstaged src/1.ts",
+      exact: true,
+    });
+    await row.click();
+    const list = row.element().closest(".overflow-auto");
+    list?.scrollTo({ top: list.scrollHeight });
+    await expect.element(row).not.toBeInViewport();
+
+    await page.getByRole("button", { name: "Tree view" }).click();
+
+    await expect.element(row).toBeInViewport();
+  });
+
   it("stages a hunk by its real lines when the diff is only a part of the file", async () => {
     const f = await fixture({
       diff: { kind: "partial", before: null, after: null },

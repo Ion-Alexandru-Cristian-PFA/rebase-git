@@ -1,4 +1,4 @@
-import { IconHierarchy2 } from "@tabler/icons-react";
+import { IconListTree } from "@tabler/icons-react";
 import {
   type JSX,
   type KeyboardEvent,
@@ -942,7 +942,7 @@ export function BranchesSidebar({
             toggles={[
               {
                 label: "Tree view",
-                Icon: IconHierarchy2,
+                Icon: IconListTree,
                 pressed: view === "tree",
                 onChange: (tree) => setView(tree ? "tree" : "linear"),
               },

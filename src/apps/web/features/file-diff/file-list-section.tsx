@@ -189,9 +189,16 @@ export function FileListSection<File extends { readonly path: string }>({
   const showCurrent = useEffectEvent(() =>
     virtualizer.scrollToIndex(currentIndex),
   );
+  const measured = (virtualizer.scrollRect?.height ?? 0) > 0;
+  const reveal = currentKey === undefined ? undefined : `${tree} ${currentKey}`;
+  const revealed = useRef<string>(undefined);
   useEffect(() => {
-    if (currentKey !== undefined) showCurrent();
-  }, [currentKey]);
+    if (reveal === undefined) revealed.current = undefined;
+    else if (measured && revealed.current !== reveal) {
+      revealed.current = reveal;
+      showCurrent();
+    }
+  }, [measured, reveal]);
   const placed =
     current === undefined ? undefined : built.find(({ row }) => current(row));
   const placedKey = placed?.row.key;
@@ -456,26 +463,30 @@ export function FileListSection<File extends { readonly path: string }>({
       }}
       onKeyDown={handleKeyDown}
       data-filled={files.length > 0 ? "" : undefined}
-      className="@container flex max-h-max min-h-8 flex-1 flex-col [[data-filled]+&[data-filled]]:mt-1.5"
+      className="flex max-h-max min-h-8 flex-1 flex-col [[data-filled]+&[data-filled]]:mt-1.5"
     >
       {untitled ? null : (
-        <div className="mx-2 flex shrink-0 flex-wrap items-center gap-0.5">
-          {headerMenu === undefined || files.length === 0 ? (
-            header
-          ) : (
-            <ContextMenu
-              actionsRef={headerMenuActions}
-              onOpenChange={(open) =>
-                setHeaderPaths(open ? files.map(({ path }) => path) : undefined)
-              }
-            >
-              <ContextMenuTrigger render={header} />
-              <ContextMenuContent className="w-max min-w-40">
-                <ActionMenuItems actions={headerMenu} />
-              </ContextMenuContent>
-            </ContextMenu>
-          )}
-          {headerActions}
+        <div className="@container shrink-0">
+          <div className="mx-2 flex flex-wrap items-center gap-0.5">
+            {headerMenu === undefined || files.length === 0 ? (
+              header
+            ) : (
+              <ContextMenu
+                actionsRef={headerMenuActions}
+                onOpenChange={(open) =>
+                  setHeaderPaths(
+                    open ? files.map(({ path }) => path) : undefined,
+                  )
+                }
+              >
+                <ContextMenuTrigger render={header} />
+                <ContextMenuContent className="w-max min-w-40">
+                  <ActionMenuItems actions={headerMenu} />
+                </ContextMenuContent>
+              </ContextMenu>
+            )}
+            {headerActions}
+          </div>
         </div>
       )}
       {notice?.(open)}
@@ -525,7 +536,7 @@ export function FileListSection<File extends { readonly path: string }>({
                   height: item.size,
                   transform: `translateY(${item.start}px)`,
                   paddingLeft:
-                    (row.file === undefined ? 2 : tree ? 24 : 8) +
+                    (row.file === undefined ? 2 : row.depth > 0 ? 24 : 8) +
                     row.depth * 12,
                 }}
               >
