@@ -218,6 +218,7 @@ async function readMetadata(git: GitCommandRunner, command: InspectCommit) {
     [
       "show",
       "--no-patch",
+      "--diff-merges=off",
       "--no-show-signature",
       "--format=%H%x00%P%x00%an%x00%ae%x00%aI%x00%cn%x00%ce%x00%cI%x00%B%x00",
       `${command.oid}^{commit}`,

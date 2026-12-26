@@ -118,7 +118,22 @@ async function fixture(tabs: readonly string[] = ["files"]) {
     };
     changed();
   };
-  return { screen, listed, read, changesRead, changed, row, remove };
+  const watchedFolders = () =>
+    changes.queryClient
+      .getQueryCache()
+      .findAll({ type: "active" })
+      .filter(({ queryKey }) => queryKey.includes(WorktreeFilesApi.list._tag))
+      .map(({ queryKey }) => (queryKey[4] as { folder: string }).folder);
+  return {
+    screen,
+    listed,
+    read,
+    changesRead,
+    changed,
+    row,
+    remove,
+    watchedFolders,
+  };
 }
 
 describe("worktree files", () => {
@@ -160,21 +175,22 @@ describe("worktree files", () => {
   });
 
   it("reads a collapsed folder again only once it reopens, even around the open file", async () => {
-    const { listed, changed, row } = await fixture();
+    const { listed, changed, row, watchedFolders } = await fixture();
     const reads = (folder: string) =>
       listed.mock.calls.filter(([read]) => read === folder).length;
     await row("src/").click();
     await row("src/app.ts").click();
     await row("src/").click();
     await expect.element(row("src/app.ts")).not.toBeInTheDocument();
-    const rootReads = reads("");
+    await expect.poll(watchedFolders).toEqual([""]);
+    const [rootReads, collapsedReads] = [reads(""), reads("src")];
 
     changed();
 
     await expect.poll(() => reads("")).toBeGreaterThan(rootReads);
-    expect(reads("src")).toBe(1);
+    expect(reads("src")).toBe(collapsedReads);
     await row("src/").click();
-    await expect.poll(() => reads("src")).toBe(2);
+    await expect.poll(() => reads("src")).toBe(collapsedReads + 1);
   });
 
   it("says which rule ignores an open file and opens that rule at its line", async () => {
