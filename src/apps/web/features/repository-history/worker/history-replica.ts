@@ -149,8 +149,7 @@ export class HistoryReplica {
     requestedEnd: number,
     anchor?: { readonly oid: string; readonly index: number },
   ): Promise<HistoryRows> {
-    const view = await this.view(scope);
-    const revision = this.revision;
+    const { view, revision } = await this.shown(scope);
     const found = anchor === undefined ? undefined : view.row(anchor.oid);
     const shift =
       anchor === undefined || found === undefined ? 0 : found - anchor.index;
@@ -179,19 +178,23 @@ export class HistoryReplica {
   }
 
   async oids(scope: HistoryScopeQuery, start: number, end: number) {
-    return (await this.shownView(scope)).oids(start, end);
+    return (await this.shown(scope)).view.oids(start, end);
   }
 
   async locate(scope: HistoryScopeQuery, oids: readonly string[]) {
-    const view = await this.shownView(scope);
+    const { view } = await this.shown(scope);
     return oids.map((oid) => view.row(oid));
   }
 
   async find(scope: HistoryScopeQuery, oid: string) {
     await this.loading;
     if (this.announced !== this.revision) this.announce();
-    return findInHistory(this.graph, this.refTargets, scope, oid, (next) =>
-      this.cachedView(next),
+    return findInHistory(
+      this.graph,
+      this.refTargets,
+      scope,
+      oid,
+      (next) => this.cachedView(next).view,
     );
   }
 
@@ -453,33 +456,33 @@ export class HistoryReplica {
     this.changed();
   }
 
-  private async view(scope: HistoryScopeQuery) {
+  private async shown(scope: HistoryScopeQuery) {
     await this.loading;
-    return this.cachedView(scope);
+    return this.cachedView(scope, this.announced);
   }
 
-  private async shownView(scope: HistoryScopeQuery) {
-    await this.loading;
-    const shown = this.views.get(JSON.stringify(scope));
-    return shown !== undefined && shown.revision >= this.announced
-      ? shown.view
-      : this.cachedView(scope);
-  }
-
-  private cachedView(scope: HistoryScopeQuery) {
+  private cachedView(scope: HistoryScopeQuery, oldest = this.revision) {
     const key = JSON.stringify(scope);
     const cached = this.views.get(key);
     this.views.delete(key);
-    const view =
-      cached?.revision === this.revision
-        ? cached.view
-        : new HistoryView(this.graph, scope, this.refTargets, cached?.view);
-    this.views.set(key, { view, revision: this.revision });
-    for (const oldest of this.views.keys()) {
+    const current =
+      cached !== undefined && cached.revision >= oldest
+        ? cached
+        : {
+            view: new HistoryView(
+              this.graph,
+              scope,
+              this.refTargets,
+              cached?.view,
+            ),
+            revision: this.revision,
+          };
+    this.views.set(key, current);
+    for (const first of this.views.keys()) {
       if (this.views.size <= cachedViews) break;
-      this.views.delete(oldest);
+      this.views.delete(first);
     }
-    return view;
+    return current;
   }
 
   private reset() {

@@ -86,9 +86,10 @@ describe("history replica in browser storage", () => {
     const scope = historyScope([main(0)]);
     const answers: unknown[] = [];
     f.afterUpdate(async (index) => {
-      if (index === 0) await f.replica.rows(scope, 0, 1);
-      else
+      const { total } = await f.replica.rows(scope, 0, 1);
+      if (index > 0)
         answers.push([
+          total,
           await f.replica.oids(scope, 499, 501),
           await f.replica.locate(scope, [historyOid(11_999)]),
         ]);
@@ -101,8 +102,10 @@ describe("history replica in browser storage", () => {
 
     expect(answers.length).toBeGreaterThan(1);
     for (const answer of answers)
-      expect(answer).toEqual([[historyOid(11_999)], [499]]);
-    expect(await f.replica.locate(scope, [historyOid(11_999)])).toEqual([11_999]);
+      expect(answer).toEqual([500, [historyOid(11_999)], [499]]);
+    expect(await f.replica.locate(scope, [historyOid(11_999)])).toEqual([
+      11_999,
+    ]);
   });
 
   it("keeps no topology for a partial history so a resumed synchronization stores each commit once", async () => {
