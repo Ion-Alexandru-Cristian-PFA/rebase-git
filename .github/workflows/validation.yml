@@ -34,16 +34,26 @@ jobs:
         if: always()
 
   integration:
-    name: Integration (${{ matrix.runner }})
+    name: Integration (${{ matrix.runner }} ${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
         runner:
           - ubuntu-latest
-          - windows-latest
           - ${{ github.ref == 'refs/heads/main' && 'rebase-mac' || 'macos-15-intel' }}
+        shard:
+          - 1/1
         exclude:
           - runner: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || '' }}
+        include:
+          - runner: windows-latest
+            shard: 1/4
+          - runner: windows-latest
+            shard: 2/4
+          - runner: windows-latest
+            shard: 3/4
+          - runner: windows-latest
+            shard: 4/4
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     defaults:
@@ -67,7 +77,7 @@ jobs:
       - name: Build process monitor
         run: pnpm build:process-monitor
       - name: Run integration tests
-        run: pnpm test:integration:prepared
+        run: pnpm test:integration:prepared --shard=${{ matrix.shard }}
       - uses: ./workspace with spaces/.github/actions/upload-test-results
         if: always()
         with:
@@ -127,6 +137,22 @@ jobs:
         with:
           path: workspace șț/tests/.artifacts/
 
+  ui:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-workspace
+      - name: Install browser
+        run: pnpm exec playwright install chromium
+      - name: Validate browser
+        run: pnpm validate:browser
+      - uses: ./.github/actions/upload-test-results
+        if: always()
+
   browser:
     name: Browser and desktop journeys
     runs-on: ubuntu-latest
@@ -140,8 +166,6 @@ jobs:
         run: |
           pnpm exec playwright install chromium
           pnpm exec install-electron
-      - name: Validate browser
-        run: pnpm validate:browser
       - name: Build desktop application
         run: pnpm build:desktop-package
       - name: Run browser and desktop journeys
@@ -156,6 +180,7 @@ jobs:
       - quality
       - integration
       - packaging
+      - ui
       - browser
     runs-on: ubuntu-latest
     timeout-minutes: 1
