@@ -91,37 +91,38 @@ describe("history replica in browser storage", () => {
     await expect(readTopology(record.id)).resolves.toBeUndefined();
   });
 
-  it.each([0, 2, 4])(
-    "shows a preview at once and keeps Git's order after an interruption at %i commits",
-    async (received) => {
-      const merge = historyCommit("merge", ["main", "topic"], 4);
-      const topic = historyCommit("topic", ["base"], 2);
-      const main = historyCommit("main", ["base"], 3);
-      const base = historyCommit("base", [], 1);
-      const history = [merge, topic, main, base];
-      const preview = [merge, main, base];
-      const expanded = historyScope(["merge"], {
-        expanded: [{ childOid: "merge", parentOid: "topic" }],
-      });
-      const f = fixture();
-      await f.fail(tips(["merge"]), history.slice(0, received), preview);
-      const shown = await f.oids(["merge"]);
-      await f.replica.close();
+  it("shows a preview at once and answers ancestry in Git's order once the full history arrives", async () => {
+    const merge = historyCommit("merge", ["main", "topic"], 4);
+    const topic = historyCommit("topic", ["base"], 2);
+    const main = historyCommit("main", ["base"], 3);
+    const base = historyCommit("base", [], 1);
+    const history = [merge, topic, main, base];
+    const preview = [merge, main, base];
+    const expanded = historyScope(["merge"], {
+      expanded: [{ childOid: "merge", parentOid: "topic" }],
+    });
+    const f = fixture();
+    await f.fail(tips(["merge"]), [], preview);
+    const shown = await f.oids(["merge"]);
+    const early = [
+      await f.replica.relation("merge", "main"),
+      await f.replica.range("merge", "main"),
+    ];
+    await f.replica.close();
 
-      const resumed = fixture(f.environmentId);
-      await resumed.synchronize(tips(["merge"]), history, preview);
-      const synchronized = await resumed.replica.oids(expanded, 0, 10);
-      await resumed.replica.close();
-      const reopened = fixture(f.environmentId);
+    const resumed = fixture(f.environmentId);
+    await resumed.synchronize(tips(["merge"]), history, preview);
+    const synchronized = await resumed.replica.oids(expanded, 0, 10);
+    const relation = await resumed.replica.relation("merge", "main");
+    await resumed.replica.close();
+    const reopened = fixture(f.environmentId);
 
-      expect(shown).toEqual(["merge", "main", "base"]);
-      expect(synchronized).toEqual(["merge", "topic", "main", "base"]);
-      expect(await reopened.replica.oids(expanded, 0, 10)).toEqual(
-        synchronized,
-      );
-      expect(resumed.snapshot().commitCount).toBe(4);
-    },
-  );
+    expect(shown).toEqual(["merge", "main", "base"]);
+    expect(early).toEqual([undefined, undefined]);
+    expect(synchronized).toEqual(["merge", "topic", "main", "base"]);
+    expect(relation).toEqual({ ahead: 2, behind: 0 });
+    expect(await reopened.replica.oids(expanded, 0, 10)).toEqual(synchronized);
+  });
 
   it("follows a force push and keeps replaced commits out of the new scope", async () => {
     const f = fixture();

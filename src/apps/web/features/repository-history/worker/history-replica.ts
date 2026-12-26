@@ -243,7 +243,7 @@ export class HistoryReplica {
 
   async relation(from: string, to: string) {
     await this.loading;
-    return this.graph.relation(from, to);
+    return this.record?.tips && this.graph.relation(from, to);
   }
 
   async commits(oids: readonly string[]) {
@@ -254,7 +254,7 @@ export class HistoryReplica {
 
   async range(head: string, onto: string) {
     await this.loading;
-    return this.graph.range(head, onto);
+    return this.record?.tips && this.graph.range(head, onto);
   }
 
   async clear() {

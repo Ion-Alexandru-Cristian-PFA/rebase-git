@@ -63,7 +63,7 @@ export function useMergeActions(
       source === undefined ||
       head === undefined ||
       key === undefined ||
-      relations.has(key)
+      relations.get(key) !== undefined
     )
       return;
     const known = (value: HistoryRelation | undefined) =>
