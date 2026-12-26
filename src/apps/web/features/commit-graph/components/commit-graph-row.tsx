@@ -62,7 +62,7 @@ export const CommitGraphRow = memo(function CommitGraphRow({
       aria-expanded={merge === undefined ? undefined : merge === "expanded"}
       aria-busy={busy ? true : undefined}
       aria-selected={selected}
-      className={`${start === undefined ? "relative" : "absolute left-0"} grid w-full cursor-default items-center bg-[var(--graph-row-background)] text-body text-foreground ${
+      className={`${start === undefined ? "relative" : "absolute left-0"} grid w-full cursor-default items-center select-none bg-[var(--graph-row-background)] text-body text-foreground ${
         selected
           ? `[--graph-row-background:var(--selected)] [--muted-foreground:var(--popover-selected-muted)] ${active ? "group-focus-within/history:[--graph-row-background:var(--selected-focused)]" : ""}`
           : "hover:[--graph-row-background:var(--hover)] data-[active=true]:[--graph-row-background:var(--cursor)]"
