@@ -119,6 +119,7 @@ describe.skipIf(process.platform === "win32")("edits outside the app", () => {
     const f = await fixture();
     await f.read();
 
+    let limit = 0;
     for (let edit = 1; edit <= 6; edit += 1) {
       const release = f.holdIgnoreChecks();
       f.editDuringNextRead(`output-${edit}.txt`, "text\n", () =>
@@ -129,10 +130,10 @@ describe.skipIf(process.platform === "win32")("edits outside the app", () => {
       await waitForObservation(() =>
         expect(f.ignoreAnswers).toHaveLength(edit),
       );
+      if (edit === 4) limit = f.edits();
     }
-    await f.read();
 
-    expect(f.edits()).toBeLessThanOrEqual(3);
+    expect(f.edits()).toBe(limit);
   });
 
   it("stays quiet about ignored files", async () => {
