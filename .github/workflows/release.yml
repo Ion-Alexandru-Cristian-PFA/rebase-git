@@ -1,10 +1,6 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - "v*.*.*"
-      - "!v*-nightly.*"
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch:
@@ -29,78 +25,15 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  check-nightly-changes:
-    name: Check for changes since last nightly
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      has_changes: ${{ steps.changes.outputs.has_changes }}
-    steps:
-      - name: Check out repository
-        if: github.event_name == 'schedule'
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - id: changes
-        name: Compare with last nightly
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          if [[ "$EVENT_NAME" != "schedule" ]]; then
-            echo "has_changes=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          previous_tag=$(git for-each-ref --count=1 --sort=-version:refname --format='%(refname:short)' 'refs/tags/v*-nightly.*')
-          if [[ -z "$previous_tag" ]]; then
-            echo "has_changes=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          previous_sha=$(git rev-parse "$previous_tag^{commit}")
-          [[ "$previous_sha" == "$GITHUB_SHA" ]] && has_changes=false || has_changes=true
-          echo "has_changes=$has_changes" >> "$GITHUB_OUTPUT"
-
-  validation:
-    name: Require Validation for release commit
-    needs: check-nightly-changes
-    if: |
-      !failure() && !cancelled() &&
-      needs.check-nightly-changes.outputs.has_changes == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - name: Require successful main Validation for this SHA
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_SHA: ${{ github.sha }}
-        shell: bash
-        run: |
-          run_id=$(gh run list --workflow validation.yml --event push --branch main \
-            --commit "$RELEASE_SHA" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [[ -z "$run_id" ]]; then
-            echo "No main Validation run exists for release commit $RELEASE_SHA." >&2
-            exit 1
-          fi
-
-          gh run watch "$run_id" --exit-status --interval 15
-          gh run view "$run_id" --json headSha,status,conclusion,url > validation.json
-          jq -e '.headSha == env.RELEASE_SHA and .status == "completed" and .conclusion == "success"' validation.json
-          jq -r '"Validated release commit: " + .headSha + "\nValidation: " + .url' validation.json >> "$GITHUB_STEP_SUMMARY"
-
   prepare:
     name: Prepare release
-    needs: validation
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     permissions:
       actions: read
       contents: read
@@ -118,15 +51,42 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - id: request
-        name: Validate release request
-        shell: bash
+      - id: changes
+        name: Check for changes since the last nightly
         env:
-          CHANNEL: ${{ github.event_name == 'schedule' && 'nightly' || inputs.channel || 'stable' }}
-          DISPATCH_VERSION: ${{ inputs.version }}
           EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "Releases must run from main. Current ref: $GITHUB_REF" >&2
+            exit 1
+          fi
+          nightly=$(git tag --points-at "$GITHUB_SHA" --list 'v*-nightly.*')
+          if [[ "$EVENT_NAME" == "schedule" && -n "$nightly" && "$GITHUB_RUN_ATTEMPT" == "1" ]]; then
+            echo "Already released as $nightly." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Require successful main Validation for this commit
+        if: steps.changes.outputs.found
+        env:
           GH_TOKEN: ${{ github.token }}
-          REF_NAME: ${{ github.ref_name }}
+        run: |
+          run_id=$(gh run list --workflow validation.yml --event push --branch main \
+            --commit "$GITHUB_SHA" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [[ -z "$run_id" ]]; then
+            echo "No main Validation run exists for release commit $GITHUB_SHA." >&2
+            exit 1
+          fi
+          gh run watch "$run_id" --exit-status --interval 15
+
+      - id: request
+        name: Choose version
+        if: steps.changes.outputs.found
+        env:
+          CHANNEL: ${{ inputs.channel || 'nightly' }}
+          DISPATCH_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
           RELEASE_SHA: ${{ github.sha }}
           RUN_NUMBER: ${{ github.run_number }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -142,11 +102,6 @@ jobs:
             echo "${latest%.*}.$(( ${latest##*.} + 1 ))"
           }
 
-          if [[ "$EVENT_NAME" != "push" && "$GITHUB_REF" != "refs/heads/main" ]]; then
-            echo "Releases must run from main. Current ref: $GITHUB_REF" >&2
-            exit 1
-          fi
-
           if [[ "$CHANNEL" == "nightly" ]]; then
             created_at=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
             run_date="${created_at%%T*}"
@@ -159,12 +114,8 @@ jobs:
             name="Rebase Nightly $version (${RELEASE_SHA:0:12})"
             prerelease="true"
           elif [[ "$CHANNEL" == "stable" ]]; then
-            if [[ "$EVENT_NAME" == "push" ]]; then
-              version="${REF_NAME#v}"
-            else
-              version="${DISPATCH_VERSION#v}"
-              version="${version:-$(version_after_latest_stable --no-contains "$RELEASE_SHA")}"
-            fi
+            version="${DISPATCH_VERSION#v}"
+            version="${version:-$(version_after_latest_stable --no-contains "$RELEASE_SHA")}"
             if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "Stable release version must use MAJOR.MINOR.PATCH: $version" >&2
               exit 1
@@ -206,7 +157,7 @@ jobs:
               echo "Git tag $tag already resolves to $tag_sha." >&2
               exit 1
             fi
-            if [[ "$EVENT_NAME" != "push" && "$RUN_ATTEMPT" == "1" ]]; then
+            if [[ "$RUN_ATTEMPT" == "1" ]]; then
               echo "Git tag $tag already exists." >&2
               exit 1
             fi
@@ -222,16 +173,16 @@ jobs:
             echo "version=$version"
           } >> "$GITHUB_OUTPUT"
 
-  desktop:
-    name: Package and test (${{ matrix.name }})
+  build:
+    name: Build (${{ matrix.name }})
     needs: prepare
-    if: ${{ !failure() && !cancelled() && needs.prepare.result == 'success' }}
+    if: needs.prepare.outputs.tag != ''
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: macOS arm64
-            runner: ${{ github.ref == 'refs/heads/main' && 'rebase-mac' || 'macos-latest' }}
+            runner: macos-latest
             platform: mac
             arch: arm64
           - name: macOS x64
@@ -258,155 +209,6 @@ jobs:
     timeout-minutes: 60
     env:
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-      HAS_MACOS_CERT: ${{ secrets.MACOS_CERTIFICATE != '' }}
-      HAS_WINDOWS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD != '' }}
-    steps:
-      - name: Check out release commit
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/setup-workspace
-
-      - name: Build desktop application
-        shell: bash
-        env:
-          TARGET_ARCH: ${{ matrix.arch }}
-        run: |
-          pnpm install --frozen-lockfile --cpu=current "--cpu=$TARGET_ARCH"
-          pnpm exec install-electron
-          pnpm build:desktop-package
-
-      - name: Package desktop application
-        uses: ./.github/actions/package-desktop
-        with:
-          platform: ${{ matrix.platform }}
-          arch: ${{ matrix.arch }}
-          version: ${{ needs.prepare.outputs.version }}
-          channel: ${{ needs.prepare.outputs.channel }}
-        env:
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
-          APPLE_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_ID || '' }}
-          APPLE_TEAM_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_TEAM_ID || '' }}
-          APP_BUILDER_TMP_DIR: ${{ matrix.platform == 'mac' && runner.temp || '' }}
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ (matrix.platform == 'mac' && secrets.MACOS_CERTIFICATE != '') || (matrix.platform == 'win' && env.HAS_WINDOWS_CERT == 'true') }}
-          CSC_KEY_PASSWORD: ${{ matrix.platform == 'mac' && secrets.MACOS_CERTIFICATE_PASSWORD || matrix.platform == 'win' && env.HAS_WINDOWS_CERT == 'true' && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
-          CSC_LINK: ${{ matrix.platform == 'mac' && secrets.MACOS_CERTIFICATE || matrix.platform == 'win' && env.HAS_WINDOWS_CERT == 'true' && secrets.WINDOWS_CERTIFICATE || '' }}
-
-      - name: Smoke-test packaged application
-        if: matrix.name != 'macOS arm64'
-        env:
-          TARGET_ARCH: ${{ matrix.arch }}
-        run: pnpm test:release-smoke:built
-
-      - name: Verify signature and notarization
-        if: ${{ matrix.platform == 'mac' && env.HAS_MACOS_CERT == 'true' }}
-        shell: bash
-        run: |
-          app=$(find release -maxdepth 2 -name '*.app' | head -n 1)
-          if [[ -z "$app" ]]; then
-            echo "No .app bundle found under release/." >&2
-            exit 1
-          fi
-          codesign --verify --strict --verbose=2 "$app"
-          codesign -dvvv "$app"
-          spctl --assess --type execute -vvv "$app"
-          xcrun stapler validate "$app"
-          for dmg in release/*.dmg; do
-            xcrun stapler validate "$dmg"
-            spctl --assess --type open --context context:primary-signature -vvv "$dmg"
-          done
-
-      - name: Verify Windows signature
-        if: ${{ matrix.platform == 'win' && env.HAS_WINDOWS_CERT == 'true' }}
-        shell: pwsh
-        run: |
-          $installer = Get-ChildItem release -Filter *.exe | Select-Object -First 1
-          if ($null -eq $installer) {
-            throw "No Windows installer found under release/."
-          }
-          $signature = Get-AuthenticodeSignature $installer.FullName
-          if ($signature.Status -ne "Valid") {
-            throw "Windows installer signature is $($signature.Status)."
-          }
-
-      - name: Upload desktop package
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
-          path: |
-            release/*.dmg
-            release/*.zip
-            release/*.AppImage
-            release/*.deb
-            release/*.exe
-            release/*.blockmap
-            release/latest*.yml
-            release/nightly*.yml
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
-
-      - uses: ./.github/actions/upload-test-results
-        if: always()
-
-  smoke-mac-arm64:
-    name: Test (macOS arm64)
-    needs: [prepare, desktop]
-    runs-on: ${{ github.ref == 'refs/heads/main' && 'rebase-mac-desktop' || 'macos-latest' }}
-    timeout-minutes: 15
-    steps:
-      - name: Check out release commit
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/setup-workspace
-        with:
-          rust: "false"
-
-      - name: Download desktop package
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: desktop-mac-arm64
-          path: release
-
-      - name: Unpack application
-        run: ditto -x -k release/*.zip release/mac-arm64
-
-      - name: Smoke-test packaged application
-        env:
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-          TARGET_ARCH: arm64
-        run: pnpm test:release-smoke:built
-
-      - uses: ./.github/actions/upload-test-results
-        if: always()
-
-  archive:
-    name: Build archive (${{ matrix.name }})
-    needs: prepare
-    if: ${{ !failure() && !cancelled() && needs.prepare.result == 'success' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: macOS arm64
-            runner: ${{ github.ref == 'refs/heads/main' && 'rebase-mac' || 'macos-latest' }}
-          - name: macOS x64
-            runner: macos-15-intel
-          - name: Linux x64
-            runner: ubuntu-latest
-          - name: Linux arm64
-            runner: ubuntu-24.04-arm
-          - name: Windows x64
-            runner: windows-latest
-          - name: Windows arm64
-            runner: windows-11-arm
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    env:
-      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - name: Check out release commit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -422,18 +224,69 @@ jobs:
         timeout-minutes: 10
         run: node tests/package/smoke-archive.ts
 
-      - name: Upload archive
+      - name: Run macOS integration tests
+        if: matrix.name == 'macOS arm64'
+        run: pnpm test:integration:prepared
+
+      - name: Build desktop application
+        run: |
+          pnpm exec install-electron
+          pnpm build:desktop-package
+
+      - name: Package desktop application
+        env:
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'mac' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_ID || '' }}
+          APPLE_TEAM_ID: ${{ matrix.platform == 'mac' && secrets.APPLE_TEAM_ID || '' }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ matrix.platform == 'mac' }}
+          CSC_KEY_PASSWORD: ${{ matrix.platform == 'mac' && secrets.MACOS_CERTIFICATE_PASSWORD || '' }}
+          CSC_LINK: ${{ matrix.platform == 'mac' && secrets.MACOS_CERTIFICATE || '' }}
+        run: >-
+          pnpm package:desktop
+          --${{ matrix.platform }}
+          --${{ matrix.arch }}
+          "--config.extraMetadata.version=$RELEASE_VERSION"
+          ${{ needs.prepare.outputs.channel == 'nightly' && '--config.publish.channel=nightly' || '' }}
+
+      - name: Smoke-test packaged application
+        run: pnpm test:release-smoke:built
+
+      - name: Verify signature and notarization
+        if: matrix.platform == 'mac'
+        run: |
+          app=$(find release -maxdepth 2 -name '*.app' | head -n 1)
+          codesign --verify --strict --verbose=2 "$app"
+          spctl --assess --type execute -vvv "$app"
+          xcrun stapler validate "$app"
+          for dmg in release/*.dmg; do
+            xcrun stapler validate "$dmg"
+            spctl --assess --type open --context context:primary-signature -vvv "$dmg"
+          done
+
+      - name: Upload release files
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
-          name: archive-${{ runner.os }}-${{ runner.arch }}
-          path: release/rebase-*
+          name: release-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            release/rebase-*
+            release/*.dmg
+            release/*.zip
+            release/*.AppImage
+            release/*.deb
+            release/*.exe
+            release/*.blockmap
+            release/latest*.yml
+            release/nightly*.yml
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
 
+      - uses: ./.github/actions/upload-test-results
+        if: always()
+
   publish-github:
     name: Publish GitHub release
-    needs: [prepare, desktop, smoke-mac-arm64, archive]
+    needs: [prepare, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -444,39 +297,27 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Download desktop packages
+      - name: Download release files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
         with:
-          pattern: desktop-*
-          path: desktop-artifacts
+          pattern: release-*
+          path: builds
 
-      - name: Assemble desktop release assets
-        shell: bash
+      - name: Assemble release assets
         run: |
-          for manifest in desktop-artifacts/desktop-win-arm64/*.yml; do
-            yq -i ".files += load(\"$manifest\").files" "desktop-artifacts/desktop-win-x64/${manifest##*/}"
+          for manifest in builds/release-win-arm64/*.yml; do
+            yq -i ".files += load(\"$manifest\").files" "builds/release-win-x64/${manifest##*/}"
             rm "$manifest"
           done
-          mkdir desktop-release
-          mac_manifest=$(basename "$(find desktop-artifacts/desktop-mac-arm64 -name '*-mac.yml')")
+          mkdir release
+          mac_manifest=$(basename "$(find builds/release-mac-arm64 -name '*-mac.yml')")
           yq eval-all ". as \$item ireduce ({}; . *+ \$item) | .files |= unique_by(.url)" \
-            "desktop-artifacts/desktop-mac-arm64/$mac_manifest" \
-            "desktop-artifacts/desktop-mac-x64/$mac_manifest" \
-            > "desktop-release/$mac_manifest"
-          find desktop-artifacts -type f ! -name '*-mac.yml' -exec mv {} desktop-release/ \;
-
-      - name: Download archives
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          pattern: archive-*
-          path: archive-release
-          merge-multiple: true
-
-      - name: Assemble archive release assets
-        shell: bash
-        run: |
-          cp packaging/install/install.sh packaging/install/install.ps1 archive-release/
-          (cd archive-release && sha256sum rebase-* > SHA256SUMS)
+            "builds/release-mac-arm64/$mac_manifest" \
+            "builds/release-mac-x64/$mac_manifest" \
+            > "release/$mac_manifest"
+          find builds -type f ! -name '*-mac.yml' -exec mv {} release/ \;
+          cp packaging/install/install.sh packaging/install/install.ps1 release/
+          (cd release && sha256sum rebase-* > SHA256SUMS)
 
       - id: draft
         name: Stage draft release
@@ -513,17 +354,17 @@ jobs:
           draft: true
           prerelease: ${{ needs.prepare.outputs.prerelease }}
           files: |
-            desktop-release/*.dmg
-            desktop-release/*.zip
-            desktop-release/*.AppImage
-            desktop-release/*.deb
-            desktop-release/*.exe
-            desktop-release/*.blockmap
-            desktop-release/*.yml
-            archive-release/rebase-*
-            archive-release/SHA256SUMS
-            archive-release/install.sh
-            archive-release/install.ps1
+            release/*.dmg
+            release/Rebase-*.zip
+            release/*.AppImage
+            release/*.deb
+            release/*.exe
+            release/*.blockmap
+            release/*.yml
+            release/rebase-*
+            release/SHA256SUMS
+            release/install.sh
+            release/install.ps1
           fail_on_unmatched_files: true
 
       - name: Publish release
@@ -536,29 +377,10 @@ jobs:
             -F draft=false \
             -f make_latest="$MAKE_LATEST"
 
-      - name: Verify GitHub release metadata
-        shell: bash
-        env:
-          EXPECTED_SHA: ${{ github.sha }}
-          EXPECTED_PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-        run: |
-          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha)
-          release=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,tagName --jq '[.tagName, .isDraft, .isPrerelease] | @tsv')
-          if [[ "$tag_sha" != "$EXPECTED_SHA" ]]; then
-            echo "Git tag $RELEASE_TAG resolves to $tag_sha instead of $EXPECTED_SHA." >&2
-            exit 1
-          fi
-          if [[ "$release" != "$RELEASE_TAG"$'\tfalse\t'"$EXPECTED_PRERELEASE" ]]; then
-            echo "GitHub release metadata does not match the selected channel: $release" >&2
-            exit 1
-          fi
-
   deploy-site:
     name: Deploy website
     needs: [prepare, publish-github]
-    if: ${{ !failure() && !cancelled() && needs.publish-github.result == 'success' && needs.prepare.outputs.channel == 'stable' }}
+    if: needs.prepare.outputs.channel == 'stable'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

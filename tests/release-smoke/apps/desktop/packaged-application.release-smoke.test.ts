@@ -15,7 +15,6 @@ import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts"
 import { runOnVirtualDisplay } from "#tests-support/virtual-display.ts";
 
 const execFileAsync = promisify(execFile);
-const packagedArch = process.env.TARGET_ARCH ?? process.arch;
 
 interface PackagedApplication {
   readonly browser?: Browser;
@@ -107,7 +106,7 @@ packagedTest(
     await expect(
       window.getByText("Process monitor", { exact: true }),
     ).toBeVisible();
-    await expect(window.getByText(` ${packagedArch} · up `)).toBeVisible();
+    await expect(window.getByText(` ${process.arch} · up `)).toBeVisible();
   },
 );
 
@@ -299,7 +298,7 @@ function errorMessage(error: unknown) {
 }
 
 function packagedExecutable() {
-  const architectureSuffix = packagedArch === "x64" ? "" : `-${packagedArch}`;
+  const architectureSuffix = process.arch === "x64" ? "" : `-${process.arch}`;
 
   switch (process.platform) {
     case "darwin":

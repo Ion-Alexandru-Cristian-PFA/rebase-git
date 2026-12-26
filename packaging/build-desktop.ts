@@ -3,10 +3,7 @@ import { build } from "esbuild";
 import { buildNode, buildRuntime } from "#packaging/build-runtime.ts";
 
 const outputDirectory = "src/apps/desktop/dist/package";
-await buildRuntime(
-  "src/apps/desktop/dist/runtime",
-  process.env.TARGET_ARCH ?? process.arch,
-);
+await buildRuntime("src/apps/desktop/dist/runtime", process.arch);
 await rm(outputDirectory, { force: true, recursive: true });
 await mkdir(outputDirectory, { recursive: true });
 await Promise.all([

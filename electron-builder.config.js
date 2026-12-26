@@ -16,11 +16,7 @@ export default {
       filter: ["**/*"],
     },
   ],
-  beforePack: () =>
-    installNode(
-      "src/apps/desktop/dist/runtime",
-      process.env.TARGET_ARCH ?? process.arch,
-    ),
+  beforePack: () => installNode("src/apps/desktop/dist/runtime", process.arch),
   extraResources: [
     {
       from: "src/apps/desktop/dist/runtime",

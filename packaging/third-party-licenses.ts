@@ -1,5 +1,13 @@
 import { execFile } from "node:child_process";
-import { access, readdir, readFile, realpath } from "node:fs/promises";
+import {
+  access,
+  cp,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  writeFile,
+} from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -9,7 +17,11 @@ import {
   type ThirdPartyLicense,
   thirdPartyLicensesFile,
 } from "#contracts/third-party-licenses/third-party-licenses.contract.ts";
-import { rustTargets } from "./build-process-monitor.ts";
+import {
+  buildOnce,
+  processMonitorOutput,
+  rustTargets,
+} from "#packaging/build-process-monitor.ts";
 
 interface PackageJson {
   readonly name?: string;
@@ -141,7 +153,17 @@ async function nodeBundleInputs() {
 }
 
 async function processMonitorCrates() {
-  const crates = new Map<string, InstalledPackage>();
+  const crates = join(repositoryRoot, processMonitorOutput, "crates");
+  await buildOnce(crates, () => copyCrateNotices(crates));
+  return Promise.all(
+    (await readdir(crates)).map(async (name) => {
+      const root = join(crates, name);
+      return { root, manifest: await readManifest(root) };
+    }),
+  );
+}
+
+async function copyCrateNotices(destination: string) {
   for (const target of Object.values(rustTargets)) {
     const { stdout } = await promisify(execFile)(
       "cargo",
@@ -165,13 +187,19 @@ async function processMonitorCrates() {
       readonly workspace_members: readonly string[];
     };
     for (const crate of metadata.packages)
-      if (!metadata.workspace_members.includes(crate.id))
-        crates.set(crate.id, {
-          root: dirname(crate.manifest_path),
-          manifest: crate,
-        });
+      if (!metadata.workspace_members.includes(crate.id)) {
+        const { name, version, license, homepage, repository } = crate;
+        const source = dirname(crate.manifest_path);
+        const copy = join(destination, `${name}-${version}`);
+        await mkdir(copy, { recursive: true });
+        await writeFile(
+          join(copy, "package.json"),
+          JSON.stringify({ name, version, license, homepage, repository }),
+        );
+        for (const file of await noticeFiles(source))
+          await cp(join(source, file), join(copy, file));
+      }
   }
-  return crates.values();
 }
 
 async function runtimeDependencies() {
@@ -240,8 +268,8 @@ async function installedPackage(
   }
 }
 
-async function packageNotice(root: string) {
-  const files = (await readdir(root, { withFileTypes: true }))
+async function noticeFiles(root: string) {
+  return (await readdir(root, { withFileTypes: true }))
     .filter(
       (entry) =>
         entry.isFile() &&
@@ -250,8 +278,11 @@ async function packageNotice(root: string) {
     )
     .map((entry) => entry.name)
     .sort();
+}
+
+async function packageNotice(root: string) {
   const notices = await Promise.all(
-    files.map(async (file) =>
+    (await noticeFiles(root)).map(async (file) =>
       (await readFile(join(root, file), "utf8")).trim(),
     ),
   );
