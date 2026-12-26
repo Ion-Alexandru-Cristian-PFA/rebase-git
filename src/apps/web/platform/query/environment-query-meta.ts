@@ -1,6 +1,7 @@
 export type EnvironmentChangeScope =
   | "refs"
   | "index"
+  | "worktree"
   | "terminals"
   | "focus"
   | "none";

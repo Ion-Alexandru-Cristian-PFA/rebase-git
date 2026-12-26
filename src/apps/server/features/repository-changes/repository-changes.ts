@@ -15,6 +15,7 @@ import {
   type UndoDiscard,
   type ViewedChange,
 } from "#contracts/repository-changes/repository-changes.contract.ts";
+import type { EnvironmentEventPublisher } from "#server/adapters/environment-transport/environment-event-publisher.ts";
 import {
   currentRequest,
   type EnvironmentFeature,
@@ -51,6 +52,7 @@ import {
   putBackTaken,
   trackTaken,
 } from "#server/features/repository-changes/git/taken-from-commit.ts";
+import { acquireWorktreeEdits } from "#server/features/repository-changes/worktree-edits.ts";
 import type { GitLfs } from "#server/features/repository-lfs/git-lfs.ts";
 import { dropAmendRecord } from "#server/repository/amend-record.ts";
 import { readHead } from "#server/repository/read-head.ts";
@@ -368,14 +370,19 @@ function staleChanges() {
   );
 }
 
-export function repositoryChangesFeature(
-  dependencies: RepositoryDependencies,
-): EnvironmentFeature {
+export function acquireRepositoryChangesFeature(
+  dependencies: RepositoryDependencies & {
+    readonly events: EnvironmentEventPublisher;
+  },
+) {
   const { command, query } = repositoryRoutes(dependencies);
   const api = RepositoryChangesApi;
-  return {
+  const edits = acquireWorktreeEdits(dependencies.git, dependencies.events);
+  const feature: EnvironmentFeature = {
     routes: [
-      query(api.read, readRepositoryChanges),
+      query(api.read, (scope, git) =>
+        edits.duringRead(scope, () => readRepositoryChanges(scope, git)),
+      ),
       query(api.diff, readRepositoryChangeDiff),
       query(api.ignoreRule, (input, git) => readIgnoreRule(git, input)),
       command(
@@ -439,4 +446,5 @@ export function repositoryChangesFeature(
       ),
     ],
   };
+  return { feature, close: edits.close };
 }

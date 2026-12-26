@@ -69,7 +69,7 @@ import {
   createRepositoryCatalog,
   repositoryCatalogFeature,
 } from "#server/features/repository-catalog/repository-catalog.ts";
-import { repositoryChangesFeature } from "#server/features/repository-changes/repository-changes.ts";
+import { acquireRepositoryChangesFeature } from "#server/features/repository-changes/repository-changes.ts";
 import { comparisonFeature } from "#server/features/repository-comparison/compare-revisions.ts";
 import { repositoryConflictsFeature } from "#server/features/repository-conflicts/repository-conflicts.ts";
 import { repositoryHistoryFeature } from "#server/features/repository-history/repository-history.feature.ts";
@@ -318,7 +318,7 @@ export function environmentFeatures(
     worktreeFilesFeature(dependencies),
     fileBlameFeature(dependencies),
     comparisonFeature(dependencies),
-    repositoryChangesFeature(dependencies),
+    scope.use(acquireRepositoryChangesFeature(dependencies)).feature,
     repositoryConflictsFeature(dependencies),
     repositoryLfsFeature(dependencies),
     repositoryHistoryFeature(dependencies),

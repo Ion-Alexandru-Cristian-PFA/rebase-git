@@ -38,10 +38,12 @@ export function createEnvironmentInvalidation(
     if (focused) invalidate((query) => query.meta?.changes === "focus");
   });
   return {
-    changed: (repositoryIds, kind) =>
+    changed: (repositoryIds, kind) => {
+      if (kind === "Worktree" && !focusManager.isFocused()) return;
       invalidate((query) =>
         invalidatedByChange(query.meta, repositoryIds, kind),
-      ),
+      );
+    },
     close: stopFocus,
   };
 }
@@ -55,7 +57,8 @@ export function invalidatedByChange(
     return false;
   if ((kind === "Terminals") !== (meta.changes === "terminals"))
     return kind === undefined && repositoryIds === undefined;
-  if (kind === "Index" && meta.changes !== "index") return false;
+  if (kind === "Worktree" && meta.changes !== "worktree") return false;
+  if (kind === "Index" && meta.changes === "refs") return false;
   return (
     repositoryIds === undefined ||
     (meta.repositoryId !== null && repositoryIds.includes(meta.repositoryId))
