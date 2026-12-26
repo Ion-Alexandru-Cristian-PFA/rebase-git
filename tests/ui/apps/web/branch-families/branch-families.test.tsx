@@ -102,17 +102,22 @@ describe("branch families", () => {
     });
   });
 
-  it("keeps a new branch under the one it was made from", async () => {
+  it("shows a new branch under the closed one it was made from", async () => {
     const { branch, screen } = await renderFamilies();
-    await branch("alone").click({ button: "right" });
+    await branch("stack").click();
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect
+      .element(branch("stack"))
+      .toHaveAttribute("aria-expanded", "false");
+    await branch("stack").click({ button: "right" });
     await screen.getByRole("menuitem", { name: "Create" }).click();
     await screen.getByRole("menuitem", { name: /^Branch/ }).click();
     await userEvent.keyboard("idea");
     await userEvent.keyboard("{Enter}");
     await expect.element(branch("idea")).toHaveAttribute("aria-level", "3");
     await expect
-      .element(branch("alone"))
-      .toHaveAttribute("aria-expanded", "true");
+      .element(branch("idea"))
+      .toHaveAttribute("aria-selected", "true");
   });
 
   it("makes a group from the selected branches, renames it and takes it apart", async () => {

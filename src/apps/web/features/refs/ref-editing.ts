@@ -52,7 +52,7 @@ export function useRefEditing({
   readonly reveal: (
     kind: RefKind,
     name: string,
-    replacedRowId?: string,
+    from?: { readonly rowId?: string; readonly branch?: string },
   ) => void;
   readonly onCreated: (branch: string) => void;
   readonly onRenamed: (rename: {
@@ -89,9 +89,9 @@ export function useRefEditing({
     return naming;
   };
 
-  const finish = (kind: RefKind, name: string, replacedRowId?: string) => {
+  const finish = (...revealed: Parameters<typeof reveal>) => {
     setEdit(undefined);
-    reveal(kind, name, replacedRowId);
+    reveal(...revealed);
   };
 
   const create = async (
@@ -128,7 +128,7 @@ export function useRefEditing({
         created,
       );
     if (ref === "branch") origin.record(name, startPoint);
-    finish(ref, name);
+    finish(ref, name, startPoint);
     if (ref === "branch" && checkout) onCreated(name);
     return undefined;
   };
@@ -155,7 +155,7 @@ export function useRefEditing({
           "Remove upstream",
         );
     }
-    finish("branch", newName, edit.rowId);
+    finish("branch", newName, { rowId: edit.rowId });
     return undefined;
   };
 
