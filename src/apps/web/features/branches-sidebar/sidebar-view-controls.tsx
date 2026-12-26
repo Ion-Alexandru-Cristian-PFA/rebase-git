@@ -83,7 +83,7 @@ export function BranchesSidebarFilter({
 }
 
 function decodeView(saved: unknown): BranchesSidebarView {
-  return saved === "linear" ? "linear" : "tree";
+  return saved === "linear" || saved === "families" ? saved : "tree";
 }
 
 const OpenRows = z.object({

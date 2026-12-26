@@ -4,11 +4,13 @@ import type {
   RepositoryBranchRenamed,
 } from "#contracts/repository-refs/repository-branches.contract.ts";
 import type { RepositoryWorktree } from "#contracts/repository-refs/repository-refs.contract.ts";
+import { uninterruptible } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   type GitCommandRunner,
   isGitFailed,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
+import { followRenamedParent } from "#server/features/branch-families/branch-families.ts";
 import { branchWriteFailed } from "#server/features/repository-refs/git/branches/branch-failures.ts";
 import {
   readBranchTarget,
@@ -39,6 +41,9 @@ export async function renameBranch(
   } catch (error) {
     throw isGitFailed(error) ? branchWriteFailed(error, newName) : error;
   }
+  await uninterruptible(() =>
+    followRenamedParent(git, worktreePath, name, newName),
+  );
   const after = await access.worktrees(worktreePath);
   const branch = await readLocalBranch(git, worktreePath, after, newName);
   return { branch, previousName: name };

@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from "react";
 import {
   type BranchesSidebarRow,
-  type BranchesSidebarExpandableRow as ExpandableRow,
+  expansionOf,
   stepRow,
 } from "#web/features/branches-sidebar/branches-sidebar-state.ts";
 import { isShortcut } from "#web/features/shortcuts/shortcuts.tsx";
@@ -35,8 +35,8 @@ export function treeKeyAction(
     readonly pageSize: number;
     readonly search: () => void;
     readonly selectSection: () => void;
-    readonly collapse: (row: ExpandableRow) => void;
-    readonly expand: (row: ExpandableRow) => void;
+    readonly collapse: (row: BranchesSidebarRow) => void;
+    readonly expand: (row: BranchesSidebarRow) => void;
     readonly hasQuery: boolean;
     readonly rows: readonly BranchesSidebarRow[];
     readonly setActive: (rowId: string | undefined) => void;
@@ -90,13 +90,9 @@ export function treeKeyAction(
       actions.setActive(rows.at(-1)?.id);
       return true;
     case "ArrowRight": {
-      if (
-        activeRow === undefined ||
-        activeRow.kind === "ref" ||
-        activeRow.kind === "stash"
-      )
-        return false;
-      if (!activeRow.expanded) actions.expand(activeRow);
+      const expanded = activeRow && expansionOf(activeRow);
+      if (activeRow === undefined || expanded === undefined) return false;
+      if (!expanded) actions.expand(activeRow);
       else {
         const child =
           rows[rows.findIndex((row) => row.id === activeRow.id) + 1];
@@ -111,12 +107,7 @@ export function treeKeyAction(
     }
     case "ArrowLeft":
       if (activeRow === undefined) return false;
-      if (
-        activeRow.kind !== "ref" &&
-        activeRow.kind !== "stash" &&
-        activeRow.expanded
-      )
-        actions.collapse(activeRow);
+      if (expansionOf(activeRow)) actions.collapse(activeRow);
       else if (activeRow.kind !== "section")
         actions.setActive(activeRow.parentId);
       return true;

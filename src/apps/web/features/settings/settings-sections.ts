@@ -1,6 +1,7 @@
 import {
   IconActivity,
   IconDatabase,
+  IconFlask,
   IconGitBranch,
   IconKeyboard,
   IconLicense,
@@ -10,6 +11,7 @@ import {
 import type { ComponentType } from "react";
 import type { DesktopUpdates } from "#contracts/desktop-updates/desktop-updates.contract.ts";
 import { DiagnosticsSettings } from "#web/features/diagnostics/diagnostics-settings.tsx";
+import { ExperimentalSettings } from "#web/features/experiments/experiments.tsx";
 import { GeneralSettings } from "#web/features/settings/general-settings.tsx";
 import { HistoryStorageSettings } from "#web/features/settings/history-storage-settings.tsx";
 import { LicensesSettings } from "#web/features/settings/licenses-settings.tsx";
@@ -54,6 +56,12 @@ export const settingsSections: readonly SettingsSectionDefinition[] = [
     label: "Shortcuts",
     icon: IconKeyboard,
     Content: ShortcutSettings,
+  },
+  {
+    id: "experimental",
+    label: "Experimental",
+    icon: IconFlask,
+    Content: ExperimentalSettings,
   },
   {
     id: "licenses",
