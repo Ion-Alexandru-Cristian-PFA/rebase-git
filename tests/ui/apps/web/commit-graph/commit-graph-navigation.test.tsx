@@ -937,6 +937,33 @@ describe("commit graph navigation", () => {
     await expect.element(row(399)).toHaveAttribute("aria-selected", "true");
   });
 
+  it("extends Shift+End to older commits that arrive while its range is read", async () => {
+    const reader = historyReader({ commits: history(400), status: "ready" });
+    const screen = await renderGraph(reader);
+    const grid = screen.getByRole("grid");
+    const row = (index: number) =>
+      grid.getByRole("row", { name: new RegExp(`^Commit ${index},`) });
+    await row(1).click();
+    const held = Promise.withResolvers<void>();
+    const ask = reader.ask;
+    const asked = vi.spyOn(reader, "ask");
+    const range = { _tag: "Oids", start: 1, end: 400 };
+    asked.mockImplementation(async (query, signal) => {
+      if (query._tag === "Oids" && query.start === range.start)
+        await held.promise;
+      return ask(query, signal);
+    });
+    await userEvent.keyboard("{Shift>}{End}{/Shift}");
+    await expect
+      .poll(() => asked.mock.calls.map(([query]) => query))
+      .toContainEqual(expect.objectContaining(range));
+
+    reader.replace(history(401));
+    held.resolve();
+
+    await expect.element(row(400)).toHaveAttribute("aria-selected", "true");
+  });
+
   it("finishes Ctrl+A without reopening a menu that was closed meanwhile", async () => {
     const reader = historyReader({ commits: history(400), status: "ready" });
     const screen = await renderGraph(reader);

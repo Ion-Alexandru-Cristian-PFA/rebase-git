@@ -136,10 +136,9 @@ export function useCommitGraphSelection({
     oid: string,
     index: number,
     mode: CommitGraphSelectionMode = "replace",
+    interrupted: PendingSelection = { type: "range", oid },
   ) => {
-    const request = begin(
-      mode === "range" ? { type: "range", oid } : undefined,
-    );
+    const request = begin(mode === "range" ? interrupted : undefined);
     const state = current.current;
     if (mode !== "range") {
       update(selectCommit(state, oid, index, mode), mode === "replace");
@@ -195,22 +194,22 @@ export function useCommitGraphSelection({
           ? total - 1
           : Math.max(0, Math.min(total - 1, target));
     const oid = resident.oidAt(index);
+    const interrupted =
+      typeof target === "number"
+        ? undefined
+        : ({ type: "move", target, mode } as const);
     onSelectionIntent?.();
     scrollToIndex(index);
     if (oid !== undefined) {
-      select(oid, index, mode);
+      select(oid, index, mode, interrupted);
       return;
     }
-    const request = begin({
-      type: "move",
-      target: typeof target === "number" ? index : target,
-      mode,
-    });
+    const request = begin(interrupted ?? { type: "move", target: index, mode });
     void oidsBetween(index, index).then(
       (oids) => {
         const found = oids?.[0];
         if (finishAnswered(request) && found !== undefined)
-          select(found, index, mode);
+          select(found, index, mode, interrupted);
       },
       () => finish(request),
     );

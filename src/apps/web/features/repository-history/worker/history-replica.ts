@@ -179,11 +179,11 @@ export class HistoryReplica {
   }
 
   async oids(scope: HistoryScopeQuery, start: number, end: number) {
-    return (await this.view(scope)).oids(start, end);
+    return (await this.shownView(scope)).oids(start, end);
   }
 
   async locate(scope: HistoryScopeQuery, oids: readonly string[]) {
-    const view = await this.view(scope);
+    const view = await this.shownView(scope);
     return oids.map((oid) => view.row(oid));
   }
 
@@ -456,6 +456,14 @@ export class HistoryReplica {
   private async view(scope: HistoryScopeQuery) {
     await this.loading;
     return this.cachedView(scope);
+  }
+
+  private async shownView(scope: HistoryScopeQuery) {
+    await this.loading;
+    const shown = this.views.get(JSON.stringify(scope));
+    return shown !== undefined && shown.revision >= this.announced
+      ? shown.view
+      : this.cachedView(scope);
   }
 
   private cachedView(scope: HistoryScopeQuery) {

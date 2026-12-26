@@ -76,6 +76,35 @@ describe("history replica in browser storage", () => {
     });
   });
 
+  it("answers positions from the shown rows until it announces new ones", async () => {
+    const f = fixture();
+    const main = (index: number) =>
+      ({ name: "main", oid: historyOid(index), type: "branch" }) as const;
+    const commits = linearHistory(12_000);
+    const base = commits.slice(11_500);
+    await f.synchronize(tips([main(11_500).oid], [main(11_500)]), base);
+    const scope = historyScope([main(0)]);
+    const answers: unknown[] = [];
+    f.afterUpdate(async (index) => {
+      if (index === 0) await f.replica.rows(scope, 0, 1);
+      else
+        answers.push([
+          await f.replica.oids(scope, 499, 501),
+          await f.replica.locate(scope, [historyOid(11_999)]),
+        ]);
+    });
+
+    await f.synchronize(
+      tips([main(0).oid], [main(0)]),
+      commits.slice(0, 11_500),
+    );
+
+    expect(answers.length).toBeGreaterThan(1);
+    for (const answer of answers)
+      expect(answer).toEqual([[historyOid(11_999)], [499]]);
+    expect(await f.replica.locate(scope, [historyOid(11_999)])).toEqual([11_999]);
+  });
+
   it("keeps no topology for a partial history so a resumed synchronization stores each commit once", async () => {
     const f = fixture();
     await f.fail(tips(["c2"]), [
