@@ -53,7 +53,6 @@ async function* synchronizeRepositoryHistory(
     );
     const tips = await readHistoryTips(git, repository.path, readLayout);
     yield tips;
-    const { commitGraphFiles } = await readLayout(repository.path);
     const commits = streamRepositoryHistory(git, repository.path, {
       roots: tips.rootOids,
       knownTips: sameOids(request.shallowOids, tips.shallowOids)
@@ -61,7 +60,6 @@ async function* synchronizeRepositoryHistory(
         : [],
       objectFormat: tips.objectFormat,
       shallowOids: tips.shallowOids,
-      commitGraphFiles,
     });
     for await (const batch of commits)
       yield { _tag: "RepositoryHistoryCommits", commits: batch };
