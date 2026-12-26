@@ -9,10 +9,12 @@ import {
   environmentBrowserSessionPath,
   environmentIdleShutdownPath,
   environmentLocalPairingPath,
+  environmentMcpPath,
   environmentPairingExchangePath,
   environmentShutdownPath,
   LocalPairingRequest,
 } from "#contracts/environment-authorization/environment-authorization.contract.ts";
+import { environmentMaxMessageBytes } from "#contracts/environment-connection/environment-rpc.contract.ts";
 import { respondWithBrowserAsset } from "#server/adapters/browser-assets.ts";
 import {
   accessFailureStatus,
@@ -36,6 +38,10 @@ const maximumRequestBytes = 65_536;
 const strictExchange = ExchangeEnvironmentPairing.strict();
 
 export interface EnvironmentControl {
+  readonly mcp: (
+    message: string,
+    signal: AbortSignal,
+  ) => Promise<object | undefined>;
   readonly pairingOrigin?: string;
   readonly token: string;
   readonly shutdown?: () => void;
@@ -79,6 +85,7 @@ async function respondToEnvironmentRequest(
   if (
     control &&
     (request.url === environmentLocalPairingPath ||
+      request.url === environmentMcpPath ||
       request.url === environmentShutdownPath ||
       request.url === environmentIdleShutdownPath)
   ) {
@@ -126,6 +133,15 @@ async function respondToControlRequest(
     return;
   }
   validateControlRequest(request, control.token);
+  if (request.url === environmentMcpPath) {
+    const message = await readRequestBody(request, environmentMaxMessageBytes);
+    const closed = new AbortController();
+    response.once("close", () => closed.abort());
+    const answer = await control.mcp(message.toString("utf8"), closed.signal);
+    if (answer === undefined) response.writeHead(202).end();
+    else writeJson(response, 200, answer);
+    return;
+  }
   if (request.url !== environmentLocalPairingPath) {
     if (control.shutdown === undefined) {
       response.writeHead(404).end();
@@ -162,20 +178,21 @@ async function respondToControlRequest(
   );
 }
 
-function readRequestBody(request: IncomingMessage) {
+function readRequestBody(
+  request: IncomingMessage,
+  limitBytes = maximumRequestBytes,
+) {
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let receivedBytes = 0;
     const tooLarge = () => {
       detach();
-      reject(
-        rejected({ _tag: "PayloadTooLarge", limitBytes: maximumRequestBytes }),
-      );
+      reject(rejected({ _tag: "PayloadTooLarge", limitBytes }));
       request.resume();
     };
     const receive = (chunk: Buffer) => {
       receivedBytes += chunk.byteLength;
-      if (receivedBytes > maximumRequestBytes) tooLarge();
+      if (receivedBytes > limitBytes) tooLarge();
       else chunks.push(chunk);
     };
     const end = () => {
@@ -191,7 +208,7 @@ function readRequestBody(request: IncomingMessage) {
       request.off("end", end);
       request.off("error", failed);
     };
-    if (Number(request.headers["content-length"] ?? 0) > maximumRequestBytes) {
+    if (Number(request.headers["content-length"] ?? 0) > limitBytes) {
       tooLarge();
       return;
     }

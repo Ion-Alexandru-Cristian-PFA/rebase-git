@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   mkdir,
   mkdtemp,
@@ -106,6 +107,29 @@ describe("rebase", () => {
       stdout: `Stopped Rebase (PID ${pid}).\n`,
     });
     await expect(runCli(home, ["status"])).resolves.toMatchObject({ code: 1 });
+  });
+
+  it("answers an MCP agent, starting the server when it is not running", async () => {
+    const home = await mkdtemp(join(tmpdir(), "rebase mcp "));
+    homes.add(home);
+    const agent = startCli(home, ["mcp"]);
+    const ping = (id: number) => {
+      agent.child.stdin.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id, method: "ping" })}\n`,
+      );
+      return agent.waitFor((output) =>
+        output.split("\n").find((line) => line.includes(`"id":${id}`)),
+      );
+    };
+
+    expect(JSON.parse(await ping(1))).toMatchObject({ id: 1, result: {} });
+    expect((await runCli(home, ["stop"])).code).toBe(0);
+    expect(JSON.parse(await ping(2))).toMatchObject({ id: 2, result: {} });
+
+    const exited = once(agent.child, "exit");
+    agent.child.stdin.end();
+    expect((await exited)[0]).toBe(0);
+    expect(agent.stderr()).not.toContain("failed");
   });
 
   it("pairs through the advertised address while keeping control on a separate local port", async () => {

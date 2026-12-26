@@ -74,6 +74,27 @@ export async function openServer(
   request: LocalPairingRequest,
   address: ServerAddress = {},
 ): Promise<ServerReady> {
+  const marker = await reachServer(home, launch, address);
+  const response = await controlRequest(
+    marker,
+    environmentLocalPairingPath,
+    request,
+  );
+  assertAccepted(marker, response);
+  const { pairingUrl } = EnvironmentLocalPairing.parse(await response.json());
+  const origin = browserOrigin(marker);
+  return {
+    origin,
+    pairingUrl: pairingUrl.replace(marker.origin, origin),
+    ...(isOutdated(marker) && { outdatedVersion: marker.version }),
+  };
+}
+
+export async function reachServer(
+  home: string,
+  launch: () => Promise<ServerLaunch>,
+  address: ServerAddress = {},
+) {
   const found = await findRunningServer(home);
   const running =
     found && isOutdated(found) ? await stopIdleServer(home, found) : found;
@@ -91,19 +112,7 @@ export async function openServer(
       `Rebase is already listening at ${browserOrigin(marker)}. Run rebase stop before changing the host or port.`,
     );
   requireCompatible(marker);
-  const response = await controlRequest(
-    marker,
-    environmentLocalPairingPath,
-    request,
-  );
-  assertAccepted(marker, response);
-  const { pairingUrl } = EnvironmentLocalPairing.parse(await response.json());
-  const origin = browserOrigin(marker);
-  return {
-    origin,
-    pairingUrl: pairingUrl.replace(marker.origin, origin),
-    ...(isOutdated(marker) && { outdatedVersion: marker.version }),
-  };
+  return marker;
 }
 
 function isOutdated(marker: RuntimeMarker) {
@@ -216,11 +225,7 @@ function controlOrigin(marker: RuntimeMarker) {
     : `http://127.0.0.1:${marker.controlPort}`;
 }
 
-function controlRequest(
-  marker: RuntimeMarker,
-  path: string,
-  request?: LocalPairingRequest,
-) {
+export function controlUrl(marker: RuntimeMarker, path: string) {
   if (
     marker.controlPort === undefined &&
     marker.origin !== `http://127.0.0.1:${marker.port}` &&
@@ -229,7 +234,15 @@ function controlRequest(
     throw new Error(
       `Rebase (PID ${marker.pid}) is listening on ${marker.host}. Stop it in its terminal before opening a local server.`,
     );
-  return fetch(`${controlOrigin(marker)}${path}`, {
+  return `${controlOrigin(marker)}${path}`;
+}
+
+function controlRequest(
+  marker: RuntimeMarker,
+  path: string,
+  request?: LocalPairingRequest,
+) {
+  return fetch(controlUrl(marker, path), {
     ...(request && { body: JSON.stringify(request) }),
     redirect: "error",
     headers: { authorization: `Bearer ${marker.controlToken}` },

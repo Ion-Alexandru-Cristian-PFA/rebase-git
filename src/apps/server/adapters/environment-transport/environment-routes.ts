@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { EnvironmentDeviceAuthorization } from "#contracts/environment-authorization/environment-authorization.contract.ts";
 import type {
+  AnyEnvironmentRoute,
   EnvironmentRoute,
   EnvironmentStreamRoute,
   RouteInput,
@@ -67,6 +68,25 @@ export function currentRequest() {
 
 export function inRequest<Value>(scope: RequestScope, run: () => Value) {
   return requests.run(scope, run);
+}
+
+export function requestScope(
+  route: AnyEnvironmentRoute,
+  request: unknown,
+  signal: AbortSignal | undefined,
+): RequestScope {
+  const repositoryId =
+    typeof request === "object" &&
+    request !== null &&
+    "repositoryId" in request &&
+    typeof request.repositoryId === "string"
+      ? request.repositoryId
+      : undefined;
+  return {
+    procedure: route._tag,
+    signal: signal ?? new AbortController().signal,
+    ...(repositoryId === undefined ? {} : { repositoryId }),
+  };
 }
 
 export function uninterruptible<Value>(run: () => Promise<Value>) {

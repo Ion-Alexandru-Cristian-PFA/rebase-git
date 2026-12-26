@@ -1,0 +1,140 @@
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { text } from "node:stream/consumers";
+import { describe, expect, it } from "vite-plus/test";
+import { readRuntimeMarker } from "#server/app/runtime/runtime-marker.ts";
+import { bridgeMcp } from "#server/cli/mcp-bridge.ts";
+import { environmentPaths } from "#server/persistence/storage/environment-paths.ts";
+import { createRepository, git } from "#tests-support/git.ts";
+import { openTestServer } from "#tests-support/server.ts";
+
+describe("MCP", () => {
+  it("lists tools with their arguments and says which ones are dangerous", async () => {
+    const { ask } = await agent();
+
+    const { tools } = (await ask("tools/list")).result;
+
+    expect(
+      tools.find(({ name }: { name: string }) => name === "arrange_branches"),
+    ).toMatchObject({
+      annotations: { readOnlyHint: false, destructiveHint: false },
+      inputSchema: {
+        type: "object",
+        required: ["repositoryId", "worktreePath", "names", "place"],
+      },
+    });
+    const dangerous = tools.flatMap(
+      (tool: { name: string; annotations: { destructiveHint: boolean } }) =>
+        tool.annotations.destructiveHint ? [tool.name] : [],
+    );
+    expect(dangerous).toEqual(
+      expect.arrayContaining(["push", "delete_branches", "reset_branch"]),
+    );
+    for (const { inputSchema } of tools)
+      expect(inputSchema.type).toBe("object");
+    expect(JSON.stringify(tools)).not.toContain('"readOnly":');
+  });
+
+  it("puts branches in a group in a real repository", async () => {
+    const { call, home } = await agent();
+    const path = join(home, "repository");
+    await createRepository(path);
+    await git(path, "branch", "idea");
+
+    const { id: repositoryId } = await call("add_repository", { path });
+    await call("arrange_branches", {
+      repositoryId,
+      worktreePath: path,
+      names: ["idea"],
+      place: { _tag: "Group", name: "Ideas" },
+    });
+
+    expect(
+      (await call("read_branch_families", { repositoryId })).branches,
+    ).toContainEqual(expect.objectContaining({ name: "idea", group: "Ideas" }));
+  });
+
+  it("tells the agent why a call was refused", async () => {
+    const { ask, call, home } = await agent();
+    const path = join(home, "repository");
+    await createRepository(path);
+    const { id: repositoryId } = await call("add_repository", { path });
+
+    const refused = await ask("tools/call", {
+      name: "arrange_branches",
+      arguments: {
+        repositoryId,
+        worktreePath: path,
+        names: ["main"],
+        place: { _tag: "Parent", name: "gone" },
+      },
+    });
+    expect(refused.result.isError).toBe(true);
+    expect(JSON.parse(refused.result.content[0].text)).toMatchObject({
+      _tag: "RepositoryRejected",
+      reason: "Missing",
+    });
+
+    const invalid = await ask("tools/call", {
+      name: "arrange_branches",
+      arguments: { repositoryId },
+    });
+    expect(invalid.result.isError).toBe(true);
+    expect(invalid.result.content[0].text).toContain("names");
+
+    expect(await ask("tools/call", { name: "format_disk" })).toMatchObject({
+      error: { code: -32602 },
+    });
+  });
+
+  it("speaks to agents that open with a handshake and to those that do not", async () => {
+    const { ask } = await agent();
+    const meta = (version: string) => ({
+      _meta: { "io.modelcontextprotocol/protocolVersion": version },
+    });
+
+    expect(
+      (await ask("initialize", { protocolVersion: "2025-06-18" })).result,
+    ).toMatchObject({
+      protocolVersion: "2025-06-18",
+      serverInfo: { name: "rebase" },
+    });
+    expect(
+      (await ask("server/discover", meta("2026-07-28"))).result,
+    ).toMatchObject({
+      resultType: "complete",
+      supportedVersions: ["2026-07-28"],
+    });
+    expect(await ask("tools/list", meta("2030-01-01"))).toMatchObject({
+      error: { code: -32022, data: { supported: ["2026-07-28"] } },
+    });
+  });
+});
+
+async function agent() {
+  const server = await openTestServer();
+  const paths = environmentPaths(join(server.home, ".rebase"));
+  const ask = async (method: string, params: object = {}) => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const answered = text(output);
+    input.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+    input.end(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })}\n`);
+    await bridgeMcp(input, output, async () => {
+      const marker = await readRuntimeMarker(paths.runtimeMarker);
+      if (marker === undefined) throw new Error("The server is not running.");
+      return marker;
+    });
+    output.end();
+    return JSON.parse(await answered);
+  };
+  return {
+    ask,
+    call: async (name: string, input: object) => {
+      const { result } = await ask("tools/call", { name, arguments: input });
+      expect(result.isError, result.content[0].text).toBeUndefined();
+      return JSON.parse(result.content[0].text);
+    },
+    home: server.home,
+  };
+}
