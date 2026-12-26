@@ -20,6 +20,7 @@ import {
   requireWholeReplacements,
 } from "#server/features/repository-changes/git/blocking-files.ts";
 import {
+  gitSwitch,
   removeCreatedFiles,
   safeChangePaths,
 } from "#server/features/repository-changes/git/change-files.ts";
@@ -151,10 +152,11 @@ async function keepIgnoredFiles(
 ) {
   const created = await filesOnDisk(directory, paths);
   if (created.length === 0) return;
+  const sparse = await gitSwitch(git, directory, "core.sparseCheckout");
   const ignored = await runRepositoryGit(
     git,
     directory,
-    ["check-ignore", "--no-index", "-z", "--stdin"],
+    ["check-ignore", ...(sparse ? [] : ["--no-index"]), "-z", "--stdin"],
     {
       ...index,
       input: created.map((path) => `./${path}\0`).join(""),
@@ -226,12 +228,13 @@ async function applyMutation(
     return;
   }
   if (command.action === "stage") {
-    const deleted = new Set(
-      snapshot.unstaged.flatMap(({ path, status }) =>
-        status === "D" ? [path] : [],
-      ),
+    const selected = new Set(paths);
+    await stageFiles(
+      git,
+      index,
+      command.worktreePath,
+      snapshot.unstaged.filter(({ path }) => selected.has(path)),
     );
-    await stageFiles(git, index, command.worktreePath, paths, deleted);
     return;
   }
   if (command.action === "unstage") {
@@ -255,28 +258,38 @@ async function stageFiles(
   git: GitCommandRunner,
   index: GitCommandOptions,
   directory: string,
-  paths: readonly string[],
-  deleted: ReadonlySet<string>,
+  files: RepositoryChanges["unstaged"],
 ) {
+  const [sparse, ignoreCase] = await Promise.all([
+    gitSwitch(git, directory, "core.sparseCheckout"),
+    gitSwitch(git, directory, "core.ignoreCase"),
+  ]);
+  const deleted: string[] = [];
+  const written: string[] = [];
+  const checkedByGit: string[] = [];
+  for (const { path, status } of files)
+    if (sparse) checkedByGit.push(path);
+    else if (status === "D") deleted.push(path);
+    else if (
+      status === "M" ||
+      (status === "?" && !ignoreCase && !path.endsWith("/"))
+    )
+      written.push(path);
+    else checkedByGit.push(path);
   await writeIndexEntries(
     git,
     directory,
     index,
-    new Map(
-      paths.filter((path) => deleted.has(path)).map((path) => [path, null]),
-    ),
+    new Map(deleted.map((path) => [path, null])),
   );
-  const present = paths.filter((path) => !deleted.has(path));
-  if (present.length === 0) return;
-  await runRepositoryGit(
-    git,
-    directory,
-    ["update-index", "--add", "--remove", "--replace", "-z", "--stdin"],
-    {
-      ...index,
-      input: present.map((path) => `${path.replace(/\/$/, "")}\0`).join(""),
-    },
-  );
+  if (written.length > 0)
+    await runRepositoryGit(
+      git,
+      directory,
+      ["update-index", "--add", "--remove", "--replace", "-z", "--stdin"],
+      { ...index, input: `${written.join("\0")}\0` },
+    );
+  await pathspecGit(git, index, directory, ["add"], checkedByGit);
 }
 
 async function unstageFiles(
@@ -286,6 +299,16 @@ async function unstageFiles(
   base: string,
   paths: readonly string[],
 ) {
+  if (await gitSwitch(git, directory, "core.sparseCheckout")) {
+    await pathspecGit(
+      git,
+      index,
+      directory,
+      ["restore", `--source=${base}`, "--staged"],
+      paths,
+    );
+    return;
+  }
   const selected = new Set(paths);
   const staged = await changedEntries(
     git,

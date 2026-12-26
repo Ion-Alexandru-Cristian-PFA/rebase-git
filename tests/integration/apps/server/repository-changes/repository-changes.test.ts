@@ -213,7 +213,7 @@ describe("working changes through Git", () => {
   it("rejects external edits while preparing stage", async () => {
     let changed = false;
     const f = await fixture(true, async (command) => {
-      if (!changed && command.arguments.includes("--add")) {
+      if (!changed && command.arguments.includes("update-index")) {
         changed = true;
         await writeFile(join(command.directory, "file.txt"), "external edit\n");
       }
@@ -468,6 +468,7 @@ describe("working changes through Git", () => {
     await writeFile(at("folder", "two.txt"), "two\n");
     await writeFile(at("became-folder"), "file\n");
     await writeFile(at("deleted.txt"), "deleted\n");
+    await writeFile(at("became-repository"), "file\n");
     await f.git("add", ".");
     await f.git("commit", "-m", "Before");
     await rm(at("folder"), { recursive: true });
@@ -476,7 +477,9 @@ describe("working changes through Git", () => {
     await mkdir(at("became-folder"));
     await writeFile(at("became-folder", "inside.txt"), "inside\n");
     await rm(at("deleted.txt"));
-    await createRepository(at("nested"), { commits: ["nested"] });
+    await rm(at("became-repository"));
+    for (const name of ["nested", "became-repository"])
+      await createRepository(at(name), { commits: [name] });
     const entries = async () => (await f.git("ls-files", "--stage")).stdout;
     const committed = await entries();
     await f.git("add", "--all");
@@ -489,6 +492,23 @@ describe("working changes through Git", () => {
 
     expect(staged).toBe(expected);
     expect(await entries()).toBe(committed);
+  });
+  it("refuses to stage a new file outside the sparse checkout", async () => {
+    const f = await fixture();
+    for (const folder of ["inside", "outside"]) {
+      await mkdir(join(f.directory, folder));
+      await writeFile(join(f.directory, folder, "file.txt"), "text\n");
+    }
+    await f.git("add", ".");
+    await f.git("commit", "-m", "Folders");
+    await f.git("sparse-checkout", "set", "inside");
+    await mkdir(join(f.directory, "outside"), { recursive: true });
+    await writeFile(join(f.directory, "outside", "new.txt"), "new\n");
+
+    await expect(f.mutate("stage", "unstaged")).rejects.toMatchObject({
+      reason: "GitFailed",
+    });
+    expect((await f.read()).staged).toEqual([]);
   });
   it("stages and discards more than a thousand chosen files", async () => {
     const f = await fixture();
@@ -1149,7 +1169,7 @@ describe("working changes through Git", () => {
   it("refuses to commit everything when a file changes while it is staged", async () => {
     let changed = false;
     const f = await fixture(true, async (command) => {
-      if (!changed && command.arguments.includes("--add")) {
+      if (!changed && command.arguments.includes("update-index")) {
         changed = true;
         await writeFile(join(command.directory, "file.txt"), "external edit\n");
       }

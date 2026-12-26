@@ -7,6 +7,10 @@ import {
   rmdir,
 } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+  type GitCommandRunner,
+  runRepositoryGit,
+} from "#server/adapters/local-git/git-commands.ts";
 import { isMissingPath } from "#server/error-inspection.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
@@ -184,4 +188,18 @@ export async function mapConcurrently<Item, Value>(
   };
   await Promise.all(Array.from({ length: Math.min(16, items.length) }, work));
   return values;
+}
+
+export async function gitSwitch(
+  git: GitCommandRunner,
+  directory: string,
+  name: "core.ignoreCase" | "core.sparseCheckout",
+) {
+  const value = await runRepositoryGit(
+    git,
+    directory,
+    ["config", "--type=bool", "--get", name],
+    { exitCodes: [0, 1] },
+  );
+  return value.trim() === "true";
 }
