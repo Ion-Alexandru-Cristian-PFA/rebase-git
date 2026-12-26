@@ -91,7 +91,7 @@ export const mcpTools: readonly McpTool[] = [
   writes(
     "rename_branch",
     RepositoryBranchesApi.rename,
-    "Renames a local branch. keepChildren true keeps its child branches under it.",
+    "Renames a local branch. Its child branches stay under it.",
   ),
   writes(
     "set_branch_upstream",
