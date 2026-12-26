@@ -13,8 +13,13 @@ import {
 const watchedWorktrees = 4;
 const watchedFolders = 128;
 const busyReadLimit = 3;
-const checkedPathLimit = 1_000;
+const rememberedPaths = 1_000;
 const canWatchFolders = process.platform !== "win32";
+
+interface Read {
+  edited: boolean;
+  ended: boolean;
+}
 
 type WorktreeEdits = ReturnType<typeof followWorktree>;
 
@@ -74,13 +79,17 @@ function followWorktree(
   const watchers = new Map<string, FSWatcher>();
   const ignoredByPath = new Map<string, boolean>();
   const touched = new Set<string>();
-  const reads = new Set<{ edited: boolean }>();
+  const reads = new Set<Read>();
+  const undecided = new Set<Read>();
   let announced = false;
   let busyReads = 0;
   let checking = false;
 
-  const visiblyEdited = () => {
-    for (const read of reads) read.edited = true;
+  const visiblyEdited = (during: Iterable<Read>) => {
+    for (const read of during) {
+      if (read.ended && !read.edited) busyReads += 1;
+      read.edited = true;
+    }
     if (announced || busyReads >= busyReadLimit) return;
     announced = true;
     publish();
@@ -91,6 +100,7 @@ function followWorktree(
     checking = true;
     while (touched.size > 0) {
       const paths = [...touched];
+      const during = [...undecided];
       const ignored = await ignoredPaths(
         git,
         worktreePath,
@@ -98,12 +108,14 @@ function followWorktree(
         controller.signal,
       );
       if (controller.signal.aborted) return;
-      if (ignoredByPath.size > checkedPathLimit) ignoredByPath.clear();
+      if (ignoredByPath.size + paths.length > rememberedPaths)
+        ignoredByPath.clear();
       for (const path of paths) {
         touched.delete(path);
         ignoredByPath.set(path, ignored.has(path));
       }
-      if (ignored.size < paths.length) visiblyEdited();
+      if (touched.size === 0) undecided.clear();
+      if (ignored.size < paths.length) visiblyEdited(during);
     }
     checking = false;
   };
@@ -111,13 +123,14 @@ function followWorktree(
   const edited = (folder: string, name: string | null) => {
     const unread = !announced && busyReads < busyReadLimit;
     if (name === ".git" || (reads.size === 0 && !unread)) return;
-    if (name === null) return visiblyEdited();
+    if (name === null) return visiblyEdited(reads);
     if (name === ".gitignore") ignoredByPath.clear();
     const path = folder === "." ? name : `${folder}/${name}`;
     const ignored = ignoredByPath.get(path);
-    if (ignored === false) visiblyEdited();
-    if (ignored !== undefined) return;
+    if (ignored === false) visiblyEdited(reads);
+    if (ignored !== undefined || touched.size >= rememberedPaths) return;
     touched.add(path);
+    for (const read of reads) undecided.add(read);
     void check();
   };
 
@@ -146,12 +159,14 @@ function followWorktree(
 
   return {
     readStarted: () => {
-      const read = { edited: false };
+      const read: Read = { edited: false, ended: false };
       reads.add(read);
       announced = false;
       return () => {
         reads.delete(read);
-        busyReads = read.edited ? busyReads + 1 : 0;
+        read.ended = true;
+        if (read.edited) busyReads += 1;
+        else if (!undecided.has(read)) busyReads = 0;
       };
     },
     watchFoldersOf: ({ unstaged, staged }: RepositoryChanges) => {

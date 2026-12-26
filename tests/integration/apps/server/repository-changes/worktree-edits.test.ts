@@ -9,13 +9,17 @@ import { openTestEnvironment } from "#tests-support/server.ts";
 async function fixture() {
   const ignoreAnswers: string[] = [];
   let duringRead: (() => Promise<void>) | undefined;
+  let ignoreCheck: Promise<void> | undefined;
   const environment = await openTestEnvironment({
     git: (runner) => ({
       ...runner,
       run: async (command) => {
-        const during = duringRead;
-        duringRead = undefined;
-        await during?.();
+        if (command.arguments[0] === "check-ignore") await ignoreCheck;
+        else {
+          const during = duringRead;
+          duringRead = undefined;
+          await during?.();
+        }
         const output = await runner.run(command);
         if (command.arguments[0] === "check-ignore")
           ignoreAnswers.push(output.stdout);
@@ -45,6 +49,11 @@ async function fixture() {
     write,
     announced,
     ignoreAnswers,
+    holdIgnoreChecks: () => {
+      const held = Promise.withResolvers<void>();
+      ignoreCheck = held.promise;
+      return held.resolve;
+    },
     editDuringNextRead: (path: string, text: string) => {
       duringRead = () => write(path, text);
     },
@@ -92,6 +101,22 @@ describe.skipIf(process.platform === "win32")("edits outside the app", () => {
     await f.write("output.txt", "later\n");
 
     await f.announced(5);
+  });
+
+  it("counts new files whose ignore check outlasts the read as changes during it", async () => {
+    const f = await fixture();
+    await f.read();
+
+    for (let edit = 1; edit <= 4; edit += 1) {
+      const release = f.holdIgnoreChecks();
+      f.editDuringNextRead(`output-${edit}.txt`, "text\n");
+      await f.read();
+      release();
+      await waitForObservation(() =>
+        expect(f.ignoreAnswers).toHaveLength(edit),
+      );
+      await f.announced(Math.min(edit, 2));
+    }
   });
 
   it("stays quiet about ignored files", async () => {
