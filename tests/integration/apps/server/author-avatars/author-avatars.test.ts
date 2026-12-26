@@ -21,7 +21,22 @@ async function avatarsFixture(
   avatarImages: AvatarImages,
   { pushed = true } = {},
 ) {
-  const environment = await openTestEnvironment({ gitHosts, avatarImages });
+  const walks: string[] = [];
+  const environment = await openTestEnvironment({
+    gitHosts,
+    avatarImages,
+    git: (runner) => ({
+      ...runner,
+      stream: async function* (command) {
+        let output = "";
+        for await (const chunk of runner.stream(command)) {
+          output += chunk;
+          yield chunk;
+        }
+        if (command.arguments[0] === "log") walks.push(output);
+      },
+    }),
+  });
   const repositoryPath = join(environment.home, "repository");
   await createRepository(repositoryPath);
   await git(repositoryPath, "remote", "add", "origin", origin);
@@ -31,6 +46,24 @@ async function avatarsFixture(
   const service = environment.routes(AuthorAvatarsApi);
   return {
     repositoryPath,
+    walks,
+    push: async (name: string) => {
+      await git(
+        repositoryPath,
+        "commit",
+        "--allow-empty",
+        `--author=${name} <${name}@example.test>`,
+        "-m",
+        name,
+      );
+      await git(
+        repositoryPath,
+        "update-ref",
+        "refs/remotes/origin/main",
+        "HEAD",
+      );
+      return git(repositoryPath, "rev-parse", "HEAD");
+    },
     commit: await git(repositoryPath, "rev-parse", "HEAD"),
     read: (email = "Rebase@Example.test") =>
       service.read({ repositoryId, email }),
@@ -67,21 +100,7 @@ describe("author avatars", () => {
       { github },
       fakeAvatarImages({}).avatarImages,
     );
-    await git(
-      f.repositoryPath,
-      "commit",
-      "--allow-empty",
-      "--author=Grace <grace@example.test>",
-      "-m",
-      "Grace",
-    );
-    await git(
-      f.repositoryPath,
-      "update-ref",
-      "refs/remotes/origin/main",
-      "HEAD",
-    );
-    const grace = await git(f.repositoryPath, "rev-parse", "HEAD");
+    const grace = await f.push("grace");
 
     await Promise.all([f.read(), f.read("grace@example.test")]);
 
@@ -92,6 +111,29 @@ describe("author avatars", () => {
       ]),
     );
     expect(requests).toHaveLength(2);
+  });
+
+  it("walks the pushed history once and then only the commits pushed since", async () => {
+    const { github, requests } = fakeGitHub({});
+    const f = await avatarsFixture(
+      "git@github.com:octo/private.git",
+      { github },
+      fakeAvatarImages({}).avatarImages,
+    );
+    const ada = await f.push("ada");
+
+    await f.read("nobody@example.test");
+    await f.read("someone@example.test");
+    await f.read("ada@example.test");
+    const grace = await f.push("grace");
+    await f.read("grace@example.test");
+    await f.read();
+
+    expect(f.walks).toEqual([
+      `${ada} ada@example.test\n${f.commit} ${author}\n`,
+      `${grace} grace@example.test\n`,
+    ]);
+    expect(requests.map(({ oid }) => oid)).toEqual([ada, grace, f.commit]);
   });
 
   it("downloads an Azure DevOps avatar with the signed-in account", async () => {
