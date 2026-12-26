@@ -7,7 +7,9 @@ import {
 } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import {
   FileBlameApi,
+  type LineTrace,
   type ReadFileBlame,
+  type TraceLines,
 } from "#contracts/file-blame/file-blame.contract.ts";
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { fakeRequests, respond } from "#tests-support/fake-requests.ts";
@@ -17,6 +19,7 @@ import {
   changedFile,
   commitInspection,
   fileBlame,
+  lineTrace,
   mainPath,
   repositoryRefs,
   repositoryScope,
@@ -47,7 +50,11 @@ const added = blameCommit({
   path: "lib/app.ts",
 });
 
-function Workspace() {
+function Workspace({
+  onSelectCommit,
+}: {
+  readonly onSelectCommit?: (oid: string) => void;
+}) {
   const { open } = useCommitInspection();
   return (
     <TestPanel
@@ -65,7 +72,10 @@ function Workspace() {
         ),
         blame: (
           <RepositoryScopeProvider scope={scope}>
-            <FileBlamePanel onOpenDetails={open} />
+            <FileBlamePanel
+              onOpenDetails={open}
+              onSelectCommit={onSelectCommit}
+            />
           </RepositoryScopeProvider>
         ),
       }}
@@ -85,9 +95,14 @@ async function fixture() {
       commits: [tidied, added],
     }),
   );
+  const traces = vi.fn(
+    async (_request: TraceLines): Promise<LineTrace> => lineTrace(),
+  );
+  const followed = vi.fn((_oid: string) => {});
   const diffs = vi.fn((command: InspectCommitDiff) => changeDiff(command.path));
   const requests = fakeRequests(
     respond(FileBlameApi.read, (request) => blames(request)),
+    respond(FileBlameApi.trace, (request) => traces(request)),
     respond(CommitInspectionApi.inspect, (command) =>
       commitInspection({
         oid: command.oid,
@@ -112,12 +127,12 @@ async function fixture() {
   const screen = await render(
     <div className="dark text-foreground" style={{ width: 1200, height: 650 }}>
       <TestWorkspacePanel scope={panelScope}>
-        <Workspace />
+        <Workspace onSelectCommit={followed} />
       </TestWorkspacePanel>
     </div>,
     { environment: { requests } },
   );
-  return { screen, blames, diffs };
+  return { screen, blames, traces, followed, diffs };
 }
 
 describe("file blame", () => {
@@ -212,6 +227,160 @@ describe("file blame", () => {
       .getByRole("button", { name: "Back to blame at 00000000" })
       .click();
     await blameBefore(1);
+  });
+
+  it("shows the code at once and only the commits behind the lines on screen", async () => {
+    const lineCount = 2_000;
+    const head = historyOid(0);
+    const { screen, blames, traces } = await fixture();
+    const answer = Promise.withResolvers<void>();
+    blames.mockImplementation(() =>
+      fileBlame({
+        text: Array.from(
+          { length: lineCount },
+          (_, index) => `line ${index + 1}`,
+        ).join("\n"),
+        ranges: [{ start: 1, count: lineCount, oid: head, originalLine: 1 }],
+        commits: [],
+        untraced: [{ oid: head, path: "src/app.ts" }],
+      }),
+    );
+    traces.mockImplementation(async ({ start }) => {
+      await answer.promise;
+      return lineTrace({
+        ranges: [
+          { start, count: 195, oid: tidied.oid, originalLine: start },
+          { start: start + 195, count: 5, oid: added.oid, originalLine: 1 },
+        ],
+        commits: [tidied, added],
+      });
+    });
+    await screen.getByRole("button", { name: "app.ts actions" }).click();
+    await screen.getByRole("menuitem", { name: "Blame" }).click();
+
+    await expect
+      .element(screen.getByText("line 3", { exact: true }))
+      .toBeVisible();
+    const loading = screen.getByText("Loading commits…");
+    await expect.element(loading).toBeVisible();
+    expect(screen.getByRole("option").elements()).toHaveLength(0);
+    answer.resolve();
+    await expect
+      .element(screen.getByRole("option", { name: /Tidy the app/ }))
+      .toBeVisible();
+    await expect.element(loading).not.toBeInTheDocument();
+    expect(traces.mock.calls.map(([request]) => request.start)).toEqual([1]);
+
+    await screen.getByRole("listbox", { name: "Blamed lines" }).click();
+    await userEvent.keyboard("{End}");
+    await expect
+      .element(screen.getByRole("option", { name: /Add the app/ }))
+      .toHaveAttribute("aria-selected", "true");
+    expect(
+      Math.max(...traces.mock.calls.map(([request]) => request.start)),
+    ).toBe(1_801);
+    expect(traces.mock.calls.length).toBeLessThan(6);
+  });
+
+  it("steps into lines whose commits are still loading from the side it comes from", async () => {
+    const head = historyOid(0);
+    const { screen, blames, traces, followed } = await fixture();
+    blames.mockImplementation(() =>
+      fileBlame({
+        text: Array.from({ length: 600 }, (_, index) => `${index}`).join("\n"),
+        ranges: [{ start: 1, count: 600, oid: head, originalLine: 1 }],
+        commits: [],
+        untraced: [{ oid: head, path: "src/app.ts" }],
+      }),
+    );
+    const answers = new Map<number, PromiseWithResolvers<void>>();
+    traces.mockImplementation(async ({ start }) => {
+      const answer = Promise.withResolvers<void>();
+      answers.set(start, answer);
+      if (start !== 1) await answer.promise;
+      return lineTrace({
+        ranges: [
+          { start, count: 100, oid: tidied.oid, originalLine: start },
+          { start: start + 100, count: 100, oid: added.oid, originalLine: 1 },
+        ],
+        commits: [tidied, added],
+      });
+    });
+    await screen.getByRole("button", { name: "app.ts actions" }).click();
+    await screen.getByRole("menuitem", { name: "Blame" }).click();
+    const selected = screen.getByRole("option", { selected: true });
+    await screen.getByRole("option", { name: /Tidy the app/ }).click();
+
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+    await expect.poll(() => answers.has(201)).toBe(true);
+    expect(followed.mock.lastCall).toEqual([added.oid]);
+    answers.get(201)?.resolve();
+    await expect.element(selected).toHaveAccessibleName(/Tidy the app/);
+    await expect.poll(() => followed.mock.lastCall).toEqual([tidied.oid]);
+
+    await userEvent.keyboard("{End}");
+    await expect.poll(() => answers.has(401)).toBe(true);
+    answers.get(401)?.resolve();
+    await expect.element(selected).toHaveAccessibleName(/Add the app/);
+    await expect.poll(() => followed.mock.lastCall).toEqual([added.oid]);
+  });
+
+  it("expands commits from the handle and leaves clicked code alone", async () => {
+    const { screen } = await fixture();
+    await screen.getByRole("button", { name: "app.ts actions" }).click();
+    await screen.getByRole("menuitem", { name: "Blame" }).click();
+    const option = screen.getByRole("option", { name: /Tidy the app/ });
+    const subject = screen.getByText("Tidy the app", { exact: true });
+    await expect.element(option).toBeVisible();
+    await expect.element(subject).not.toBeInTheDocument();
+
+    await screen.getByText("two", { exact: true }).click();
+    await expect.element(option).toHaveAttribute("aria-selected", "false");
+
+    const handle = screen.getByRole("button", { name: "Commits", exact: true });
+    await handle.click();
+    await expect.element(handle).toHaveAttribute("aria-expanded", "true");
+    await expect.element(subject).toBeVisible();
+    await handle.click();
+    await expect.element(subject).not.toBeInTheDocument();
+  });
+
+  it("keeps the line being read in place when the column expands", async () => {
+    const { screen, blames } = await fixture();
+    const lines = Array.from(
+      { length: 1_500 },
+      (_, index) => `${index + 1} ${"word ".repeat((index * 7) % 60)}`,
+    );
+    blames.mockImplementation(() =>
+      fileBlame({ text: lines.join("\n"), ranges: [], commits: [] }),
+    );
+    await screen.getByRole("button", { name: "app.ts actions" }).click();
+    await screen.getByRole("menuitem", { name: "Blame" }).click();
+    const list = screen.getByRole("listbox", { name: "Blamed lines" });
+    const codeLines = () => [
+      ...(list
+        .element()
+        .querySelector("diffs-container")
+        ?.shadowRoot?.querySelectorAll("[data-line]") ?? []),
+    ];
+    await expect.poll(() => codeLines().length).toBeGreaterThan(0);
+    const scroller = list.element().parentElement?.parentElement as HTMLElement;
+    const top = () => {
+      const edge = scroller.getBoundingClientRect().top + 1;
+      return codeLines()
+        .find((line) => line.getBoundingClientRect().bottom > edge)
+        ?.getAttribute("data-line");
+    };
+    scroller.scrollTop = 30_000;
+    await expect.poll(() => Number(top() ?? 0)).toBeGreaterThan(300);
+    const before = top();
+
+    const handle = screen.getByRole("button", { name: "Commits", exact: true });
+    for (const expanded of ["true", "false"]) {
+      await handle.click();
+      await expect.element(handle).toHaveAttribute("aria-expanded", expanded);
+      await expect.poll(top).toBe(before);
+    }
   });
 
   it("renders only visible blame rows and keeps keyboard navigation across them", async () => {

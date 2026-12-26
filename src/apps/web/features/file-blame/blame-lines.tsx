@@ -1,4 +1,5 @@
 import { File, Virtualizer } from "@pierre/diffs/react";
+import { IconChevronRight } from "@tabler/icons-react";
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -7,12 +8,9 @@ import {
   useEffectEvent,
   useId,
   useMemo,
-  useState,
+  useRef,
 } from "react";
-import type {
-  BlameCommit,
-  BlameRange,
-} from "#contracts/file-blame/file-blame.contract.ts";
+import type { BlameCommit } from "#contracts/file-blame/file-blame.contract.ts";
 import {
   type Action,
   ActionMenuItems,
@@ -26,6 +24,10 @@ import {
 } from "#web/components/ui/context-menu.tsx";
 import { copyCommitMenu } from "#web/features/clipboard/copy-commit-menu.ts";
 import type { CommitInput } from "#web/features/commit-inspection/commit-input.ts";
+import type {
+  LineSpan,
+  ShownRange,
+} from "#web/features/file-blame/blame-ranges.ts";
 import type { BlameInput } from "#web/features/file-blame/file-blame.ts";
 import { RangeRow } from "#web/features/file-blame/range-row.tsx";
 import { useBlameViewport } from "#web/features/file-blame/use-blame-viewport.ts";
@@ -40,8 +42,16 @@ import { useTheme } from "#web/features/theme/theme.ts";
 import { usePanelFeature } from "#web/features/workspace-panel/api.ts";
 import { focusWasLost } from "#web/lib/focus.ts";
 import { listKeyIndex } from "#web/lib/list-key-index.ts";
+import { createStoredStore } from "#web/platform/store/stored-store.ts";
+import { useStore } from "#web/platform/store/use-store.ts";
 
-const blameCSS = `${diffSurfaceCSS}\n[data-line-annotation] { min-height: 24px; }`;
+const blameCSS = `${diffSurfaceCSS} :host, pre, [data-code] { background-color: transparent; } [data-code] { padding-left: var(--blame-column); } [data-line-annotation] { z-index: 4; } [data-annotation-content] { position: static; }`;
+
+const expandedStore = createStoredStore(
+  "rebase:blame-commits-expanded:v1",
+  (saved) => saved === true,
+  { followOtherWindows: true },
+);
 
 export interface BlameHandlers {
   readonly onSelectCommit?: ((oid: string) => void) | undefined;
@@ -52,18 +62,45 @@ type BlameLinesProps = BlameHandlers & {
   readonly input: BlameInput;
   readonly takesFocus: boolean;
   readonly text: string;
-  readonly ranges: readonly BlameRange[];
-  readonly commits: readonly BlameCommit[];
+  readonly ranges: readonly ShownRange[];
+  readonly commits: ReadonlyMap<string, BlameCommit>;
+  readonly shown: LineSpan;
+  readonly onShown: (lines: LineSpan) => void;
+  readonly selectedLine: number | undefined;
+  readonly onSelectLine: (line: number) => void;
 };
 
 export function BlameLines(props: BlameLinesProps) {
+  const expanded = useStore(expandedStore);
   return (
-    <Virtualizer
-      className="min-h-0 flex-1 overflow-auto has-focus-visible:ring-1 has-focus-visible:ring-sidebar-ring has-focus-visible:ring-inset"
-      config={diffVirtualizerConfig}
-    >
-      <BlameList {...props} />
-    </Virtualizer>
+    <div className="@container relative flex min-h-0 flex-1 flex-col">
+      <div
+        className={`flex min-h-0 flex-1 flex-col ${
+          expanded
+            ? "[--blame-column:10rem] @lg:[--blame-column:18.75rem]"
+            : "[--blame-column:2rem]"
+        }`}
+      >
+        <Virtualizer
+          className="min-h-0 flex-1 overflow-auto bg-[linear-gradient(to_right,color-mix(in_srgb,var(--foreground)_4%,var(--repository))_calc(var(--blame-column)-1px),var(--border)_0_var(--blame-column),transparent_0)] bg-repository has-focus-visible:ring-1 has-focus-visible:ring-sidebar-ring has-focus-visible:ring-inset"
+          config={diffVirtualizerConfig}
+        >
+          <BlameList {...props} expanded={expanded} />
+        </Virtualizer>
+        <button
+          aria-expanded={expanded}
+          aria-label="Commits"
+          className="absolute top-1/2 left-(--blame-column) z-10 grid h-8 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-pointer place-items-center rounded-sm border border-border bg-background text-muted-foreground outline-none hover:border-ring hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => expandedStore.set(!expanded)}
+          type="button"
+        >
+          <IconChevronRight
+            aria-hidden="true"
+            className={`size-3 ${expanded ? "rotate-180" : ""}`}
+          />
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -73,18 +110,23 @@ function BlameList({
   text,
   ranges,
   commits,
+  shown,
+  onShown,
+  selectedLine,
+  onSelectLine,
+  expanded,
   onSelectCommit,
   onOpenDetails,
-}: BlameLinesProps) {
+}: BlameLinesProps & { readonly expanded: boolean }) {
   const { path, line } = input;
   const theme = useTheme();
-  const viewport = useBlameViewport(line, text);
+  const layout = useMemo(() => ({ text, expanded }), [text, expanded]);
+  const viewport = useBlameViewport(line, layout, onShown);
   const dispatch = usePanelFeature()?.dispatch;
   const errorToast = useErrorToast();
   const listId = useId();
-  const [selectedLine, setSelectedLine] = useState(line);
   const follow = useEffectEvent((target: number) => {
-    setSelectedLine(target);
+    onSelectLine(target);
     viewport.revealLine(target);
   });
   useEffect(() => {
@@ -97,38 +139,51 @@ function BlameList({
   const found =
     selectedLine === undefined ? -1 : rangeContaining(ranges, selectedLine);
   const selected = found < 0 ? undefined : found;
-  const commitsByOid = useMemo(
-    () => new Map(commits.map((commit) => [commit.oid, commit])),
-    [commits],
-  );
   const file = useMemo(() => ({ name: path, contents: text }), [path, text]);
   const lineAnnotations = useMemo(
     () =>
       ranges.flatMap((range, index) =>
-        range.start > 1
+        range.start > 1 && range.oid !== undefined
           ? [{ lineNumber: range.start - 1, metadata: index }]
           : [],
       ),
     [ranges],
   );
-  const commitOf = (range: BlameRange | undefined) =>
-    range?.oid == null ? undefined : commitsByOid.get(range.oid);
+  const commitOf = (range: ShownRange) =>
+    range.oid == null ? undefined : commits.get(range.oid);
   const rowId = (index: number) => `${listId}-${index}`;
   const active = selected === undefined ? undefined : ranges[selected];
 
-  const select = (index: number) => {
+  const awaitsCommit = useRef(false);
+  const activeOid = active?.oid;
+  const followCommit = useEffectEvent((oid: string) => onSelectCommit?.(oid));
+  useEffect(() => {
+    if (activeOid === undefined || !awaitsCommit.current) return;
+    awaitsCommit.current = false;
+    if (activeOid !== null) followCommit(activeOid);
+  }, [activeOid]);
+
+  const pick = (range: ShownRange, line: number) => {
+    onSelectLine(range.oid === undefined ? line : range.start);
+    awaitsCommit.current = range.oid === undefined;
+    if (range.oid != null) onSelectCommit?.(range.oid);
+  };
+  const select = (index: number, fromBelow = false) => {
     const range = ranges[index];
     if (range === undefined) return;
-    setSelectedLine(range.start);
-    if (range.oid !== null) onSelectCommit?.(range.oid);
+    const target =
+      range.oid === undefined && fromBelow
+        ? range.start + range.count - 1
+        : range.start;
+    pick(range, target);
     const element = document.getElementById(rowId(index));
-    if (element === null) viewport.revealLine(range.start);
+    if (element === null) viewport.revealLine(target);
     else element.scrollIntoView({ block: "nearest" });
   };
-  const open = (range: BlameRange) => {
+  const open = (range: ShownRange) => {
     const commit = commitOf(range);
-    if (commit === undefined) dispatch?.({ type: "open", kind: "changes" });
-    else
+    if (range.oid === null) dispatch?.({ type: "open", kind: "changes" });
+    else if (commit !== undefined)
       onOpenDetails?.({
         oid: commit.oid,
         path: commit.path,
@@ -138,10 +193,9 @@ function BlameList({
         },
       });
   };
-  const actionsFor = (range: BlameRange | undefined): readonly Action[] => {
+  const actionsFor = (range: ShownRange | undefined): readonly Action[] => {
     if (range === undefined) return [];
-    const commit = commitOf(range);
-    if (commit === undefined)
+    if (range.oid === null)
       return [
         {
           id: "openChanges",
@@ -149,6 +203,16 @@ function BlameList({
           keys: shortcutKeys("openDetails"),
           enabled: dispatch !== undefined,
           run: () => open(range),
+        },
+      ];
+    const commit = commitOf(range);
+    if (commit === undefined)
+      return [
+        {
+          id: "loading",
+          label: "Loading commit…",
+          enabled: false,
+          run: () => {},
         },
       ];
     const previous = commit.previous;
@@ -183,23 +247,32 @@ function BlameList({
     ];
   };
 
-  const rangeAt = (event: MouseEvent<HTMLElement>) => {
+  const lineAt = (event: MouseEvent<HTMLElement>) => {
     for (const target of event.nativeEvent.composedPath()) {
       if (!(target instanceof HTMLElement)) continue;
       const row = target.dataset.range;
-      if (row !== undefined) return Number(row);
+      if (row !== undefined) return ranges[Number(row)]?.start ?? 0;
       const line = Number(
         target.getAttribute("data-line") ??
           target.getAttribute("data-column-number"),
       );
-      if (line > 0) return rangeContaining(ranges, line);
+      if (line > 0) return line;
     }
-    return -1;
+    return 0;
   };
+  const rangeAt = (event: MouseEvent<HTMLElement>) =>
+    rangeContaining(ranges, lineAt(event));
   const onClick = (event: MouseEvent<HTMLElement>) => {
     event.currentTarget.focus({ preventScroll: true });
-    const index = rangeAt(event);
-    if (index >= 0) select(index);
+    const { target } = event;
+    const row =
+      target instanceof Element ? target.closest("[data-range]") : null;
+    if (row !== null) select(rangeAt(event));
+  };
+  const onContextMenu = (event: MouseEvent<HTMLElement>) => {
+    event.currentTarget.focus({ preventScroll: true });
+    const range = ranges[rangeAt(event)];
+    if (range !== undefined) pick(range, lineAt(event));
   };
   const onDoubleClick = (event: MouseEvent<HTMLElement>) => {
     const range = ranges[rangeAt(event)];
@@ -207,7 +280,8 @@ function BlameList({
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = listKeyIndex(event, selected ?? -1, ranges.length);
-    if (target !== undefined) select(target);
+    if (target !== undefined)
+      select(target, event.key === "ArrowUp" || event.key === "End");
     else if (event.key === "Enter" && active !== undefined) open(active);
     else if (isContextMenuKey(event) && selected !== undefined)
       openContextMenuAt(document.getElementById(rowId(selected)));
@@ -217,9 +291,10 @@ function BlameList({
 
   const row = (index: number) => {
     const range = ranges[index];
-    if (range === undefined) return null;
+    if (range === undefined || range.oid === undefined) return null;
     return (
       <RangeRow
+        expanded={expanded}
         id={rowId(index)}
         index={index}
         commit={commitOf(range)}
@@ -237,16 +312,16 @@ function BlameList({
               selected === undefined ? undefined : rowId(selected)
             }
             aria-label="Blamed lines"
-            className="outline-none"
+            className="relative outline-none"
             id={listId}
             onClick={onClick}
-            onContextMenuCapture={onClick}
+            onContextMenuCapture={onContextMenu}
             onDoubleClick={onDoubleClick}
             onKeyDown={onKeyDown}
             role="listbox"
-            ref={observeWidth}
             tabIndex={0}
           >
+            <div className="absolute inset-x-0 top-0 z-10">{row(0)}</div>
             <File
               className="min-h-px"
               style={
@@ -254,37 +329,27 @@ function BlameList({
                   "--diffs-font-family": "var(--font-mono)",
                   "--diffs-header-font-family": "var(--font-sans)",
                   "--diffs-font-size": "var(--text-meta)",
+                  "--diffs-gap-block": "0px",
                   "--diffs-line-height": "20px",
                 } as CSSProperties
               }
               file={file}
               lineAnnotations={lineAnnotations}
               renderAnnotation={(annotation) =>
-                viewport.shows(annotation.lineNumber)
+                annotation.lineNumber >= shown.start - 1 &&
+                annotation.lineNumber <= shown.end
                   ? row(annotation.metadata)
                   : null
-              }
-              renderCustomHeader={() => (
-                <div className="pl-(--blame-gutter)">{row(0)}</div>
-              )}
-              selectedLines={
-                active === undefined
-                  ? null
-                  : {
-                      start: active.start,
-                      end: active.start + active.count - 1,
-                    }
               }
               options={{
                 theme: diffThemes,
                 themeType: theme,
                 overflow: "wrap",
+                disableFileHeader: true,
                 unsafeCSS: blameCSS,
                 onPostRender: (container, instance, phase) => {
-                  if (phase === "unmount") return;
-                  const list = container.closest<HTMLElement>("[role=listbox]");
-                  if (list !== null) measure(list);
-                  viewport.rendered(container, instance);
+                  if (phase !== "unmount")
+                    viewport.rendered(container, instance);
                 },
               }}
             />
@@ -298,30 +363,8 @@ function BlameList({
   );
 }
 
-function rangeContaining(ranges: readonly BlameRange[], line: number) {
+function rangeContaining(ranges: readonly ShownRange[], line: number) {
   return ranges.findIndex(
     (range) => line >= range.start && line < range.start + range.count,
   );
-}
-
-function observeWidth(node: HTMLDivElement) {
-  const observer = new ResizeObserver(() => measure(node));
-  observer.observe(node);
-  return () => observer.disconnect();
-}
-
-function measure(list: HTMLElement) {
-  const gutter =
-    list
-      .querySelector("diffs-container")
-      ?.shadowRoot?.querySelector("[data-gutter]")
-      ?.getBoundingClientRect().width ?? 0;
-  const row = list.clientWidth - gutter;
-  setVariable(list, "--blame-gutter", `${gutter}px`);
-  setVariable(list, "--blame-row", `${row}px`);
-}
-
-function setVariable(element: HTMLElement, name: string, value: string) {
-  if (element.style.getPropertyValue(name) !== value)
-    element.style.setProperty(name, value);
 }

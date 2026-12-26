@@ -15,6 +15,7 @@ import type {
 import type {
   BlameCommit,
   FileBlame,
+  LineTrace,
 } from "#contracts/file-blame/file-blame.contract.ts";
 import type {
   FileHistory,
@@ -527,13 +528,22 @@ export function fileHistoryEntry(
 
 export function fileBlame(
   blame: Partial<Extract<FileBlame, { _tag: "Blamed" }>> = {},
-): FileBlame {
+): Extract<FileBlame, { _tag: "Blamed" }> {
   return {
     _tag: "Blamed",
     text: "one",
     ranges: [{ start: 1, count: 1, oid: commitId, originalLine: 1 }],
     commits: [blameCommit()],
+    untraced: [],
     ...blame,
+  };
+}
+
+export function lineTrace(trace: Partial<LineTrace> = {}): LineTrace {
+  return {
+    ranges: [{ start: 1, count: 1, oid: commitId, originalLine: 1 }],
+    commits: [blameCommit()],
+    ...trace,
   };
 }
 

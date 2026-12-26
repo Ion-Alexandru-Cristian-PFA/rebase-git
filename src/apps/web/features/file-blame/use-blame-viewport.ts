@@ -1,27 +1,28 @@
 import { type File, VirtualizedFile } from "@pierre/diffs";
 import { useVirtualizer } from "@pierre/diffs/react";
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import type { LineSpan } from "#web/features/file-blame/blame-ranges.ts";
 
-const initialWindow = 100;
+const userInputs = ["wheel", "pointerdown", "touchstart", "keydown"];
 
-export function useBlameViewport(line: number | undefined, text: string) {
+export function useBlameViewport(
+  line: number | undefined,
+  layout: { readonly text: string; readonly expanded: boolean },
+  onShown: (lines: LineSpan) => void,
+) {
   const virtualizer = useVirtualizer();
   const rendered = useRef<{
     readonly container: HTMLElement;
     readonly instance: File<number>;
   }>(undefined);
-  const clamp = (target: number) => Math.min(target, lineCount(text));
-  const [start] = useState(() =>
-    line === undefined ? undefined : clamp(line),
+  const clamp = (target: number) => Math.min(target, lineCount(layout.text));
+  const pending = useRef<{ readonly line: number; readonly top?: number }>(
+    line === undefined ? undefined : { line },
   );
-  const pending = useRef(start);
-  const [shown, setShown] = useState(() => ({
-    start: (start ?? 1) - initialWindow,
-    end: (start ?? 1) + initialWindow,
-  }));
 
   const reveal = () => {
-    const target = pending.current;
+    const target =
+      pending.current === undefined ? undefined : clamp(pending.current.line);
     const root = virtualizer?.getRoot();
     const { container, instance } = rendered.current ?? {};
     if (
@@ -34,8 +35,12 @@ export function useBlameViewport(line: number | undefined, text: string) {
       return;
     const row = container.shadowRoot?.querySelector(`[data-line="${target}"]`);
     if (row) {
-      pending.current = undefined;
-      row.scrollIntoView({ block: "center" });
+      const top = pending.current?.top;
+      const moved = top === undefined ? 0 : topWithin(root, row) - top;
+      const from = root.scrollTop;
+      if (Math.abs(moved) >= 1) root.scrollTop += moved;
+      if (root.scrollTop === from) pending.current = undefined;
+      if (top === undefined) row.scrollIntoView({ block: "center" });
       return;
     }
     const position =
@@ -51,28 +56,61 @@ export function useBlameViewport(line: number | undefined, text: string) {
       });
   };
 
+  const restore = useEffectEvent((_layout: typeof layout) => reveal());
+  useLayoutEffect(() => {
+    restore(layout);
+    return () => {
+      const root = virtualizer?.getRoot();
+      const row = root instanceof HTMLElement ? topLine(root) : undefined;
+      if (!(root instanceof HTMLElement) || row === undefined) return;
+      if (root.scrollTop > 0)
+        pending.current ??= {
+          line: Number(row.getAttribute("data-line")),
+          top: topWithin(root, row),
+        };
+    };
+  }, [layout, virtualizer]);
+  useEffect(() => {
+    const root = virtualizer?.getRoot();
+    const release = () => {
+      pending.current = undefined;
+    };
+    for (const input of userInputs)
+      root?.addEventListener(input, release, { passive: true });
+    return () => {
+      for (const input of userInputs) root?.removeEventListener(input, release);
+    };
+  }, [virtualizer]);
+
   return {
-    shows: (lineNumber: number) =>
-      lineNumber >= shown.start && lineNumber <= shown.end,
     revealLine: (target: number) => {
-      pending.current = clamp(target);
+      pending.current = { line: target };
       reveal();
     },
     rendered: (container: HTMLElement, instance: File<number>) => {
       rendered.current = { container, instance };
       queueMicrotask(reveal);
-      const next = renderedLines(container);
-      if (next !== undefined)
-        setShown((current) =>
-          current.start === next.start && current.end === next.end
-            ? current
-            : next,
-        );
+      const lines = renderedLines(container);
+      if (lines !== undefined) onShown(lines);
     },
   };
 }
 
-function renderedLines(container: HTMLElement) {
+function topLine(scroller: Element) {
+  const { top } = scroller.getBoundingClientRect();
+  const lines = scroller
+    .querySelector("diffs-container")
+    ?.shadowRoot?.querySelectorAll("[data-line]");
+  return [...(lines ?? [])].find(
+    (line) => line.getBoundingClientRect().bottom > top + 1,
+  );
+}
+
+function topWithin(root: Element, row: Element) {
+  return row.getBoundingClientRect().top - root.getBoundingClientRect().top;
+}
+
+function renderedLines(container: HTMLElement): LineSpan | undefined {
   const lines = container.shadowRoot?.querySelectorAll("[data-line]");
   const start = Number(lines?.[0]?.getAttribute("data-line"));
   const end = Number(lines?.[lines.length - 1]?.getAttribute("data-line"));

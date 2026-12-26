@@ -4,7 +4,11 @@ import {
   type BlameRange,
   type FileBlame,
   FileBlameApi,
+  type LineTrace,
   type ReadFileBlame,
+  type TraceLines,
+  tracedLines,
+  type UntracedFile,
 } from "#contracts/file-blame/file-blame.contract.ts";
 import {
   type EnvironmentFeature,
@@ -17,8 +21,8 @@ import {
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import { safeChangePath } from "#server/features/repository-changes/git/change-files.ts";
-import { previewByteLimit } from "#server/repository/comparison/read-blobs.ts";
 
+const blameByteLimit = 1_000_000;
 const groupHeader = /^([0-9a-f]{40}|[0-9a-f]{64}) (\d+) (\d+)(?: (\d+))?$/;
 const uncommitted = /^0+$/;
 const escapes: Readonly<Record<string, number>> = {
@@ -37,49 +41,111 @@ export function fileBlameFeature(
   const { query } = repositoryRoutes(dependencies);
   return {
     routes: [
-      query(FileBlameApi.read, (input, git) => readFileBlame(git, input)),
+      query(FileBlameApi.read, (input, git) =>
+        input.revision === null
+          ? readWorkingFile(git, input)
+          : readCommittedFile(git, input, input.revision),
+      ),
+      query(FileBlameApi.trace, (input, git) => traceLines(git, input)),
     ],
   };
 }
 
-async function readFileBlame(
+async function readWorkingFile(
   git: GitCommandRunner,
-  { worktreePath, path, revision }: ReadFileBlame,
-) {
-  const rejected =
-    revision === null
-      ? await workingFileUnblamable(worktreePath, path)
-      : await committedFileUnblamable(git, worktreePath, `${revision}:${path}`);
+  { worktreePath, path }: ReadFileBlame,
+): Promise<FileBlame> {
+  const rejected = await workingFileUnblamable(worktreePath, path);
   if (rejected !== null) return rejected;
   try {
-    return parseFileBlame(
-      await runRepositoryGit(
-        git,
-        worktreePath,
-        [
-          "blame",
-          "--porcelain",
-          "-w",
-          "-M",
-          ...(revision === null ? [] : [revision]),
-          "--",
-          path,
-        ],
-        {
-          globalArguments: [
-            "--no-replace-objects",
-            "-c",
-            "core.quotePath=false",
-          ],
-          timeoutMilliseconds: 120_000,
-        },
-      ),
+    const { lines, ranges, commits, boundaries } = parseBlame(
+      await blame(git, worktreePath, ["^HEAD", "--", path]),
     );
+    const text = lines.join("\n");
+    if (text.includes("\0")) return unblamable("binary");
+    if (Buffer.byteLength(text) > blameByteLimit) return unblamable("large");
+    return {
+      _tag: "Blamed",
+      text,
+      ranges,
+      commits: commits.filter(({ oid }) => !boundaries.has(oid)),
+      untraced: commits
+        .filter(({ oid }) => boundaries.has(oid))
+        .map(
+          (commit): UntracedFile => ({
+            oid: commit.oid,
+            path: commit.path,
+          }),
+        ),
+    };
   } catch (error) {
-    if (isGitFailed(error) && error.reason === "OutputTooLarge")
-      return unblamable("large");
-    throw error;
+    return largeUnblamable(error);
   }
+}
+
+async function readCommittedFile(
+  git: GitCommandRunner,
+  { worktreePath, path }: ReadFileBlame,
+  oid: string,
+): Promise<FileBlame> {
+  try {
+    const content = await runRepositoryGit(
+      git,
+      worktreePath,
+      ["cat-file", "blob", `${oid}:${path}`],
+      {
+        globalArguments: ["--no-replace-objects"],
+        maxOutputBytes: blameByteLimit,
+      },
+    );
+    if (content.includes("\0")) return unblamable("binary");
+    const lines = content.split(/\r?\n/);
+    if (lines.at(-1) === "") lines.pop();
+    return {
+      _tag: "Blamed",
+      text: lines.join("\n"),
+      ranges:
+        lines.length === 0
+          ? []
+          : [{ start: 1, count: lines.length, oid, originalLine: 1 }],
+      commits: [],
+      untraced: [{ oid, path }],
+    };
+  } catch (error) {
+    return largeUnblamable(error);
+  }
+}
+
+async function traceLines(
+  git: GitCommandRunner,
+  { worktreePath, oid, path, start }: TraceLines,
+): Promise<LineTrace> {
+  const { ranges, commits } = parseBlame(
+    await blame(git, worktreePath, [
+      "-L",
+      `${start},+${tracedLines}`,
+      oid,
+      "--",
+      path,
+    ]),
+  );
+  return { ranges, commits };
+}
+
+function blame(
+  git: GitCommandRunner,
+  worktreePath: string,
+  args: readonly string[],
+) {
+  return runRepositoryGit(
+    git,
+    worktreePath,
+    ["blame", "--porcelain", "--no-textconv", "-w", "-M", ...args],
+    {
+      globalArguments: ["--no-replace-objects", "-c", "core.quotePath=false"],
+      timeoutMilliseconds: 120_000,
+    },
+  );
 }
 
 async function workingFileUnblamable(worktreePath: string, path: string) {
@@ -87,37 +153,22 @@ async function workingFileUnblamable(worktreePath: string, path: string) {
   if (file === null) return null;
   const stats = await lstat(file).catch(() => null);
   if (!stats?.isFile()) return null;
-  if (stats.size > previewByteLimit) return unblamable("large");
-  return binaryUnblamable(await readFile(file, "utf8").catch(() => ""));
-}
-
-async function committedFileUnblamable(
-  git: GitCommandRunner,
-  worktreePath: string,
-  object: string,
-) {
-  try {
-    return binaryUnblamable(
-      await runRepositoryGit(git, worktreePath, ["cat-file", "blob", object], {
-        globalArguments: ["--no-replace-objects"],
-        maxOutputBytes: previewByteLimit,
-      }),
-    );
-  } catch (error) {
-    if (isGitFailed(error) && error.reason === "OutputTooLarge")
-      return unblamable("large");
-    throw error;
-  }
-}
-
-function binaryUnblamable(text: string) {
+  if (stats.size > blameByteLimit) return unblamable("large");
+  const text = await readFile(file, "utf8").catch(() => "");
   return text.includes("\0") ? unblamable("binary") : null;
 }
 
-function parseFileBlame(output: string): FileBlame {
+function largeUnblamable(error: unknown) {
+  if (isGitFailed(error) && error.reason === "OutputTooLarge")
+    return unblamable("large");
+  throw error;
+}
+
+function parseBlame(output: string) {
   const lines: string[] = [];
   const ranges: BlameRange[] = [];
   const commits = new Map<string, BlameCommit>();
+  const boundaries = new Set<string>();
   const rows = output.split("\n");
   let index = 0;
   while (index < rows.length) {
@@ -139,29 +190,16 @@ function parseFileBlame(output: string): FileBlame {
     index += 1;
     const committed = !uncommitted.test(oid);
     if (committed && !commits.has(oid)) commits.set(oid, commit(oid, fields));
+    if (fields.has("boundary")) boundaries.add(oid);
     if (count !== undefined)
-      addRange(ranges, {
+      ranges.push({
         start: Number(finalLine),
         count: Number(count),
         oid: committed ? oid : null,
         originalLine: Number(originalLine),
       });
   }
-  const text = lines.join("\n");
-  if (text.includes("\0")) return unblamable("binary");
-  if (Buffer.byteLength(text) > previewByteLimit) return unblamable("large");
-  return { _tag: "Blamed", text, ranges, commits: [...commits.values()] };
-}
-
-function addRange(ranges: BlameRange[], range: BlameRange) {
-  const last = ranges.at(-1);
-  if (
-    last?.oid === range.oid &&
-    last.start + last.count === range.start &&
-    last.originalLine + last.count === range.originalLine
-  )
-    ranges[ranges.length - 1] = { ...last, count: last.count + range.count };
-  else ranges.push(range);
+  return { lines, ranges, commits: [...commits.values()], boundaries };
 }
 
 function commit(oid: string, fields: ReadonlyMap<string, string>): BlameCommit {

@@ -9,6 +9,13 @@ import {
   BlameLines,
 } from "#web/features/file-blame/blame-lines.tsx";
 import {
+  type Blamed,
+  blockKey,
+  blocksToTrace,
+  type LineSpan,
+  shownRanges,
+} from "#web/features/file-blame/blame-ranges.ts";
+import {
   type BlameInput,
   isBlameInput,
 } from "#web/features/file-blame/file-blame.ts";
@@ -18,11 +25,16 @@ import {
   usePanelFeature,
   useShownFile,
 } from "#web/features/workspace-panel/api.ts";
-import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
+import {
+  useEnvironmentQueries,
+  useEnvironmentQuery,
+} from "#web/platform/query/environment-query.ts";
 import {
   type RepositoryScope,
   useRepositoryScope,
 } from "#web/platform/query/repository-scope.tsx";
+
+const firstLines = 50;
 
 export function FileBlamePanel(handlers: BlameHandlers) {
   const feature = usePanelFeature();
@@ -54,6 +66,7 @@ function FileBlame({
   readonly stepped: boolean;
 }) {
   const feature = usePanelFeature();
+  const active = feature?.active !== false;
   useShownFile(input);
   const head = useActiveHead();
   const blame = useEnvironmentQuery(
@@ -65,10 +78,28 @@ function FileBlame({
       revision: input.revision,
     },
     {
-      changes: input.revision === null ? "index" : "none",
-      enabled: feature?.active !== false,
+      ...(input.revision === null
+        ? { changes: "worktree", staleTime: 0, refetchOnWindowFocus: "always" }
+        : { changes: "none" }),
+      enabled: active,
       keepPrevious: true,
     },
+  );
+  const start = input.line ?? 1;
+  const [shown, setShown] = useState<LineSpan>({
+    start,
+    end: start + firstLines,
+  });
+  const [selectedLine, setSelectedLine] = useState(input.line);
+  const blamed = blame.data?._tag === "Blamed" ? blame.data : undefined;
+  const { ranges, commits, tracing, failed } = useTracedLines(
+    scope,
+    blamed,
+    !active
+      ? []
+      : selectedLine === undefined
+        ? [shown]
+        : [shown, { start: selectedLine, end: selectedLine }],
   );
   const { from } = input;
   const revision =
@@ -98,6 +129,14 @@ function FileBlame({
         <span className="min-w-0 flex-1 truncate text-left text-meta text-muted-foreground [direction:rtl]">
           <bdi>{input.path}</bdi>
         </span>
+        {tracing ? (
+          <span
+            role="status"
+            className="shrink-0 text-meta text-muted-foreground"
+          >
+            Loading commits…
+          </span>
+        ) : null}
         {revision === undefined ? null : <CommitRefPill label={revision} />}
       </header>
       {blame.isError || blame.data === undefined ? (
@@ -113,15 +152,69 @@ function FileBlame({
             : "This file is too large to blame."}
         </p>
       ) : (
-        <BlameLines
-          input={input}
-          takesFocus={stepped}
-          text={blame.data.text}
-          ranges={blame.data.ranges}
-          commits={blame.data.commits}
-          {...handlers}
-        />
+        <>
+          {failed === undefined ? null : (
+            <QueryStatus
+              error={failed.error}
+              onRetry={() => void failed.refetch()}
+            />
+          )}
+          <BlameLines
+            input={input}
+            takesFocus={stepped}
+            text={blame.data.text}
+            ranges={ranges}
+            commits={commits}
+            shown={shown}
+            onShown={(next) =>
+              setShown((current) =>
+                current.start === next.start && current.end === next.end
+                  ? current
+                  : next,
+              )
+            }
+            selectedLine={selectedLine}
+            onSelectLine={setSelectedLine}
+            {...handlers}
+          />
+        </>
       )}
     </section>
   );
+}
+
+const nothingBlamed: Blamed = {
+  _tag: "Blamed",
+  text: "",
+  ranges: [],
+  commits: [],
+  untraced: [],
+};
+
+function useTracedLines(
+  scope: RepositoryScope,
+  blame: Blamed = nothingBlamed,
+  spans: readonly LineSpan[],
+) {
+  const blocks = blocksToTrace(blame, spans);
+  const queries = useEnvironmentQueries(
+    FileBlameApi.trace,
+    blocks.map((block) => ({
+      repositoryId: scope.repositoryId,
+      worktreePath: scope.worktreePath,
+      ...block,
+    })),
+    { changes: "none" },
+  );
+  const traces = new Map(
+    blocks.flatMap((block, index) => {
+      const data = queries[index]?.data;
+      return data === undefined ? [] : [[blockKey(block), data] as const];
+    }),
+  );
+  return {
+    ...shownRanges(blame, traces),
+    tracing: queries.some((query) => query.isFetching),
+    failed: queries.find((query) => query.isError),
+  };
 }
