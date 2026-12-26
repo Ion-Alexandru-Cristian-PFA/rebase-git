@@ -112,21 +112,23 @@ function directoryAuthors(
     return walk;
   };
 
-  const walkFor = async (origin: string, remote: string) => {
-    const tips = await remoteTips(git, directory, remote);
+  const walkFor = (origin: string, tips: readonly string[], email: string) => {
     if (current?.origin !== origin) return start(origin, tips);
     const { walk } = current;
-    const usable =
-      walk.state() === "Walking" ||
-      (!walk.failed() && walk.tips.join() === tips.join());
-    return usable ? walk : start(origin, tips);
+    if (walk.state() === "Walking") return walk;
+    const answers =
+      !walk.failed() &&
+      sameTips(walk.tips, tips) &&
+      (walk.state() === "Complete" || walk.latest.has(email));
+    return answers ? walk : start(origin, tips);
   };
 
   return {
     burst: () => {
       const controller = new AbortController();
       let hosted: ReturnType<SourceControl["hostedRepository"]> | undefined;
-      let walking: Promise<AuthorWalk> | undefined;
+      let reading: Promise<readonly string[]> | undefined;
+      let failedWalk: AuthorWalk | undefined;
       const owned = <Value>(run: () => Promise<Value>) => {
         const request = currentRequest();
         return request === undefined
@@ -138,19 +140,18 @@ function directoryAuthors(
           (hosted ??= owned(() => sourceControl.hostedRepository(directory))),
         latestCommit: async ({ remote, urls }: RemoteUrls, email: string) => {
           const origin = `${remote} ${urls.get(remote)}`;
-          walking ??= owned(() => walkFor(origin, remote));
-          let walk = await walking;
-          controller.signal.throwIfAborted();
-          if (
-            walk.state() === "Stopped" &&
-            !walk.failed() &&
-            !walk.latest.has(email)
-          ) {
-            if (current?.walk === walk) start(origin, walk.tips);
-            walk = current?.walk ?? walk;
-            walking = Promise.resolve(walk);
+          reading ??= owned(() => remoteTips(git, directory, remote));
+          const tips = await reading;
+          for (;;) {
+            controller.signal.throwIfAborted();
+            const walk = failedWalk ?? walkFor(origin, tips, email);
+            const commit = await walk.commitOf(email).catch((error) => {
+              if (walk.failed()) failedWalk = walk;
+              throw error;
+            });
+            if (commit !== undefined || sameTips(walk.tips, tips))
+              return commit;
           }
-          return walk.commitOf(email);
         },
         end: () => {
           controller.abort();
@@ -173,4 +174,8 @@ async function remoteTips(
     `refs/remotes/${remote}/`,
   ]);
   return [...new Set(output.split("\n").filter((tip) => tip !== ""))].sort();
+}
+
+function sameTips(left: readonly string[], right: readonly string[]) {
+  return left.join() === right.join();
 }

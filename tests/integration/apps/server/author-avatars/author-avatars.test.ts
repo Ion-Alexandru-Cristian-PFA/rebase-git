@@ -136,6 +136,30 @@ describe("author avatars", () => {
     expect(requests.map(({ oid }) => oid)).toEqual([ada, grace, f.commit]);
   });
 
+  it("does not reach unpushed commits through local replacements", async () => {
+    const { github, requests } = fakeGitHub({});
+    const f = await avatarsFixture(
+      "git@github.com:octo/private.git",
+      { github },
+      fakeAvatarImages({}).avatarImages,
+    );
+    const pushed = f.commit;
+    await f.push("secret");
+    await git(
+      f.repositoryPath,
+      "update-ref",
+      "refs/remotes/origin/main",
+      pushed,
+    );
+    await git(f.repositoryPath, "checkout", "--orphan", "other");
+    const root = await f.push("other");
+    await git(f.repositoryPath, "replace", "--graft", root, "main");
+
+    await f.read("secret@example.test");
+
+    expect(requests).toEqual([]);
+  });
+
   it("downloads an Azure DevOps avatar with the signed-in account", async () => {
     const url = "https://dev.azure.com/org/_apis/GraphProfile/MemberAvatars/a";
     const { azureDevOps } = fakeAzureDevOps(

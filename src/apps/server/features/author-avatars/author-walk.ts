@@ -25,6 +25,7 @@ export function startAuthorWalk(
   extent: "WhileWanted" | "ToTheEnd",
   known: AuthorCommits = { tips: [], latest: new Map() },
 ) {
+  let older: ReadonlyMap<string, string> = known.latest;
   const controller = new AbortController();
   const latest = new Map<string, string>();
   const waiting = new Map<string, Set<Waiter>>();
@@ -43,6 +44,8 @@ export function startAuthorWalk(
         "--format=%H %ae",
       ],
       {
+        environment: { GIT_GRAFT_FILE: "/dev/null" },
+        globalArguments: ["--no-replace-objects"],
         input: [...tips, ...known.tips.map((tip) => `^${tip}`), ""].join("\n"),
         signal: controller.signal,
         timeoutMilliseconds: walkDeadlineMilliseconds,
@@ -56,8 +59,9 @@ export function startAuthorWalk(
   };
 
   const complete = () => {
-    for (const [author, commit] of known.latest)
+    for (const [author, commit] of older)
       if (!latest.has(author)) latest.set(author, commit);
+    older = new Map();
     state = "Complete";
     for (const email of [...waiting.keys()]) settle(email, latest.get(email));
   };
