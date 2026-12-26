@@ -147,7 +147,7 @@ export async function restoreDiscarded(
     else taken.set(path, { path, after: entry, left: kept });
   });
   if (blockedPaths(index, next).length > 0) throw changedSinceDiscard();
-  await writeIndexEntries(git, directory, indexFile, next);
+  await writeIndexEntries(git, directory, { indexFile }, next);
   await restore();
   if (intentToAdd.length > 0)
     await runRepositoryGit(

@@ -299,13 +299,13 @@ export function blockedPaths(
 export async function writeIndexEntries(
   git: GitCommandRunner,
   directory: string,
-  indexFile: string,
+  index: GitCommandOptions,
   next: ReadonlyMap<string, IndexEntry>,
 ) {
   const update = async (args: readonly string[], lines: readonly string[]) => {
     if (lines.length === 0) return;
     await runRepositoryGit(git, directory, ["update-index", "-z", ...args], {
-      indexFile,
+      ...index,
       input: `${lines.join("\0")}\0`,
     });
   };

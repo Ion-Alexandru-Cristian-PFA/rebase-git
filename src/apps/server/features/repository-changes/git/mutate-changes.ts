@@ -28,6 +28,10 @@ import {
   withPatch,
 } from "#server/features/repository-changes/git/change-patches.ts";
 import {
+  changedEntries,
+  writeIndexEntries,
+} from "#server/features/repository-changes/git/index-entries.ts";
+import {
   readChangeDiff,
   requireSafeLineEndings,
 } from "#server/features/repository-changes/git/read-change-diff.ts";
@@ -150,7 +154,7 @@ async function keepIgnoredFiles(
   const ignored = await runRepositoryGit(
     git,
     directory,
-    ["check-ignore", "-z", "--stdin"],
+    ["check-ignore", "--no-index", "-z", "--stdin"],
     {
       ...index,
       input: created.map((path) => `./${path}\0`).join(""),
@@ -221,16 +225,20 @@ async function applyMutation(
     await applyChangePatch(git, index, command, patch);
     return;
   }
-  if (command.action === "stage" || command.action === "unstage") {
-    await pathspecGit(
-      git,
-      index,
-      command.worktreePath,
-      command.action === "stage"
-        ? ["add"]
-        : ["restore", `--source=${base}`, "--staged"],
-      [...paths, ...sources],
+  if (command.action === "stage") {
+    const deleted = new Set(
+      snapshot.unstaged.flatMap(({ path, status }) =>
+        status === "D" ? [path] : [],
+      ),
     );
+    await stageFiles(git, index, command.worktreePath, paths, deleted);
+    return;
+  }
+  if (command.action === "unstage") {
+    await unstageFiles(git, index, command.worktreePath, base, [
+      ...paths,
+      ...sources,
+    ]);
     return;
   }
   await discardFiles(
@@ -240,6 +248,60 @@ async function applyMutation(
     { snapshot, base },
     { paths, sources },
     verify,
+  );
+}
+
+async function stageFiles(
+  git: GitCommandRunner,
+  index: GitCommandOptions,
+  directory: string,
+  paths: readonly string[],
+  deleted: ReadonlySet<string>,
+) {
+  await writeIndexEntries(
+    git,
+    directory,
+    index,
+    new Map(
+      paths.filter((path) => deleted.has(path)).map((path) => [path, null]),
+    ),
+  );
+  const present = paths.filter((path) => !deleted.has(path));
+  if (present.length === 0) return;
+  await runRepositoryGit(
+    git,
+    directory,
+    ["update-index", "--add", "--remove", "--replace", "-z", "--stdin"],
+    {
+      ...index,
+      input: present.map((path) => `${path.replace(/\/$/, "")}\0`).join(""),
+    },
+  );
+}
+
+async function unstageFiles(
+  git: GitCommandRunner,
+  index: GitCommandOptions,
+  directory: string,
+  base: string,
+  paths: readonly string[],
+) {
+  const selected = new Set(paths);
+  const staged = await changedEntries(
+    git,
+    directory,
+    ["--cached", base],
+    index,
+  );
+  await writeIndexEntries(
+    git,
+    directory,
+    index,
+    new Map(
+      staged.flatMap(({ path, from }) =>
+        selected.has(path) ? [[path, from] as const] : [],
+      ),
+    ),
   );
 }
 
