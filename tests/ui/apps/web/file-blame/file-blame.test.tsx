@@ -19,6 +19,7 @@ import {
   changedFile,
   commitInspection,
   fileBlame,
+  lineTrace,
   mainPath,
   repositoryRefs,
   repositoryScope,
@@ -49,7 +50,11 @@ const added = blameCommit({
   path: "lib/app.ts",
 });
 
-function Workspace() {
+function Workspace({
+  onSelectCommit,
+}: {
+  readonly onSelectCommit?: (oid: string) => void;
+}) {
   const { open } = useCommitInspection();
   return (
     <TestPanel
@@ -67,7 +72,10 @@ function Workspace() {
         ),
         blame: (
           <RepositoryScopeProvider scope={scope}>
-            <FileBlamePanel onOpenDetails={open} />
+            <FileBlamePanel
+              onOpenDetails={open}
+              onSelectCommit={onSelectCommit}
+            />
           </RepositoryScopeProvider>
         ),
       }}
@@ -88,11 +96,9 @@ async function fixture() {
     }),
   );
   const traces = vi.fn(
-    async (_request: TraceLines): Promise<LineTrace> => ({
-      ranges: [],
-      commits: [],
-    }),
+    async (_request: TraceLines): Promise<LineTrace> => lineTrace(),
   );
+  const followed = vi.fn((_oid: string) => {});
   const diffs = vi.fn((command: InspectCommitDiff) => changeDiff(command.path));
   const requests = fakeRequests(
     respond(FileBlameApi.read, (request) => blames(request)),
@@ -121,12 +127,12 @@ async function fixture() {
   const screen = await render(
     <div className="dark text-foreground" style={{ width: 1200, height: 650 }}>
       <TestWorkspacePanel scope={panelScope}>
-        <Workspace />
+        <Workspace onSelectCommit={followed} />
       </TestWorkspacePanel>
     </div>,
     { environment: { requests } },
   );
-  return { screen, blames, traces, diffs };
+  return { screen, blames, traces, followed, diffs };
 }
 
 describe("file blame", () => {
@@ -241,13 +247,13 @@ describe("file blame", () => {
     );
     traces.mockImplementation(async ({ start }) => {
       await answer.promise;
-      return {
+      return lineTrace({
         ranges: [
           { start, count: 195, oid: tidied.oid, originalLine: start },
           { start: start + 195, count: 5, oid: added.oid, originalLine: 1 },
         ],
         commits: [tidied, added],
-      };
+      });
     });
     await screen.getByRole("button", { name: "app.ts actions" }).click();
     await screen.getByRole("menuitem", { name: "Blame" }).click();
@@ -274,6 +280,49 @@ describe("file blame", () => {
       Math.max(...traces.mock.calls.map(([request]) => request.start)),
     ).toBe(1_801);
     expect(traces.mock.calls.length).toBeLessThan(6);
+  });
+
+  it("steps into lines whose commits are still loading from the side it comes from", async () => {
+    const head = historyOid(0);
+    const { screen, blames, traces, followed } = await fixture();
+    blames.mockImplementation(() =>
+      fileBlame({
+        text: Array.from({ length: 600 }, (_, index) => `${index}`).join("\n"),
+        ranges: [{ start: 1, count: 600, oid: head, originalLine: 1 }],
+        commits: [],
+        untraced: [{ oid: head, path: "src/app.ts" }],
+      }),
+    );
+    const answers = new Map<number, PromiseWithResolvers<void>>();
+    traces.mockImplementation(async ({ start }) => {
+      const answer = Promise.withResolvers<void>();
+      answers.set(start, answer);
+      if (start !== 1) await answer.promise;
+      return lineTrace({
+        ranges: [
+          { start, count: 100, oid: tidied.oid, originalLine: start },
+          { start: start + 100, count: 100, oid: added.oid, originalLine: 1 },
+        ],
+        commits: [tidied, added],
+      });
+    });
+    await screen.getByRole("button", { name: "app.ts actions" }).click();
+    await screen.getByRole("menuitem", { name: "Blame" }).click();
+    const selected = screen.getByRole("option", { selected: true });
+    await screen.getByRole("option", { name: /Tidy the app/ }).click();
+
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+    await expect.poll(() => answers.has(201)).toBe(true);
+    expect(followed.mock.lastCall).toEqual([added.oid]);
+    answers.get(201)?.resolve();
+    await expect.element(selected).toHaveAccessibleName(/Tidy the app/);
+    await expect.poll(() => followed.mock.lastCall).toEqual([tidied.oid]);
+
+    await userEvent.keyboard("{End}");
+    await expect.poll(() => answers.has(401)).toBe(true);
+    answers.get(401)?.resolve();
+    await expect.element(selected).toHaveAccessibleName(/Add the app/);
+    await expect.poll(() => followed.mock.lastCall).toEqual([added.oid]);
   });
 
   it("expands commits from the handle and leaves clicked code alone", async () => {

@@ -66,6 +66,7 @@ function FileBlame({
   readonly stepped: boolean;
 }) {
   const feature = usePanelFeature();
+  const active = feature?.active !== false;
   useShownFile(input);
   const head = useActiveHead();
   const blame = useEnvironmentQuery(
@@ -77,8 +78,10 @@ function FileBlame({
       revision: input.revision,
     },
     {
-      changes: input.revision === null ? "worktree" : "none",
-      enabled: feature?.active !== false,
+      ...(input.revision === null
+        ? { changes: "worktree", staleTime: 0, refetchOnWindowFocus: "always" }
+        : { changes: "none" }),
+      enabled: active,
       keepPrevious: true,
     },
   );
@@ -92,10 +95,11 @@ function FileBlame({
   const { ranges, commits, tracing, failed } = useTracedLines(
     scope,
     blamed,
-    selectedLine === undefined
-      ? [shown]
-      : [shown, { start: selectedLine, end: selectedLine }],
-    feature?.active !== false,
+    !active
+      ? []
+      : selectedLine === undefined
+        ? [shown]
+        : [shown, { start: selectedLine, end: selectedLine }],
   );
   const { from } = input;
   const revision =
@@ -191,7 +195,6 @@ function useTracedLines(
   scope: RepositoryScope,
   blame: Blamed = nothingBlamed,
   spans: readonly LineSpan[],
-  active: boolean,
 ) {
   const blocks = blocksToTrace(blame, spans);
   const queries = useEnvironmentQueries(
@@ -201,7 +204,7 @@ function useTracedLines(
       worktreePath: scope.worktreePath,
       ...block,
     })),
-    { changes: "none", enabled: active },
+    { changes: "none" },
   );
   const traces = new Map(
     blocks.flatMap((block, index) => {

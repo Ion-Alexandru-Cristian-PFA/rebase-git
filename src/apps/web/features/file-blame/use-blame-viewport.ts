@@ -37,8 +37,9 @@ export function useBlameViewport(
     if (row) {
       const top = pending.current?.top;
       const moved = top === undefined ? 0 : topWithin(root, row) - top;
-      if (Math.abs(moved) < 1) pending.current = undefined;
-      else root.scrollTop += moved;
+      const from = root.scrollTop;
+      if (Math.abs(moved) >= 1) root.scrollTop += moved;
+      if (root.scrollTop === from) pending.current = undefined;
       if (top === undefined) row.scrollIntoView({ block: "center" });
       return;
     }

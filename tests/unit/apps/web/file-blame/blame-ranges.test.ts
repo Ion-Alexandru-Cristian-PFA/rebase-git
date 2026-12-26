@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { blameCommit } from "#tests-support/fixtures.ts";
+import { blameCommit, fileBlame, lineTrace } from "#tests-support/fixtures.ts";
 import {
-  type Blamed,
   blockKey,
   blocksToTrace,
   shownRanges,
@@ -11,9 +10,7 @@ const head = { oid: "a".repeat(40), path: "lib/app.ts" };
 const old = blameCommit({ oid: "b".repeat(40) });
 const merged = blameCommit({ oid: "c".repeat(40) });
 
-const blame: Blamed = {
-  _tag: "Blamed",
-  text: "",
+const blame = fileBlame({
   ranges: [
     { start: 1, count: 150, oid: head.oid, originalLine: 1 },
     { start: 151, count: 10, oid: null, originalLine: 151 },
@@ -22,7 +19,7 @@ const blame: Blamed = {
   ],
   commits: [merged],
   untraced: [head],
-};
+});
 
 describe("blame ranges", () => {
   it("traces only the blocks of the committed file behind the shown lines", () => {
@@ -38,13 +35,13 @@ describe("blame ranges", () => {
     const traces = new Map([
       [
         blockKey({ ...head, start: 1 }),
-        {
+        lineTrace({
           ranges: [
             { start: 1, count: 100, oid: head.oid, originalLine: 1 },
             { start: 101, count: 100, oid: old.oid, originalLine: 11 },
           ],
           commits: [blameCommit({ oid: head.oid }), old],
-        },
+        }),
       ],
     ]);
 
@@ -65,10 +62,10 @@ describe("blame ranges", () => {
     const block = (start: number) =>
       [
         blockKey({ ...head, start }),
-        {
+        lineTrace({
           ranges: [{ start, count: 200, oid: old.oid, originalLine: start }],
           commits: [old],
-        },
+        }),
       ] as const;
 
     const { ranges } = shownRanges(

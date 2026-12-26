@@ -8,6 +8,7 @@ import {
   useEffectEvent,
   useId,
   useMemo,
+  useRef,
 } from "react";
 import type { BlameCommit } from "#contracts/file-blame/file-blame.contract.ts";
 import {
@@ -153,15 +154,28 @@ function BlameList({
   const rowId = (index: number) => `${listId}-${index}`;
   const active = selected === undefined ? undefined : ranges[selected];
 
-  const select = (index: number) => {
+  const awaitsCommit = useRef(false);
+  const activeOid = active?.oid;
+  const followCommit = useEffectEvent((oid: string) => onSelectCommit?.(oid));
+  useEffect(() => {
+    if (activeOid === undefined || !awaitsCommit.current) return;
+    awaitsCommit.current = false;
+    if (activeOid !== null) followCommit(activeOid);
+  }, [activeOid]);
+
+  const pick = (range: ShownRange, line: number) => {
+    onSelectLine(range.oid === undefined ? line : range.start);
+    awaitsCommit.current = range.oid === undefined;
+    if (range.oid != null) onSelectCommit?.(range.oid);
+  };
+  const select = (index: number, fromBelow = false) => {
     const range = ranges[index];
     if (range === undefined) return;
     const target =
-      range.oid === undefined && index === ranges.length - 1
+      range.oid === undefined && fromBelow
         ? range.start + range.count - 1
         : range.start;
-    onSelectLine(target);
-    if (range.oid != null) onSelectCommit?.(range.oid);
+    pick(range, target);
     const element = document.getElementById(rowId(index));
     if (element === null) viewport.revealLine(target);
     else element.scrollIntoView({ block: "nearest" });
@@ -192,7 +206,15 @@ function BlameList({
         },
       ];
     const commit = commitOf(range);
-    if (commit === undefined) return [];
+    if (commit === undefined)
+      return [
+        {
+          id: "loading",
+          label: "Loading commit…",
+          enabled: false,
+          run: () => {},
+        },
+      ];
     const previous = commit.previous;
     return [
       {
@@ -225,19 +247,21 @@ function BlameList({
     ];
   };
 
-  const rangeAt = (event: MouseEvent<HTMLElement>) => {
+  const lineAt = (event: MouseEvent<HTMLElement>) => {
     for (const target of event.nativeEvent.composedPath()) {
       if (!(target instanceof HTMLElement)) continue;
       const row = target.dataset.range;
-      if (row !== undefined) return Number(row);
+      if (row !== undefined) return ranges[Number(row)]?.start ?? 0;
       const line = Number(
         target.getAttribute("data-line") ??
           target.getAttribute("data-column-number"),
       );
-      if (line > 0) return rangeContaining(ranges, line);
+      if (line > 0) return line;
     }
-    return -1;
+    return 0;
   };
+  const rangeAt = (event: MouseEvent<HTMLElement>) =>
+    rangeContaining(ranges, lineAt(event));
   const onClick = (event: MouseEvent<HTMLElement>) => {
     event.currentTarget.focus({ preventScroll: true });
     const { target } = event;
@@ -248,9 +272,7 @@ function BlameList({
   const onContextMenu = (event: MouseEvent<HTMLElement>) => {
     event.currentTarget.focus({ preventScroll: true });
     const range = ranges[rangeAt(event)];
-    if (range === undefined) return;
-    onSelectLine(range.start);
-    if (range.oid != null) onSelectCommit?.(range.oid);
+    if (range !== undefined) pick(range, lineAt(event));
   };
   const onDoubleClick = (event: MouseEvent<HTMLElement>) => {
     const range = ranges[rangeAt(event)];
@@ -258,7 +280,8 @@ function BlameList({
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = listKeyIndex(event, selected ?? -1, ranges.length);
-    if (target !== undefined) select(target);
+    if (target !== undefined)
+      select(target, event.key === "ArrowUp" || event.key === "End");
     else if (event.key === "Enter" && active !== undefined) open(active);
     else if (isContextMenuKey(event) && selected !== undefined)
       openContextMenuAt(document.getElementById(rowId(selected)));
