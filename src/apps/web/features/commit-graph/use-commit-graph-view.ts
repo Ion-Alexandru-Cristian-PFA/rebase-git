@@ -191,6 +191,7 @@ export function useCommitGraphView({
     scope: current?.scope,
     version:
       current === undefined ? undefined : `${current.key}\0${current.revision}`,
+    revision: current?.revision,
     total: current?.total ?? 0,
     resident,
     opening: {

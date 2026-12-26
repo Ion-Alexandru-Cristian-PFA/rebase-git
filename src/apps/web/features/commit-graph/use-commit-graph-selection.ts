@@ -52,6 +52,7 @@ export function useCommitGraphSelection({
   history,
   scope,
   version,
+  revision,
   total,
   resident,
   opening,
@@ -67,6 +68,7 @@ export function useCommitGraphSelection({
   readonly history: RepositoryHistory | undefined;
   readonly scope: HistoryScopeQuery | undefined;
   readonly version: string | undefined;
+  readonly revision: number | undefined;
   readonly total: number;
   readonly resident: ResidentRows;
   readonly opening: GraphOpening;
@@ -109,6 +111,8 @@ export function useCommitGraphSelection({
     pending.current = undefined;
     return true;
   };
+  const finishAnswered = (request: number) =>
+    history?.getSnapshot().revision === revision && finish(request);
   const update = (next: CommitGraphSelection, chosen = false) => {
     const previous = inspectedOid(current.current);
     current.current = next;
@@ -165,7 +169,7 @@ export function useCommitGraphSelection({
       Math.max(anchorIndex, index),
     ).then(
       (oids) => {
-        if (!finish(request) || oids === undefined) return;
+        if (!finishAnswered(request) || oids === undefined) return;
         update({
           selectedOids: oids,
           span: undefined,
@@ -205,7 +209,8 @@ export function useCommitGraphSelection({
     void oidsBetween(index, index).then(
       (oids) => {
         const found = oids?.[0];
-        if (finish(request) && found !== undefined) select(found, index, mode);
+        if (finishAnswered(request) && found !== undefined)
+          select(found, index, mode);
       },
       () => finish(request),
     );
@@ -221,7 +226,7 @@ export function useCommitGraphSelection({
     void selectAll(total, oidsBetween).then(
       (all) => {
         const finished = pending.current;
-        if (!finish(request) || all === undefined) return;
+        if (!finishAnswered(request) || all === undefined) return;
         update({ ...current.current, ...all });
         if (finished?.type === "all" && finished.menu !== undefined)
           openMenu(finished.menu);

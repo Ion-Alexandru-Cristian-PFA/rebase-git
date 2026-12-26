@@ -897,6 +897,46 @@ describe("commit graph navigation", () => {
     },
   );
 
+  it("finishes Shift+End when its answer arrives before the changed rows", async () => {
+    const commits = history(400);
+    const reader = historyReader({ commits, status: "ready" });
+    const screen = await renderGraph(reader);
+    const grid = screen.getByRole("grid");
+    const row = (index: number) =>
+      grid.getByRole("row", { name: new RegExp(`^Commit ${index},`) });
+    await row(1).click();
+    const held = {
+      Oids: Promise.withResolvers<void>(),
+      Rows: Promise.withResolvers<void>(),
+    };
+    const ask = reader.ask;
+    const asked = vi.spyOn(reader, "ask");
+    asked.mockImplementation(async (query, signal) => {
+      if (query._tag === "Oids" || query._tag === "Rows")
+        await held[query._tag].promise;
+      return ask(query, signal);
+    });
+    const answers = (tag: "Oids" | "Rows") =>
+      asked.mock.results.filter(
+        (_, index) => asked.mock.calls[index]?.[0]._tag === tag,
+      );
+    await userEvent.keyboard("{Shift>}{End}{/Shift}");
+    await expect.poll(() => answers("Rows")).not.toHaveLength(0);
+    await expect.poll(() => answers("Oids")).not.toHaveLength(0);
+
+    const [tip, ...older] = commits;
+    reader.replace([
+      { ...(tip as RepositoryCommit), parents: [historyOid(1_000)] },
+      historyCommit(historyOid(1_000), [historyOid(1)], 0, "Inserted"),
+      ...older,
+    ]);
+    held.Oids.resolve();
+    await Promise.all(answers("Oids").map(({ value }) => value));
+    held.Rows.resolve();
+
+    await expect.element(row(399)).toHaveAttribute("aria-selected", "true");
+  });
+
   it("finishes Ctrl+A without reopening a menu that was closed meanwhile", async () => {
     const reader = historyReader({ commits: history(400), status: "ready" });
     const screen = await renderGraph(reader);
