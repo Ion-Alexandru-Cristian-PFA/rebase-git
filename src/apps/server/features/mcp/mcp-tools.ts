@@ -43,7 +43,7 @@ Start with list_repositories for the repositoryId. worktreePath is the folder of
 
 Commands take the commit or revision you last read and are refused when it moved. Read again and check that the command still does what the user wants before you repeat it. Never repeat a force push, reset, delete or discard on the new state without asking the user.
 
-A refusal with a fingerprint needs the user's consent: it lists what would be lost, or for push_tags the commits that would become public. Send the fingerprint back only after the user agrees to exactly that.
+A refusal with a fingerprint needs the user's consent: it says what would be lost. For push_tags it warns that the tags would publish commits the remote does not have yet, with their count when known. Send the fingerprint back only after the user agrees to exactly that.
 
 The sidebar can show branches as families: each under its parent, or in a named group. Use read_branch_families and arrange_branches to organise them.`;
 
@@ -146,7 +146,7 @@ export const mcpTools: readonly McpTool[] = [
   destroys(
     "commit",
     RepositoryChangesApi.commit,
-    "Commits the staged changes. When nothing is staged, it commits every change in the worktree. amend true replaces the last commit.",
+    "Commits the staged changes, or every change in the worktree when nothing is staged. amend true replaces the last commit and adds only staged changes.",
   ),
   reads(
     "inspect_commit",
