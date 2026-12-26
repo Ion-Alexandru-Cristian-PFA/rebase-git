@@ -99,7 +99,7 @@ export function BranchesSidebarFilter({
 const views = {
   linear: { label: "List", Icon: IconList },
   tree: { label: "Folders", Icon: IconFolder },
-  families: { label: "Families", Icon: IconLayoutList },
+  details: { label: "Details", Icon: IconLayoutList },
 };
 
 export function BranchesViewMenu({
@@ -139,7 +139,7 @@ export function BranchesViewMenu({
 }
 
 function decodeView(saved: unknown): BranchesSidebarView {
-  return saved === "linear" || saved === "families" ? saved : "tree";
+  return saved === "linear" || saved === "details" ? saved : "tree";
 }
 
 const OpenRows = z.object({

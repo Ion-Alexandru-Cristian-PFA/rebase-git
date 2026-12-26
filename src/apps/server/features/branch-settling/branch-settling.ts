@@ -131,17 +131,23 @@ export function writeSettlements(
   names: readonly string[],
   value: string,
 ) {
-  return writeBranchConfig(git, coordination, directory, names, {
-    rebaseSettled: value,
-  });
+  return writeBranchSetting(
+    git,
+    coordination,
+    directory,
+    names,
+    "rebaseSettled",
+    value,
+  );
 }
 
-export async function writeBranchConfig(
+export async function writeBranchSetting(
   git: GitCommandRunner,
   coordination: RepositoryCoordination,
   directory: string,
   names: readonly string[],
-  values: Readonly<Record<string, string | undefined>>,
+  key: "rebaseSettled" | "rebaseGroup",
+  value: string | undefined,
 ) {
   for (const group of settledGroups(names))
     await coordination.run(directory, settlePolicy, async () => {
@@ -155,15 +161,14 @@ export async function writeBranchConfig(
         ).split("\n"),
       );
       for (const name of group.filter((name) => existing.has(name)))
-        for (const [key, value] of Object.entries(values))
-          await runRepositoryGit(
-            git,
-            directory,
-            value === undefined
-              ? ["config", "--local", "--unset-all", `branch.${name}.${key}`]
-              : ["config", "--local", `branch.${name}.${key}`, value],
-            { exitCodes: value === undefined ? [0, 5] : [0] },
-          );
+        await runRepositoryGit(
+          git,
+          directory,
+          value === undefined
+            ? ["config", "--local", "--unset-all", `branch.${name}.${key}`]
+            : ["config", "--local", `branch.${name}.${key}`, value],
+          { exitCodes: value === undefined ? [0, 5] : [0] },
+        );
     });
 }
 

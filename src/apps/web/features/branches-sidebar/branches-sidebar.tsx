@@ -28,20 +28,16 @@ import {
 } from "#web/components/ui/context-menu.tsx";
 import { IconToggles } from "#web/components/ui/icon-switch.tsx";
 import { ScrollTopButton } from "#web/components/ui/scroll-top-button.tsx";
-import { ArrangeField } from "#web/features/branch-families/arrange-field.tsx";
 import {
-  useBranchArranging,
-  useBranchFamilies,
-} from "#web/features/branch-families/branch-arranging.ts";
-import { FamilyRowFrame } from "#web/features/branch-families/family-rows.tsx";
+  useBranchDetails,
+  useBranchGrouping,
+} from "#web/features/branch-details/branch-grouping.ts";
+import { DetailedRowFrame } from "#web/features/branch-details/detailed-row.tsx";
+import { groupId } from "#web/features/branch-details/detailed-rows.ts";
 import {
-  ancestorsOf,
-  familyId,
-  groupId,
-  parentsOf,
-} from "#web/features/branch-families/family-tree.ts";
-import { GroupRow } from "#web/features/branch-families/group-row.tsx";
-import { branchChoices } from "#web/features/branch-picker/branch-choices.tsx";
+  GroupNameField,
+  GroupRow,
+} from "#web/features/branch-details/group-row.tsx";
 import {
   BranchCard,
   branchCardTriggerId,
@@ -255,10 +251,9 @@ export function BranchesSidebar({
     if (currentFolders.length > 0) keepCurrentFoldersOpen();
   }, [currentFolders]);
   const [savedView, setView] = useBranchesSidebarView();
-  const families = useBranchFamilies(savedView === "families");
-  const view =
-    savedView === "families" && !families.offered ? "tree" : savedView;
-  const worktreeStatus = useWorktreeStatus(families.data !== undefined).data;
+  const details = useBranchDetails(savedView === "details");
+  const view = savedView === "details" && !details.offered ? "tree" : savedView;
+  const worktreeStatus = useWorktreeStatus(details.data !== undefined).data;
   const changesIn = (path: string | undefined) => {
     const counts = worktreeStatus?.worktrees.find(
       (worktree) => worktree.path === path,
@@ -286,10 +281,10 @@ export function BranchesSidebar({
             {
               view: as,
               folders: expandedFolders,
-              families:
-                families.data === undefined
+              details:
+                details.data === undefined
                   ? undefined
-                  : { data: families.data, groups: families.groups },
+                  : { data: details.data, groups: details.groups },
             },
             stashes,
             currentBranch,
@@ -299,8 +294,8 @@ export function BranchesSidebar({
       currentBranch,
       expandedSections,
       expandedFolders,
-      families.data,
-      families.groups,
+      details.data,
+      details.groups,
       refs,
       stashes,
       view,
@@ -323,18 +318,12 @@ export function BranchesSidebar({
       : refSectionId(kind);
     openRows.setSection(sectionId, true);
     openRows.setFolders(
-      families.data === undefined || sectionId !== localBranchesSectionId
+      details.data === undefined || sectionId !== localBranchesSectionId
         ? refFolderIds(sectionId, name)
-        : [name, ...ancestorsOf(parentsOf(families.data), name)].flatMap(
-            (above) => {
-              const group = families.data?.branches.find(
-                (branch) => branch.name === above,
-              )?.group;
-              return [
-                ...(above === name ? [] : [familyId(above)]),
-                ...(group === undefined ? [] : [groupId(group)]),
-              ];
-            },
+        : details.data.branches.flatMap((branch) =>
+            branch.name === name && branch.group !== undefined
+              ? [groupId(branch.group)]
+              : [],
           ),
       true,
     );
@@ -361,16 +350,16 @@ export function BranchesSidebar({
       refEditing.draft(kind, startPoint);
     },
   };
-  const arranging = useBranchArranging({
-    ...(families.data === undefined ? {} : { data: families.data }),
-    groups: families.groups,
+  const grouping = useBranchGrouping({
+    ...(details.data === undefined ? {} : { data: details.data }),
+    groups: details.groups,
     expand: (id) => openRows.setFolders([id], true),
     onDone: focusTree,
     writable: editing.writable,
   });
   const edit = editing.edit;
   const editedRowId =
-    arranging.edit?.rowId ??
+    grouping.edit?.rowId ??
     (edit === undefined || edit.kind === "create" ? undefined : edit.rowId);
   const draftSectionId =
     edit?.kind === "create" ? refSectionId(edit.ref) : undefined;
@@ -510,9 +499,9 @@ export function BranchesSidebar({
         )
       : [row];
 
-  const arrangeable = (selection: readonly BranchesSidebarRefRow[]) =>
-    selection.flatMap(({ family, name }) =>
-      family === undefined || name === families.data?.trunk ? [] : name,
+  const groupable = (selection: readonly BranchesSidebarRefRow[]) =>
+    selection.flatMap(({ details: shown, name }) =>
+      shown === undefined || name === details.data?.trunk ? [] : name,
     );
 
   const actionsFor = (row: BranchesSidebarRefRow): readonly Action[] => {
@@ -526,12 +515,12 @@ export function BranchesSidebar({
             { activeWorktreePath, writable: editing.writable },
             { copyNames, editing, pushTags: tagPush.handler, settle },
           );
-    if (row.family === undefined) return actions;
+    if (row.details === undefined) return actions;
     const last = actions.findIndex(({ group }) => group === "delete");
     return actions.toSpliced(
       last < 0 ? actions.length : last,
       0,
-      ...arranging.branchActions(arrangeable(selection), row.id),
+      ...grouping.branchActions(groupable(selection), row.id),
     );
   };
 
@@ -541,7 +530,7 @@ export function BranchesSidebar({
     refs === undefined
       ? []
       : row.kind === "group"
-        ? arranging.groupActions(row)
+        ? grouping.groupActions(row)
         : sectionActions(row, {
             activeWorktreePath,
             refs,
@@ -587,13 +576,12 @@ export function BranchesSidebar({
     if (tip !== undefined) onShowTip(tip, how);
   };
 
-  const setRowExpanded = (row: BranchesSidebarRow, expanded: boolean) => {
+  const setRowExpanded = (
+    row: BranchesSidebarExpandableRow,
+    expanded: boolean,
+  ) => {
     if (row.kind === "section") openRows.setSection(row.sectionId, expanded);
-    else
-      openRows.setFolders(
-        [row.kind === "ref" ? familyId(row.name) : row.id],
-        expanded,
-      );
+    else openRows.setFolders([row.id], expanded);
   };
 
   const selectRow = (rowId: string, mode: RefSelectionMode) => {
@@ -795,18 +783,8 @@ export function BranchesSidebar({
       stashes.length >
       1;
   const renderItem = (item: BranchesSidebarItem) => {
-    if (arranging.edit !== undefined && arranging.edit.rowId === item.id)
-      return (
-        <ArrangeField
-          arranging={arranging}
-          choices={
-            refs === undefined
-              ? []
-              : branchChoices(refs, activeWorktreePath, currentBranch)
-          }
-          edit={arranging.edit}
-        />
-      );
+    if (grouping.edit !== undefined && grouping.edit.rowId === item.id)
+      return <GroupNameField edit={grouping.edit} grouping={grouping} />;
     if (
       item.kind === "draft" ||
       (editedRowId !== undefined && editedRowId === item.id)
@@ -845,7 +823,7 @@ export function BranchesSidebar({
     if (row.kind === "group")
       return (
         <GroupRow
-          actions={() => arranging.groupActions(row)}
+          actions={() => grouping.groupActions(row)}
           className={
             row.id === activeRowId
               ? selectedRows.size > 0
@@ -853,7 +831,7 @@ export function BranchesSidebar({
                 : focusedRow
               : "hover:bg-sidebar-accent/50"
           }
-          drop={arranging.dropOn(row.id, { _tag: "Group", name: row.name }, [])}
+          drop={grouping.dropOn(row.id, row.name, [])}
           elementId={rowElementId(row.id)}
           key={row.id}
           onActivate={() => setChosenRowId(row.id)}
@@ -887,7 +865,6 @@ export function BranchesSidebar({
           merge.inspect(row.target);
           rebase.inspect(row.target);
         }}
-        onToggleChildren={() => setRowExpanded(row, !row.family?.expanded)}
         onToggleHistory={() => onToggleHistoryRef(row.target)}
         pullRequests={
           row.target._tag === "LocalBranch"
@@ -905,20 +882,20 @@ export function BranchesSidebar({
         )}
       />
     );
-    return row.family === undefined ? (
+    return row.details === undefined ? (
       refRow
     ) : (
-      <FamilyRowFrame
-        drop={arranging.dropOn(
+      <DetailedRowFrame
+        details={row.details}
+        drop={grouping.dropOn(
           row.id,
-          { _tag: "Parent", name: row.name },
-          arrangeable(selectionOf(row)),
+          row.details.group,
+          groupable(selectionOf(row)),
         )}
-        family={row.family}
         key={row.id}
       >
         {refRow}
-      </FamilyRowFrame>
+      </DetailedRowFrame>
     );
   };
 
@@ -949,7 +926,7 @@ export function BranchesSidebar({
               targetRowId={targetRowId}
             />
             <ScrollTopButton region={treeRef} />
-            {families.offered ? (
+            {details.offered ? (
               <BranchesViewMenu onChange={setView} view={view} />
             ) : (
               <IconToggles

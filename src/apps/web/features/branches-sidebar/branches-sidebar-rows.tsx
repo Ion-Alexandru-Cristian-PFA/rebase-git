@@ -21,7 +21,7 @@ import type { Action } from "#web/components/ui/action-menu.tsx";
 import { MiddleCutName } from "#web/components/ui/middle-cut-name.tsx";
 import { RowMenu } from "#web/components/ui/row-menu.tsx";
 import { SectionTitle } from "#web/components/ui/section-title.tsx";
-import { FamilyRowBody } from "#web/features/branch-families/family-rows.tsx";
+import { DetailedRowBody } from "#web/features/branch-details/detailed-row.tsx";
 import {
   type BranchCardHandle,
   BranchCardTrigger,
@@ -31,7 +31,6 @@ import type { BranchesSidebarFolderRow } from "#web/features/branches-sidebar/br
 import {
   type BranchesSidebarRefRow,
   type BranchesSidebarSectionRow,
-  expansionOf,
   rowIndent,
 } from "#web/features/branches-sidebar/branches-sidebar-state.ts";
 import type { RefSelectionMode } from "#web/features/branches-sidebar/row-selection.ts";
@@ -167,7 +166,6 @@ export function RefRow({
   aside,
   card,
   changes = 0,
-  onToggleChildren,
   selected,
   several,
   onActivate,
@@ -182,7 +180,6 @@ export function RefRow({
   readonly aside: boolean;
   readonly card: BranchCardHandle | undefined;
   readonly changes?: number | undefined;
-  readonly onToggleChildren?: () => void;
   readonly selected: boolean;
   readonly several: boolean;
   readonly onActivate: (mode: RefSelectionMode) => void;
@@ -193,7 +190,7 @@ export function RefRow({
   readonly selectedInHistory: boolean;
 }) {
   const follows = otherUpstream(row);
-  const { family } = row;
+  const { details } = row;
   const history = (
     <HistorySelectionButton
       active={active}
@@ -209,7 +206,7 @@ export function RefRow({
         card,
         row,
         <div
-          className={`group relative flex w-full cursor-default items-center rounded-control ${family === undefined ? "h-7" : "h-full"} text-body outline-none text-sidebar-accent-foreground select-none ${row.current ? "font-semibold" : ""} ${several && selected ? "bg-sidebar-accent" : selected || (active && !aside) ? focusedRow : "hover:bg-sidebar-accent/75"} ${active && (several || aside) ? asideRow : ""}`}
+          className={`group relative flex w-full cursor-default items-center rounded-control ${details === undefined ? "h-7" : "h-full"} text-body outline-none text-sidebar-accent-foreground select-none ${row.current ? "font-semibold" : ""} ${several && selected ? "bg-sidebar-accent" : selected || (active && !aside) ? focusedRow : "hover:bg-sidebar-accent/75"} ${active && (several || aside) ? asideRow : ""}`}
         >
           <button
             aria-level={row.level}
@@ -217,15 +214,14 @@ export function RefRow({
             aria-setsize={row.setSize}
             aria-label={refRowLabel(row, pullRequests)}
             aria-current={row.current ? "true" : undefined}
-            aria-expanded={expansionOf(row)}
             aria-selected={selected || (active && !aside)}
             className={
-              family === undefined
+              details === undefined
                 ? "relative flex h-full min-w-0 flex-1 items-center gap-2 rounded-control pr-1.5 text-left outline-none"
                 : "absolute inset-0 rounded-control outline-none"
             }
             style={
-              family === undefined
+              details === undefined
                 ? { paddingLeft: rowIndent(row.level) }
                 : undefined
             }
@@ -244,7 +240,7 @@ export function RefRow({
             tabIndex={-1}
             type="button"
           >
-            {family === undefined ? (
+            {details === undefined ? (
               <>
                 {row.current ? <CurrentDot level={row.level} /> : null}
                 <MiddleCutName name={row.label} />
@@ -253,28 +249,22 @@ export function RefRow({
                     {follows}
                   </span>
                 )}
-                <span className="ml-auto flex shrink-0 items-center gap-1.5 text-meta font-normal text-muted-foreground">
-                  <WorktreeMark row={row} />
-                  <RemoteMarks row={row} />
-                </span>
+                <RowMarks row={row} />
               </>
             ) : null}
           </button>
-          {family === undefined ? (
+          {details === undefined ? (
             <>
               <PullRequestLink pullRequests={pullRequests} />
               {history}
             </>
           ) : (
-            <FamilyRowBody
+            <DetailedRowBody
               changes={changes}
-              family={family}
+              details={details}
               history={history}
-              marks={<RemoteMarks row={row} />}
-              onToggle={onToggleChildren}
               pullRequests={pullRequests}
               row={row}
-              worktree={<WorktreeMark row={row} />}
             />
           )}
         </div>,
@@ -384,27 +374,25 @@ function otherUpstream({ name, upstream }: BranchesSidebarRefRow) {
   return label.slice(label.indexOf("/") + 1) === name ? undefined : label;
 }
 
-function WorktreeMark({ row }: { readonly row: BranchesSidebarRefRow }) {
-  return row.checkout === undefined || row.current ? null : (
-    <IconFolder aria-hidden="true" className="size-3.5 shrink-0" />
-  );
-}
-
-function RemoteMarks({ row }: { readonly row: BranchesSidebarRefRow }) {
+function RowMarks({ row }: { readonly row: BranchesSidebarRefRow }) {
+  const elsewhere = row.checkout !== undefined && !row.current;
   const Remote = row.upstream?.gone
     ? IconCloudOff
     : row.unpushed
       ? IconCloudUp
       : undefined;
   return (
-    <>
+    <span className="ml-auto flex shrink-0 items-center gap-1.5 text-meta font-normal text-muted-foreground">
+      {elsewhere ? (
+        <IconFolder aria-hidden="true" className="size-3.5 shrink-0" />
+      ) : null}
       {Remote === undefined ? null : (
         <Remote aria-hidden="true" className="size-3.5 shrink-0" />
       )}
       {row.upstream === undefined || row.current ? null : (
         <SyncCounts upstream={row.upstream} />
       )}
-    </>
+    </span>
   );
 }
 

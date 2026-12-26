@@ -9,7 +9,7 @@ import { createStoredStore } from "#web/platform/store/stored-store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
 
 const Experiments = z.object({
-  branchFamilies: z.boolean(),
+  branchDetails: z.boolean(),
   branchGroups: z.boolean(),
 });
 type Experiments = z.infer<typeof Experiments>;
@@ -18,7 +18,7 @@ const experiments = createStoredStore(
   "rebase:experiments:v1",
   (saved): Experiments =>
     Experiments.safeParse(saved).data ?? {
-      branchFamilies: false,
+      branchDetails: false,
       branchGroups: false,
     },
   { followOtherWindows: true },
@@ -36,14 +36,14 @@ export function ExperimentalSettings() {
     <SettingsPage title="Experimental">
       <SettingsSection>
         <SettingsRow
-          description="Show local branches as cards, each under the parent you choose."
-          title="Branch families"
+          description="Show each local branch with its pull request, worktree and commits."
+          title="Detailed branches"
         >
           <Switch
-            aria-label="Branch families"
-            checked={current.branchFamilies}
-            onCheckedChange={(branchFamilies) =>
-              saveExperiments({ ...current, branchFamilies })
+            aria-label="Detailed branches"
+            checked={current.branchDetails}
+            onCheckedChange={(branchDetails) =>
+              saveExperiments({ ...current, branchDetails })
             }
           />
         </SettingsRow>
@@ -53,8 +53,8 @@ export function ExperimentalSettings() {
         >
           <Switch
             aria-label="Branch groups"
-            checked={current.branchFamilies && current.branchGroups}
-            disabled={!current.branchFamilies}
+            checked={current.branchDetails && current.branchGroups}
+            disabled={!current.branchDetails}
             onCheckedChange={(branchGroups) =>
               saveExperiments({ ...current, branchGroups })
             }

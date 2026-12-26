@@ -8,15 +8,13 @@ import type {
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type { RepositoryStash } from "#contracts/repository-stashes/repository-stashes.contract.ts";
 import {
-  ancestorsOf,
   type BranchesSidebarGroupRow,
-  buildFamilyRows,
-  type FamilyOptions,
-  type FamilyPlace,
-  familyRowHeight,
+  buildDetailedRows,
+  type DetailOptions,
+  detailedRowHeight,
   groupRowHeight,
-  parentsOf,
-} from "#web/features/branch-families/family-tree.ts";
+  type RowDetails,
+} from "#web/features/branch-details/detailed-rows.ts";
 import {
   branchChoices,
   refMatcher,
@@ -45,13 +43,13 @@ export type BranchesSidebarSectionScope =
   | "remote"
   | "tags"
   | "stashes";
-export const branchesSidebarViews = ["linear", "tree", "families"] as const;
+export const branchesSidebarViews = ["linear", "tree", "details"] as const;
 export type BranchesSidebarView = (typeof branchesSidebarViews)[number];
 
 export interface BranchesSidebarTreeOptions {
   readonly view: BranchesSidebarView;
   readonly folders: ReadonlyMap<string, boolean>;
-  readonly families?: FamilyOptions | undefined;
+  readonly details?: DetailOptions | undefined;
 }
 
 export interface BranchesSidebarSectionRow extends RowHierarchy {
@@ -82,7 +80,7 @@ export interface BranchesSidebarRefRow extends RowHierarchy {
     readonly kind: "repository" | "worktree";
     readonly path: string;
   };
-  readonly family?: FamilyPlace;
+  readonly details?: RowDetails;
 }
 
 export interface BranchesSidebarStashRow extends RowHierarchy {
@@ -192,20 +190,13 @@ export function buildBranchesSidebarRows(
       }));
   const inLocal = ({ name, settled }: LocalBranch) =>
     settled === undefined || name === currentBranch;
-  const families = tree.view === "families" ? tree.families : undefined;
-  const localBranches = refs.branches.filter(inLocal);
-  const settledParents =
-    families === undefined || searching
-      ? []
-      : settledAncestors(refs.branches, localBranches, families);
+  const details = tree.view === "details" ? tree.details : undefined;
   const listedStashes = searching
     ? stashes.filter((stash) => matches(stash.name))
     : stashes;
   const sections: readonly SectionDraft[] = [
     {
-      ...listed(localBranches, (local) =>
-        localRefs([...local, ...settledParents]),
-      ),
+      ...listed(refs.branches.filter(inLocal), localRefs),
       sectionId: localBranchesSectionId,
       scope: "local",
       title: "Local",
@@ -326,37 +317,16 @@ export function buildBranchesSidebarRows(
     );
     return [
       header,
-      ...(tree.view === "linear"
-        ? refRows
-        : families !== undefined && section.scope === "local"
-          ? buildFamilyRows(refRows, families, tree.folders, searching)
-          : buildBranchTree(refRows, tree.folders, {
-              searching,
-              keepOrder: section.scope === "tags",
-            })),
+      ...(tree.view === "tree"
+        ? buildBranchTree(refRows, tree.folders, {
+            searching,
+            keepOrder: section.scope === "tags",
+          })
+        : details !== undefined && section.scope === "local"
+          ? buildDetailedRows(refRows, details, tree.folders, searching)
+          : refRows),
     ];
   });
-}
-
-function settledAncestors(
-  branches: readonly LocalBranch[],
-  local: readonly LocalBranch[],
-  { data }: FamilyOptions,
-) {
-  const parents = parentsOf(data);
-  const listed = new Set(local.map(({ name }) => name));
-  const above = new Set(
-    local.flatMap(({ name }) => ancestorsOf(parents, name)),
-  );
-  return branches.filter(({ name }) => above.has(name) && !listed.has(name));
-}
-
-export function expansionOf(row: BranchesSidebarRow): boolean | undefined {
-  if (row.kind === "stash") return undefined;
-  if (row.kind !== "ref") return row.expanded;
-  return row.family === undefined || row.family.children === 0
-    ? undefined
-    : row.family.expanded;
 }
 
 export function refSectionId(kind: RefKind) {
@@ -423,8 +393,8 @@ export function estimateItemHeight(item: BranchesSidebarItem | undefined) {
   if (item?.kind === "draft") return 40;
   if (item?.kind === "details") return 56;
   if (item?.kind === "row" && item.row.kind === "group") return groupRowHeight;
-  if (item?.kind === "row" && item.row.kind === "ref" && item.row.family)
-    return familyRowHeight(item.row.family);
+  if (item?.kind === "row" && item.row.kind === "ref" && item.row.details)
+    return detailedRowHeight(item.row.details);
   return rowHeight;
 }
 

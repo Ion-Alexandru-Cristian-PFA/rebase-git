@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import {
-  fakeBranchFamilies,
-  familyBranch,
-} from "#tests-support/branch-families.ts";
+  branchDetails,
+  fakeBranchDetails,
+} from "#tests-support/branch-details.ts";
 import { BranchesSidebarFixture } from "#tests-support/branches-sidebar-fixture.tsx";
 import { fakeRequests, idleOperation } from "#tests-support/fake-requests.ts";
 import {
@@ -13,13 +13,16 @@ import {
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
 import { ExperimentalSettings } from "#web/features/experiments/experiments.tsx";
+import type { PullRequests } from "#web/features/pull-requests/pull-requests.tsx";
 import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.tsx";
 
-describe("branch families", () => {
+const featurePath = `${mainPath}-worktrees/new-look`;
+
+describe("detailed branches", () => {
   beforeEach(() => localStorage.clear());
 
   it("offers the view only while the experiment is on", async () => {
-    const { screen, experiment } = await renderFamilies({ on: false });
+    const { screen, branch, experiment } = await renderDetails({ on: false });
     const treeOnly = screen.getByRole("button", { name: "Tree view" });
     await expect.element(treeOnly).toBeVisible();
 
@@ -27,87 +30,59 @@ describe("branch families", () => {
     await expect
       .element(screen.getByRole("switch", { name: "Branch groups" }))
       .not.toBeChecked();
-    await chooseView(screen, "Families");
+    await chooseView(screen, "Details");
     await expect.element(treeOnly).not.toBeInTheDocument();
-    await expect
-      .element(screen.getByRole("treeitem", { name: "stack", exact: true }))
-      .toHaveAttribute("aria-expanded", "true");
+    await expect.element(branch("grouped")).toHaveAttribute("aria-level", "2");
+    await expect.element(screen.getByText("new-look")).toBeVisible();
 
     await experiment.click();
     await expect.element(treeOnly).toBeVisible();
-    await expect
-      .element(screen.getByRole("treeitem", { name: "stack", exact: true }))
-      .not.toHaveAttribute("aria-expanded");
+    await expect.element(screen.getByText("new-look")).not.toBeInTheDocument();
   });
 
-  it("opens and closes a family from the keyboard and its own button", async () => {
-    const { screen, branch } = await renderFamilies();
-    await branch("stack").click();
-    await userEvent.keyboard("{ArrowLeft}");
-    await expect.element(branch("stack-top")).not.toBeInTheDocument();
+  it("shows the prefix, changes, checks, worktree and commits of a branch", async () => {
+    const { screen } = await renderDetails();
+    const row = (label: string) => screen.getByRole("img", { name: label });
     await expect
-      .element(branch("stack"))
-      .toHaveAttribute("aria-expanded", "false");
-    await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+      .element(screen.getByText("feature", { exact: true }))
+      .toBeVisible();
+    await expect.element(row("4 uncommitted changes")).toHaveTextContent("4");
+    await expect.element(row("Checks failing")).toBeVisible();
+    await expect.element(screen.getByText("new-look")).toBeVisible();
+    await expect.element(row("3 to pull")).toHaveTextContent("3");
+    await expect.element(row("2 to push")).toHaveTextContent("2");
     await expect
-      .element(screen.getByRole("tree", { name: "Branches" }))
-      .toHaveAttribute(
-        "aria-activedescendant",
-        branch("stack-top").element().id,
-      );
-    await screen
-      .getByRole("button", { name: "Hide branches of stack" })
-      .click();
-    await expect.element(branch("stack-top")).not.toBeInTheDocument();
+      .element(row("5 ahead of main, 11 behind"))
+      .toHaveTextContent("511");
+    await expect.element(screen.getByText("In sync")).toBeVisible();
   });
 
-  it("moves a branch, but never the trunk, by dropping it on a branch, a group and the trunk", async () => {
-    const { arranged, branch, screen } = await renderFamilies();
+  it("moves a branch, but never the trunk, by dropping it among grouped or loose branches", async () => {
+    const { branch, grouped, screen } = await renderDetails();
     const group = screen.getByRole("treeitem", { name: /^Look, group/ });
 
     await branch("main").click();
     await branch("alone").click({ modifiers: ["ControlOrMeta"] });
-    await userEvent.dragAndDrop(branch("alone"), branch("stack-top"));
-    await expect.element(branch("alone")).toHaveAttribute("aria-level", "4");
     await userEvent.dragAndDrop(branch("alone"), group);
     await expect.element(branch("alone")).toHaveAttribute("aria-level", "3");
-    await userEvent.dragAndDrop(branch("alone"), branch("main"));
+    await userEvent.dragAndDrop(branch("alone"), branch("other"));
     await expect.element(branch("alone")).toHaveAttribute("aria-level", "2");
-    await userEvent.dragAndDrop(branch("stack"), branch("stack-top"));
+    await userEvent.dragAndDrop(branch("other"), branch("grouped"));
+    await expect.element(branch("other")).toHaveAttribute("aria-level", "3");
+    await userEvent.dragAndDrop(branch("other"), group);
 
-    expect(arranged.mock.calls.map(([place]) => place)).toEqual([
-      { names: ["alone"], place: { _tag: "Parent", name: "stack-top" } },
-      { names: ["alone"], place: { _tag: "Group", name: "Look" } },
-      { names: ["alone"], place: { _tag: "Parent", name: "main" } },
+    expect(grouped.mock.calls.map(([moved]) => moved)).toEqual([
+      { names: ["alone"], group: "Look" },
+      { names: ["alone"], group: null },
+      { names: ["other"], group: "Look" },
     ]);
   });
 
-  it("sets a parent from the menu and refuses one that would make a circle", async () => {
-    const { arranged, branch, screen } = await renderFamilies();
-    await branch("stack").click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Set parent…" }).click();
-    const field = screen.getByRole("combobox", { name: "Parent of stack" });
-    await field.fill("stack-top");
-    await userEvent.keyboard("{Enter}");
-    await expect
-      .element(screen.getByRole("alert"))
-      .toHaveTextContent("Pick a branch from the list.");
-    await field.fill("alone");
-    await userEvent.keyboard("{Enter}");
-    await expect
-      .element(branch("stack-top"))
-      .toHaveAttribute("aria-level", "4");
-    expect(arranged).toHaveBeenCalledExactlyOnceWith({
-      names: ["stack"],
-      place: { _tag: "Parent", name: "alone" },
-    });
-  });
-
   it("makes a group from the selected branches, renames it and takes it apart", async () => {
-    const { branch, screen } = await renderFamilies();
+    const { branch, screen } = await renderDetails();
     await branch("alone").click();
-    await branch("stack").click({ modifiers: ["ControlOrMeta"] });
-    await branch("stack").click({ button: "right" });
+    await branch("other").click({ modifiers: ["ControlOrMeta"] });
+    await branch("other").click({ button: "right" });
     await screen.getByRole("menuitem", { name: "Move to group" }).click();
     await screen.getByRole("menuitem", { name: "New group…" }).click();
     await screen.getByRole("textbox", { name: "Group name" }).fill("Speed");
@@ -130,17 +105,35 @@ describe("branch families", () => {
   });
 });
 
-async function renderFamilies({ on = true } = {}) {
+async function renderDetails({ on = true } = {}) {
   const changes = testChanges();
-  const { arranged, routes } = fakeBranchFamilies(
+  const { grouped, routes } = fakeBranchDetails(
     [
-      familyBranch("main", { committedAt: 1 }),
-      familyBranch("stack", { committedAt: 5 }),
-      familyBranch("stack-top", { committedAt: 4, parent: "stack" }),
-      familyBranch("alone", { committedAt: 3 }),
-      familyBranch("grouped", { committedAt: 2, group: "Look" }),
+      branchDetails("main", {
+        ahead: 0,
+        behind: 0,
+        ref: { upstream: { name: "origin/main", gone: false } },
+      }),
+      branchDetails("feature/look", {
+        committedAt: 5,
+        ahead: 5,
+        behind: 11,
+        ref: {
+          worktreePath: featurePath,
+          upstream: {
+            name: "origin/feature/look",
+            ahead: 2,
+            behind: 3,
+            gone: false,
+          },
+        },
+      }),
+      branchDetails("alone", { committedAt: 4 }),
+      branchDetails("other", { committedAt: 3 }),
+      branchDetails("grouped", { committedAt: 2, group: "Look" }),
     ],
     () => changes.publish([repositoryId], "Refs"),
+    [{ path: featurePath, staged: 1, unstaged: 3 }],
   );
   const screen = await render(
     <RepositoryScopeProvider
@@ -148,7 +141,7 @@ async function renderFamilies({ on = true } = {}) {
     >
       <ExperimentalSettings />
       <div style={{ height: 480, width: 320 }}>
-        <BranchesSidebarFixture />
+        <BranchesSidebarFixture pullRequests={pullRequests} />
       </div>
     </RepositoryScopeProvider>,
     {
@@ -160,23 +153,38 @@ async function renderFamilies({ on = true } = {}) {
       queryClient: changes.queryClient,
     },
   );
-  const experiment = screen.getByRole("switch", { name: "Branch families" });
+  const experiment = screen.getByRole("switch", { name: "Detailed branches" });
   if (on) {
     await experiment.click();
     await screen.getByRole("switch", { name: "Branch groups" }).click();
-    await chooseView(screen, "Families");
+    await chooseView(screen, "Details");
   }
   return {
-    arranged,
+    grouped,
     branch: (name: string) =>
-      screen.getByRole("treeitem", {
-        name: name === "main" ? /^main/ : name,
-        exact: true,
-      }),
+      screen.getByRole("treeitem", { name: new RegExp(`^${name}(,|$)`) }),
     experiment,
     screen,
   };
 }
+
+const pullRequests: PullRequests = {
+  kind: "PullRequest",
+  actionsFor: () => [],
+  forBranch: (branch) =>
+    branch === "feature/look"
+      ? [
+          {
+            kind: "PullRequest",
+            number: 1057,
+            url: "https://example.com/pull/1057",
+            title: "New look for branches",
+            state: "Open",
+            checks: "Failing",
+          },
+        ]
+      : [],
+};
 
 async function chooseView(
   screen: Awaited<ReturnType<typeof render>>,

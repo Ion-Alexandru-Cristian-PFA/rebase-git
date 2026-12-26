@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AuthorAvatarsApi } from "#contracts/author-avatars/author-avatars.contract.ts";
-import { BranchFamiliesApi } from "#contracts/branch-families/branch-families.contract.ts";
+import { BranchDetailsApi } from "#contracts/branch-details/branch-details.contract.ts";
 import { BranchSettlingApi } from "#contracts/branch-settling/branch-settling.contract.ts";
 import { CliUpdatesApi } from "#contracts/cli-updates/cli-updates.contract.ts";
 import { CommandProgressApi } from "#contracts/command-progress/command-progress.contract.ts";
@@ -118,7 +118,7 @@ export const environmentRoutes: readonly AnyEnvironmentRoute[] = [
   RepositoryRefsApi,
   RepositoryBranchesApi,
   BranchSettlingApi,
-  BranchFamiliesApi,
+  BranchDetailsApi,
   RepositoryTagsApi,
   RepositoryStashesApi,
   RepositoryWorktreesApi,

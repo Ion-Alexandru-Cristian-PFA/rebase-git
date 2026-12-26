@@ -17,39 +17,35 @@ export const BranchGroupName = z
   .regex(/^\S(?:.*\S)?$/);
 export type BranchGroupName = z.infer<typeof BranchGroupName>;
 
-export const FamilyBranch = z.object({
+export const BranchDetails = z.object({
   name: RefName,
-  parent: RefName.exactOptional(),
   group: BranchGroupName.exactOptional(),
   committedAt: z.int(),
   ahead: z.int().nonnegative().exactOptional(),
   behind: z.int().nonnegative().exactOptional(),
 });
-export type FamilyBranch = z.infer<typeof FamilyBranch>;
+export type BranchDetails = z.infer<typeof BranchDetails>;
 
-export const BranchFamilies = z.object({
+export const RepositoryBranchDetails = z.object({
   trunk: RefName.exactOptional(),
-  branches: z.array(FamilyBranch).max(maximumBranches).readonly(),
+  branches: z.array(BranchDetails).max(maximumBranches).readonly(),
 });
-export type BranchFamilies = z.infer<typeof BranchFamilies>;
+export type RepositoryBranchDetails = z.infer<typeof RepositoryBranchDetails>;
 
-export const ArrangeBranches = z.object({
+export const GroupBranches = z.object({
   ...WorktreeScope.shape,
   names: z.array(RefName).min(1).max(maximumBranches).readonly(),
-  place: z.discriminatedUnion("_tag", [
-    z.object({ _tag: z.literal("Parent"), name: RefName }),
-    z.object({ _tag: z.literal("Group"), name: BranchGroupName.nullable() }),
-  ]),
+  group: BranchGroupName.nullable(),
 });
-export type ArrangeBranches = z.infer<typeof ArrangeBranches>;
+export type GroupBranches = z.infer<typeof GroupBranches>;
 
-export const BranchFamiliesApi = {
-  read: repositoryQuery("repositories/branch-families", {
+export const BranchDetailsApi = {
+  read: repositoryQuery("repositories/branch-details", {
     request: z.object({ repositoryId: RepositoryId }),
-    success: BranchFamilies,
+    success: RepositoryBranchDetails,
   }),
-  arrange: repositoryCommand("repositories/branch-families/arrange", {
-    request: ArrangeBranches,
+  group: repositoryCommand("repositories/branch-details/group", {
+    request: GroupBranches,
     success: z.object({}),
   }),
 };
