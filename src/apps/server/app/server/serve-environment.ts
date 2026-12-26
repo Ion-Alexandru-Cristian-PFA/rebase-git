@@ -64,6 +64,7 @@ import { fileHistoryFeature } from "#server/features/file-history/file-history.t
 import { gitIdentityFeature } from "#server/features/git-identity/git-identity.ts";
 import { gitSigningFeature } from "#server/features/git-signing/git-signing.ts";
 import { historySearchFeature } from "#server/features/history-search/history-search.ts";
+import { createMcp } from "#server/features/mcp/mcp.ts";
 import { pullRequestsFeature } from "#server/features/pull-requests/pull-requests.ts";
 import { createRepositoryCreation } from "#server/features/repository-catalog/create-repository.ts";
 import {
@@ -155,6 +156,16 @@ export function serveEnvironment(
     const controlToken = randomBytes(32).toString("base64url");
     const requests = createRunningRequests();
     scope.defer(requests.settled);
+    const features = requests.track(environmentFeatures(dependencies, scope));
+    const reportFailure = (
+      where: string,
+      error: unknown,
+      repositoryId?: string,
+    ) => {
+      if (error instanceof Error)
+        reportDefect(dependencies.activity, where, error, repositoryId);
+      else options.foreground?.rejected(where, error, repositoryId);
+    };
     const listener = scope.use(
       await acquireEnvironmentListener({
         authorization: dependencies.authorization,
@@ -162,6 +173,12 @@ export function serveEnvironment(
           ? {}
           : { browserAssetsRoot: options.browserAssetsRoot }),
         control: {
+          mcp: createMcp(
+            features,
+            productVersion(),
+            dependencies.events,
+            reportFailure,
+          ),
           stopAdmittingWhenIdle: () => {
             const busy =
               options.foreground !== undefined ||
@@ -178,16 +195,12 @@ export function serveEnvironment(
         },
         environmentId: environment.id,
         events: dependencies.events,
-        features: requests.track(environmentFeatures(dependencies, scope)),
+        features,
         ...(options.host === undefined ? {} : { host: options.host }),
         port: useAutomaticPort
           ? (environment.automaticPort ?? 0)
           : options.port,
-        reportFailure: (where, error, repositoryId) => {
-          if (error instanceof Error)
-            reportDefect(dependencies.activity, where, error, repositoryId);
-          else options.foreground?.rejected(where, error, repositoryId);
-        },
+        reportFailure,
       }),
     );
 

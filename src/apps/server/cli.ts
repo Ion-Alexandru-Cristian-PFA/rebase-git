@@ -12,12 +12,14 @@ import {
   browserOrigin,
   findRunningServer,
   openServer,
+  reachServer,
   type ServerAddress,
   type ServerReady,
   serverLogPath,
   stopServer,
 } from "#server/cli/background-server.ts";
 import { openDefaultBrowser } from "#server/cli/default-browser.ts";
+import { bridgeMcp } from "#server/cli/mcp-bridge.ts";
 import { updateInstallation } from "#server/cli/self-update.ts";
 import { errorMessage } from "#server/error-inspection.ts";
 import { foregroundLog } from "#server/features/diagnostics/foreground-log.ts";
@@ -32,6 +34,7 @@ Commands:
   serve     Run in the foreground (default)
   stop      Stop the CLI server
   status    Show the server URL and PID (exit 1 if stopped)
+  mcp       Let an AI agent use Rebase over MCP (stdio)
   update    Update to the latest release on the installed channel
               --channel <stable|nightly>   Switch channels
               --version <version>          Install an exact version
@@ -106,6 +109,12 @@ async function runCommand(command: string, args: string[]) {
     case "status":
       parseArgs({ args });
       return status(home);
+    case "mcp":
+      parseArgs({ args });
+      await bridgeMcp(process.stdin, process.stdout, () =>
+        reachServer(home, launchThisCli),
+      );
+      return 0;
     case "update": {
       const { values } = parseArgs({
         args,
@@ -150,10 +159,7 @@ async function open(
 ) {
   const ready = await openServer(
     home,
-    async () => ({
-      command: process.execPath,
-      arguments: [fileURLToPath(import.meta.url)],
-    }),
+    launchThisCli,
     { client: "browser", repositoryPath },
     address,
   );
@@ -164,6 +170,13 @@ async function open(
   writeReady(ready);
   if (!noBrowser)
     await openDefaultBrowser(ready.pairingUrl, new AbortController().signal);
+}
+
+async function launchThisCli() {
+  return {
+    command: process.execPath,
+    arguments: [fileURLToPath(import.meta.url)],
+  };
 }
 
 async function serve(

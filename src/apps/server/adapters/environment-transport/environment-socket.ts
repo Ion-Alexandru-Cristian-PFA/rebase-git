@@ -32,6 +32,7 @@ import {
   inRequest,
   type RequestScope,
   type RouteHandler,
+  requestScope,
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   type EnvironmentAuthorization,
@@ -180,7 +181,7 @@ async function serveRequest(
   report: ReportFailure,
 ) {
   const request = parseRequest(route, input);
-  const scope = scopeOf(route, request, signal);
+  const scope = requestScope(route, request, signal);
   try {
     const value = await inRequest(scope, () =>
       handle(request, { ...connection, signal: scope.signal }),
@@ -200,7 +201,7 @@ async function* serveStream(
   const first = await events.next();
   if (first.done) return;
   const request = parseRequest(route, first.value);
-  const scope = scopeOf(route, request, signal);
+  const scope = requestScope(route, request, signal);
   let values: AsyncIterator<unknown> | undefined;
   try {
     values = inRequest(scope, () =>
@@ -238,25 +239,6 @@ function untilAborted<Value>(promise: Promise<Value>, signal: AbortSignal) {
       .then(resolve, reject)
       .finally(() => signal.removeEventListener("abort", abort));
   });
-}
-
-function scopeOf(
-  route: AnyEnvironmentRoute,
-  request: unknown,
-  signal: AbortSignal | undefined,
-): RequestScope {
-  const repositoryId =
-    typeof request === "object" &&
-    request !== null &&
-    "repositoryId" in request &&
-    typeof request.repositoryId === "string"
-      ? request.repositoryId
-      : undefined;
-  return {
-    procedure: route._tag,
-    signal: signal ?? new AbortController().signal,
-    ...(repositoryId === undefined ? {} : { repositoryId }),
-  };
 }
 
 function parseRequest(route: AnyEnvironmentRoute, input: unknown) {
