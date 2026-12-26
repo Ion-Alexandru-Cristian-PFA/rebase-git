@@ -46,10 +46,12 @@ export function DetailedRowFrame({
   children,
   details,
   drop: { over, ...drag },
+  row,
 }: {
   readonly children: ReactNode;
   readonly details: RowDetails;
   readonly drop: DropTarget;
+  readonly row: DetailedBranch;
 }) {
   const grouped = details.group !== undefined;
   return (
@@ -62,7 +64,9 @@ export function DetailedRowFrame({
       )}
       style={{ height: detailedRowHeight(details) }}
     >
-      {grouped ? <GroupLine last={details.last} /> : null}
+      {grouped ? (
+        <GroupLine last={details.last} oneLine={isOneLine(row)} />
+      ) : null}
       <div className={cn("h-full rounded-control", over && dropRing)}>
         {children}
       </div>
@@ -70,7 +74,13 @@ export function DetailedRowFrame({
   );
 }
 
-function GroupLine({ last }: { readonly last: boolean }) {
+function GroupLine({
+  last,
+  oneLine,
+}: {
+  readonly last: boolean;
+  readonly oneLine: boolean;
+}) {
   return (
     <span
       aria-hidden="true"
@@ -79,7 +89,12 @@ function GroupLine({ last }: { readonly last: boolean }) {
       {last ? null : (
         <span className="absolute inset-y-0 left-0 border-l border-current" />
       )}
-      <span className="absolute top-0 left-0 h-[18px] w-full rounded-bl-control border-b border-l border-current" />
+      <span
+        className={cn(
+          "absolute top-0 left-0 w-full rounded-bl-control border-b border-l border-current",
+          oneLine ? "h-[27px]" : "h-[18px]",
+        )}
+      />
     </span>
   );
 }
@@ -98,20 +113,16 @@ export function DetailedRowBody({
   const at = row.name.lastIndexOf("/");
   const prefix = row.name.slice(0, Math.max(at, 0));
   const folder = checkoutFolder(row);
-  const oneLine = prefix === "" && folder === undefined;
+  const oneLine = isOneLine(row);
   const counts =
-    row.upstream === undefined ? null : (
-      <span className="ml-auto shrink-0 text-muted-foreground">
-        <SyncCounts upstream={row.upstream} />
-      </span>
-    );
+    row.upstream === undefined ? null : <SyncCounts upstream={row.upstream} />;
   return (
     <span className="pointer-events-none relative flex h-full min-w-0 flex-1 flex-col justify-center gap-0.5 px-2.5 font-normal [&_button]:pointer-events-auto">
       <span className="flex h-6 items-center">
         <span className="mr-2 min-w-0 truncate text-control font-medium">
           {row.name.slice(at + 1)}
         </span>
-        <span className="ml-auto flex shrink-0 items-center gap-2 text-meta tabular-nums">
+        <span className="ml-auto flex shrink-0 items-center gap-2 text-meta text-muted-foreground tabular-nums">
           {row.current ? <span className="text-primary">Current</span> : null}
           {changes > 0 ? (
             <Mark
@@ -143,11 +154,15 @@ export function DetailedRowBody({
               <span className="min-w-0 truncate">{folder}</span>
             </span>
           )}
-          {counts}
+          <span className="ml-auto shrink-0">{counts}</span>
         </span>
       )}
     </span>
   );
+}
+
+function isOneLine(row: DetailedBranch) {
+  return !row.name.includes("/") && checkoutFolder(row) === undefined;
 }
 
 function checkoutFolder({ checkout, current }: DetailedBranch) {

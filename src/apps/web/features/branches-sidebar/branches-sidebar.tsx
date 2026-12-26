@@ -887,6 +887,7 @@ export function BranchesSidebar({
     ) : (
       <DetailedRowFrame
         details={row.details}
+        row={row}
         drop={grouping.dropOn(
           row.id,
           row.details.group,
