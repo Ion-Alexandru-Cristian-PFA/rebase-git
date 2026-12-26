@@ -77,6 +77,32 @@ describe("worktree files", () => {
     });
   });
 
+  it("never marks a tracked file, or the folder it is in, as ignored", async () => {
+    const path = await temporaryRepository();
+    await writeFile(join(path, ".gitignore"), "*.log\ndist/\nbuild/\n");
+    for (const folder of ["dist", "build", "src"])
+      await mkdir(join(path, folder));
+    for (const file of [
+      "dist/kept.js",
+      "build/out.js",
+      "kept.log",
+      "debug.log",
+      "src/kept.log",
+      "src/debug.log",
+    ])
+      await writeFile(join(path, file), "text\n");
+    await git(path, "add", "--force", "dist", "kept.log", "src/kept.log");
+    const files = await filesClient(path);
+
+    const ignored = async (folder: string) =>
+      (await files.list(folder)).entries.flatMap((entry) =>
+        entry.ignored ? [entry.name] : [],
+      );
+
+    expect(await ignored("")).toEqual(["build", "debug.log"]);
+    expect(await ignored("src")).toEqual(["debug.log"]);
+  });
+
   it.skipIf(process.platform === "win32")(
     "opens a symlink as its target and never lists through it",
     async () => {

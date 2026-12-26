@@ -253,19 +253,31 @@ async function ignoredNames(
   const output = await runRepositoryGit(
     git,
     worktreePath,
-    ["check-ignore", "-z", "--stdin"],
+    ["check-ignore", "--no-index", "-z", "--stdin"],
     {
       input: names.map((name) => `${prefix}${name}\0`).join(""),
       exitCodes: [0, 1],
       literalPathspecs: false,
     },
   );
-  return new Set(
+  const ignored = new Set(
     output
       .split("\0")
       .filter(Boolean)
       .map((path) => path.slice(prefix.length)),
   );
+  if (ignored.size === 0) return ignored;
+  const inFolder = prefix.slice("./".length);
+  for await (const path of splitRecords(
+    streamRepositoryGit(git, worktreePath, [
+      "ls-files",
+      "-z",
+      ...(folder === "" ? [] : ["--", folder]),
+    ]),
+    "\0",
+  ))
+    ignored.delete(path.slice(inFolder.length).split("/", 1)[0] ?? "");
+  return ignored;
 }
 
 async function submoduleOid(
