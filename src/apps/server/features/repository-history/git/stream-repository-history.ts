@@ -1,4 +1,3 @@
-import { access } from "node:fs/promises";
 import {
   type GitCommandRunner,
   runRepositoryGit,
@@ -13,7 +12,6 @@ import {
 import { restoreShallowCommitParents } from "#server/features/repository-history/git/shallow-repository-history.ts";
 
 const batchSize = 256;
-const commitGraphPageSize = 5_000;
 const maximumBatchCharacters = 4 * 1_048_576;
 const traversalTimeoutMilliseconds = 30 * 60_000;
 const packedGitArguments = [
@@ -28,60 +26,28 @@ interface HistoryTraversal {
   readonly knownTips: readonly string[];
   readonly objectFormat: GitObjectFormat;
   readonly shallowOids: readonly string[];
-  readonly commitGraphFiles: readonly string[];
 }
 
 export async function* streamRepositoryHistory(
   git: GitCommandRunner,
   repositoryPath: string,
-  traversal: HistoryTraversal,
+  { roots, knownTips, objectFormat, shallowOids }: HistoryTraversal,
 ) {
-  const known = new Set(traversal.knownTips);
-  const frontier = new Set(traversal.roots.filter((oid) => !known.has(oid)));
-  if (frontier.size === 0) return;
-  const [excluded, pageSize] = await Promise.all([
-    existingCommits(git, repositoryPath, traversal.knownTips),
-    historyPageSize(traversal),
-  ]);
-  const shallow = new Set(traversal.shallowOids);
-  const deadline = Date.now() + traversalTimeoutMilliseconds;
-  while (frontier.size > 0) {
-    let parsed = 0;
-    for await (const commits of historyPage(
+  const known = new Set(knownTips);
+  const unknown = roots.filter((oid) => !known.has(oid));
+  if (unknown.length === 0) return;
+  const excluded = await existingCommits(git, repositoryPath, knownTips);
+  const shallow = new Set(shallowOids);
+  for await (const commits of logCommits(git, repositoryPath, objectFormat, [
+    ...unknown,
+    ...excluded.map((oid) => `^${oid}`),
+  ]))
+    yield await restoreShallowCommitParents(
       git,
       repositoryPath,
-      traversal.objectFormat,
-      frontier,
-      excluded,
-      pageSize,
-      deadline,
-    )) {
-      for (const commit of commits) {
-        frontier.delete(commit.oid);
-        for (const parent of commit.parents)
-          if (!known.has(parent)) frontier.add(parent);
-      }
-      yield await restoreShallowCommitParents(
-        git,
-        repositoryPath,
-        commits,
-        shallow,
-      );
-      parsed += commits.length;
-    }
-    if (parsed < pageSize) break;
-  }
-}
-
-async function historyPageSize(traversal: HistoryTraversal) {
-  if (traversal.shallowOids.length > 0) return Infinity;
-  const hasCommitGraph = await Promise.any(
-    traversal.commitGraphFiles.map((file) => access(file)),
-  ).then(
-    () => true,
-    () => false,
-  );
-  return hasCommitGraph ? commitGraphPageSize : Infinity;
+      commits,
+      shallow,
+    );
 }
 
 async function existingCommits(
@@ -103,14 +69,11 @@ async function existingCommits(
     );
 }
 
-async function* historyPage(
+async function* logCommits(
   git: GitCommandRunner,
   repositoryPath: string,
   objectFormat: GitObjectFormat,
-  frontier: ReadonlySet<string>,
-  excluded: readonly string[],
-  pageSize: number,
-  deadline: number,
+  revisions: readonly string[],
 ) {
   const parser = createGitHistoryBatchParser(
     objectFormat,
@@ -125,15 +88,14 @@ async function* historyPage(
       "--stdin",
       "--topo-order",
       "--no-show-signature",
-      ...(Number.isFinite(pageSize) ? [`--max-count=${pageSize}`] : []),
       `--format=${gitHistoryFormat}`,
       "-z",
       "--",
     ],
     {
       globalArguments: packedGitArguments,
-      input: `${[...frontier].sort().join("\n")}\n${excluded.map((oid) => `^${oid}`).join("\n")}\n`,
-      timeoutMilliseconds: Math.max(1, deadline - Date.now()),
+      input: `${revisions.join("\n")}\n`,
+      timeoutMilliseconds: traversalTimeoutMilliseconds,
     },
   );
   for await (const chunk of output)
