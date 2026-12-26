@@ -28,6 +28,15 @@ jobs:
         with:
           args: -color
       - uses: ./.github/actions/setup-workspace
+      - name: Cache Rust checks
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            native/process-monitor/target
+          key: rust-checks-${{ hashFiles('native/process-monitor/Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Install Rust toolchain
+        run: rustup toolchain install
       - name: Validate quality
         run: pnpm validate:quality
       - uses: ./.github/actions/upload-test-results
@@ -40,11 +49,11 @@ jobs:
       matrix:
         runner:
           - ubuntu-latest
-          - ${{ github.ref == 'refs/heads/main' && 'rebase-mac' || 'macos-15-intel' }}
+          - macos-latest
         shard:
           - 1/1
         exclude:
-          - runner: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || '' }}
+          - runner: ${{ github.event_name == 'pull_request' && 'macos-latest' || '' }}
         include:
           - runner: windows-latest
             shard: 1/4
@@ -92,17 +101,12 @@ jobs:
         runner:
           - ubuntu-latest
           - windows-latest
-          - macos-15-intel
-        exclude:
-          - runner: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || '' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     defaults:
       run:
         shell: bash
         working-directory: workspace șț
-    env:
-      CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -123,8 +127,6 @@ jobs:
           path: |
             ~/.cache/electron
             ~/.cache/electron-builder
-            ~/Library/Caches/electron
-            ~/Library/Caches/electron-builder
             ~/AppData/Local/electron/Cache
             ~/AppData/Local/electron-builder/Cache
           key: electron-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('workspace șț/pnpm-lock.yaml') }}

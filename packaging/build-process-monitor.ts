@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { chmod, cp, mkdir } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { chmod, cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -15,6 +16,13 @@ export const rustTargets: Readonly<Record<string, string>> = {
 };
 
 const processMonitorBinaries = "native/process-monitor/dist";
+const sources = [
+  "native/process-monitor/src/main.rs",
+  "native/process-monitor/Cargo.lock",
+  manifest,
+  "rust-toolchain.toml",
+  "packaging/build-process-monitor.ts",
+];
 
 export async function buildProcessMonitor(
   key = `${process.platform}-${process.arch}`,
@@ -26,6 +34,12 @@ export async function buildProcessMonitor(
   const executable = windows
     ? "rebase-process-monitor.exe"
     : "rebase-process-monitor";
+  const destination = join(processMonitorBinaries, key);
+  const builtFrom = `${destination}.sha256`;
+  const source = await sourceHash();
+  if ((await readFile(builtFrom, "utf8").catch(() => "")) === source)
+    return destination;
+  await execute("rustup", ["toolchain", "install"]);
   await execute("rustup", ["target", "add", target]);
   await execute(
     "cargo",
@@ -46,14 +60,20 @@ export async function buildProcessMonitor(
       maxBuffer: 16 * 1_048_576,
     },
   );
-  const destination = join(processMonitorBinaries, key);
   await mkdir(destination, { recursive: true });
   await cp(
     join("native/process-monitor/target", target, "release", executable),
     join(destination, executable),
   );
   if (!windows) await chmod(join(destination, executable), 0o755);
+  await writeFile(builtFrom, source);
   return destination;
+}
+
+async function sourceHash() {
+  const hash = createHash("sha256");
+  for (const path of sources) hash.update(await readFile(path));
+  return hash.digest("hex");
 }
 
 if (import.meta.main) console.log(await buildProcessMonitor());
