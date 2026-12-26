@@ -176,7 +176,7 @@ export const mcpTools: readonly McpTool[] = [
   reads(
     "read_compare_diff",
     CompareApi.diff,
-    "Reads the diff of one file from compare_revisions. Send its to as oid and its base as parentOid; without parentOid you get only the last commit.",
+    "Reads the diff of one file from compare_revisions. Send its to as oid and its base as parentOid; leave parentOid out only when base is null, or you get only the last commit.",
   ),
   reads(
     "read_operation",

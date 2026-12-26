@@ -38,10 +38,11 @@ const Message = z.object({
 
 const RequestMeta = z.object({
   _meta: z.object({
-    "io.modelcontextprotocol/protocolVersion": z.string(),
-    "io.modelcontextprotocol/clientCapabilities": z.looseObject({}).optional(),
+    "io.modelcontextprotocol/protocolVersion": z.unknown().optional(),
+    "io.modelcontextprotocol/clientCapabilities": z.unknown().optional(),
   }),
 });
+const ClientCapabilities = z.looseObject({});
 
 const ToolCall = z.object({
   name: z.string(),
@@ -78,7 +79,9 @@ export function createMcp(
       });
     if (
       requested !== undefined &&
-      meta?.["io.modelcontextprotocol/clientCapabilities"] === undefined
+      !ClientCapabilities.safeParse(
+        meta?.["io.modelcontextprotocol/clientCapabilities"],
+      ).success
     )
       return failure(
         -32602,

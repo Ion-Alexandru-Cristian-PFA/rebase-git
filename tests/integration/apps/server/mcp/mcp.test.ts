@@ -145,6 +145,15 @@ describe("MCP", () => {
       resultType: "complete",
       supportedVersions: ["2026-07-28"],
     });
+    for (const capabilities of [undefined, null])
+      expect(
+        await ask("tools/list", {
+          _meta: {
+            ...meta("2026-07-28")._meta,
+            "io.modelcontextprotocol/clientCapabilities": capabilities,
+          },
+        }),
+      ).toMatchObject({ error: { code: -32602 } });
     expect(await ask("tools/list", meta("2030-01-01"))).toMatchObject({
       error: { code: -32022, data: { supported: ["2026-07-28"] } },
     });
