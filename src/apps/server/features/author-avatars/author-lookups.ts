@@ -4,175 +4,178 @@ import {
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   type GitCommandRunner,
-  isGitFailed,
-  streamRepositoryGit,
+  runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
+import {
+  type AuthorWalk,
+  startAuthorWalk,
+} from "#server/features/author-avatars/author-walk.ts";
 import type { SourceControl } from "#server/features/source-control/source-control.ts";
 
-export type AuthorLookups = ReturnType<typeof authorLookups>;
+const rememberedDirectories = 8;
 
-interface Waiter {
-  readonly resolve: (commit: string | undefined) => void;
-  readonly reject: (error: unknown) => void;
+export type AuthorLookups = ReturnType<DirectoryAuthors["burst"]>;
+
+interface RemoteUrls {
+  readonly remote: string;
+  readonly urls: ReadonlyMap<string, string>;
 }
 
-export function authorLookupsByDirectory(
+type DirectoryAuthors = ReturnType<typeof directoryAuthors>;
+
+export function createAuthorLookups(
   git: GitCommandRunner,
   sourceControl: SourceControl,
 ) {
-  const active = new Map<
+  const directories = new Map<
     string,
-    { readonly lookups: AuthorLookups; users: number }
+    {
+      readonly authors: DirectoryAuthors;
+      burst?: AuthorLookups | undefined;
+      users: number;
+    }
   >();
-  return async <Value>(
-    directory: string,
-    run: (lookups: AuthorLookups) => Promise<Value>,
-  ) => {
-    const shared = active.get(directory) ?? {
-      lookups: authorLookups(git, sourceControl, directory),
-      users: 0,
-    };
-    active.set(directory, shared);
-    shared.users += 1;
-    const signal = currentRequest()?.signal;
-    let released = false;
-    const release = () => {
-      if (released) return;
-      released = true;
-      shared.users -= 1;
-      if (shared.users > 0) return;
-      active.delete(directory);
-      shared.lookups.close();
-    };
-    signal?.addEventListener("abort", release, { once: true });
-    try {
-      return await run(shared.lookups);
-    } finally {
-      signal?.removeEventListener("abort", release);
-      release();
-    }
-  };
-}
 
-function authorLookups(
-  git: GitCommandRunner,
-  sourceControl: SourceControl,
-  directory: string,
-) {
-  const controller = new AbortController();
-  const latest = new Map<string, string>();
-  const waiting = new Map<string, Set<Waiter>>();
-  let hosted: ReturnType<SourceControl["hostedRepository"]> | undefined;
-  let walk: AsyncIterator<string> | undefined;
-  let walked = false;
-  let failed: { readonly error: unknown } | undefined;
-  let restarted = false;
-  let reading = false;
-
-  const owned = <Value>(run: () => Promise<Value>) => {
-    const request = currentRequest();
-    return request === undefined
-      ? run()
-      : inRequest({ ...request, signal: controller.signal }, run);
-  };
-
-  const settle = (email: string, commit: string | undefined) => {
-    for (const waiter of waiting.get(email) ?? []) waiter.resolve(commit);
-    waiting.delete(email);
-  };
-
-  const nextLine = async (remote: string): Promise<IteratorResult<string>> => {
-    walk ??= lines(
-      streamRepositoryGit(
-        git,
-        directory,
-        [
-          "log",
-          "--no-show-signature",
-          `--remotes=${remote}`,
-          "--format=%H %ae",
-        ],
-        { signal: controller.signal },
-      ),
-    );
-    try {
-      return await walk.next();
-    } catch (error) {
-      walk = undefined;
-      if (restarted || !isGitFailed(error) || error.reason !== "Timeout")
-        throw error;
-      restarted = true;
-      return nextLine(remote);
-    }
-  };
-
-  const read = async (remote: string) => {
-    if (reading) return;
-    reading = true;
-    try {
-      while (waiting.size > 0) {
-        const next = await nextLine(remote);
-        if (next.done) {
-          walked = true;
-          for (const email of [...waiting.keys()]) settle(email, undefined);
-          return;
-        }
-        const space = next.value.indexOf(" ");
-        const author = next.value.slice(space + 1).toLowerCase();
-        if (latest.has(author)) continue;
-        latest.set(author, next.value.slice(0, space));
-        settle(author, latest.get(author));
-      }
-    } catch (error) {
-      failed = { error };
-      for (const waiters of waiting.values())
-        for (const waiter of waiters) waiter.reject(error);
-      waiting.clear();
-    } finally {
-      reading = false;
+  const forgetOldest = () => {
+    for (const [directory, { authors, users }] of directories) {
+      if (directories.size <= rememberedDirectories) return;
+      if (users > 0) continue;
+      directories.delete(directory);
+      authors.close();
     }
   };
 
   return {
-    hostedRepository: () =>
-      (hosted ??= owned(() => sourceControl.hostedRepository(directory))),
-    latestCommit: (remote: string, email: string) => {
-      if (latest.has(email) || walked)
-        return Promise.resolve(latest.get(email));
-      if (failed !== undefined) return Promise.reject(failed.error);
+    share: async <Value>(
+      directory: string,
+      run: (lookups: AuthorLookups) => Promise<Value>,
+    ) => {
+      const shared = directories.get(directory) ?? {
+        authors: directoryAuthors(git, sourceControl, directory),
+        users: 0,
+      };
+      directories.delete(directory);
+      directories.set(directory, shared);
+      shared.users += 1;
+      shared.burst ??= shared.authors.burst();
+      const { burst } = shared;
       const signal = currentRequest()?.signal;
-      if (signal?.aborted) return Promise.reject(signal.reason);
-      return new Promise<string | undefined>((resolve, reject) => {
-        const waiters = waiting.get(email) ?? new Set();
-        const waiter = { resolve, reject };
-        waiters.add(waiter);
-        waiting.set(email, waiters);
-        signal?.addEventListener(
-          "abort",
-          () => {
-            waiters.delete(waiter);
-            if (waiters.size === 0 && waiting.get(email) === waiters)
-              waiting.delete(email);
-            reject(signal.reason);
-          },
-          { once: true },
-        );
-        void read(remote);
-      });
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        shared.users -= 1;
+        if (shared.users > 0) return;
+        shared.burst = undefined;
+        burst.end();
+        forgetOldest();
+      };
+      signal?.addEventListener("abort", release, { once: true });
+      try {
+        return await run(burst);
+      } finally {
+        signal?.removeEventListener("abort", release);
+        release();
+      }
     },
     close: () => {
-      controller.abort();
-      walk?.return?.()?.catch(() => undefined);
+      for (const { authors, burst } of directories.values()) {
+        burst?.end();
+        authors.close();
+      }
+      directories.clear();
     },
   };
 }
 
-async function* lines(chunks: AsyncIterable<string>) {
-  let rest = "";
-  for await (const chunk of chunks) {
-    const parts = `${rest}${chunk}`.split("\n");
-    rest = parts.pop() ?? "";
-    yield* parts;
-  }
-  if (rest !== "") yield rest;
+function directoryAuthors(
+  git: GitCommandRunner,
+  sourceControl: SourceControl,
+  directory: string,
+) {
+  let current:
+    | { readonly origin: string; readonly walk: AuthorWalk }
+    | undefined;
+
+  const start = (origin: string, tips: readonly string[]) => {
+    const previous = current?.origin === origin ? current.walk : undefined;
+    if (previous === undefined) current?.walk.stop();
+    const known = previous?.state() === "Complete" ? previous : undefined;
+    const walk = startAuthorWalk(
+      git,
+      directory,
+      tips,
+      previous === undefined ? "WhileWanted" : "ToTheEnd",
+      known,
+    );
+    current = { origin, walk };
+    return walk;
+  };
+
+  const walkFor = (origin: string, tips: readonly string[], email: string) => {
+    if (current?.origin !== origin) return start(origin, tips);
+    const { walk } = current;
+    if (walk.state() === "Walking") return walk;
+    const answers =
+      !walk.failed() &&
+      sameTips(walk.tips, tips) &&
+      (walk.state() === "Complete" || walk.latest.has(email));
+    return answers ? walk : start(origin, tips);
+  };
+
+  return {
+    burst: () => {
+      const controller = new AbortController();
+      let hosted: ReturnType<SourceControl["hostedRepository"]> | undefined;
+      let reading: Promise<readonly string[]> | undefined;
+      let failedWalk: AuthorWalk | undefined;
+      const owned = <Value>(run: () => Promise<Value>) => {
+        const request = currentRequest();
+        return request === undefined
+          ? run()
+          : inRequest({ ...request, signal: controller.signal }, run);
+      };
+      return {
+        hostedRepository: () =>
+          (hosted ??= owned(() => sourceControl.hostedRepository(directory))),
+        latestCommit: async ({ remote, urls }: RemoteUrls, email: string) => {
+          const origin = `${remote} ${urls.get(remote)}`;
+          reading ??= owned(() => remoteTips(git, directory, remote));
+          const tips = await reading;
+          for (;;) {
+            controller.signal.throwIfAborted();
+            const walk = failedWalk ?? walkFor(origin, tips, email);
+            const commit = await walk.commitOf(email).catch((error) => {
+              if (walk.failed()) failedWalk = walk;
+              throw error;
+            });
+            if (commit !== undefined || sameTips(walk.tips, tips))
+              return commit;
+          }
+        },
+        end: () => {
+          controller.abort();
+          current?.walk.stopUnlessFinishing();
+        },
+      };
+    },
+    close: () => current?.walk.stop(),
+  };
+}
+
+async function remoteTips(
+  git: GitCommandRunner,
+  directory: string,
+  remote: string,
+) {
+  const output = await runRepositoryGit(git, directory, [
+    "for-each-ref",
+    "--format=%(objectname)",
+    `refs/remotes/${remote}/`,
+  ]);
+  return [...new Set(output.split("\n").filter((tip) => tip !== ""))].sort();
+}
+
+function sameTips(left: readonly string[], right: readonly string[]) {
+  return left.join() === right.join();
 }
