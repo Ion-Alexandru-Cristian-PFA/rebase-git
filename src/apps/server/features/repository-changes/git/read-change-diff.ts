@@ -28,19 +28,24 @@ import {
 export async function readChangeDiff(
   git: GitCommandRunner,
   command: ReadChangeDiff,
-  base: string,
+  comparisonBase: string | Promise<string>,
   index: GitCommandOptions = {},
 ) {
   const previousPath =
     command.section === "staged" ? command.previousPath : null;
-  await safeChangePath(command.worktreePath, command.path);
-  const [before, after] = await Promise.all([
+  const original = async () =>
     objectFile(
       git,
       command.worktreePath,
       previousPath ?? command.path,
-      command.section === "staged" ? { ...index, tree: base } : index,
-    ),
+      command.section === "staged"
+        ? { ...index, tree: await comparisonBase }
+        : index,
+    );
+  const [base, , before, after] = await Promise.all([
+    comparisonBase,
+    safeChangePath(command.worktreePath, command.path),
+    original(),
     command.section === "staged"
       ? objectFile(git, command.worktreePath, command.path, index)
       : readWorktreeFile(git, command.worktreePath, command.path, index),
@@ -121,6 +126,16 @@ async function cleanFileContent(
     !(await needsCleanFilter(git, index, directory, path))
   )
     return content;
+  return throughCleanFilter(git, index, directory, path, content);
+}
+
+async function throughCleanFilter(
+  git: GitCommandRunner,
+  index: GitCommandOptions,
+  directory: string,
+  path: string,
+  content: Buffer,
+) {
   const objectDirectory = await changeIo(() =>
     mkdtemp(join(tmpdir(), "rebase-scratch-")),
   );
@@ -148,27 +163,36 @@ async function cleanFileContent(
 
 const inactiveSafeCrlfValues = new Set(["false", "0", "no", "off", "warn"]);
 
+export async function requireSafeLineEndings(
+  git: GitCommandRunner,
+  index: GitCommandOptions,
+  directory: string,
+  path: string,
+) {
+  const safeCrlf = await runRepositoryGit(
+    git,
+    directory,
+    ["config", "--default", "false", "--get", "core.safecrlf"],
+    index,
+  );
+  if (inactiveSafeCrlfValues.has(safeCrlf.trim().toLowerCase())) return;
+  const { mode, content } = await worktreeFile(directory, path);
+  if (isFileMode(mode) && content !== null)
+    await throughCleanFilter(git, index, directory, path, content);
+}
+
 async function needsCleanFilter(
   git: GitCommandRunner,
   index: GitCommandOptions,
   directory: string,
   path: string,
 ) {
-  const [attributes, safeCrlf] = await Promise.all([
-    runRepositoryGit(
-      git,
-      directory,
-      ["check-attr", "-z", "--all", "--", path],
-      index,
-    ),
-    runRepositoryGit(
-      git,
-      directory,
-      ["config", "--default", "false", "--get", "core.safecrlf"],
-      index,
-    ),
-  ]);
-  if (!inactiveSafeCrlfValues.has(safeCrlf.trim().toLowerCase())) return true;
+  const attributes = await runRepositoryGit(
+    git,
+    directory,
+    ["check-attr", "-z", "--all", "--", path],
+    index,
+  );
   const fields = attributes.split("\0");
   for (let i = 1; i < fields.length; i += 3) {
     const attribute = fields[i];

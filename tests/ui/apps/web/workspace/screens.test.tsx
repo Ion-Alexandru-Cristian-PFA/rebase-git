@@ -439,7 +439,7 @@ describe("screens", () => {
     await renderWorkspace();
 
     await expect.poll(sidebarWidth).toBeCloseTo(resized, 0);
-    expect(pickerOverhang()).toBeLessThan(12);
+    await expect.poll(pickerOverhang).toBeLessThan(12);
   });
 
   it("resizes the branches up to a limit and hides them past the smallest width", async () => {

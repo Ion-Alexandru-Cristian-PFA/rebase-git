@@ -1,5 +1,5 @@
 import { IconAlertTriangle, IconCopy, IconX } from "@tabler/icons-react";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type {
   RepositoryChanges,
@@ -7,6 +7,7 @@ import type {
 } from "#contracts/repository-changes/repository-changes.contract.ts";
 import type { Action } from "#web/components/ui/action-menu.tsx";
 import { Button, buttonVariants } from "#web/components/ui/button.tsx";
+import { lazyScreen } from "#web/components/ui/lazy-content.tsx";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -70,13 +71,14 @@ import { useListener } from "#web/lib/listener-bus.ts";
 import { cn } from "#web/lib/utils.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 
-const ChangeDiffViewer = lazy(
+const ChangeDiffViewer = lazyScreen(
   () =>
     import("#web/features/working-changes/components/change-diff-viewer.tsx"),
 );
-const ChangeStack = lazy(
+const ChangeStack = lazyScreen(
   () => import("#web/features/working-changes/components/change-stack.tsx"),
 );
+ChangeStack.loadAhead();
 
 export function WorkingChanges({
   target,

@@ -1,11 +1,21 @@
 import { execFile } from "node:child_process";
-import { appendFile, mkdir, mkdtemp, realpath } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
 
 const execute = promisify(execFile);
-const testIdentity = [
+const testConfiguration = [
+  "-c",
+  "maintenance.auto=false",
   "-c",
   "user.name=Rebase test",
   "-c",
@@ -22,7 +32,7 @@ export async function git(path: string, ...arguments_: string[]) {
   const { stdout } = await execute("git", [
     "-C",
     path,
-    ...testIdentity,
+    ...testConfiguration,
     ...arguments_,
   ]);
   return stdout.trim();
@@ -36,20 +46,76 @@ export async function expectedCheckout(path: string) {
   return { expectedHead, expectedBranch: branch || null };
 }
 
+interface RepositoryShape {
+  readonly commits?: readonly string[];
+  readonly branches?: readonly string[];
+  readonly objectFormat?: "sha1" | "sha256";
+}
+
+const createdShapes = new Map<string, Awaited<ReturnType<typeof readTree>>>();
+
 export async function createRepository(
+  path: string,
+  shape: RepositoryShape = {},
+) {
+  const key = JSON.stringify(shape);
+  const created = createdShapes.get(key);
+  if (created !== undefined) {
+    await writeTree(join(path, ".git"), created);
+    return;
+  }
+  await buildRepository(path, shape);
+  createdShapes.set(key, await readTree(join(path, ".git")));
+}
+
+async function readTree(root: string) {
+  const entries = await readdir(root, { recursive: true, withFileTypes: true });
+  const paths = (directories: boolean) =>
+    entries
+      .filter((entry) => entry.isDirectory() === directories)
+      .map((entry) => relative(root, join(entry.parentPath, entry.name)));
+  return {
+    directories: paths(true),
+    files: await Promise.all(
+      paths(false).map(
+        async (path) => [path, await readFile(join(root, path))] as const,
+      ),
+    ),
+  };
+}
+
+async function writeTree(
+  root: string,
+  { directories, files }: Awaited<ReturnType<typeof readTree>>,
+) {
+  await Promise.all(
+    directories.map((path) => mkdir(join(root, path), { recursive: true })),
+  );
+  await Promise.all(
+    files.map(([path, content]) => writeFile(join(root, path), content)),
+  );
+}
+
+async function buildRepository(
   path: string,
   {
     commits = ["initial"],
     branches = [],
     objectFormat = "sha1",
-  }: {
-    readonly commits?: readonly string[];
-    readonly branches?: readonly string[];
-    readonly objectFormat?: "sha1" | "sha256";
-  } = {},
+  }: RepositoryShape,
 ) {
   await mkdir(path, { recursive: true });
-  await git(path, "init", `--object-format=${objectFormat}`, "-b", "main");
+  await git(
+    path,
+    "init",
+    "--template=",
+    `--object-format=${objectFormat}`,
+    "-b",
+    "main",
+  );
+  await mkdir(join(path, ".git", "hooks"));
+  await mkdir(join(path, ".git", "info"));
+  await writeFile(join(path, ".git", "info", "exclude"), "# local rules\n");
   await appendFile(
     join(path, ".git", "config"),
     "[core]\n\tautocrlf = false\n",
@@ -90,8 +156,6 @@ export async function createDivergedRepository(parent = tmpdir()) {
       env: { ...process.env, GIT_EDITOR: "true", GIT_SEQUENCE_EDITOR: "true" },
     });
   await createRepository(directory, { commits: [] });
-  await git("config", "user.name", "Test");
-  await git("config", "user.email", "test@example.com");
   await fastImport(
     directory,
     commit("refs/heads/main", "base", null, files({ "file.txt": "base\n" })) +
@@ -248,8 +312,6 @@ export function startConflict(
 export async function createRebaseRepository(parent = tmpdir()) {
   const directory = await realpath(await mkdtemp(join(parent, "rebase-onto-")));
   await createRepository(directory, { commits: [] });
-  await git(directory, "config", "user.name", "Rebase test");
-  await git(directory, "config", "user.email", "rebase@example.test");
   await fastImport(
     directory,
     commit(
@@ -342,8 +404,6 @@ export async function createCherryPickRepository(parent = tmpdir()) {
     await mkdtemp(join(parent, "rebase-cherry-pick-")),
   );
   await createRepository(directory, { commits: [] });
-  await git(directory, "config", "user.name", "Rebase test");
-  await git(directory, "config", "user.email", "rebase@example.test");
   await fastImport(
     directory,
     commit(

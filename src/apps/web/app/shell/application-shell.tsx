@@ -1,6 +1,5 @@
 import {
   type JSX,
-  lazy,
   type ReactNode,
   useEffect,
   useEffectEvent,
@@ -38,6 +37,7 @@ import {
   useNavigation,
 } from "#web/app/shell/use-navigation.ts";
 import { RepositoryWorkspace } from "#web/app/workspace/repository-workspace.tsx";
+import { lazyScreen } from "#web/components/ui/lazy-content.tsx";
 import {
   NotificationsProvider,
   useErrorToast,
@@ -63,7 +63,7 @@ import { RepositoryScopeProvider } from "#web/platform/query/repository-scope.ts
 import { useCommand } from "#web/platform/query/use-command.ts";
 import { useStore } from "#web/platform/store/use-store.ts";
 
-const SettingsPanel = lazy(() =>
+const SettingsPanel = lazyScreen(() =>
   import("#web/features/settings/settings-panel.tsx").then((module) => ({
     default: module.SettingsPanel,
   })),

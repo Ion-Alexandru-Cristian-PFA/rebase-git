@@ -76,8 +76,8 @@ export class HistoryView {
     });
     this.farChild = new Int32Array(this.total).fill(-1);
     this.order.forEach((id, row) => {
-      for (const parent of graph.parentIds(id)) {
-        const parentRow = this.rowOf[parent] ?? -1;
+      for (let slot = 0; slot < graph.parentCount(id); slot += 1) {
+        const parentRow = this.rowOf[graph.parentId(id, slot)] ?? -1;
         if (parentRow - row > farEdgeRows)
           this.farChild[parentRow] = Math.max(
             this.farChild[parentRow] ?? -1,
@@ -172,8 +172,8 @@ export class HistoryView {
         this.local?.[id] !== previous.local?.[id]
       )
         return false;
-      const parents = this.graph.parentIds(id);
-      for (const [slot, parent] of parents.entries()) {
+      for (let slot = 0; slot < this.graph.parentCount(id); slot += 1) {
+        const parent = this.graph.parentId(id, slot);
         if (this.isFar(row, parent) !== previous.isFar(row, parent))
           return false;
         if (
@@ -227,13 +227,13 @@ export class HistoryView {
   }
 
   private merge(id: number) {
-    const parents = this.graph.parentIds(id);
-    if (parents.length < 2) return undefined;
+    if (this.graph.parentCount(id) < 2) return undefined;
     const oid = this.graph.oid(id);
     const secondary = this.graph.parentOids(id).slice(1);
     if (secondary.some((parent) => this.allowed.has(`${oid}\0${parent}`)))
       return "expanded" as const;
-    return parents
+    return this.graph
+      .parentIds(id)
       .slice(1)
       .some((parent) => parent < 0 || (this.rowOf[parent] ?? -1) < 0)
       ? ("collapsed" as const)
@@ -249,7 +249,10 @@ export class HistoryView {
         (this.rowOf[commit] ?? -1) < 0 &&
         !found.has(commit) &&
         found.size < maximumFoldedCommits;
-        commit = this.graph.parentIds(commit)[0] ?? -1
+        commit =
+          this.graph.parentCount(commit) === 0
+            ? -1
+            : this.graph.parentId(commit, 0)
       )
         found.add(commit);
     return found.size;

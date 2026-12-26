@@ -1,7 +1,6 @@
 import { IconChevronDown } from "@tabler/icons-react";
 import { skipToken } from "@tanstack/react-query";
 import {
-  lazy,
   type ReactNode,
   Suspense,
   useEffect,
@@ -26,6 +25,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "#web/components/ui/dropdown-menu.tsx";
+import { lazyScreen } from "#web/components/ui/lazy-content.tsx";
 import { CommitFiles } from "#web/features/commit-inspection/commit-files.tsx";
 import { DiffLoading } from "#web/features/file-diff/diff-loading.tsx";
 import { DiffWorkerPool } from "#web/features/file-diff/diff-worker-pool.tsx";
@@ -45,7 +45,7 @@ import { ageLabel, useNow } from "#web/lib/age-label.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { describeFailure } from "#web/platform/query/request-failure.ts";
 
-const CommitDiffs = lazy(
+const CommitDiffs = lazyScreen(
   () => import("#web/features/commit-inspection/commit-diffs.tsx"),
 );
 

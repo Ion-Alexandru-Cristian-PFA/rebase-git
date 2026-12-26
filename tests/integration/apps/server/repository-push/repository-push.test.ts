@@ -262,8 +262,6 @@ describe("pushing branches", () => {
 
     const pushing = f.push("main");
     await pushStarted.promise;
-    await git(f.local, "config", "user.name", "Test");
-    await git(f.local, "config", "user.email", "test@example.com");
     const { revision } = await f.changes.read(scope);
     await f.changes.commit({ ...scope, revision, message: "later" });
     committed.resolve();

@@ -20,15 +20,15 @@ import {
 } from "#tests-support/fake-requests.ts";
 import { catalogEntry, repositoryRefs } from "#tests-support/fixtures.ts";
 import { historyCommit, storeHistory } from "#tests-support/history.ts";
-import { pairingSession, render } from "#tests-support/render.tsx";
+import {
+  pairingSession,
+  reconnecting,
+  render,
+} from "#tests-support/render.tsx";
 import type { LocalEnvironmentSession } from "#web/app/environment/local-environment-session.ts";
 import { ApplicationShell } from "#web/app/shell/application-shell.tsx";
-
-vi.mock("#web/features/settings/settings-panel.tsx", () => ({
-  SettingsPanel: () => {
-    throw new Error("Failed to fetch dynamically imported module");
-  },
-}));
+import { SettingsScreen } from "#web/app/shell/settings-screen.tsx";
+import { lazyScreen } from "#web/components/ui/lazy-content.tsx";
 
 const project = page
   .getByRole("navigation", { name: "Projects" })
@@ -138,8 +138,8 @@ describe("application shell", () => {
     });
     await settings.click();
     await expect
-      .element(page.getByRole("button", { name: "Reload" }))
-      .toHaveFocus();
+      .element(page.getByRole("main", { name: "Settings" }))
+      .toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect.element(settings).toHaveFocus();
 
@@ -344,27 +344,25 @@ describe("application shell", () => {
     expect(connected.recordOpened).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the app usable when the settings code cannot be loaded", async () => {
-    const connected = await connectedSession();
-    await renderShell(connected.session);
-    const settings = page.getByRole("button", {
-      name: "Settings",
-      exact: true,
-    });
-    await expect.element(settings).toBeVisible();
-    connected.disconnect();
+  it("closes settings that can't load offline and offers a reload once connected", async () => {
+    const Unloaded = lazyScreen(() =>
+      Promise.reject<{ readonly default: () => null }>(
+        new Error("Failed to fetch dynamically imported module"),
+      ),
+    );
+    const close = vi.fn();
+    const settings = (
+      <SettingsScreen close={close}>{() => <Unloaded />}</SettingsScreen>
+    );
 
-    await settings.click();
+    await render(settings, { environment: reconnecting });
     await expect
       .element(page.getByRole("alert"))
       .toHaveTextContent("Settings can't load while Rebase is offline.");
     await userEvent.keyboard("{Enter}");
-    await expect
-      .element(page.getByRole("main", { name: "Open project" }))
-      .toBeVisible();
+    expect(close).toHaveBeenCalledOnce();
 
-    connected.reconnect();
-    await settings.click();
+    await render(settings);
     await expect
       .element(page.getByRole("button", { name: "Reload" }))
       .toHaveFocus();

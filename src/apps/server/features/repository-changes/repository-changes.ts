@@ -67,7 +67,7 @@ export async function readRepositoryChangeDiff(
   command: ReadChangeDiff,
   git: GitCommandRunner,
 ) {
-  return readChangeDiff(git, command, await readComparisonBase(git, command));
+  return readChangeDiff(git, command, readComparisonBase(git, command));
 }
 
 export async function mutateRepositoryChanges(

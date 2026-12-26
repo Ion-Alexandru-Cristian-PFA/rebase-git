@@ -57,10 +57,7 @@ it("stops Git and everything it started when the deadline passes", async () => {
 });
 
 it("restarts the deadline whenever Git reports progress", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  onTestFinished(() => {
-    vi.useRealTimers();
-  });
+  fakeDeadlines();
   let reported = Promise.withResolvers<void>();
   const steps = async function* () {
     for (const step of ["1", "2", "3"]) {
@@ -102,6 +99,7 @@ it("reports a run stopped from Diagnostics", async () => {
 });
 
 it("stops Git when a process it waits for ignores the request to stop", async () => {
+  const passGracePeriod = fakeDeadlines();
   let stop = () => {};
   await expect(
     git.run({
@@ -115,12 +113,16 @@ it("stops Git when a process it waits for ignores the request to stop", async ()
         stop = stopRun;
       },
       progressStream: "stdout",
-      progress: () => stop(),
+      progress: () => {
+        stop();
+        passGracePeriod();
+      },
     }),
   ).rejects.toMatchObject({ detail: "Stopped from Diagnostics." });
 });
 
 it("stops a hook that ignores the request and outlives Git", async () => {
+  const passGracePeriod = fakeDeadlines();
   const hook = `process.on("SIGTERM", () => {}); console.error("hook " + process.pid); setInterval(() => {}, 1_000);`;
   await writeFile(
     join(directory, ".git", "hooks", "pre-commit"),
@@ -148,6 +150,7 @@ it("stops a hook that ignores the request and outlives Git", async () => {
       progress: (text) => {
         hookProcess = Number(/hook (\d+)/.exec(text)?.[1]);
         stop();
+        passGracePeriod();
       },
     }),
   ).rejects.toMatchObject({ detail: "Stopped from Diagnostics." });
@@ -226,6 +229,17 @@ it("streams everything Git printed to a slow reader when a process it started ou
 
   expect(output.replaceAll("late\n", "")).toHaveLength(1_000_000);
 });
+
+function fakeDeadlines() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const stopIsForced = process.platform === "win32";
+  return () => {
+    if (!stopIsForced) vi.advanceTimersByTime(5_000);
+  };
+}
 
 function isRunning(pid: number) {
   try {

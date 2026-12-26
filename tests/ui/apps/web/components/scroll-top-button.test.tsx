@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import { render } from "vitest-browser-react";
+import { render } from "#tests-support/render.tsx";
 import { ScrollTopButton } from "#web/components/ui/scroll-top-button.tsx";
 
 function ScrolledRegion() {

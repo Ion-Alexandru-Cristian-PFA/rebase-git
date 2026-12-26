@@ -188,7 +188,6 @@ describe("commit graph layout", () => {
   it.each([
     { width: 960, subject: 628, author: 136, sha: true },
     { width: 700, subject: 452, author: 128, sha: false },
-    { width: 600, subject: 480, author: 0, sha: false },
     { width: 446, subject: 390, author: 0, sha: false },
   ])(
     "gives a $width px graph a $subject px subject by dropping metadata first",

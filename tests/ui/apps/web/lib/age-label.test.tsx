@@ -1,4 +1,4 @@
-import { act } from "react";
+import { flushSync } from "react-dom";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { render } from "#tests-support/render.tsx";
 import { ageLabel, useNow } from "#web/lib/age-label.ts";
@@ -14,7 +14,7 @@ it("keeps a shown age current while nothing else changes", async () => {
   const screen = await render(<Age />);
   const before = screen.container.textContent;
 
-  await act(() => vi.advanceTimersByTime(3 * 60_000));
+  flushSync(() => vi.advanceTimersByTime(3 * 60_000));
 
   expect(before).toMatch(/^[12] min ago$/);
   expect(screen.container.textContent).toMatch(/^[45] min ago$/);

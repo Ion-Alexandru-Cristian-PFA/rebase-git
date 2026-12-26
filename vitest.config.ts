@@ -1,14 +1,28 @@
+import { availableParallelism } from "node:os";
+import { resolve } from "node:path";
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vite-plus";
 
-const conditionTimeout = { poll: { timeout: 10_000 } };
+process.env.NODE_ENV = "production";
+
+const launcher = process.ppid;
+setInterval(() => {
+  if (process.ppid !== launcher) process.exit(1);
+}, 1_000).unref();
+
+const maxWorkers = Math.max(1, Math.min(6, availableParallelism() - 1));
+
+const conditionTimeout = { poll: { interval: 10, timeout: 10_000 } };
 
 const testProject = (
   name: "integration" | "unit",
   test: {
     env?: Record<string, string>;
     exclude?: string[];
+    globalSetup?: string;
     expect?: typeof conditionTimeout;
+    isolate?: boolean;
+    pool?: "threads";
     hookTimeout?: number;
     testTimeout?: number;
     unstubEnvs?: boolean;
@@ -26,7 +40,11 @@ const testProject = (
 const browserProject = (
   name: "integration-browser" | "ui",
   include: string,
-  test: { setupFiles?: string[]; testTimeout?: number } = {},
+  test: {
+    isolate?: boolean;
+    setupFiles?: string[];
+    testTimeout?: number;
+  } = {},
 ) => ({
   extends: "./src/apps/web/vite.config.ts",
   optimizeDeps: {
@@ -46,7 +64,7 @@ const browserProject = (
                 ignoreDefaultArgs: ["--disable-back-forward-cache"],
               },
             }
-          : {},
+          : { contextOptions: { reducedMotion: "reduce" } },
       ),
       screenshotDirectory: "tests/.artifacts/vitest",
       viewport: { height: 720, width: 1280 },
@@ -60,12 +78,22 @@ const browserProject = (
 
 export default defineConfig({
   test: {
+    maxWorkers,
     attachmentsDir: "tests/.artifacts/vitest",
     projects: [
-      testProject("unit", { expect: conditionTimeout, testTimeout: 30_000 }),
+      testProject("unit", {
+        expect: conditionTimeout,
+        isolate: false,
+        pool: "threads",
+        testTimeout: 30_000,
+      }),
       testProject("integration", {
-        env: { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+        env: {
+          GIT_CONFIG_GLOBAL: resolve("tests/support/gitconfig"),
+          GIT_CONFIG_NOSYSTEM: "1",
+        },
         exclude: ["tests/integration/**/*.browser.test.ts"],
+        globalSetup: "./tests/support/environment-server.ts",
         expect: conditionTimeout,
         hookTimeout: 30_000,
         testTimeout: 30_000,
@@ -77,6 +105,7 @@ export default defineConfig({
         { testTimeout: 30_000 },
       ),
       browserProject("ui", "tests/ui/**/*.test.tsx", {
+        isolate: false,
         testTimeout: 30_000,
         setupFiles: ["./tests/ui/setup.ts"],
       }),

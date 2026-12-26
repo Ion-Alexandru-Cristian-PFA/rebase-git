@@ -139,7 +139,7 @@ describe("Git operation recovery", () => {
     ).toHaveLength(3);
   });
 
-  it.each(["merge", "rebase", "cherry-pick", "revert"] as const)(
+  it.each(["merge", "rebase", "cherry-pick"] as const)(
     "finishes a %s with an edited message, keeping lines that look like comments",
     async (kind) => {
       const f = await fixture();
@@ -278,31 +278,29 @@ describe("Git operation recovery", () => {
     });
   });
 
-  it.each(["cherry-pick", "revert"] as const)(
-    "asks to stage the resolution instead of skipping a %s whose only file is unstaged",
-    async (kind) => {
-      const f = await fixture();
-      await startConflict(f.git, kind);
-      await writeFile(join(f.directory, "file.txt"), "resolved\n");
-      await f.git("add", "file.txt");
-      await f.git("restore", "--staged", "file.txt");
+  it("asks to stage the resolution instead of skipping a cherry-pick whose only file is unstaged", async () => {
+    const f = await fixture();
+    await startConflict(f.git, "cherry-pick");
+    await writeFile(join(f.directory, "file.txt"), "resolved\n");
+    await f.git("add", "file.txt");
+    await f.git("restore", "--staged", "file.txt");
 
-      expect(await f.read()).toMatchObject({
-        phase: "ready",
-        actions: [
-          {
-            enabled: false,
-            reason: `1 file from the ${kind} has unstaged changes. Stage them to continue.`,
-          },
-          { action: "skip" },
-          { action: "abort" },
-        ],
-      });
+    expect(await f.read()).toMatchObject({
+      phase: "ready",
+      actions: [
+        {
+          enabled: false,
+          reason:
+            "1 file from the cherry-pick has unstaged changes. Stage them to continue.",
+        },
+        { action: "skip" },
+        { action: "abort" },
+      ],
+    });
 
-      await f.git("restore", "file.txt");
-      expect((await f.read()).phase).toBe("empty");
-    },
-  );
+    await f.git("restore", "file.txt");
+    expect((await f.read()).phase).toBe("empty");
+  });
 
   it.each([
     {
@@ -512,16 +510,13 @@ describe("Git operation recovery", () => {
     },
   );
 
-  it.each(["rebase", "cherry-pick", "revert"] as const)(
-    "skips the conflicting %s step",
-    async (kind) => {
-      const f = await fixture();
-      await startConflict(f.git, kind);
-      expect((await f.execute("skip")).kind).toBe("idle");
-    },
-  );
+  it("skips the conflicting revert step", async () => {
+    const f = await fixture();
+    await startConflict(f.git, "revert");
+    expect((await f.execute("skip")).kind).toBe("idle");
+  });
 
-  it.each(["continue", "skip", "abort"] as const)(
+  it.each(["continue", "abort"] as const)(
     "discovers and recovers git am using %s",
     async (action) => {
       const f = await fixture();

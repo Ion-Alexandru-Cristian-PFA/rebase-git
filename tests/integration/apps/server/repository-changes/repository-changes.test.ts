@@ -65,8 +65,6 @@ async function fixture(
   const directory = join(environment.home, "repository");
   const git = (...args: string[]) => exec("git", ["-C", directory, ...args]);
   await createRepository(directory, { commits: [] });
-  await git("config", "user.name", "Test");
-  await git("config", "user.email", "test@example.com");
   await writeFile(join(directory, "file.txt"), "one\ntwo\nthree\n");
   if (initial) {
     await git("add", ".");
@@ -268,19 +266,14 @@ describe("working changes through Git", () => {
       "replacement\n",
     );
   });
-  it.each(["text", "empty", "binary"])(
-    "discards an untracked %s file before the repository has an index",
-    async (kind) => {
-      const f = await fixture(false);
-      if (kind !== "text")
-        await writeFile(
-          join(f.directory, "file.txt"),
-          kind === "empty" ? "" : Buffer.from([0, 255, 1]),
-        );
-      await f.mutate("discard", "unstaged");
-      expect((await f.read()).unstaged).toEqual([]);
-    },
-  );
+  it("discards untracked text, empty and binary files before the repository has an index", async () => {
+    const f = await fixture(false);
+    await writeFile(join(f.directory, "empty.txt"), "");
+    await writeFile(join(f.directory, "binary.bin"), Buffer.from([0, 255, 1]));
+    expect((await f.read()).unstaged).toHaveLength(3);
+    await f.mutate("discard", "unstaged");
+    expect((await f.read()).unstaged).toEqual([]);
+  });
   it("discards untracked files and removes the folders they leave empty", async () => {
     const f = await fixture();
     await mkdir(join(f.directory, "new", "nested"), { recursive: true });
@@ -571,6 +564,34 @@ describe("working changes through Git", () => {
     expect(await readFile(join(f.directory, "file.txt"), "utf8")).toBe(edited);
     expect(await readFile(join(f.directory, "mixed.txt"), "utf8")).toBe(mixed);
   });
+  it.each(["discard", "stage"] as const)(
+    "shows a file whose line endings Git protects but refuses to %s only some of its lines",
+    async (action) => {
+      const f = await fixture();
+      await f.git("config", "core.autocrlf", "true");
+      await f.git("config", "core.safecrlf", "true");
+      const edited = "ONE\ntwo\nTHREE\n";
+      await writeFile(join(f.directory, "file.txt"), edited);
+      const { revision, after } = await f.diff("unstaged");
+      expect(after).toBe(edited);
+
+      await expect(
+        f.mutate(action, "unstaged", {
+          _tag: "Lines",
+          path: "file.txt",
+          revision,
+          lines: ["-1", "+1"],
+        }),
+      ).rejects.toMatchObject({
+        detail: expect.stringContaining("LF would be replaced by CRLF"),
+      });
+
+      expect(await readFile(join(f.directory, "file.txt"), "utf8")).toBe(
+        edited,
+      );
+      expect((await f.read()).staged).toEqual([]);
+    },
+  );
   it("undoes a staged discard of text in another encoding byte for byte", async () => {
     const f = await fixture();
     const file = join(f.directory, "file.txt");

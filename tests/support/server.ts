@@ -317,7 +317,7 @@ async function acquireTestDependencies(
 ) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "rebase server ")));
   scope.defer(() => removeTemporaryDirectory(home));
-  const git = createLocalGitCommandRunner();
+  const git = probingLargeFilesOnce(createLocalGitCommandRunner());
   const environment = scope.use(
     await acquireEnvironment(home, overrides.git?.(git) ?? git),
   );
@@ -333,6 +333,23 @@ async function acquireTestDependencies(
     gitHosts: { ...environment.gitHosts, ...overrides.gitHosts },
     avatarImages: overrides.avatarImages ?? environment.avatarImages,
     home,
+  };
+}
+
+let largeFilesProbe: ReturnType<GitCommandRunner["run"]> | undefined;
+
+function probingLargeFilesOnce(runner: GitCommandRunner): GitCommandRunner {
+  return {
+    ...runner,
+    run: (command) => {
+      if (
+        command.environment !== undefined ||
+        command.arguments.join(" ") !== "lfs version"
+      )
+        return runner.run(command);
+      largeFilesProbe ??= runner.run(command);
+      return largeFilesProbe;
+    },
   };
 }
 

@@ -15,8 +15,6 @@ test("rebases onto main from the branch menu, resolves each conflict block in th
     files: "text",
     paused: false,
   });
-  await git(repositoryPath, "config", "user.name", "Rebase test");
-  await git(repositoryPath, "config", "user.email", "rebase@example.test");
   const server = startEnvironmentServer(testHome);
 
   try {

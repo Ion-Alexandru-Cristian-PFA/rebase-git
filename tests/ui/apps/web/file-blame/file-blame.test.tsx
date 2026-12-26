@@ -144,8 +144,11 @@ describe("file blame", () => {
       .element(screen.getByRole("tab", { name: "Commit", exact: true }))
       .toHaveAttribute("aria-selected", "true");
     await expect
-      .poll(() => diffs.mock.calls.at(-1)?.[0])
-      .toMatchObject({ oid: added.oid, path: "lib/app.ts" });
+      .element(screen.getByRole("button", { name: /^lib\/app\.ts/ }))
+      .toHaveAttribute("aria-pressed", "true");
+    expect(diffs).toHaveBeenCalledWith(
+      expect.objectContaining({ oid: added.oid, path: "lib/app.ts" }),
+    );
     await tab.click();
     await expect.element(introduced).toHaveAttribute("aria-selected", "true");
 

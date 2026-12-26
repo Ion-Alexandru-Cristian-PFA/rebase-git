@@ -1,6 +1,6 @@
 import { IconCode, IconX } from "@tabler/icons-react";
 import { skipToken } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   type CommitInspection as CommitDetails,
@@ -9,6 +9,7 @@ import {
   type InspectCommitDiff,
 } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
+import { lazyScreen } from "#web/components/ui/lazy-content.tsx";
 import { QueryStatus } from "#web/components/ui/query-status.tsx";
 import { CommitFiles } from "#web/features/commit-inspection/commit-files.tsx";
 import {
@@ -40,9 +41,10 @@ import {
 } from "#web/features/workspace-panel/api.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 
-const loadCommitDiffs = () =>
-  import("#web/features/commit-inspection/commit-diffs.tsx");
-const CommitDiffs = lazy(loadCommitDiffs);
+const CommitDiffs = lazyScreen(
+  () => import("#web/features/commit-inspection/commit-diffs.tsx"),
+);
+CommitDiffs.loadAhead();
 
 interface SelectedFile {
   readonly oid: string;
@@ -70,9 +72,6 @@ export function CommitInspection({
     oid === undefined ? undefined : { ...scope, kind: "commit", object: oid },
     active,
   );
-  useEffect(() => {
-    loadCommitDiffs().catch(() => undefined);
-  }, []);
   const pathActions = usePathActions(scope.worktreePath);
   const [widened, setWidened] = useState<unknown>();
   const opened =

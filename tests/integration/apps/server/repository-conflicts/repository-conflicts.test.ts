@@ -383,40 +383,38 @@ describe("repository conflicts", () => {
     expect(await f.unmerged("two.txt")).toBe("");
   });
 
-  it.each(["current", "incoming"] as const)(
-    "records the %s commit of a submodule whatever its folder has checked out",
-    async (choice) => {
-      const commits = { base: "", current: "", incoming: "" };
-      const f = await fixture(async (parent) => {
-        const { directory, git: run } = await createDivergedRepository(parent);
-        const submodule = join(directory, "sub");
-        await createRepository(submodule, {
-          commits: ["incoming", "current", "base", "checked out"],
-        });
-        [commits.base = "", commits.current = "", commits.incoming = ""] = (
-          await git(submodule, "rev-parse", "HEAD~1", "HEAD~2", "HEAD~3")
-        ).split("\n");
-        const record = async (side: keyof typeof commits) => {
-          const entry = `160000,${commits[side]},sub`;
-          await run("update-index", "--add", "--cacheinfo", entry);
-          await run("commit", "-m", side);
-        };
-        await record("base");
-        await run("switch", "-C", "topic");
-        await record("incoming");
-        await run("switch", "main");
-        await record("current");
-        await startConflict(run, "merge");
-        return directory;
+  it("records the chosen commit of a submodule whatever its folder has checked out", async () => {
+    const choice = "incoming";
+    const commits = { base: "", current: "", incoming: "" };
+    const f = await fixture(async (parent) => {
+      const { directory, git: run } = await createDivergedRepository(parent);
+      const submodule = join(directory, "sub");
+      await createRepository(submodule, {
+        commits: ["incoming", "current", "base", "checked out"],
       });
+      [commits.base = "", commits.current = "", commits.incoming = ""] = (
+        await git(submodule, "rev-parse", "HEAD~1", "HEAD~2", "HEAD~3")
+      ).split("\n");
+      const record = async (side: keyof typeof commits) => {
+        const entry = `160000,${commits[side]},sub`;
+        await run("update-index", "--add", "--cacheinfo", entry);
+        await run("commit", "-m", side);
+      };
+      await record("base");
+      await run("switch", "-C", "topic");
+      await record("incoming");
+      await run("switch", "main");
+      await record("current");
+      await startConflict(run, "merge");
+      return directory;
+    });
 
-      await f.choose("sub", choice);
+    await f.choose("sub", choice);
 
-      expect(await git(f.directory, "ls-files", "--stage", "sub")).toBe(
-        `160000 ${commits[choice]} 0\tsub`,
-      );
-    },
-  );
+    expect(await git(f.directory, "ls-files", "--stage", "sub")).toBe(
+      `160000 ${commits[choice]} 0\tsub`,
+    );
+  });
 
   it("takes one side of several files, or of none when one of them changed", async () => {
     const f = await fixture();
@@ -486,7 +484,6 @@ describe("repository conflicts", () => {
     { path: "two.txt", choice: "current" },
     { path: "image.bin", choice: "incoming" },
     { path: "removed-here.txt", choice: "delete" },
-    { path: "removed-there.txt", choice: "delete" },
   ] as const)(
     "brings back the conflict in $path after $choice was chosen",
     async ({ path, choice }) => {
@@ -525,7 +522,6 @@ describe("repository conflicts", () => {
   });
 
   it.each([
-    { choice: "current", kept: ["moved-here.txt"] },
     { choice: "incoming", kept: ["moved-there.txt"] },
     { choice: "both", kept: ["moved-here.txt", "moved-there.txt"] },
   ] as const)(

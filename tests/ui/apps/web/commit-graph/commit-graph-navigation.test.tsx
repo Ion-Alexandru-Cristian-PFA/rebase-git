@@ -1,4 +1,5 @@
-import { act, createRef, useState } from "react";
+import { createRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import type {
@@ -125,7 +126,7 @@ describe("commit graph navigation", () => {
       screen.getByRole("row", { name: new RegExp(`^Commit ${index},`) });
     const switchTo = (branch: string, index: number) => {
       head = { branch, commit: historyOid(index) };
-      act(() => publish([scope.repositoryId], "Refs"));
+      flushSync(() => publish([scope.repositoryId], "Refs"));
     };
     await expect.element(row(0)).toHaveAttribute("data-active", "true");
 
@@ -395,7 +396,7 @@ describe("commit graph navigation", () => {
     await expect.element(expand).toBeVisible();
     await expect.element(row).not.toHaveAttribute("aria-busy", "true");
     reader.hold = undefined;
-    await act(async () => release.resolve());
+    flushSync(() => release.resolve());
     await expect.element(expand).toBeVisible();
     await expect
       .element(screen.getByRole("row", { name: /^Commit 2,/ }))
@@ -409,7 +410,7 @@ describe("commit graph navigation", () => {
     await expect
       .element(screen.getByRole("row", { name: /^Commit 0,/ }))
       .toHaveAttribute("aria-selected", "true");
-    await act(() => {
+    flushSync(() => {
       reader.replace([]);
       reader.publish({ status: "empty", synchronization: "idle" });
     });
@@ -419,7 +420,7 @@ describe("commit graph navigation", () => {
     await expect
       .element(screen.getByRole("row", { name: /^Commit 0,/ }))
       .not.toBeInTheDocument();
-    await act(() => {
+    flushSync(() => {
       reader.replace(history(2));
       reader.publish({ status: "ready", synchronization: "complete" });
     });
@@ -488,7 +489,7 @@ describe("commit graph navigation", () => {
     const screen = await render(graph(historyOid(0)));
     await screen.getByRole("row", { name: /^Commit 0,/ }).click();
 
-    await act(() =>
+    flushSync(() =>
       reader.replace([
         historyCommit(historyOid(9), [historyOid(1)], 9, "Amended"),
         ...older,
@@ -633,7 +634,7 @@ describe("commit graph navigation", () => {
 
     reader.replace(history(400), false);
     await handle.current?.navigateToOid(historyOid(350));
-    act(() => reader.publish({}));
+    flushSync(() => reader.publish({}));
 
     const target = grid.getByRole("row", { name: /^Commit 350,/ });
     await expect.element(target).toHaveAttribute("aria-selected", "true");
@@ -876,7 +877,7 @@ describe("commit graph navigation", () => {
       hold = undefined;
 
       const [tip, ...older] = commits;
-      act(() =>
+      flushSync(() =>
         reader.replace(
           changed ?? [
             { ...(tip as RepositoryCommit), parents: [historyOid(1_000)] },
@@ -1032,7 +1033,7 @@ describe("commit graph navigation", () => {
     await selected.click();
     const release = Promise.withResolvers<void>();
     reader.hold = release.promise;
-    await act(() =>
+    flushSync(() =>
       saveRepositoryHistoryOrder(
         {
           environmentId: "test-environment",
@@ -1060,6 +1061,9 @@ describe("commit graph navigation", () => {
       const reader = historyReader({ commits, status: "ready" });
       const screen = await renderGraph(reader);
       const grid = screen.getByRole("grid", { name: "Commit history" });
+      await expect
+        .element(grid.getByRole("row", { name: /^Commit 0,/ }))
+        .toBeVisible();
       grid.element().scrollTop = scrollTop;
       grid.element().dispatchEvent(new Event("scroll"));
       const selectedIndex = Math.floor(scrollTop / 26) + 2;
@@ -1085,7 +1089,7 @@ describe("commit graph navigation", () => {
       await expect.element(selected).toHaveAttribute("aria-selected", "true");
       expect(grid.element().scrollTop).toBe(scrollTop);
       reader.hold = undefined;
-      await act(() => {
+      flushSync(() => {
         reader.replace([
           {
             ...(commits[0] as RepositoryCommit),

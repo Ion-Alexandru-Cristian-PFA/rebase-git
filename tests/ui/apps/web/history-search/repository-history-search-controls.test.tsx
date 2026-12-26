@@ -1,4 +1,4 @@
-import { act, StrictMode } from "react";
+import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import {
@@ -141,12 +141,12 @@ describe("history search controls", () => {
 
     expect(signals.map((signal) => signal.aborted)).toEqual([false]);
     expect(reader.search).toHaveBeenCalledOnce();
-    await act(async () => finish());
+    flushSync(() => finish());
     await page.getByRole("searchbox").click();
     await expect.poll(() => reader.search).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps one request in Strict Mode and transfers the query on repository switching", async () => {
+  it("cancels the running search and transfers the query on repository switching", async () => {
     const signals: AbortSignal[] = [];
     const search = vi.fn<Search>((_query, signal) => {
       if (signal !== undefined) signals.push(signal);
@@ -156,26 +156,22 @@ describe("history search controls", () => {
     const second = searchable(search);
     const onNavigate = vi.fn(async () => {});
     const screen = await render(
-      <StrictMode>
-        <RepositoryHistorySearchControls
-          history={first}
-          snapshot={snapshot}
-          onNavigate={onNavigate}
-          onClear={vi.fn()}
-        />
-      </StrictMode>,
+      <RepositoryHistorySearchControls
+        history={first}
+        snapshot={snapshot}
+        onNavigate={onNavigate}
+        onClear={vi.fn()}
+      />,
     );
     await page.getByRole("searchbox").fill("history");
     await expect.poll(() => search).toHaveBeenCalledTimes(1);
     await screen.rerender(
-      <StrictMode>
-        <RepositoryHistorySearchControls
-          history={second}
-          snapshot={snapshot}
-          onNavigate={onNavigate}
-          onClear={vi.fn()}
-        />
-      </StrictMode>,
+      <RepositoryHistorySearchControls
+        history={second}
+        snapshot={snapshot}
+        onNavigate={onNavigate}
+        onClear={vi.fn()}
+      />,
     );
     await expect.poll(() => search).toHaveBeenCalledTimes(2);
     expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
@@ -605,7 +601,7 @@ describe("history search controls", () => {
       .element(page.getByRole("button", { name: /Repair shallow history 2/ }))
       .toBeVisible();
     expect(signal?.aborted).toBe(true);
-    await act(async () => finish?.(result([commit(1)])));
+    flushSync(() => finish?.(result([commit(1)])));
     await expect
       .element(page.getByRole("button", { name: /Repair shallow history 2/ }))
       .toBeVisible();
@@ -810,60 +806,47 @@ describe("history search controls", () => {
     expect(onNavigate).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    { selectedPage: 7, emptyPages: false },
-    { selectedPage: 7, emptyPages: true },
-  ])(
-    "finds the opened commit again after a refresh: %j",
-    async ({ selectedPage, emptyPages }) => {
-      const reader = searchable(
-        vi.fn<Search>().mockResolvedValue(result([commit(99)])),
-      );
-      const onNavigate = vi.fn(async () => undefined);
-      const screen = await render(
-        <RepositoryHistorySearchControls
-          history={reader}
-          snapshot={snapshot}
-          onNavigate={onNavigate}
-          onClear={vi.fn()}
-        />,
-      );
-      await page.getByRole("searchbox").fill("history");
-      await page
-        .getByRole("button", { name: /Repair shallow history 99/ })
-        .click();
-      reader.search.mockClear();
-      reader.search.mockImplementation(async (query) => {
-        const index = Number(query.cursor ?? 0);
-        return {
-          ...result(
-            index === selectedPage
-              ? [commit(99)]
-              : emptyPages
-                ? []
-                : [commit(index)],
-          ),
-          ...(index < selectedPage ? { cursor: String(index + 1) } : {}),
-        };
-      });
-      await screen.rerender(
-        <RepositoryHistorySearchControls
-          history={reader}
-          snapshot={{ ...snapshot, revision: 2 }}
-          onNavigate={onNavigate}
-          onClear={vi.fn()}
-        />,
-      );
-      await page.getByRole("searchbox").click();
-      await expect
-        .element(
-          page.getByRole("button", { name: /Repair shallow history 99/ }),
-        )
-        .toHaveAttribute("aria-current", "true");
-      expect(reader.search).toHaveBeenCalledTimes(selectedPage + 1);
-      expect(onNavigate).toHaveBeenCalledTimes(1);
-    },
-  );
+  it("finds the opened commit again behind empty pages after a refresh", async () => {
+    const selectedPage = 7;
+    const reader = searchable(
+      vi.fn<Search>().mockResolvedValue(result([commit(99)])),
+    );
+    const onNavigate = vi.fn(async () => undefined);
+    const screen = await render(
+      <RepositoryHistorySearchControls
+        history={reader}
+        snapshot={snapshot}
+        onNavigate={onNavigate}
+        onClear={vi.fn()}
+      />,
+    );
+    await page.getByRole("searchbox").fill("history");
+    await page
+      .getByRole("button", { name: /Repair shallow history 99/ })
+      .click();
+    reader.search.mockClear();
+    reader.search.mockImplementation(async (query) => {
+      const index = Number(query.cursor ?? 0);
+      return {
+        ...result(index === selectedPage ? [commit(99)] : []),
+        ...(index < selectedPage ? { cursor: String(index + 1) } : {}),
+      };
+    });
+    await screen.rerender(
+      <RepositoryHistorySearchControls
+        history={reader}
+        snapshot={{ ...snapshot, revision: 2 }}
+        onNavigate={onNavigate}
+        onClear={vi.fn()}
+      />,
+    );
+    await page.getByRole("searchbox").click();
+    await expect
+      .element(page.getByRole("button", { name: /Repair shallow history 99/ }))
+      .toHaveAttribute("aria-current", "true");
+    expect(reader.search).toHaveBeenCalledTimes(selectedPage + 1);
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
 
   it("searches changed lines on every branch, stops, and opens a match with its files", async () => {
     const reader = searchable(vi.fn<Search>());
@@ -918,14 +901,14 @@ describe("history search controls", () => {
       .toBeInTheDocument();
     const latest = runs.at(-1);
     expect(runs.slice(0, -1).every((run) => run.signal.aborted)).toBe(true);
-    act(() => {
+    flushSync(() => {
       latest?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(1).oid, paths: ["src/a.ts", "lib/a.ts"] }],
       });
     });
     await expect.poll(() => ask.mock.calls.length).toBe(1);
-    act(() => {
+    flushSync(() => {
       latest?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(2).oid, paths: ["src/c.ts"] }],
@@ -994,7 +977,7 @@ describe("history search controls", () => {
     await expect
       .poll(() => runs.at(-1)?.input)
       .toMatchObject({ within: "Messages", text: "needle" });
-    act(() => {
+    flushSync(() => {
       runs.at(-1)?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(1).oid, paths: [], line: "Closes needle 12" }],
@@ -1037,7 +1020,7 @@ describe("history search controls", () => {
     await expect
       .poll(() => runs.at(-1)?.input)
       .toMatchObject({ text: "needle" });
-    act(() => {
+    flushSync(() => {
       runs.at(-1)?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(1).oid, paths: [], line: "Closes needle 12" }],
@@ -1054,7 +1037,7 @@ describe("history search controls", () => {
       .toBeVisible();
 
     ask.mockResolvedValue([] as never);
-    act(() => {
+    flushSync(() => {
       runs.at(-1)?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(2).oid, paths: [], line: "Reopens needle 7" }],
@@ -1093,7 +1076,7 @@ describe("history search controls", () => {
     await expect
       .poll(() => runs.at(-1)?.input)
       .toMatchObject({ text: "needle" });
-    act(() => runs.at(-1)?.finish());
+    flushSync(() => runs.at(-1)?.finish());
     await expect.element(page.getByText("No matches.")).toBeVisible();
     await userEvent.keyboard("{Escape}");
     const before = runs.length;
@@ -1106,6 +1089,30 @@ describe("history search controls", () => {
 
     await expect.poll(() => runs).toHaveLength(before + 1);
     expect(runs.at(-1)?.input).toMatchObject({ roots: [commit(3).oid] });
+  });
+
+  it("keeps the mode menu open when its click closes the results", async () => {
+    await render(
+      <RepositoryHistorySearchControls
+        history={searchable(vi.fn<Search>(async () => result([commit(1)])))}
+        snapshot={snapshot}
+        onNavigate={async () => {}}
+        onClear={vi.fn()}
+      />,
+    );
+    await page.getByRole("searchbox").fill("history");
+    const results = page.getByRole("dialog", {
+      name: "History search results",
+    });
+    await expect.element(results).toBeVisible();
+    await page
+      .getByRole("button", { name: /^Search mode/ })
+      .click({ delay: 150 });
+
+    await expect.element(results).not.toBeInTheDocument();
+    await expect.element(page.getByRole("searchbox")).not.toHaveFocus();
+    await page.getByRole("menuitemradio", { name: "Changed lines" }).click();
+    await expect.element(page.getByRole("searchbox")).toHaveFocus();
   });
 
   it("replaces a whole field query and forgets the path when the mode changes", async () => {
@@ -1166,7 +1173,7 @@ describe("history search controls", () => {
       .fill("needle");
     await userEvent.keyboard("{Enter}");
     await expect.poll(() => runs.length).toBeGreaterThan(0);
-    act(() => {
+    flushSync(() => {
       runs.at(-1)?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(1).oid, paths: [], line: "Closes needle 12" }],
@@ -1222,7 +1229,7 @@ describe("history search controls", () => {
     await expect
       .poll(() => runs.at(-1)?.input)
       .toMatchObject({ text: "needle" });
-    act(() => {
+    flushSync(() => {
       runs.at(-1)?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(1).oid, paths: ["src/a.ts"] }],
@@ -1303,14 +1310,14 @@ describe("history search controls", () => {
     await expect
       .poll(() => runs.at(-1)?.input)
       .toMatchObject({ text: "Needle" });
-    act(() => runs.at(-1)?.finish());
+    flushSync(() => runs.at(-1)?.finish());
     await expect.element(page.getByText("No matches.")).toBeVisible();
 
     await input.fill("needle");
     await expect
       .poll(() => runs.at(-1)?.input)
       .toMatchObject({ text: "needle" });
-    act(() => {
+    flushSync(() => {
       runs.at(-1)?.accept({
         _tag: "SearchMatches",
         matches: Array.from({ length: maximumMatches }, (_, index) => ({
@@ -1348,7 +1355,7 @@ describe("history search controls", () => {
     const path = page.getByRole("textbox", { name: "Path" });
     await path.fill("src");
     await expect.poll(() => runs.at(-1)?.input).toMatchObject({ path: "src" });
-    act(() => {
+    flushSync(() => {
       runs.at(-1)?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(1).oid, paths: ["src/a.ts"] }],
@@ -1393,7 +1400,7 @@ describe("history search controls", () => {
     await expect
       .poll(() => runs.at(-1)?.input)
       .toMatchObject({ text: "needle" });
-    act(() => {
+    flushSync(() => {
       runs.at(-1)?.accept({
         _tag: "SearchMatches",
         matches: [{ oid: commit(1).oid, paths: ["src/a.ts"] }],

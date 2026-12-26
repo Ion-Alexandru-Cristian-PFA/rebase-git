@@ -1,6 +1,7 @@
+import { resolve } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 
-process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+process.env.GIT_CONFIG_GLOBAL = resolve("tests/support/gitconfig");
 process.env.GIT_CONFIG_NOSYSTEM = "1";
 
 export default defineConfig({

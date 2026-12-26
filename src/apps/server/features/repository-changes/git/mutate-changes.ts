@@ -27,7 +27,10 @@ import {
   applyPatchFile,
   withPatch,
 } from "#server/features/repository-changes/git/change-patches.ts";
-import { readChangeDiff } from "#server/features/repository-changes/git/read-change-diff.ts";
+import {
+  readChangeDiff,
+  requireSafeLineEndings,
+} from "#server/features/repository-changes/git/read-change-diff.ts";
 
 type Verify = () => Promise<void>;
 
@@ -199,6 +202,13 @@ async function applyMutation(
         : target;
     const added = command.action === "stage" && current === null;
     const patch = contentPatch(diff, added ? "" : current, destination);
+    if (command.section === "unstaged")
+      await requireSafeLineEndings(
+        git,
+        index,
+        command.worktreePath,
+        selection.path,
+      );
     await verify();
     if (added)
       await pathspecGit(

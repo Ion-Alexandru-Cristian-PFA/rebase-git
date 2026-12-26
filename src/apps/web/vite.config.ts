@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
-import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
-import react, { reactCompilerPreset } from "@vitejs/plugin-react";
+import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite-plus";
 import { contentSecurityPolicy } from "#contracts/content-security-policy/content-security-policy.ts";
 import { thirdPartyLicenses } from "#packaging/third-party-licenses.ts";
@@ -35,8 +34,7 @@ export default defineConfig({
     ),
   },
   plugins: [
-    react(),
-    babel({ presets: [reactCompilerPreset()] }),
+    react({ compiler: true }),
     tailwindcss(),
     thirdPartyLicenses(),
     securityPolicy,

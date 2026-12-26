@@ -1,0 +1,7 @@
+[user]
+	name = Rebase test
+	email = rebase@example.test
+[core]
+	fsync = none
+[maintenance]
+	auto = false

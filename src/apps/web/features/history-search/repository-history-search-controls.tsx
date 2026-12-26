@@ -403,7 +403,11 @@ export function RepositoryHistorySearchControls({
               <Popover.Popup
                 aria-label="History search results"
                 className="w-[min(70rem,max(56rem,100vw-19rem),100vw-1rem)] elevation-menu border-input bg-sidebar pb-1.5 outline-none dark:border-border dark:bg-popover"
-                finalFocus={input}
+                finalFocus={() =>
+                  document.activeElement === document.body
+                    ? input.current
+                    : false
+                }
                 id={resultsId}
                 initialFocus={false}
                 onKeyDown={onKeyDown}
