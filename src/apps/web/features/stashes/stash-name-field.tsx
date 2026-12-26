@@ -47,7 +47,7 @@ export function StashNameField({
           worktreePath: scope.worktreePath,
           amend: false,
         },
-    { changes: "index" },
+    { changes: "worktree" },
   ).data?.revision;
   const inputRef = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {

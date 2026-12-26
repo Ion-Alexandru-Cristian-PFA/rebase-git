@@ -8,6 +8,7 @@ import { createEnvironmentQueryClient } from "#web/platform/query/environment-qu
 
 const refs = { changes: "refs", repositoryId: "one" } as const;
 const index = { changes: "index", repositoryId: "one" } as const;
+const worktree = { changes: "worktree", repositoryId: "one" } as const;
 
 describe("environment change invalidation", () => {
   it("refreshes ref and index queries of the changed repositories on ref changes", () => {
@@ -19,6 +20,13 @@ describe("environment change invalidation", () => {
   it("refreshes only index queries on index changes", () => {
     expect(invalidatedByChange(index, ["one"], "Index")).toBe(true);
     expect(invalidatedByChange(refs, ["one"], "Index")).toBe(false);
+  });
+
+  it("refreshes only worktree queries when files are edited", () => {
+    expect(invalidatedByChange(worktree, ["one"], "Worktree")).toBe(true);
+    expect(invalidatedByChange(index, ["one"], "Worktree")).toBe(false);
+    expect(invalidatedByChange(worktree, ["one"], "Index")).toBe(true);
+    expect(invalidatedByChange(worktree, ["one"], "Refs")).toBe(true);
   });
 
   it("treats a change without repositories or kind as a change to everything it watches", () => {

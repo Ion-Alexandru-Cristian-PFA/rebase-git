@@ -289,12 +289,14 @@ async function settle<Route extends EnvironmentRoute>(
   const waits = result._tag === "Ok" && answered.size === 0;
   const stale = (query: Query) =>
     !answered.has(query.queryHash) && readsFrom(query, repositoryId, changes);
+  const readsFiles = (query: Query) =>
+    query.meta?.changes === "index" || query.meta?.changes === "worktree";
   void queryClient.invalidateQueries(
-    { predicate: (query) => stale(query) && query.meta?.changes === "index" },
+    { predicate: (query) => stale(query) && readsFiles(query) },
     { cancelRefetch: false },
   );
   const refetched = queryClient.invalidateQueries(
-    { predicate: (query) => stale(query) && query.meta?.changes !== "index" },
+    { predicate: (query) => stale(query) && !readsFiles(query) },
     { cancelRefetch: waits },
   );
   if (waits) await refetched;

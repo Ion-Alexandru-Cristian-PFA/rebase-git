@@ -38,7 +38,7 @@ export function useCherryPick(
           worktreePath: repository.worktreePath,
           amend: false,
         },
-    { changes: "index" },
+    { changes: "worktree" },
   );
 
   const staged = (changes.data?.staged.length ?? 0) > 0;
