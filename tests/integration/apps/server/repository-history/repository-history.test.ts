@@ -185,6 +185,28 @@ describe("repository history synchronization", () => {
         expect(positions.get(parent)).toBeGreaterThan(index);
   });
 
+  it("sends the main line of every checkout ahead of the first full walk", async () => {
+    const history = await openHistory();
+    const path = join(history.home, "preview");
+    const linked = join(history.home, "preview-linked");
+    await createMergeRepository(path);
+    await git(path, "worktree", "add", "--detach", linked, "main");
+    await git(linked, "commit", "--allow-empty", "-m", "linked");
+
+    const first = await history.synchronize(path);
+    const second = await history.synchronize(path, first.tips);
+
+    expect(first.preview.map(({ subject }) => subject)).toEqual([
+      "linked",
+      "octopus",
+      "feature merge",
+      "main",
+      "base",
+    ]);
+    expect(first.commits).toHaveLength(11);
+    expect(second.preview).toEqual([]);
+  });
+
   it("sends only unknown commits and keeps what the reflog still reaches after a force push", async () => {
     const history = await openHistory();
     const path = join(history.home, "incremental");
@@ -258,6 +280,7 @@ describe("repository history synchronization", () => {
     expect(shallow.tips.shallowOids).toEqual([oids[1]]);
     expect(shallow.commits.map(({ oid }) => oid)).toEqual(oids.slice(0, 2));
     expect(shallow.commits.at(-1)?.parents).toEqual([oids[2]]);
+    expect(shallow.preview).toEqual(shallow.commits);
     await git(clone, "fetch", "--deepen=1");
 
     const deepened = await history.synchronize(clone, shallow.tips);
@@ -380,19 +403,22 @@ async function openHistory(
         shallowOids: known?.shallowOids ?? [],
       };
       const commits: RepositoryCommit[] = [];
+      const preview: RepositoryCommit[] = [];
       let tips: RepositoryHistoryTips | undefined;
       await socket.synchronizeHistory(
         request,
         async (update) => {
           received += 1;
           if (update._tag === "RepositoryHistoryTips") tips = update;
+          else if (update._tag === "RepositoryHistoryPreview")
+            preview.push(...update.commits);
           else commits.push(...update.commits);
           await accept?.(update);
         },
         signal,
       );
       if (tips === undefined) throw new Error("No tips were sent");
-      return { tips, commits };
+      return { tips, commits, preview };
     },
   };
 }

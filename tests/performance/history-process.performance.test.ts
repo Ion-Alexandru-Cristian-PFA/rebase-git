@@ -133,7 +133,7 @@ test("prepared corpus stays within server and Git process budgets", async () => 
       (update) => {
         if (update._tag === "RepositoryHistoryTips")
           snapshotRoots = update.rootOids;
-        else {
+        else if (update._tag === "RepositoryHistoryCommits") {
           received += update.commits.length;
           batches += 1;
         }

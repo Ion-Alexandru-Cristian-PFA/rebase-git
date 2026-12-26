@@ -40,6 +40,7 @@ const cachedViews = 4;
 const recentTopologyShare = 16;
 const storedBatch = 4_096;
 const announcedGrowth = 1.25;
+const previewEpoch = 0;
 
 export interface HistorySync {
   readonly socket: EnvironmentSocket;
@@ -379,6 +380,13 @@ export class HistoryReplica {
             tips = update;
             if (current.tips === undefined)
               this.applyRefTargets(update.refTargets);
+            return;
+          }
+          if (update._tag === "RepositoryHistoryPreview") {
+            if (current.commitCount > 0) return;
+            for (const commit of update.commits)
+              pending.push({ commit, epoch: previewEpoch, order: order++ });
+            await flush();
             return;
           }
           for (const commit of update.commits)

@@ -1,3 +1,4 @@
+import type { RepositoryHistoryTips } from "#contracts/repository-history/repository-history.contract.ts";
 import {
   type GitCommandRunner,
   runRepositoryGit,
@@ -12,6 +13,7 @@ import {
 import { restoreShallowCommitParents } from "#server/features/repository-history/git/shallow-repository-history.ts";
 
 const batchSize = 256;
+const previewSize = 256;
 const maximumBatchCharacters = 4 * 1_048_576;
 const traversalTimeoutMilliseconds = 30 * 60_000;
 const packedGitArguments = [
@@ -38,10 +40,42 @@ export async function* streamRepositoryHistory(
   if (unknown.length === 0) return;
   const excluded = await existingCommits(git, repositoryPath, knownTips);
   const shallow = new Set(shallowOids);
-  for await (const commits of logCommits(git, repositoryPath, objectFormat, [
-    ...unknown,
-    ...excluded.map((oid) => `^${oid}`),
-  ]))
+  for await (const commits of logCommits(
+    git,
+    repositoryPath,
+    objectFormat,
+    ["--topo-order"],
+    [...unknown, ...excluded.map((oid) => `^${oid}`)],
+  ))
+    yield await restoreShallowCommitParents(
+      git,
+      repositoryPath,
+      commits,
+      shallow,
+    );
+}
+
+export async function* previewRepositoryHistory(
+  git: GitCommandRunner,
+  repositoryPath: string,
+  {
+    objectFormat,
+    refTargets,
+    shallowOids,
+  }: Pick<RepositoryHistoryTips, "objectFormat" | "refTargets" | "shallowOids">,
+) {
+  const heads = refTargets.flatMap(({ type, oid }) =>
+    type === "head" ? [oid] : [],
+  );
+  if (heads.length === 0) return;
+  const shallow = new Set(shallowOids);
+  for await (const commits of logCommits(
+    git,
+    repositoryPath,
+    objectFormat,
+    ["--first-parent", `--max-count=${previewSize}`],
+    heads,
+  ))
     yield await restoreShallowCommitParents(
       git,
       repositoryPath,
@@ -73,6 +107,7 @@ async function* logCommits(
   git: GitCommandRunner,
   repositoryPath: string,
   objectFormat: GitObjectFormat,
+  walk: readonly string[],
   revisions: readonly string[],
 ) {
   const parser = createGitHistoryBatchParser(
@@ -86,7 +121,7 @@ async function* logCommits(
     [
       "log",
       "--stdin",
-      "--topo-order",
+      ...walk,
       "--no-show-signature",
       `--format=${gitHistoryFormat}`,
       "-z",
