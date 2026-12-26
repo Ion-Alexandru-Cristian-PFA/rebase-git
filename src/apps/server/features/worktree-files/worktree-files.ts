@@ -26,6 +26,7 @@ import {
 } from "#server/adapters/local-git/git-commands.ts";
 import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import {
+  gitSwitch,
   mapConcurrently,
   safeChangePath,
 } from "#server/features/repository-changes/git/change-files.ts";
@@ -250,22 +251,35 @@ async function ignoredNames(
 ) {
   if (names.length === 0) return new Set<string>();
   const prefix = folder === "" ? "./" : `./${folder}/`;
+  const sparse = await gitSwitch(git, worktreePath, "core.sparseCheckout");
   const output = await runRepositoryGit(
     git,
     worktreePath,
-    ["check-ignore", "-z", "--stdin"],
+    ["check-ignore", ...(sparse ? [] : ["--no-index"]), "-z", "--stdin"],
     {
       input: names.map((name) => `${prefix}${name}\0`).join(""),
       exitCodes: [0, 1],
       literalPathspecs: false,
     },
   );
-  return new Set(
+  const ignored = new Set(
     output
       .split("\0")
       .filter(Boolean)
       .map((path) => path.slice(prefix.length)),
   );
+  if (sparse || ignored.size === 0) return ignored;
+  const inFolder = prefix.slice("./".length);
+  for await (const path of splitRecords(
+    streamRepositoryGit(git, worktreePath, [
+      "ls-files",
+      "-z",
+      ...(folder === "" ? [] : ["--", folder]),
+    ]),
+    "\0",
+  ))
+    ignored.delete(path.slice(inFolder.length).split("/", 1)[0] ?? "");
+  return ignored;
 }
 
 async function submoduleOid(
