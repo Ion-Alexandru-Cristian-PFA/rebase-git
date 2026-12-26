@@ -318,6 +318,19 @@ describe("commit graph states", () => {
       .toHaveTextContent("No commits");
   });
 
+  it("keeps loading while the shown branch has not arrived", async () => {
+    const reader = historyReader({ commits: [], status: "ready" });
+    await renderGraph(reader);
+    flushSync(() => reader.publish({ synchronization: "syncing" }));
+
+    await expect
+      .element(page.getByRole("status", { name: "Loading commit history" }))
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("status", { name: "Empty commit history" }))
+      .not.toBeInTheDocument();
+  });
+
   it("starts loading before the reader is available", async () => {
     const screen = await render(
       <div style={{ height: 520, width: 900 }}>
