@@ -53,7 +53,7 @@ export function useWorkingChanges(
 ) {
   return useEnvironmentQuery(RepositoryChangesApi.read, changesScope(scope), {
     enabled,
-    changes: "index",
+    changes: "worktree",
     staleTime: 0,
     ...(refresh === "poll" ? { refetchInterval: refreshMilliseconds } : {}),
     refetchOnWindowFocus: true,

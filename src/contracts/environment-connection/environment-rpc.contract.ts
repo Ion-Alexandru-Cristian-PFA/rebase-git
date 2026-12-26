@@ -68,6 +68,7 @@ export type ProtocolMismatch = z.infer<typeof ProtocolMismatch>;
 export const RepositoryChangeKind = z.enum([
   "Refs",
   "Index",
+  "Worktree",
   "Fetch",
   "Terminals",
 ]);
