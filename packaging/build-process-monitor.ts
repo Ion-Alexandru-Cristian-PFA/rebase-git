@@ -71,6 +71,7 @@ export async function buildOnce(output: string, build: () => Promise<void>) {
   const source = await sourceHash();
   if ((await readFile(builtFrom, "utf8").catch(() => "")) === source) return;
   await execute("rustup", ["toolchain", "install"]);
+  await rm(builtFrom, { force: true });
   await rm(output, { force: true, recursive: true });
   await mkdir(output, { recursive: true });
   await build();

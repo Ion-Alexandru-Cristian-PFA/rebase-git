@@ -21,7 +21,7 @@ import {
   buildOnce,
   processMonitorOutput,
   rustTargets,
-} from "./build-process-monitor.ts";
+} from "#packaging/build-process-monitor.ts";
 
 interface PackageJson {
   readonly name?: string;

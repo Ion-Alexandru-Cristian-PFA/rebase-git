@@ -353,7 +353,18 @@ jobs:
           previous_tag: ${{ needs.prepare.outputs.previous_tag }}
           draft: true
           prerelease: ${{ needs.prepare.outputs.prerelease }}
-          files: release/*
+          files: |
+            release/*.dmg
+            release/*.zip
+            release/*.AppImage
+            release/*.deb
+            release/*.exe
+            release/*.blockmap
+            release/*.yml
+            release/rebase-*
+            release/SHA256SUMS
+            release/install.sh
+            release/install.ps1
           fail_on_unmatched_files: true
 
       - name: Publish release
