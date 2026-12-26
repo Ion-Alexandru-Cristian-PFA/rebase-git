@@ -74,6 +74,31 @@ describe("detailed branches", () => {
     ]);
   });
 
+  it("orders groups by dragging them or from their menu", async () => {
+    const { screen } = await renderDetails();
+    const group = (name: string) =>
+      screen.getByRole("treeitem", { name: `${name}, group of 1` });
+    const top = (name: string) =>
+      group(name).element().getBoundingClientRect().top;
+    const lookAboveSpeed = () => expect.poll(() => top("Look") < top("Speed"));
+    await lookAboveSpeed().toBe(true);
+
+    await userEvent.dragAndDrop(group("Speed"), group("Look"));
+    await lookAboveSpeed().toBe(false);
+    await userEvent.dragAndDrop(
+      group("Speed"),
+      screen.getByRole("treeitem", { name: /^grouped/ }),
+    );
+    await lookAboveSpeed().toBe(true);
+
+    await group("Look").click({ button: "right" });
+    await expect
+      .element(screen.getByRole("menuitem", { name: "Move up" }))
+      .not.toBeInTheDocument();
+    await screen.getByRole("menuitem", { name: "Move down" }).click();
+    await lookAboveSpeed().toBe(false);
+  });
+
   it("makes a group from the selected branches, renames it and takes it apart", async () => {
     const { branch, screen } = await renderDetails();
     await branch("alone").click();
@@ -81,16 +106,16 @@ describe("detailed branches", () => {
     await branch("other").click({ button: "right" });
     await screen.getByRole("menuitem", { name: "Move to group" }).click();
     await screen.getByRole("menuitem", { name: "New group…" }).click();
-    await screen.getByRole("textbox", { name: "Group name" }).fill("Speed");
+    await screen.getByRole("textbox", { name: "Group name" }).fill("New");
     await userEvent.keyboard("{Enter}");
     const group = (name: string) =>
       screen.getByRole("treeitem", { name: `${name}, group of 2` });
-    await expect.element(group("Speed")).toBeVisible();
+    await expect.element(group("New")).toBeVisible();
 
-    await group("Speed").hover();
-    await screen.getByRole("button", { name: "Actions for Speed" }).click();
+    await group("New").hover();
+    await screen.getByRole("button", { name: "Actions for New" }).click();
     await screen.getByRole("menuitem", { name: "Rename…" }).click();
-    await screen.getByRole("textbox", { name: "Rename Speed" }).fill("Fast");
+    await screen.getByRole("textbox", { name: "Rename New" }).fill("Fast");
     await userEvent.keyboard("{Enter}");
     await expect.element(group("Fast")).toBeVisible();
 
@@ -107,7 +132,7 @@ async function renderDetails({ on = true } = {}) {
     [
       branchDetails("main"),
       branchDetails("feature/look", {
-        committedAt: 5,
+        createdAt: 5,
         ref: {
           worktreePath: featurePath,
           upstream: {
@@ -118,9 +143,10 @@ async function renderDetails({ on = true } = {}) {
           },
         },
       }),
-      branchDetails("alone", { committedAt: 4 }),
-      branchDetails("other", { committedAt: 3 }),
-      branchDetails("grouped", { committedAt: 2, group: "Look" }),
+      branchDetails("alone", { createdAt: 4 }),
+      branchDetails("other", { createdAt: 3 }),
+      branchDetails("grouped", { createdAt: 2, group: "Look" }),
+      branchDetails("slow", { createdAt: 1, group: "Speed" }),
     ],
     () => changes.publish([repositoryId], "Refs"),
     [{ path: featurePath, staged: 1, unstaged: 3 }],

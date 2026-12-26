@@ -9,6 +9,7 @@ import type { PullRequest } from "#contracts/pull-requests/pull-requests.contrac
 import type { BranchUpstream } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
   detailedRowHeight,
+  isOneLine,
   type RowDetails,
 } from "#web/features/branch-details/detailed-rows.ts";
 import {
@@ -16,7 +17,6 @@ import {
   visibleChecks,
 } from "#web/features/pull-requests/pull-requests.tsx";
 import { SyncCounts } from "#web/features/refs/sync-counts.tsx";
-import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 import { compactCount } from "#web/lib/compact-count.ts";
 import { cn } from "#web/lib/utils.ts";
 
@@ -28,30 +28,39 @@ export type DropTarget = Pick<
   | "onDragOver"
   | "onDrop"
   | "onDragEnd"
-> & { readonly over: boolean };
+> & { readonly mark: "into" | "above" | "below" | undefined };
 
-export const dropRing = "ring-1 ring-primary ring-inset";
+export function DropMark({ mark }: Pick<DropTarget, "mark">) {
+  return mark === undefined ? null : (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute inset-x-0 z-10",
+        mark === "into" &&
+          "inset-y-0 rounded-control ring-1 ring-primary ring-inset",
+        mark === "above" && "top-0 h-0.5 bg-primary",
+        mark === "below" && "bottom-0 h-0.5 bg-primary",
+      )}
+    />
+  );
+}
 
 interface DetailedBranch {
   readonly name: string;
   readonly current: boolean;
   readonly upstream?: BranchUpstream;
-  readonly checkout?: {
-    readonly kind: "repository" | "worktree";
-    readonly path: string;
-  };
 }
 
 export function DetailedRowFrame({
   children,
   details,
-  drop: { over, ...drag },
-  row,
+  drop: { mark, ...drag },
+  name,
 }: {
   readonly children: ReactNode;
   readonly details: RowDetails;
   readonly drop: DropTarget;
-  readonly row: DetailedBranch;
+  readonly name: string;
 }) {
   const grouped = details.group !== undefined;
   return (
@@ -62,25 +71,16 @@ export function DetailedRowFrame({
         grouped && "pl-5",
         grouped && details.last ? "pb-[7px]" : "pb-px",
       )}
-      style={{ height: detailedRowHeight(details) }}
+      style={{ height: detailedRowHeight(name, details) }}
     >
-      {grouped ? (
-        <GroupLine last={details.last} oneLine={isOneLine(row)} />
-      ) : null}
-      <div className={cn("h-full rounded-control", over && dropRing)}>
-        {children}
-      </div>
+      {grouped ? <GroupLine last={details.last} /> : null}
+      {children}
+      <DropMark mark={mark} />
     </div>
   );
 }
 
-function GroupLine({
-  last,
-  oneLine,
-}: {
-  readonly last: boolean;
-  readonly oneLine: boolean;
-}) {
+function GroupLine({ last }: { readonly last: boolean }) {
   return (
     <span
       aria-hidden="true"
@@ -89,31 +89,28 @@ function GroupLine({
       {last ? null : (
         <span className="absolute inset-y-0 left-0 border-l border-current" />
       )}
-      <span
-        className={cn(
-          "absolute top-0 left-0 w-full rounded-bl-control border-b border-l border-current",
-          oneLine ? "h-[27px]" : "h-[18px]",
-        )}
-      />
+      <span className="absolute top-0 left-0 h-[18px] w-full rounded-bl-control border-b border-l border-current" />
     </span>
   );
 }
 
 export function DetailedRowBody({
   changes,
+  details,
   history,
   pullRequests,
   row,
 }: {
   readonly changes: number;
+  readonly details: RowDetails;
   readonly history: ReactNode;
   readonly pullRequests: readonly PullRequest[];
   readonly row: DetailedBranch;
 }) {
   const at = row.name.lastIndexOf("/");
   const prefix = row.name.slice(0, Math.max(at, 0));
-  const folder = checkoutFolder(row);
-  const oneLine = isOneLine(row);
+  const { folder } = details;
+  const oneLine = isOneLine(row.name, details);
   const counts =
     row.upstream === undefined ? null : <SyncCounts upstream={row.upstream} />;
   return (
@@ -159,16 +156,6 @@ export function DetailedRowBody({
       )}
     </span>
   );
-}
-
-function isOneLine(row: DetailedBranch) {
-  return !row.name.includes("/") && checkoutFolder(row) === undefined;
-}
-
-function checkoutFolder({ checkout, current }: DetailedBranch) {
-  return checkout === undefined || (current && checkout.kind === "repository")
-    ? undefined
-    : worktreeName(checkout.path);
 }
 
 function changesLabel(changes: number) {

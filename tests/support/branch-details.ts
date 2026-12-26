@@ -23,7 +23,7 @@ export function branchDetails(
   name: string,
   branch: Partial<FakeBranch> = {},
 ): FakeBranch {
-  return { name, committedAt: 0, ...branch };
+  return { name, createdAt: 0, ...branch };
 }
 
 export function fakeBranchDetails(
@@ -32,6 +32,7 @@ export function fakeBranchDetails(
   worktrees: RepositoryWorktreeStatus["worktrees"] = [],
 ) {
   let branches = initial;
+  let groups = [...new Set(initial.flatMap(({ group }) => group ?? []))];
   const grouped =
     vi.fn<(moved: Pick<GroupBranches, "names" | "group">) => void>();
   return {
@@ -55,6 +56,7 @@ export function fakeBranchDetails(
       respond(RepositoryWorktreesApi.status, async () => ({ worktrees })),
       respond(BranchDetailsApi.read, async () => ({
         trunk: "main",
+        groups,
         branches: branches.map(({ ref: _, ...branch }) => branch),
       })),
       respond(BranchDetailsApi.group, async ({ names, group }) => {
@@ -63,6 +65,13 @@ export function fakeBranchDetails(
           const next = names.includes(branch.name) ? group : old;
           return next ? { ...branch, group: next } : branch;
         });
+        if (group !== null && !groups.includes(group))
+          groups = [group, ...groups];
+        publish();
+        return {};
+      }),
+      respond(BranchDetailsApi.order, async (order) => {
+        groups = [...order.groups];
         publish();
         return {};
       }),

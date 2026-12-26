@@ -258,6 +258,7 @@ export function RefRow({
           ) : (
             <DetailedRowBody
               changes={changes}
+              details={details}
               history={history}
               pullRequests={pullRequests}
               row={row}

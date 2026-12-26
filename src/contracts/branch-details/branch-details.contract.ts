@@ -20,12 +20,13 @@ export type BranchGroupName = z.infer<typeof BranchGroupName>;
 export const BranchDetails = z.object({
   name: RefName,
   group: BranchGroupName.exactOptional(),
-  committedAt: z.int(),
+  createdAt: z.int(),
 });
 export type BranchDetails = z.infer<typeof BranchDetails>;
 
 export const RepositoryBranchDetails = z.object({
   trunk: RefName.exactOptional(),
+  groups: z.array(BranchGroupName).max(maximumBranches).readonly(),
   branches: z.array(BranchDetails).max(maximumBranches).readonly(),
 });
 export type RepositoryBranchDetails = z.infer<typeof RepositoryBranchDetails>;
@@ -37,6 +38,12 @@ export const GroupBranches = z.object({
 });
 export type GroupBranches = z.infer<typeof GroupBranches>;
 
+export const OrderBranchGroups = z.object({
+  ...WorktreeScope.shape,
+  groups: z.array(BranchGroupName).max(maximumBranches).readonly(),
+});
+export type OrderBranchGroups = z.infer<typeof OrderBranchGroups>;
+
 export const BranchDetailsApi = {
   read: repositoryQuery("repositories/branch-details", {
     request: z.object({ repositoryId: RepositoryId }),
@@ -44,6 +51,10 @@ export const BranchDetailsApi = {
   }),
   group: repositoryCommand("repositories/branch-details/group", {
     request: GroupBranches,
+    success: z.object({}),
+  }),
+  order: repositoryCommand("repositories/branch-details/order", {
+    request: OrderBranchGroups,
     success: z.object({}),
   }),
 };

@@ -10,8 +10,8 @@ import type {
   GroupEdit,
 } from "#web/features/branch-details/branch-grouping.ts";
 import {
+  DropMark,
   type DropTarget,
-  dropRing,
 } from "#web/features/branch-details/detailed-row.tsx";
 import {
   type BranchesSidebarGroupRow,
@@ -22,7 +22,7 @@ import { cn } from "#web/lib/utils.ts";
 export function GroupRow({
   actions,
   className,
-  drop: { over, ...drag },
+  drop: { mark, ...drag },
   elementId,
   onActivate,
   onToggle,
@@ -37,13 +37,16 @@ export function GroupRow({
   readonly row: BranchesSidebarGroupRow;
 }) {
   return (
-    <div {...drag} className="pb-px" style={{ height: groupRowHeight }}>
+    <div
+      {...drag}
+      className="relative pb-px"
+      style={{ height: groupRowHeight }}
+    >
       <RowMenu actions={actions}>
         <div
           className={cn(
             "group relative flex h-full items-center rounded-control",
             className,
-            over && dropRing,
           )}
         >
           <button
@@ -89,6 +92,7 @@ export function GroupRow({
           </button>
         </div>
       </RowMenu>
+      <DropMark mark={mark} />
     </div>
   );
 }

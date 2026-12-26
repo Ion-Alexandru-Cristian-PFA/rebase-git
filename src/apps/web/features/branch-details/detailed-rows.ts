@@ -1,5 +1,6 @@
 import type { RepositoryBranchDetails } from "#contracts/branch-details/branch-details.contract.ts";
 import type { RowHierarchy } from "#web/features/branches-sidebar/branch-tree.ts";
+import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
 
 export interface DetailOptions {
   readonly data: RepositoryBranchDetails;
@@ -9,6 +10,7 @@ export interface DetailOptions {
 export interface RowDetails {
   readonly group: string | undefined;
   readonly last: boolean;
+  readonly folder: string | undefined;
 }
 
 export interface BranchesSidebarGroupRow extends RowHierarchy {
@@ -20,6 +22,8 @@ export interface BranchesSidebarGroupRow extends RowHierarchy {
   readonly members: readonly string[];
   readonly visible: number;
   readonly expanded: boolean;
+  readonly above: string | undefined;
+  readonly below: string | undefined;
 }
 
 interface DetailedRef {
@@ -27,6 +31,10 @@ interface DetailedRef {
   readonly name: string;
   readonly current: boolean;
   readonly sectionId: string;
+  readonly checkout?: {
+    readonly kind: "repository" | "worktree";
+    readonly path: string;
+  };
 }
 
 type Detailed<Ref> = Ref &
@@ -37,8 +45,13 @@ type Detailed<Ref> = Ref &
 
 export const groupRowHeight = 36;
 
-export function detailedRowHeight({ group, last }: RowDetails) {
-  return group !== undefined && last ? 61 : 55;
+export function detailedRowHeight(name: string, details: RowDetails) {
+  const height = isOneLine(name, details) ? 36 : 55;
+  return details.group !== undefined && details.last ? height + 6 : height;
+}
+
+export function isOneLine(name: string, { folder }: RowDetails) {
+  return !name.includes("/") && folder === undefined;
 }
 
 export function groupId(name: string) {
@@ -56,22 +69,21 @@ export function buildDetailedRows<Ref extends DetailedRef>(
   );
   const groupOf = (name: string) =>
     groups && name !== data.trunk ? branches.get(name)?.group : undefined;
-  const order = ({ current, name }: Ref) =>
+  const createdAt = ({ name }: Ref) =>
     name === data.trunk
       ? Number.POSITIVE_INFINITY
-      : current
-        ? Number.MAX_VALUE
-        : (branches.get(name)?.committedAt ?? 0);
+      : (branches.get(name)?.createdAt ?? 0);
   const ordered = refs
-    .map((ref) => ({ ref, at: order(ref) }))
+    .map((ref) => ({ ref, at: createdAt(ref) }))
     .sort((left, right) => (left.at === right.at ? 0 : right.at - left.at))
     .map(({ ref }) => ref);
   const byGroup = Map.groupBy(ordered, ({ name }) => groupOf(name));
   const loose = byGroup.get(undefined) ?? [];
   const trunkRows = loose[0]?.name === data.trunk ? loose.slice(0, 1) : [];
-  const named = [...byGroup].flatMap(([name, members]) =>
-    name === undefined ? [] : [{ name, members }],
-  );
+  const named = data.groups.flatMap((name) => {
+    const members = byGroup.get(name);
+    return members === undefined ? [] : [{ name, members }];
+  });
   const setSize = named.length + loose.length;
   const detailed = (
     ref: Ref,
@@ -83,6 +95,7 @@ export function buildDetailedRows<Ref extends DetailedRef>(
     details: {
       group,
       last: hierarchy.position === hierarchy.setSize,
+      folder: checkoutFolder(ref),
     },
   });
   const looseRow = (ref: Ref, position: number) =>
@@ -112,6 +125,8 @@ export function buildDetailedRows<Ref extends DetailedRef>(
         ),
         visible: members.length,
         expanded,
+        above: named[index - 1]?.name,
+        below: named[index + 1]?.name,
       };
       return [
         group,
@@ -137,4 +152,10 @@ export function buildDetailedRows<Ref extends DetailedRef>(
         looseRow(ref, trunkRows.length + named.length + index + 1),
       ),
   ];
+}
+
+function checkoutFolder({ checkout, current }: DetailedRef) {
+  return checkout === undefined || (current && checkout.kind === "repository")
+    ? undefined
+    : worktreeName(checkout.path);
 }

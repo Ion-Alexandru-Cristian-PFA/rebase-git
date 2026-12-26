@@ -831,7 +831,7 @@ export function BranchesSidebar({
                 : focusedRow
               : "hover:bg-sidebar-accent/50"
           }
-          drop={grouping.dropOn(row.id, row.name, [])}
+          drop={grouping.dropOnGroup(row)}
           elementId={rowElementId(row.id)}
           key={row.id}
           onActivate={() => setChosenRowId(row.id)}
@@ -887,10 +887,10 @@ export function BranchesSidebar({
     ) : (
       <DetailedRowFrame
         details={row.details}
-        row={row}
-        drop={grouping.dropOn(
+        name={row.name}
+        drop={grouping.dropOnBranch(
           row.id,
-          row.details.group,
+          row.details,
           groupable(selectionOf(row)),
         )}
         key={row.id}

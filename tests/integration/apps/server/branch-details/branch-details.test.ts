@@ -16,6 +16,7 @@ describe("branch details", () => {
 
     expect(await f.read()).toEqual({
       trunk: "main",
+      groups: [],
       branches: { main: {}, stack: {}, "stack-top": {}, single: {} },
     });
   });
@@ -36,6 +37,32 @@ describe("branch details", () => {
 
     await f.group(["stack", "stack-top"], null);
     expect(await groups()).toEqual([["renamed", "New look"]]);
+  });
+
+  it("puts a new group first and keeps the order through a rename", async () => {
+    const f = await detailsFixture();
+    const order = async () => (await f.read()).groups;
+
+    await f.group(["stack", "stack-top"], "Old");
+    await f.group(["single"], "Late");
+    expect(await order()).toEqual(["Late", "Old"]);
+
+    await f.order(["Old", "Late"]);
+    await f.group(["stack", "stack-top"], "Renamed");
+    expect(await order()).toEqual(["Renamed", "Late"]);
+
+    await f.group(["stack"], "Split");
+    expect(await order()).toEqual(["Split", "Renamed", "Late"]);
+  });
+
+  it("dates a branch by when it was made, not by its commits", async () => {
+    const f = await detailsFixture();
+    await f.branchFrom("late", "stack");
+    const made = await f.createdAt("late");
+    expect(made).toBeGreaterThan(await f.committedAt("late"));
+
+    await f.commitOn("late");
+    expect(await f.createdAt("late")).toBe(made);
   });
 });
 
@@ -59,18 +86,30 @@ async function detailsFixture() {
   const branches = environment.routes(RepositoryBranchesApi);
   return {
     read: async () => {
-      const { trunk, branches } = await details.read({ repositoryId });
+      const { trunk, groups, branches } = await details.read({ repositoryId });
       return {
         trunk,
+        groups,
         branches: Object.fromEntries(
           branches
             .toSorted((left, right) => (left.name < right.name ? -1 : 1))
-            .map(({ name, committedAt: _, ...branch }) => [name, branch]),
+            .map(({ name, createdAt: _, ...branch }) => [name, branch]),
         ),
       };
     },
     group: (names: readonly string[], group: string | null) =>
       details.group({ ...target, names, group }),
+    order: (groups: readonly string[]) => details.order({ ...target, groups }),
+    createdAt: async (name: string) =>
+      (await details.read({ repositoryId })).branches.find(
+        (branch) => branch.name === name,
+      )?.createdAt ?? 0,
+    committedAt: async (name: string) =>
+      Number(await git(path, "log", "-1", "--format=%ct", name)),
+    branchFrom: (name: string, start: string) =>
+      git(path, "branch", name, start),
+    commitOn: (name: string) =>
+      fastImport(path, commit(`refs/heads/${name}`, "more", name, "")),
     rename: async (name: string, newName: string) =>
       branches.rename({
         ...target,

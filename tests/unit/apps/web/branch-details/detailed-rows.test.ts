@@ -8,23 +8,23 @@ import {
 } from "#web/features/branches-sidebar/branches-sidebar-state.ts";
 
 const branches = [
-  { name: "main", committedAt: 1, group: "Look" },
-  { name: "old", committedAt: 2 },
-  { name: "fix/new", committedAt: 9 },
-  { name: "fix/first", committedAt: 3, group: "Look" },
-  { name: "second", committedAt: 8, group: "Look" },
-  { name: "slow", committedAt: 7, group: "Speed" },
+  { name: "main", createdAt: 1, group: "Look" },
+  { name: "old", createdAt: 2 },
+  { name: "fix/new", createdAt: 9 },
+  { name: "fix/first", createdAt: 3, group: "Look" },
+  { name: "second", createdAt: 8, group: "Look" },
+  { name: "slow", createdAt: 7, group: "Speed" },
 ];
 
 describe("detailed rows", () => {
-  it("puts the trunk first, then groups, then the other branches, latest first", () => {
+  it("puts the trunk first, then groups in their own order, then the other branches, newest first", () => {
     expect(shown()).toEqual([
       "main",
+      "[Speed]",
+      "  slow",
       "[Look]",
       "  second",
       "  fix/first",
-      "[Speed]",
-      "  slow",
       "fix/new",
       "old",
     ]);
@@ -87,7 +87,10 @@ function shown({
     {
       view: "details",
       folders: new Map(closed.map((id) => [id, false])),
-      details: { data: { trunk: "main", branches: details }, groups },
+      details: {
+        data: { trunk: "main", groups: ["Speed", "Look"], branches: details },
+        groups,
+      },
     },
   ).flatMap((row) => {
     if (row.sectionId !== localBranchesSectionId) return [];
