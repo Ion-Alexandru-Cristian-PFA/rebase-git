@@ -1,4 +1,4 @@
-import { BranchFamiliesApi } from "#contracts/branch-families/branch-families.contract.ts";
+import { BranchDetailsApi } from "#contracts/branch-details/branch-details.contract.ts";
 import { BranchSettlingApi } from "#contracts/branch-settling/branch-settling.contract.ts";
 import { CommitInspectionApi } from "#contracts/commit-inspection/commit-inspection.contract.ts";
 import type { EnvironmentRoute } from "#contracts/environment-connection/environment-route.contract.ts";
@@ -45,7 +45,7 @@ Commands take the commit or revision you last read and are refused when it moved
 
 A refusal with a fingerprint needs the user's consent: it says what would be lost. For push_tags it warns that the tags would publish commits the remote does not have yet, with their count when known. Send the fingerprint back only after the user agrees to exactly that.
 
-The sidebar can show branches as families: each under its parent, or in a named group. Use read_branch_families and arrange_branches to organise them.`;
+The sidebar can show local branches in named groups. Use read_branch_details and group_branches to organise them.`;
 
 export const mcpTools: readonly McpTool[] = [
   reads(
@@ -64,14 +64,14 @@ export const mcpTools: readonly McpTool[] = [
     "Reads local and remote branches, tags and worktrees with their commits, upstreams and settled state.",
   ),
   reads(
-    "read_branch_families",
-    BranchFamiliesApi.read,
-    "Reads each local branch's parent, group, last commit time and commits ahead of and behind its parent. No parent means it sits on the trunk.",
+    "read_branch_details",
+    BranchDetailsApi.read,
+    "Reads each local branch's group, last commit time and commits ahead of and behind the default branch, which is returned as trunk.",
   ),
   writes(
-    "arrange_branches",
-    BranchFamiliesApi.arrange,
-    "Puts branches under a parent branch, or in a named group. Use the trunk as parent to detach them. A new group name creates the group, null leaves it. A parent takes them out of their group. Names of branches that do not exist are skipped.",
+    "group_branches",
+    BranchDetailsApi.group,
+    "Puts local branches in a named group, or takes them out with group null. A new name creates the group. Names of branches that do not exist are skipped.",
   ),
   writes(
     "settle_branches",
@@ -91,7 +91,7 @@ export const mcpTools: readonly McpTool[] = [
   writes(
     "rename_branch",
     RepositoryBranchesApi.rename,
-    "Renames a local branch. Its child branches stay under it.",
+    "Renames a local branch. It stays in its group.",
   ),
   writes(
     "set_branch_upstream",

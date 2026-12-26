@@ -16,12 +16,12 @@ describe("MCP", () => {
     const { tools } = (await ask("tools/list")).result;
 
     expect(
-      tools.find(({ name }: { name: string }) => name === "arrange_branches"),
+      tools.find(({ name }: { name: string }) => name === "group_branches"),
     ).toMatchObject({
       annotations: { readOnlyHint: false, destructiveHint: false },
       inputSchema: {
         type: "object",
-        required: ["repositoryId", "worktreePath", "names", "place"],
+        required: ["repositoryId", "worktreePath", "names", "group"],
       },
     });
     const dangerous = tools.flatMap(
@@ -43,15 +43,15 @@ describe("MCP", () => {
     await git(path, "branch", "idea");
 
     const { id: repositoryId } = await call("add_repository", { path });
-    await call("arrange_branches", {
+    await call("group_branches", {
       repositoryId,
       worktreePath: path,
       names: ["idea"],
-      place: { _tag: "Group", name: "Ideas" },
+      group: "Ideas",
     });
 
     expect(
-      (await call("read_branch_families", { repositoryId })).branches,
+      (await call("read_branch_details", { repositoryId })).branches,
     ).toContainEqual(expect.objectContaining({ name: "idea", group: "Ideas" }));
   });
 
@@ -62,22 +62,22 @@ describe("MCP", () => {
     const { id: repositoryId } = await call("add_repository", { path });
 
     const refused = await ask("tools/call", {
-      name: "arrange_branches",
+      name: "rename_branch",
       arguments: {
         repositoryId,
         worktreePath: path,
-        names: ["main"],
-        place: { _tag: "Parent", name: "gone" },
+        name: "gone",
+        newName: "found",
       },
     });
     expect(refused.result.isError).toBe(true);
     expect(JSON.parse(refused.result.content[0].text)).toMatchObject({
-      _tag: "RepositoryRejected",
-      reason: "Missing",
+      _tag: "RefMissing",
+      name: "gone",
     });
 
     const invalid = await ask("tools/call", {
-      name: "arrange_branches",
+      name: "group_branches",
       arguments: { repositoryId },
     });
     expect(invalid.result.isError).toBe(true);
