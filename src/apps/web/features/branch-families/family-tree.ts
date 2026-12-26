@@ -216,17 +216,6 @@ export function ancestorsOf(
   return parent === undefined ? [] : [parent, ...ancestorsOf(parents, parent)];
 }
 
-export function familyLine(
-  data: BranchFamilies,
-  name: string,
-  madeFrom: string | undefined,
-): readonly string[] {
-  const parents = parentsOf(data);
-  return madeFrom === undefined
-    ? [name, ...ancestorsOf(parents, name)]
-    : [name, madeFrom, ...ancestorsOf(parents, madeFrom)];
-}
-
 function compareActivity(left: number, right: number) {
   return left === right ? 0 : right - left;
 }

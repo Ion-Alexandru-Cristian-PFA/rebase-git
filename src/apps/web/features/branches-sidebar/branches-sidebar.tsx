@@ -35,9 +35,10 @@ import {
 } from "#web/features/branch-families/branch-arranging.ts";
 import { FamilyRowFrame } from "#web/features/branch-families/family-rows.tsx";
 import {
+  ancestorsOf,
   familyId,
-  familyLine,
   groupId,
+  parentsOf,
 } from "#web/features/branch-families/family-tree.ts";
 import { GroupRow } from "#web/features/branch-families/group-row.tsx";
 import { branchChoices } from "#web/features/branch-picker/branch-choices.tsx";
@@ -315,27 +316,25 @@ export function BranchesSidebar({
   const targetRowId = filterTarget(rows, filterQuery);
   const activeRowId = chosenRowId ?? targetRowId;
   const focusTree = () => treeRef.current?.focus();
-  const reveal = (
-    kind: RefKind,
-    name: string,
-    from: { readonly rowId?: string; readonly branch?: string } = {},
-  ) => {
-    const sectionId = isSettledRowId(from.rowId)
+  const reveal = (kind: RefKind, name: string, replacedRowId?: string) => {
+    const sectionId = isSettledRowId(replacedRowId)
       ? settledSectionId
       : refSectionId(kind);
     openRows.setSection(sectionId, true);
     openRows.setFolders(
       families.data === undefined || sectionId !== localBranchesSectionId
         ? refFolderIds(sectionId, name)
-        : familyLine(families.data, name, from.branch).flatMap((above) => {
-            const group = families.data?.branches.find(
-              (branch) => branch.name === above,
-            )?.group;
-            return [
-              ...(above === name ? [] : [familyId(above)]),
-              ...(group === undefined ? [] : [groupId(group)]),
-            ];
-          }),
+        : [name, ...ancestorsOf(parentsOf(families.data), name)].flatMap(
+            (above) => {
+              const group = families.data?.branches.find(
+                (branch) => branch.name === above,
+              )?.group;
+              return [
+                ...(above === name ? [] : [familyId(above)]),
+                ...(group === undefined ? [] : [groupId(group)]),
+              ];
+            },
+          ),
       true,
     );
     setChosenRowId(refRowId(sectionId, name));
@@ -486,7 +485,7 @@ export function BranchesSidebar({
     );
     if (branch !== undefined && (id === "rename" || id === "setUpstream")) {
       setQuery("");
-      reveal("branch", branch.name, { rowId });
+      reveal("branch", branch.name, rowId);
     }
     runAction(
       everyAction(

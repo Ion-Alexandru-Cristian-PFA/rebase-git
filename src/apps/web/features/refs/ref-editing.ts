@@ -6,7 +6,7 @@ import type {
   RepositoryRefs,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryTagsApi } from "#contracts/repository-refs/repository-tags.contract.ts";
-import { useBranchOrigin } from "#web/features/branch-families/branch-origin.ts";
+import { useExperiments } from "#web/features/experiments/experiments.tsx";
 import {
   type ErrorAction,
   useErrorToast,
@@ -52,7 +52,7 @@ export function useRefEditing({
   readonly reveal: (
     kind: RefKind,
     name: string,
-    from?: { readonly rowId?: string; readonly branch?: string },
+    replacedRowId?: string,
   ) => void;
   readonly onCreated: (branch: string) => void;
   readonly onRenamed: (rename: {
@@ -66,7 +66,7 @@ export function useRefEditing({
   };
   const renameBranch = useCommand(RepositoryBranchesApi.rename);
   const changeUpstream = useCommand(RepositoryBranchesApi.setUpstream);
-  const origin = useBranchOrigin();
+  const { branchFamilies } = useExperiments();
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
   const [edit, setEdit] = useState<RefEdit>();
@@ -89,9 +89,9 @@ export function useRefEditing({
     return naming;
   };
 
-  const finish = (...revealed: Parameters<typeof reveal>) => {
+  const finish = (kind: RefKind, name: string, replacedRowId?: string) => {
     setEdit(undefined);
-    reveal(...revealed);
+    reveal(kind, name, replacedRowId);
   };
 
   const create = async (
@@ -127,8 +127,7 @@ export function useRefEditing({
         name,
         created,
       );
-    if (ref === "branch") origin.record(name, startPoint);
-    finish(ref, name, startPoint);
+    finish(ref, name);
     if (ref === "branch" && checkout) onCreated(name);
     return undefined;
   };
@@ -141,7 +140,7 @@ export function useRefEditing({
         ...(target === undefined ? {} : { expectedTarget: target }),
         name,
         newName,
-        ...(origin.followed ? { keepChildren: true } : {}),
+        ...(branchFamilies ? { keepChildren: true } : {}),
       });
       if (renamed._tag !== "Ok")
         return refused("renameBranch", newName, renamed);
@@ -155,7 +154,7 @@ export function useRefEditing({
           "Remove upstream",
         );
     }
-    finish("branch", newName, { rowId: edit.rowId });
+    finish("branch", newName, edit.rowId);
     return undefined;
   };
 

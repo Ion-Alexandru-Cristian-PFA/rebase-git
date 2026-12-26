@@ -11,7 +11,7 @@ import {
 import { openTestEnvironment } from "#tests-support/server.ts";
 
 describe("branch families", () => {
-  it("finds the branch each one started from and counts its own commits", async () => {
+  it("leaves branches where they are until someone places them", async () => {
     const f = await familiesFixture();
 
     expect(await f.read()).toEqual({
@@ -19,7 +19,7 @@ describe("branch families", () => {
       branches: {
         main: { ahead: 0, behind: 0 },
         stack: { ahead: 1, behind: 1 },
-        "stack-top": { parent: "stack", ahead: 2, behind: 0 },
+        "stack-top": { ahead: 3, behind: 1 },
         single: { ahead: 1, behind: 1 },
       },
     });
@@ -28,11 +28,11 @@ describe("branch families", () => {
   it("puts branches under a chosen parent, back on the trunk and never in a circle", async () => {
     const f = await familiesFixture();
 
+    await f.arrange(["stack-top"], { _tag: "Parent", name: "stack" });
     await f.arrange(["single"], { _tag: "Parent", name: "stack-top" });
-    expect((await f.read()).branches.single).toEqual({
-      parent: "stack-top",
-      ahead: 1,
-      behind: 3,
+    expect((await f.read()).branches).toMatchObject({
+      "stack-top": { parent: "stack", ahead: 2, behind: 0 },
+      single: { parent: "stack-top", ahead: 1, behind: 3 },
     });
 
     await f.arrange(["stack-top"], { _tag: "Parent", name: "main" });

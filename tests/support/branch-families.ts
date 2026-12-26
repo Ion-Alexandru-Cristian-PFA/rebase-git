@@ -4,7 +4,6 @@ import {
   BranchFamiliesApi,
   type FamilyBranch,
 } from "#contracts/branch-families/branch-families.contract.ts";
-import { RepositoryBranchesApi } from "#contracts/repository-refs/repository-branches.contract.ts";
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryWorktreesApi } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
 import { respond } from "#tests-support/fake-requests.ts";
@@ -24,10 +23,6 @@ export function fakeBranchFamilies(
   publish: () => void,
 ) {
   let branches = initial;
-  const change = (next: readonly FamilyBranch[]) => {
-    branches = next;
-    publish();
-  };
   const arranged = vi.fn<(arrangement: Arrangement) => void>();
   return {
     arranged,
@@ -47,21 +42,16 @@ export function fakeBranchFamilies(
         worktreePath,
       })),
       respond(RepositoryWorktreesApi.status, async () => ({ worktrees: [] })),
-      respond(RepositoryBranchesApi.create, async ({ name }) => {
-        change([...branches, familyBranch(name)]);
-        return { name, target: commitId };
-      }),
       respond(BranchFamiliesApi.read, async () => ({
         trunk: "main",
         branches,
       })),
       respond(BranchFamiliesApi.arrange, async ({ names, place }) => {
         arranged({ names, place });
-        change(
-          branches.map((branch) =>
-            names.includes(branch.name) ? placed(branch, place) : branch,
-          ),
+        branches = branches.map((branch) =>
+          names.includes(branch.name) ? placed(branch, place) : branch,
         );
+        publish();
         return {};
       }),
     ],

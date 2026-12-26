@@ -191,7 +191,6 @@ export function headStartPoint(
         label: head.branch ?? head.commit.slice(0, 8),
         name: "",
         oid: head.commit,
-        ...(head.branch === undefined ? {} : { branch: head.branch }),
       };
 }
 

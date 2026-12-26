@@ -109,11 +109,7 @@ async function readBranchFamilies(
     listBranches(git, directory),
     readPlacements(git, directory),
   ]);
-  const ancestors =
-    trunk === undefined
-      ? new Map<string, string>()
-      : await nearestAncestors(git, directory, branches, trunk);
-  const parents = resolveParents(branches, trunk, placements, ancestors);
+  const parents = resolveParents(branches, trunk, placements);
   const counts = await countCommits(git, directory, branches, trunk, parents);
   return {
     ...(trunk === undefined ? {} : { trunk: trunk.name }),
@@ -198,80 +194,29 @@ async function readPlacements(git: GitCommandRunner, directory: string) {
   return placements;
 }
 
-async function nearestAncestors(
-  git: GitCommandRunner,
-  directory: string,
-  branches: readonly ListedBranch[],
-  trunk: Trunk,
-) {
-  const output = await withoutGitFailure(
-    runRepositoryGit(
-      git,
-      directory,
-      [
-        "rev-list",
-        "--first-parent",
-        "--parents",
-        "--branches",
-        "--not",
-        trunk.tip,
-      ],
-      largeOutput,
-    ),
-  );
-  const firstParents = new Map(
-    (output ?? "").split("\n").map((line) => {
-      const [commit = "", parent] = line.split(" ");
-      return [commit, parent] as const;
-    }),
-  );
-  const tips = new Map(
-    branches
-      .toSorted((left, right) => (left.name < right.name ? 1 : -1))
-      .map(({ name, tip }) => [tip, name]),
-  );
-  return new Map(
-    branches.flatMap(({ name, tip }) => {
-      let commit = firstParents.get(tip);
-      while (commit !== undefined && firstParents.has(commit)) {
-        const ancestor = tips.get(commit);
-        if (ancestor !== undefined) return [[name, ancestor] as const];
-        commit = firstParents.get(commit);
-      }
-      return [];
-    }),
-  );
-}
-
 function resolveParents(
   branches: readonly ListedBranch[],
   trunk: Trunk | undefined,
   placements: ReadonlyMap<string, Placement>,
-  ancestors: ReadonlyMap<string, string>,
 ) {
   const names = new Set(branches.map(({ name }) => name));
   const parents = new Map<string, string>();
-  const place = (name: string, parent: string | undefined) => {
-    if (
-      parent === undefined ||
-      parent === trunk?.name ||
-      name === trunk?.name ||
-      !names.has(parent)
-    )
-      return;
-    for (
-      let above: string | undefined = parent;
-      above !== undefined;
-      above = parents.get(above)
-    )
-      if (above === name) return;
-    parents.set(name, parent);
+  const isAbove = (name: string, below: string): boolean => {
+    const above = parents.get(below);
+    return above !== undefined && (above === name || isAbove(name, above));
   };
-  const chosen = (name: string) => placements.get(name)?.parent;
-  for (const { name } of branches) place(name, chosen(name));
-  for (const { name } of branches)
-    if (!parents.has(name) && chosen(name) !== trunk?.name)
-      place(name, ancestors.get(name));
+  for (const { name } of branches) {
+    const parent = placements.get(name)?.parent;
+    if (
+      parent !== undefined &&
+      parent !== name &&
+      parent !== trunk?.name &&
+      name !== trunk?.name &&
+      names.has(parent) &&
+      !isAbove(name, parent)
+    )
+      parents.set(name, parent);
+  }
   return parents;
 }
 

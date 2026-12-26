@@ -34,7 +34,6 @@ export interface StartPoint {
   readonly label: string;
   readonly name: string;
   readonly oid: string;
-  readonly branch?: string;
   readonly track?: BranchUpstreamTarget;
 }
 

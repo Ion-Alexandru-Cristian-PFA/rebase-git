@@ -19,7 +19,7 @@ const experiments = createStoredStore(
   (saved): Experiments =>
     Experiments.safeParse(saved).data ?? {
       branchFamilies: false,
-      branchGroups: true,
+      branchGroups: false,
     },
   { followOtherWindows: true },
 );
@@ -36,7 +36,7 @@ export function ExperimentalSettings() {
     <SettingsPage title="Experimental">
       <SettingsSection>
         <SettingsRow
-          description="Show local branches as cards, each under the branch it started from."
+          description="Show local branches as cards, each under the parent you choose."
           title="Branch families"
         >
           <Switch

@@ -27,6 +27,9 @@ describe("branch families", () => {
     await expect.element(toggle).not.toBeInTheDocument();
 
     await experiment.click();
+    await expect
+      .element(screen.getByRole("switch", { name: "Branch groups" }))
+      .not.toBeChecked();
     await toggle.click();
     await expect
       .element(screen.getByRole("treeitem", { name: "stack", exact: true }))
@@ -102,24 +105,6 @@ describe("branch families", () => {
     });
   });
 
-  it("shows a new branch under the closed one it was made from", async () => {
-    const { branch, screen } = await renderFamilies();
-    await branch("stack").click();
-    await userEvent.keyboard("{ArrowLeft}");
-    await expect
-      .element(branch("stack"))
-      .toHaveAttribute("aria-expanded", "false");
-    await branch("stack").click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Create" }).click();
-    await screen.getByRole("menuitem", { name: /^Branch/ }).click();
-    await userEvent.keyboard("idea");
-    await userEvent.keyboard("{Enter}");
-    await expect.element(branch("idea")).toHaveAttribute("aria-level", "3");
-    await expect
-      .element(branch("idea"))
-      .toHaveAttribute("aria-selected", "true");
-  });
-
   it("makes a group from the selected branches, renames it and takes it apart", async () => {
     const { branch, screen } = await renderFamilies();
     await branch("alone").click();
@@ -180,6 +165,7 @@ async function renderFamilies({ on = true } = {}) {
   const experiment = screen.getByRole("switch", { name: "Branch families" });
   if (on) {
     await experiment.click();
+    await screen.getByRole("switch", { name: "Branch groups" }).click();
     await screen.getByRole("button", { name: "Families" }).click();
   }
   return {
