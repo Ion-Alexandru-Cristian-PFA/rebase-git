@@ -14,7 +14,7 @@ import {
 import { isGitFailed } from "#server/adapters/local-git/git-commands.ts";
 import {
   type AuthorLookups,
-  authorLookupsByDirectory,
+  createAuthorLookups,
 } from "#server/features/author-avatars/author-lookups.ts";
 import {
   type AvatarSource,
@@ -41,7 +41,7 @@ export interface AvatarImages {
   readonly download: (source: AvatarSource) => Promise<string | undefined>;
 }
 
-export function authorAvatarsFeature({
+export function acquireAuthorAvatarsFeature({
   access,
   avatarImages,
   context,
@@ -53,7 +53,7 @@ export function authorAvatarsFeature({
   readonly sourceControl: SourceControl;
 }) {
   const withLookup = createLimiter(lookupsAtOnce);
-  const sharingLookups = authorLookupsByDirectory(git, sourceControl);
+  const sharedLookups = createAuthorLookups(git, sourceControl);
 
   const hostAnswer = async (
     lookups: AuthorLookups,
@@ -63,7 +63,7 @@ export function authorAvatarsFeature({
     if (noreply !== undefined) return foundAvatar(noreply.url);
     const found = await lookups.hostedRepository();
     if (found === undefined) return unanswered;
-    const commit = await lookups.latestCommit(found.remote, email);
+    const commit = await lookups.latestCommit(found, email);
     return commit === undefined
       ? unanswered
       : found.repository.avatar({ commit, email });
@@ -81,7 +81,7 @@ export function authorAvatarsFeature({
     return { image, answered: host.answered };
   };
 
-  return {
+  const feature: EnvironmentFeature = {
     routes: [
       route(AuthorAvatarsApi.read, async ({ repositoryId, email }) => {
         try {
@@ -89,7 +89,7 @@ export function authorAvatarsFeature({
           const key = email.trim().toLowerCase();
           const cached = await readCached(context, key);
           if (cached !== undefined) return cached;
-          const { image, answered } = await sharingLookups(
+          const { image, answered } = await sharedLookups.share(
             repository.path,
             (lookups) => withLookup(() => lookup(lookups, key)),
           );
@@ -103,7 +103,8 @@ export function authorAvatarsFeature({
         }
       }),
     ],
-  } satisfies EnvironmentFeature;
+  };
+  return { feature, close: sharedLookups.close };
 }
 
 export function createAvatarImages(): AvatarImages {

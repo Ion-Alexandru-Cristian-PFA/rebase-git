@@ -30,7 +30,7 @@ import {
   type ResourceScope,
 } from "#server/app/server/resource-scope.ts";
 import {
-  authorAvatarsFeature,
+  acquireAuthorAvatarsFeature,
   createAvatarImages,
 } from "#server/features/author-avatars/author-avatars.ts";
 import { branchSettlingFeature } from "#server/features/branch-settling/branch-settling.ts";
@@ -334,7 +334,8 @@ export function environmentFeatures(
       }),
     ).feature,
     pullRequestsFeature({ ...dependencies, sourceControl }),
-    authorAvatarsFeature({ ...dependencies, sourceControl }),
+    scope.use(acquireAuthorAvatarsFeature({ ...dependencies, sourceControl }))
+      .feature,
     repositoryPushFeature(dependencies),
     repositoryReflogFeature(dependencies),
     scope.use(acquireRepositoryRefsFeature(dependencies)).feature,
