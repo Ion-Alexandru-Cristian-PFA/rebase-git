@@ -19,6 +19,7 @@ const canWatchFolders = process.platform !== "win32";
 interface Read {
   edited: boolean;
   ended: boolean;
+  settled: boolean;
   unchecked: number;
 }
 
@@ -86,7 +87,9 @@ function followWorktree(
   let checking = false;
 
   const settle = (read: Read) => {
-    if (!read.ended || read.unchecked > 0) return;
+    if (!read.ended || read.settled) return;
+    if (!read.edited && read.unchecked > 0) return;
+    read.settled = true;
     busyReads = read.edited ? busyReads + 1 : 0;
   };
 
@@ -177,7 +180,12 @@ function followWorktree(
 
   return {
     readStarted: () => {
-      const read: Read = { edited: false, ended: false, unchecked: 0 };
+      const read: Read = {
+        edited: false,
+        ended: false,
+        settled: false,
+        unchecked: 0,
+      };
       reads.add(read);
       announced = false;
       return () => {
