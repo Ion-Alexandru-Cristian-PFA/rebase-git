@@ -6,6 +6,8 @@ import {
   WorktreeScope,
 } from "#contracts/git/git-values.contract.ts";
 
+export const tracedLines = 200;
+
 export const ReadFileBlame = z.object({
   ...WorktreeScope.shape,
   path: RepositoryPath,
@@ -32,12 +34,16 @@ export const BlameCommit = z.object({
 });
 export type BlameCommit = z.infer<typeof BlameCommit>;
 
+export const UntracedFile = z.object({ oid: ObjectId, path: RepositoryPath });
+export type UntracedFile = z.infer<typeof UntracedFile>;
+
 export const FileBlame = z.discriminatedUnion("_tag", [
   z.object({
     _tag: z.literal("Blamed"),
     text: z.string(),
     ranges: z.array(BlameRange).readonly(),
     commits: z.array(BlameCommit).readonly(),
+    untraced: z.array(UntracedFile).readonly(),
   }),
   z.object({
     _tag: z.literal("Unblamable"),
@@ -46,9 +52,26 @@ export const FileBlame = z.discriminatedUnion("_tag", [
 ]);
 export type FileBlame = z.infer<typeof FileBlame>;
 
+export const TraceLines = z.object({
+  ...WorktreeScope.shape,
+  ...UntracedFile.shape,
+  start: z.int().min(1),
+});
+export type TraceLines = z.infer<typeof TraceLines>;
+
+export const LineTrace = z.object({
+  ranges: z.array(BlameRange).readonly(),
+  commits: z.array(BlameCommit).readonly(),
+});
+export type LineTrace = z.infer<typeof LineTrace>;
+
 export const FileBlameApi = {
   read: repositoryQuery("repositories/files/blame", {
     request: ReadFileBlame,
     success: FileBlame,
+  }),
+  trace: repositoryQuery("repositories/files/blame/trace", {
+    request: TraceLines,
+    success: LineTrace,
   }),
 };

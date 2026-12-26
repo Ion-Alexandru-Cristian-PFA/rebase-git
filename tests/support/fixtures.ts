@@ -533,6 +533,7 @@ export function fileBlame(
     text: "one",
     ranges: [{ start: 1, count: 1, oid: commitId, originalLine: 1 }],
     commits: [blameCommit()],
+    untraced: [],
     ...blame,
   };
 }

@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { FileBlameApi } from "#contracts/file-blame/file-blame.contract.ts";
-import { previewByteLimit } from "#server/repository/comparison/read-blobs.ts";
 import { createRepository, git } from "#tests-support/git.ts";
 import { openTestEnvironment } from "#tests-support/server.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
@@ -19,36 +18,81 @@ describe("file blame", () => {
     await writeFile(file, "zero\none\n  two\nthree!\n");
     await commitAll(path, "Change three");
     await writeFile(file, "zero\none\n  two\nthree?\n");
-    const [added, prepended] = (
-      await git(path, "rev-parse", "HEAD~2", "HEAD~1")
+    const [added, prepended, head] = (
+      await git(path, "rev-parse", "HEAD~2", "HEAD~1", "HEAD")
     ).split("\n");
     const blame = await blameClient(path);
+    const name = "notes ü.txt";
 
-    const working = await blame.read("notes ü.txt", null);
-    const before = await blame.read("notes ü.txt", added ?? null);
+    const working = await blame.read(name, null);
+    const traced = await blame.trace(name, head ?? "");
+    const before = await blame.read(name, added ?? null);
+    const tracedBefore = await blame.trace(name, added ?? "");
 
-    expect(working).toMatchObject({
+    expect(working).toEqual({
       _tag: "Blamed",
       text: "zero\none\n  two\nthree?",
       ranges: [
-        { start: 1, count: 1, oid: prepended, originalLine: 1 },
-        { start: 2, count: 2, oid: added, originalLine: 1 },
+        { start: 1, count: 3, oid: head, originalLine: 1 },
         { start: 4, count: 1, oid: null, originalLine: 4 },
       ],
+      commits: [],
+      untraced: [{ oid: head, path: name }],
     });
+    expect(traced.ranges).toEqual([
+      { start: 1, count: 1, oid: prepended, originalLine: 1 },
+      { start: 2, count: 2, oid: added, originalLine: 1 },
+      { start: 4, count: 1, oid: head, originalLine: 4 },
+    ]);
     expect(
-      working._tag === "Blamed" &&
-        working.commits.find((commit) => commit.oid === prepended),
+      traced.commits.find((commit) => commit.oid === prepended),
     ).toMatchObject({
       subject: "Prepend zero",
-      path: "notes ü.txt",
-      previous: { oid: added, path: "notes ü.txt" },
+      path: name,
+      previous: { oid: added, path: name },
     });
     expect(before).toMatchObject({
-      _tag: "Blamed",
       text: "one\ntwo\nthree",
       ranges: [{ start: 1, count: 3, oid: added, originalLine: 1 }],
+      untraced: [{ oid: added, path: name }],
+    });
+    expect(tracedBefore).toMatchObject({
+      ranges: [{ start: 1, count: 3, oid: added, originalLine: 1 }],
       commits: [{ oid: added, previous: null }],
+    });
+  });
+
+  it("names the lines a merge in progress brings in and follows a staged rename", async () => {
+    const path = await temporaryRepository();
+    await writeFile(join(path, "old.txt"), "1\n2\n3\n4\n5\n6\n7\n8\n");
+    await commitAll(path, "Add numbers");
+    await git(path, "switch", "-c", "side");
+    await writeFile(join(path, "old.txt"), "1\n2\n3\n4\n5\n6\n7\neight\n");
+    await commitAll(path, "Spell eight");
+    const side = await git(path, "rev-parse", "HEAD");
+    await git(path, "switch", "-");
+    await writeFile(join(path, "old.txt"), "one\n2\n3\n4\n5\n6\n7\n8\n");
+    await commitAll(path, "Spell one");
+    const head = await git(path, "rev-parse", "HEAD");
+    await git(path, "merge", "--no-commit", "side");
+    const blame = await blameClient(path);
+
+    const merging = await blame.read("old.txt", null);
+    await git(path, "merge", "--abort");
+    await git(path, "mv", "old.txt", "new.txt");
+    const renamed = await blame.read("new.txt", null);
+
+    expect(merging).toMatchObject({
+      ranges: [
+        { start: 1, count: 7, oid: head },
+        { start: 8, count: 1, oid: side },
+      ],
+      commits: [{ oid: side, subject: "Spell eight" }],
+      untraced: [{ oid: head, path: "old.txt" }],
+    });
+    expect(renamed).toMatchObject({
+      ranges: [{ start: 1, count: 8, oid: head }],
+      untraced: [{ oid: head, path: "old.txt" }],
     });
   });
 
@@ -61,14 +105,21 @@ describe("file blame", () => {
       await commitAll(path, "Add greeting");
       await writeFile(join(path, name), "one\r\nthree\r\n");
       await commitAll(path, "Change greeting");
-      const added = await git(path, "rev-parse", "HEAD~1");
+      const [added, head] = (
+        await git(path, "rev-parse", "HEAD~1", "HEAD")
+      ).split("\n");
       const blame = await blameClient(path);
 
-      const result = await blame.read(name, null);
+      const working = await blame.read(name, null);
+      const committed = await blame.read(name, head ?? null);
+      const traced = await blame.trace(name, head ?? "");
 
-      expect(result).toMatchObject({
-        _tag: "Blamed",
+      expect(working).toMatchObject({
         text: "one\nthree",
+        untraced: [{ oid: head, path: name }],
+      });
+      expect(committed).toMatchObject({ text: "one\nthree" });
+      expect(traced).toMatchObject({
         commits: [
           { path: name, previous: null },
           { path: name, previous: { oid: added, path: name } },
@@ -79,7 +130,7 @@ describe("file blame", () => {
 
   it("rejects large and binary files without running blame", async () => {
     const path = await temporaryRepository();
-    await writeFile(join(path, "large.txt"), "a".repeat(previewByteLimit + 1));
+    await writeFile(join(path, "large.txt"), "a".repeat(1_000_001));
     await writeFile(join(path, "image.bin"), Buffer.from([1, 2, 0, 3]));
     await commitAll(path, "Add large and binary files");
     const head = await git(path, "rev-parse", "HEAD");
@@ -124,6 +175,14 @@ async function blameClient(path: string) {
     commands,
     read: (file: string, revision: string | null) =>
       routes.read({ repositoryId, worktreePath: path, path: file, revision }),
+    trace: (file: string, oid: string) =>
+      routes.trace({
+        repositoryId,
+        worktreePath: path,
+        path: file,
+        oid,
+        start: 1,
+      }),
   };
 }
 
