@@ -36,7 +36,6 @@ interface DetailedBranch {
   readonly name: string;
   readonly current: boolean;
   readonly upstream?: BranchUpstream;
-  readonly unpushed?: boolean;
   readonly checkout?: {
     readonly kind: "repository" | "worktree";
     readonly path: string;
@@ -97,8 +96,15 @@ export function DetailedRowBody({
   readonly row: DetailedBranch;
 }) {
   const at = row.name.lastIndexOf("/");
-  const lead = at > 0 ? row.name.slice(0, at) : syncLabel(row);
+  const prefix = row.name.slice(0, Math.max(at, 0));
   const folder = checkoutFolder(row);
+  const oneLine = prefix === "" && folder === undefined;
+  const counts =
+    row.upstream === undefined ? null : (
+      <span className="ml-auto shrink-0 text-muted-foreground">
+        <SyncCounts upstream={row.upstream} />
+      </span>
+    );
   return (
     <span className="pointer-events-none relative flex h-full min-w-0 flex-1 flex-col justify-center gap-0.5 px-2.5 font-normal [&_button]:pointer-events-auto">
       <span className="flex h-6 items-center">
@@ -116,6 +122,7 @@ export function DetailedRowBody({
               {compactCount(changes)}
             </Mark>
           ) : null}
+          {oneLine ? counts : null}
           <ChecksMark pullRequest={pullRequests[0]} />
           {pullRequests.length === 0 ? null : (
             <span className="-mr-1.5 flex">
@@ -125,22 +132,20 @@ export function DetailedRowBody({
         </span>
         {history}
       </span>
-      <span className="flex h-4 min-w-0 items-center gap-2 text-meta whitespace-nowrap text-muted-foreground tabular-nums">
-        {lead === undefined ? null : (
-          <span className="max-w-1/2 shrink-0 truncate">{lead}</span>
-        )}
-        {folder === undefined ? null : (
-          <span className="flex min-w-3.5 items-center gap-1 overflow-hidden">
-            <IconFolder aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="min-w-0 truncate">{folder}</span>
-          </span>
-        )}
-        {row.upstream === undefined ? null : (
-          <span className="ml-auto shrink-0">
-            <SyncCounts upstream={row.upstream} />
-          </span>
-        )}
-      </span>
+      {oneLine ? null : (
+        <span className="flex h-4 min-w-0 items-center gap-2 text-meta whitespace-nowrap text-muted-foreground tabular-nums">
+          {prefix === "" ? null : (
+            <span className="max-w-1/2 shrink-0 truncate">{prefix}</span>
+          )}
+          {folder === undefined ? null : (
+            <span className="flex min-w-3.5 items-center gap-1 overflow-hidden">
+              <IconFolder aria-hidden="true" className="size-3.5 shrink-0" />
+              <span className="min-w-0 truncate">{folder}</span>
+            </span>
+          )}
+          {counts}
+        </span>
+      )}
     </span>
   );
 }
@@ -153,14 +158,6 @@ function checkoutFolder({ checkout, current }: DetailedBranch) {
 
 function changesLabel(changes: number) {
   return `${changes.toLocaleString()} uncommitted ${changes === 1 ? "change" : "changes"}`;
-}
-
-function syncLabel({ unpushed, upstream }: DetailedBranch) {
-  if (upstream?.gone) return "Remote deleted";
-  if (unpushed) return "Never pushed";
-  if (upstream === undefined) return "No upstream";
-  const { ahead = 0, behind = 0 } = upstream;
-  return ahead === 0 && behind === 0 ? "In sync" : undefined;
 }
 
 function ChecksMark({

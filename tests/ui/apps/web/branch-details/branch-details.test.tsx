@@ -51,7 +51,6 @@ describe("detailed branches", () => {
     await expect.element(screen.getByText("new-look")).toBeVisible();
     await expect.element(row("3 commits to pull")).toHaveTextContent("3");
     await expect.element(row("2 commits to push")).toHaveTextContent("2");
-    await expect.element(screen.getByText("In sync")).toBeVisible();
   });
 
   it("moves a branch, but never the trunk, by dropping it among grouped or loose branches", async () => {
@@ -106,9 +105,7 @@ async function renderDetails({ on = true } = {}) {
   const changes = testChanges();
   const { grouped, routes } = fakeBranchDetails(
     [
-      branchDetails("main", {
-        ref: { upstream: { name: "origin/main", gone: false } },
-      }),
+      branchDetails("main"),
       branchDetails("feature/look", {
         committedAt: 5,
         ref: {
