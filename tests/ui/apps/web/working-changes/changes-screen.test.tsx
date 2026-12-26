@@ -140,6 +140,25 @@ describe("changes screen", () => {
     );
   });
 
+  it("brings the selected file back into view when tree view changes", async () => {
+    await fixture({
+      height: 260,
+      otherPaths: Array.from({ length: 20 }, (_, index) => `src/${index}.ts`),
+    });
+    const row = page.getByRole("button", {
+      name: "Unstaged src/1.ts",
+      exact: true,
+    });
+    await row.click();
+    const list = row.element().closest(".overflow-auto");
+    list?.scrollTo({ top: list.scrollHeight });
+    await expect.element(row).not.toBeInViewport();
+
+    await page.getByRole("button", { name: "Tree view" }).click();
+
+    await expect.element(row).toBeInViewport();
+  });
+
   it("stages a hunk by its real lines when the diff is only a part of the file", async () => {
     const f = await fixture({
       diff: { kind: "partial", before: null, after: null },

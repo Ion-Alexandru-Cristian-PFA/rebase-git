@@ -190,14 +190,15 @@ export function FileListSection<File extends { readonly path: string }>({
     virtualizer.scrollToIndex(currentIndex),
   );
   const measured = (virtualizer.scrollRect?.height ?? 0) > 0;
-  const revealedKey = useRef<string>(undefined);
+  const reveal = currentKey === undefined ? undefined : `${tree} ${currentKey}`;
+  const revealed = useRef<string>(undefined);
   useEffect(() => {
-    if (currentKey === undefined) revealedKey.current = undefined;
-    else if (measured && revealedKey.current !== currentKey) {
-      revealedKey.current = currentKey;
+    if (reveal === undefined) revealed.current = undefined;
+    else if (measured && revealed.current !== reveal) {
+      revealed.current = reveal;
       showCurrent();
     }
-  }, [measured, currentKey]);
+  }, [measured, reveal]);
   const placed =
     current === undefined ? undefined : built.find(({ row }) => current(row));
   const placedKey = placed?.row.key;
