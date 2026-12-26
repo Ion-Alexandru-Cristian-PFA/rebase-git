@@ -13,8 +13,6 @@ import {
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import {
-  filesOnDisk,
-  parentFolders,
   requireEditsSaved,
   requireNothingInTheWay,
   requireWholeReplacements,
@@ -31,6 +29,12 @@ import {
   readChangeDiff,
   requireSafeLineEndings,
 } from "#server/features/repository-changes/git/read-change-diff.ts";
+import {
+  keepIgnoredFiles,
+  pathspecGit,
+  stageFiles,
+  unstageFiles,
+} from "#server/features/repository-changes/git/stage-files.ts";
 
 type Verify = () => Promise<void>;
 
@@ -139,37 +143,6 @@ export async function planChanges(
   };
 }
 
-async function keepIgnoredFiles(
-  git: GitCommandRunner,
-  index: GitCommandOptions,
-  directory: string,
-  paths: readonly string[],
-) {
-  const created = await filesOnDisk(directory, paths);
-  if (created.length === 0) return;
-  const ignored = await runRepositoryGit(
-    git,
-    directory,
-    ["check-ignore", "-z", "--stdin"],
-    {
-      ...index,
-      input: created.map((path) => `./${path}\0`).join(""),
-      exitCodes: [0, 1],
-      literalPathspecs: false,
-    },
-  );
-  await pathspecGit(
-    git,
-    index,
-    directory,
-    ["add", "--force", "--intent-to-add"],
-    ignored
-      .split("\0")
-      .filter(Boolean)
-      .map((path) => path.slice("./".length)),
-  );
-}
-
 async function applyMutation(
   git: GitCommandRunner,
   index: GitCommandOptions,
@@ -221,16 +194,21 @@ async function applyMutation(
     await applyChangePatch(git, index, command, patch);
     return;
   }
-  if (command.action === "stage" || command.action === "unstage") {
-    await pathspecGit(
+  if (command.action === "stage") {
+    const selected = new Set(paths);
+    await stageFiles(
       git,
       index,
       command.worktreePath,
-      command.action === "stage"
-        ? ["add"]
-        : ["restore", `--source=${base}`, "--staged"],
-      [...paths, ...sources],
+      snapshot.unstaged.filter(({ path }) => selected.has(path)),
     );
+    return;
+  }
+  if (command.action === "unstage") {
+    await unstageFiles(git, index, command.worktreePath, base, [
+      ...paths,
+      ...sources,
+    ]);
     return;
   }
   await discardFiles(
@@ -347,26 +325,6 @@ function renameSources(
     file.previousPath !== null && selected.has(file.path)
       ? [file.previousPath]
       : [],
-  );
-}
-
-async function pathspecGit(
-  git: GitCommandRunner,
-  index: GitCommandOptions,
-  directory: string,
-  args: readonly string[],
-  paths: readonly string[],
-) {
-  if (paths.length === 0) return;
-  const listed = new Set(paths);
-  const topmost = paths.filter(
-    (path) => !parentFolders(path).some((folder) => listed.has(folder)),
-  );
-  await runRepositoryGit(
-    git,
-    directory,
-    [...args, "--pathspec-from-file=-", "--pathspec-file-nul"],
-    { ...index, input: `${topmost.join("\0")}\0` },
   );
 }
 
