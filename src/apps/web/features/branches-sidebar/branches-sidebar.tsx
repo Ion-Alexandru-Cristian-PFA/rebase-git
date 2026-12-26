@@ -148,6 +148,7 @@ import {
   useStashCommands,
   useStashes,
 } from "#web/features/stashes/stashes.ts";
+import { useChangedFileCount } from "#web/features/working-changes/hooks/use-working-changes.ts";
 import { useWorktreeStatus } from "#web/features/worktrees/worktrees.ts";
 import { isPressed } from "#web/lib/keys.ts";
 import { useListener } from "#web/lib/listener-bus.ts";
@@ -254,7 +255,9 @@ export function BranchesSidebar({
   const details = useBranchDetails(savedView === "details");
   const view = savedView === "details" && !details.offered ? "tree" : savedView;
   const worktreeStatus = useWorktreeStatus(details.data !== undefined).data;
+  const changedHere = useChangedFileCount(details.data !== undefined);
   const changesIn = (path: string | undefined) => {
+    if (path === activeWorktreePath) return changedHere;
     const counts = worktreeStatus?.worktrees.find(
       (worktree) => worktree.path === path,
     );
@@ -491,21 +494,26 @@ export function BranchesSidebar({
     );
   });
 
-  const selectionOf = (row: BranchesSidebarRefRow) =>
-    selectedRows.has(row.id)
-      ? rows.filter(
-          (candidate): candidate is BranchesSidebarRefRow =>
-            candidate.kind === "ref" && selectedRows.has(candidate.id),
-        )
-      : [row];
-
-  const groupable = (selection: readonly BranchesSidebarRefRow[]) =>
-    selection.flatMap(({ details: shown, name }) =>
-      shown === undefined || name === details.data?.trunk ? [] : name,
-    );
+  const selectedRefs = useMemo(
+    () =>
+      selectedRows.size === 0
+        ? []
+        : rows.filter(
+            (row): row is BranchesSidebarRefRow =>
+              row.kind === "ref" && selectedRows.has(row.id),
+          ),
+    [rows, selectedRows],
+  );
+  const trunk = details.data?.trunk;
+  const selectedGroupable = useMemo(
+    () => groupableNames(selectedRefs, trunk),
+    [selectedRefs, trunk],
+  );
+  const groupable = (row: BranchesSidebarRefRow) =>
+    selectedRows.has(row.id) ? selectedGroupable : groupableNames([row], trunk);
 
   const actionsFor = (row: BranchesSidebarRefRow): readonly Action[] => {
-    const selection = selectionOf(row);
+    const selection = selectedRows.has(row.id) ? selectedRefs : [row];
     const actions: readonly Action[] =
       refs === undefined || selection.length < 2
         ? refActionsFor(row)
@@ -520,7 +528,7 @@ export function BranchesSidebar({
     return actions.toSpliced(
       last < 0 ? actions.length : last,
       0,
-      ...grouping.branchActions(groupable(selection), row.id),
+      ...grouping.branchActions(groupable(row), row.id),
     );
   };
 
@@ -776,6 +784,7 @@ export function BranchesSidebar({
   };
 
   const filterable =
+    query !== "" ||
     refs === undefined ||
     refs.branches.length +
       refs.remoteBranches.length +
@@ -888,11 +897,7 @@ export function BranchesSidebar({
       <DetailedRowFrame
         details={row.details}
         name={row.name}
-        drop={grouping.dropOnBranch(
-          row.id,
-          row.details,
-          groupable(selectionOf(row)),
-        )}
+        drop={grouping.dropOnBranch(row.id, row.details, groupable(row))}
         key={row.id}
       >
         {refRow}
@@ -911,10 +916,11 @@ export function BranchesSidebar({
       <div
         className={cn(
           "h-2 shrink-0",
-          (filterable || query !== "") && "flex h-11 items-center gap-1 px-2",
+          (filterable || details.offered) &&
+            "flex h-11 items-center justify-end gap-1 px-2",
         )}
       >
-        {filterable || query !== "" ? (
+        {filterable ? (
           <>
             <BranchesSidebarFilter
               inputRef={filterRef}
@@ -927,21 +933,21 @@ export function BranchesSidebar({
               targetRowId={targetRowId}
             />
             <ScrollTopButton region={treeRef} />
-            {details.offered ? (
-              <BranchesViewMenu onChange={setView} view={view} />
-            ) : (
-              <IconToggles
-                toggles={[
-                  {
-                    label: "Tree view",
-                    Icon: IconHierarchy2,
-                    pressed: view === "tree",
-                    onChange: (tree) => setView(tree ? "tree" : "linear"),
-                  },
-                ]}
-              />
-            )}
           </>
+        ) : null}
+        {details.offered ? (
+          <BranchesViewMenu onChange={setView} view={view} />
+        ) : filterable ? (
+          <IconToggles
+            toggles={[
+              {
+                label: "Tree view",
+                Icon: IconHierarchy2,
+                pressed: view === "tree",
+                onChange: (tree) => setView(tree ? "tree" : "linear"),
+              },
+            ]}
+          />
         ) : null}
       </div>
       <DockedTree
@@ -973,6 +979,15 @@ export function BranchesSidebar({
       <RefEditingStatus editing={editing} onOpenCommit={onOpenCommit} />
       <TagPushConfirmation push={tagPush} />
     </nav>
+  );
+}
+
+function groupableNames(
+  refs: readonly BranchesSidebarRefRow[],
+  trunk: string | undefined,
+) {
+  return refs.flatMap(({ details, name }) =>
+    details === undefined || name === trunk ? [] : name,
   );
 }
 

@@ -4,6 +4,7 @@ import {
   BranchDetailsApi,
   type GroupBranches,
 } from "#contracts/branch-details/branch-details.contract.ts";
+import { RepositoryChangesApi } from "#contracts/repository-changes/repository-changes.contract.ts";
 import {
   type LocalBranch,
   RepositoryRefsApi,
@@ -13,7 +14,13 @@ import {
   RepositoryWorktreesApi,
 } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
 import { respond } from "#tests-support/fake-requests.ts";
-import { commitId, mainPath, repositoryRefs } from "#tests-support/fixtures.ts";
+import {
+  changedFile,
+  commitId,
+  mainPath,
+  repositoryChanges,
+  repositoryRefs,
+} from "#tests-support/fixtures.ts";
 
 export interface FakeBranch extends BranchDetails {
   readonly ref?: Partial<LocalBranch>;
@@ -53,20 +60,27 @@ export function fakeBranchDetails(
         stash: "none" as const,
         worktreePath,
       })),
+      respond(RepositoryChangesApi.read, async () =>
+        repositoryChanges({
+          unstaged: [changedFile("edited.ts")],
+        }),
+      ),
       respond(RepositoryWorktreesApi.status, async () => ({ worktrees })),
       respond(BranchDetailsApi.read, async () => ({
         trunk: "main",
         groups,
         branches: branches.map(({ ref: _, ...branch }) => branch),
       })),
-      respond(BranchDetailsApi.group, async ({ names, group }) => {
+      respond(BranchDetailsApi.group, async ({ names, group, renames }) => {
         grouped({ names, group });
         branches = branches.map(({ group: old, ...branch }) => {
           const next = names.includes(branch.name) ? group : old;
           return next ? { ...branch, group: next } : branch;
         });
         if (group !== null && !groups.includes(group))
-          groups = [group, ...groups];
+          groups = renames
+            ? groups.map((old) => (old === renames ? group : old))
+            : [group, ...groups];
         publish();
         return {};
       }),

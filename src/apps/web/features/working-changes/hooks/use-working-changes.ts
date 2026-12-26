@@ -218,8 +218,9 @@ function changesAnswers(scope: WrittenScope, written: ChangesWritten) {
   ];
 }
 
-export function useChangedFileCount() {
-  const scope = useRepositoryScope();
+export function useChangedFileCount(shown = true) {
+  const current = useRepositoryScope();
+  const scope = shown ? current : undefined;
   const { data, isPlaceholderData } = useWorkingChanges(
     {
       repositoryId: scope?.repositoryId ?? "",

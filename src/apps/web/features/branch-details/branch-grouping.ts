@@ -18,7 +18,7 @@ import { useCommand } from "#web/platform/query/use-command.ts";
 export interface GroupEdit {
   readonly rowId: string;
   readonly names: readonly string[];
-  readonly initial: string;
+  readonly renames?: string;
 }
 
 type Dragged =
@@ -65,9 +65,20 @@ export function useBranchGrouping({
   const order = data?.groups ?? [];
   const groupNames = order.toSorted((left, right) => left.localeCompare(right));
 
-  const move = async (names: readonly string[], group: string | null) => {
+  const move = async (
+    names: readonly string[],
+    group: string | null,
+    renames?: string,
+  ) => {
     if (group !== null) expand(groupId(group));
-    errorToast.failure("groupBranches", await command.run({ names, group }));
+    errorToast.failure(
+      "groupBranches",
+      await command.run({
+        names,
+        group,
+        ...(renames === undefined ? {} : { renames }),
+      }),
+    );
   };
   const place = async (group: string, target: string) =>
     errorToast.failure(
@@ -165,7 +176,7 @@ export function useBranchGrouping({
       if (edit === undefined) return;
       setEdit(undefined);
       onDone();
-      if (name !== edit.initial) await move(edit.names, name);
+      if (name !== edit.renames) await move(edit.names, name, edit.renames);
     },
     branchActions: (
       names: readonly string[],
@@ -175,7 +186,7 @@ export function useBranchGrouping({
       const create = action(
         "newGroup",
         "New group…",
-        () => setEdit({ rowId, names, initial: "" }),
+        () => setEdit({ rowId, names }),
         true,
       );
       const others = groupNames.filter((group) => changes(names, group));
@@ -207,20 +218,20 @@ export function useBranchGrouping({
       below,
       id: rowId,
       members: names,
-      name: initial,
+      name,
     }: BranchesSidebarGroupRow): readonly Action[] => [
       action(
         "renameGroup",
         "Rename…",
-        () => setEdit({ rowId, names, initial }),
+        () => setEdit({ rowId, names, renames: name }),
         true,
       ),
       ...(above === undefined
         ? []
-        : [action("groupUp", "Move up", () => void place(initial, above))]),
+        : [action("groupUp", "Move up", () => void place(name, above))]),
       ...(below === undefined
         ? []
-        : [action("groupDown", "Move down", () => void place(initial, below))]),
+        : [action("groupDown", "Move down", () => void place(name, below))]),
       action("ungroup", "Ungroup", () => void move(names, null)),
     ],
     dropOnGroup: ({ expanded, id, name }: BranchesSidebarGroupRow) =>

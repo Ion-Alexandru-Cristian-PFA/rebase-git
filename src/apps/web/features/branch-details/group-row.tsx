@@ -104,7 +104,7 @@ export function GroupNameField({
   readonly edit: GroupEdit;
   readonly grouping: Pick<BranchGrouping, "cancel" | "submit">;
 }) {
-  const [text, setText] = useState(edit.initial);
+  const [text, setText] = useState(edit.renames ?? "");
   const [rejected, setRejected] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -122,7 +122,7 @@ export function GroupNameField({
       <Input
         aria-invalid={rejected}
         aria-label={
-          edit.initial === "" ? "Group name" : `Rename ${edit.initial}`
+          edit.renames === undefined ? "Group name" : `Rename ${edit.renames}`
         }
         autoComplete="off"
         className="h-7 text-body sm:h-7"

@@ -45,9 +45,15 @@ export function branchDetailsFeature(
       command(
         BranchDetailsApi.group,
         unlockedSettlePolicy,
-        async ({ group, names, repositoryId, worktreePath }, runner) => {
+        async (
+          { group, names, renames, repositoryId, worktreePath },
+          runner,
+        ) => {
           await uninterruptible(async () => {
-            const before = await readGroups(runner, worktreePath);
+            if (group !== null)
+              await coordination.run(worktreePath, settlePolicy, () =>
+                placeGroup(runner, worktreePath, group, renames),
+              );
             await writeBranchSetting(
               runner,
               coordination,
@@ -56,14 +62,6 @@ export function branchDetailsFeature(
               "rebaseGroup",
               group ?? undefined,
             );
-            if (group !== null && !before.order.includes(group))
-              await coordination.run(worktreePath, settlePolicy, () =>
-                writeGroupOrder(
-                  runner,
-                  worktreePath,
-                  placeNewGroup(before, group, names),
-                ),
-              );
           });
           events.publishChanged([repositoryId], "Refs");
           return {};
@@ -218,18 +216,14 @@ function writeGroupOrder(
   ]);
 }
 
-function placeNewGroup(
-  { groupOf, order }: Awaited<ReturnType<typeof readGroups>>,
+async function placeGroup(
+  git: GitCommandRunner,
+  directory: string,
   group: string,
-  names: readonly string[],
+  renames: string | undefined,
 ) {
-  const moved = new Set(names);
-  const [from, ...others] = new Set(names.map((name) => groupOf.get(name)));
-  const renamed =
-    from !== undefined &&
-    others.length === 0 &&
-    [...groupOf].every(([name, old]) => old !== from || moved.has(name));
-  return renamed
-    ? order.map((old) => (old === from ? group : old))
-    : [group, ...order];
+  const { order } = await readGroups(git, directory);
+  if (order.includes(group)) return;
+  const at = renames === undefined ? 0 : Math.max(0, order.indexOf(renames));
+  await writeGroupOrder(git, directory, order.toSpliced(at, 0, group));
 }

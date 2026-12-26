@@ -35,6 +35,7 @@ export const GroupBranches = z.object({
   ...WorktreeScope.shape,
   names: z.array(RefName).min(1).max(maximumBranches).readonly(),
   group: BranchGroupName.nullable(),
+  renames: BranchGroupName.exactOptional(),
 });
 export type GroupBranches = z.infer<typeof GroupBranches>;
 

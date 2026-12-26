@@ -48,11 +48,11 @@ describe("branch details", () => {
     expect(await order()).toEqual(["Late", "Old"]);
 
     await f.order(["Old", "Late"]);
-    await f.group(["stack", "stack-top"], "Renamed");
+    await f.group(["stack", "stack-top"], "Renamed", "Old");
     expect(await order()).toEqual(["Renamed", "Late"]);
 
-    await f.group(["stack"], "Split");
-    expect(await order()).toEqual(["Split", "Renamed", "Late"]);
+    await f.group(["single"], "Split");
+    expect(await order()).toEqual(["Split", "Renamed"]);
   });
 
   it("dates a branch by when it was made, not by its commits", async () => {
@@ -97,8 +97,13 @@ async function detailsFixture() {
         ),
       };
     },
-    group: (names: readonly string[], group: string | null) =>
-      details.group({ ...target, names, group }),
+    group: (names: readonly string[], group: string | null, renames?: string) =>
+      details.group({
+        ...target,
+        names,
+        group,
+        ...(renames === undefined ? {} : { renames }),
+      }),
     order: (groups: readonly string[]) => details.order({ ...target, groups }),
     createdAt: async (name: string) =>
       (await details.read({ repositoryId })).branches.find(

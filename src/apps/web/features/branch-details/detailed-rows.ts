@@ -79,6 +79,7 @@ export function buildDetailedRows<Ref extends DetailedRef>(
     .map(({ ref }) => ref);
   const byGroup = Map.groupBy(ordered, ({ name }) => groupOf(name));
   const loose = byGroup.get(undefined) ?? [];
+  const membersOf = Map.groupBy(data.branches, ({ group }) => group);
   const trunkRows = loose[0]?.name === data.trunk ? loose.slice(0, 1) : [];
   const named = data.groups.flatMap((name) => {
     const members = byGroup.get(name);
@@ -120,9 +121,7 @@ export function buildDetailedRows<Ref extends DetailedRef>(
         position: trunkRows.length + index + 1,
         setSize,
         name,
-        members: data.branches.flatMap((branch) =>
-          branch.group === name ? [branch.name] : [],
-        ),
+        members: (membersOf.get(name) ?? []).map((branch) => branch.name),
         visible: members.length,
         expanded,
         above: named[index - 1]?.name,

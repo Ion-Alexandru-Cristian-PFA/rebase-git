@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import {
   branchDetails,
+  type FakeBranch,
   fakeBranchDetails,
 } from "#tests-support/branch-details.ts";
 import { BranchesSidebarFixture } from "#tests-support/branches-sidebar-fixture.tsx";
 import { fakeRequests, idleOperation } from "#tests-support/fake-requests.ts";
 import {
   mainPath,
+  pullRequest,
   repositoryId,
   repositoryScope,
 } from "#tests-support/fixtures.ts";
@@ -40,12 +42,22 @@ describe("detailed branches", () => {
     await expect.element(screen.getByText("new-look")).not.toBeInTheDocument();
   });
 
+  it("offers the view in a repository with a single branch", async () => {
+    const { screen } = await renderDetails({
+      branches: [branchDetails("main")],
+    });
+    await expect
+      .element(screen.getByPlaceholder("Filter"))
+      .not.toBeInTheDocument();
+  });
+
   it("shows the prefix, changes, checks, worktree and commits of a branch", async () => {
     const { screen } = await renderDetails();
     const row = (label: string) => screen.getByRole("img", { name: label });
     await expect
       .element(screen.getByText("feature", { exact: true }))
       .toBeVisible();
+    await expect.element(row("1 uncommitted change")).toHaveTextContent("1");
     await expect.element(row("4 uncommitted changes")).toHaveTextContent("4");
     await expect.element(row("Checks failing")).toBeVisible();
     await expect.element(screen.getByText("new-look")).toBeVisible();
@@ -126,28 +138,36 @@ describe("detailed branches", () => {
   });
 });
 
-async function renderDetails({ on = true } = {}) {
+const manyBranches = [
+  branchDetails("main"),
+  branchDetails("feature/look", {
+    createdAt: 5,
+    ref: {
+      worktreePath: featurePath,
+      upstream: {
+        name: "origin/feature/look",
+        ahead: 2,
+        behind: 3,
+        gone: false,
+      },
+    },
+  }),
+  branchDetails("alone", { createdAt: 4 }),
+  branchDetails("other", { createdAt: 3 }),
+  branchDetails("grouped", { createdAt: 2, group: "Look" }),
+  branchDetails("slow", { createdAt: 1, group: "Speed" }),
+];
+
+async function renderDetails({
+  branches = manyBranches,
+  on = true,
+}: {
+  readonly branches?: readonly FakeBranch[];
+  readonly on?: boolean;
+} = {}) {
   const changes = testChanges();
   const { grouped, routes } = fakeBranchDetails(
-    [
-      branchDetails("main"),
-      branchDetails("feature/look", {
-        createdAt: 5,
-        ref: {
-          worktreePath: featurePath,
-          upstream: {
-            name: "origin/feature/look",
-            ahead: 2,
-            behind: 3,
-            gone: false,
-          },
-        },
-      }),
-      branchDetails("alone", { createdAt: 4 }),
-      branchDetails("other", { createdAt: 3 }),
-      branchDetails("grouped", { createdAt: 2, group: "Look" }),
-      branchDetails("slow", { createdAt: 1, group: "Speed" }),
-    ],
+    branches,
     () => changes.publish([repositoryId], "Refs"),
     [{ path: featurePath, staged: 1, unstaged: 3 }],
   );
@@ -188,18 +208,7 @@ const pullRequests: PullRequests = {
   kind: "PullRequest",
   actionsFor: () => [],
   forBranch: (branch) =>
-    branch === "feature/look"
-      ? [
-          {
-            kind: "PullRequest",
-            number: 1057,
-            url: "https://example.com/pull/1057",
-            title: "New look for branches",
-            state: "Open",
-            checks: "Failing",
-          },
-        ]
-      : [],
+    branch === "feature/look" ? [pullRequest(1057, { checks: "Failing" })] : [],
 };
 
 async function chooseView(
