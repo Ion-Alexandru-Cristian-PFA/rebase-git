@@ -7,6 +7,7 @@ import { waitForObservation } from "#tests-support/observation.ts";
 import { openTestEnvironment } from "#tests-support/server.ts";
 
 async function fixture() {
+  const ignoreChecks: unknown[] = [];
   const ignoreAnswers: string[] = [];
   let duringRead: (() => Promise<void>) | undefined;
   let ignoreCheck: Promise<void> | undefined;
@@ -14,8 +15,10 @@ async function fixture() {
     git: (runner) => ({
       ...runner,
       run: async (command) => {
-        if (command.arguments[0] === "check-ignore") await ignoreCheck;
-        else {
+        if (command.arguments[0] === "check-ignore") {
+          ignoreChecks.push(command.input);
+          await ignoreCheck;
+        } else {
           const during = duringRead;
           duringRead = undefined;
           await during?.();
@@ -48,14 +51,23 @@ async function fixture() {
   return {
     write,
     announced,
+    edits: () => edits,
+    ignoreChecks,
     ignoreAnswers,
     holdIgnoreChecks: () => {
       const held = Promise.withResolvers<void>();
       ignoreCheck = held.promise;
       return held.resolve;
     },
-    editDuringNextRead: (path: string, text: string) => {
-      duringRead = () => write(path, text);
+    editDuringNextRead: (
+      path: string,
+      text: string,
+      noticed: () => void = () => {},
+    ) => {
+      duringRead = async () => {
+        await write(path, text);
+        await waitForObservation(noticed);
+      };
     },
     read: async () => {
       const { unstaged } = await service.read({
@@ -103,20 +115,24 @@ describe.skipIf(process.platform === "win32")("edits outside the app", () => {
     await f.announced(5);
   });
 
-  it("counts new files whose ignore check outlasts the read as changes during it", async () => {
+  it("stops announcing when every read is met by a new file, however late its ignore check ends", async () => {
     const f = await fixture();
     await f.read();
 
-    for (let edit = 1; edit <= 4; edit += 1) {
+    for (let edit = 1; edit <= 6; edit += 1) {
       const release = f.holdIgnoreChecks();
-      f.editDuringNextRead(`output-${edit}.txt`, "text\n");
+      f.editDuringNextRead(`output-${edit}.txt`, "text\n", () =>
+        expect(f.ignoreChecks).toHaveLength(edit),
+      );
       await f.read();
       release();
       await waitForObservation(() =>
         expect(f.ignoreAnswers).toHaveLength(edit),
       );
-      await f.announced(Math.min(edit, 2));
     }
+    await f.read();
+
+    expect(f.edits()).toBeLessThanOrEqual(3);
   });
 
   it("stays quiet about ignored files", async () => {
