@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -15,13 +15,14 @@ export const rustTargets: Readonly<Record<string, string>> = {
   "win32-x64": "x86_64-pc-windows-msvc",
 };
 
-const processMonitorBinaries = "native/process-monitor/dist";
+export const processMonitorOutput = "native/process-monitor/dist";
 const sources = [
   "native/process-monitor/src/main.rs",
   "native/process-monitor/Cargo.lock",
   manifest,
   "rust-toolchain.toml",
   "packaging/build-process-monitor.ts",
+  "packaging/third-party-licenses.ts",
 ];
 
 export async function buildProcessMonitor(
@@ -34,40 +35,46 @@ export async function buildProcessMonitor(
   const executable = windows
     ? "rebase-process-monitor.exe"
     : "rebase-process-monitor";
-  const destination = join(processMonitorBinaries, key);
-  const builtFrom = `${destination}.sha256`;
-  const source = await sourceHash();
-  if ((await readFile(builtFrom, "utf8").catch(() => "")) === source)
-    return destination;
-  await execute("rustup", ["toolchain", "install"]);
-  await execute("rustup", ["target", "add", target]);
-  await execute(
-    "cargo",
-    [
-      "build",
-      "--release",
-      "--locked",
-      "--manifest-path",
-      manifest,
-      "--target",
-      target,
-    ],
-    {
-      env: {
-        ...process.env,
-        ...(windows ? { RUSTFLAGS: "-C target-feature=+crt-static" } : {}),
+  const destination = join(processMonitorOutput, key);
+  await buildOnce(destination, async () => {
+    await execute("rustup", ["target", "add", target]);
+    await execute(
+      "cargo",
+      [
+        "build",
+        "--release",
+        "--locked",
+        "--manifest-path",
+        manifest,
+        "--target",
+        target,
+      ],
+      {
+        env: {
+          ...process.env,
+          ...(windows ? { RUSTFLAGS: "-C target-feature=+crt-static" } : {}),
+        },
+        maxBuffer: 16 * 1_048_576,
       },
-      maxBuffer: 16 * 1_048_576,
-    },
-  );
-  await mkdir(destination, { recursive: true });
-  await cp(
-    join("native/process-monitor/target", target, "release", executable),
-    join(destination, executable),
-  );
-  if (!windows) await chmod(join(destination, executable), 0o755);
-  await writeFile(builtFrom, source);
+    );
+    await cp(
+      join("native/process-monitor/target", target, "release", executable),
+      join(destination, executable),
+    );
+    if (!windows) await chmod(join(destination, executable), 0o755);
+  });
   return destination;
+}
+
+export async function buildOnce(output: string, build: () => Promise<void>) {
+  const builtFrom = `${output}.sha256`;
+  const source = await sourceHash();
+  if ((await readFile(builtFrom, "utf8").catch(() => "")) === source) return;
+  await execute("rustup", ["toolchain", "install"]);
+  await rm(output, { force: true, recursive: true });
+  await mkdir(output, { recursive: true });
+  await build();
+  await writeFile(builtFrom, source);
 }
 
 async function sourceHash() {

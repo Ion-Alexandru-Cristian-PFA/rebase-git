@@ -10,7 +10,9 @@ setInterval(() => {
   if (process.ppid !== launcher) process.exit(1);
 }, 1_000).unref();
 
-const maxWorkers = Math.max(1, Math.min(6, availableParallelism() - 1));
+const maxWorkers = process.env.CI
+  ? availableParallelism()
+  : Math.max(1, Math.min(6, availableParallelism() - 1));
 
 const conditionTimeout = { poll: { interval: 10, timeout: 10_000 } };
 

@@ -37,4 +37,4 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ inputs.working-directory }}/native/process-monitor/dist
-        key: process-monitor-binary-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/native/process-monitor/**', inputs.working-directory), format('{0}/rust-toolchain.toml', inputs.working-directory), format('{0}/packaging/build-process-monitor.ts', inputs.working-directory)) }}
+        key: process-monitor-binary-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/native/process-monitor/**', inputs.working-directory), format('{0}/rust-toolchain.toml', inputs.working-directory), format('{0}/packaging/build-process-monitor.ts', inputs.working-directory), format('{0}/packaging/third-party-licenses.ts', inputs.working-directory)) }}

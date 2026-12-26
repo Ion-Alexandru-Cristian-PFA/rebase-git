@@ -224,6 +224,10 @@ jobs:
         timeout-minutes: 10
         run: node tests/package/smoke-archive.ts
 
+      - name: Run macOS integration tests
+        if: matrix.name == 'macOS arm64'
+        run: pnpm test:integration:prepared
+
       - name: Build desktop application
         run: |
           pnpm exec install-electron
