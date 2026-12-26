@@ -8,10 +8,14 @@ import { openTestEnvironment } from "#tests-support/server.ts";
 
 async function fixture() {
   const ignoreAnswers: string[] = [];
+  let duringRead: (() => Promise<void>) | undefined;
   const environment = await openTestEnvironment({
     git: (runner) => ({
       ...runner,
       run: async (command) => {
+        const during = duringRead;
+        duringRead = undefined;
+        await during?.();
         const output = await runner.run(command);
         if (command.arguments[0] === "check-ignore")
           ignoreAnswers.push(output.stdout);
@@ -41,6 +45,9 @@ async function fixture() {
     write,
     announced,
     ignoreAnswers,
+    editDuringNextRead: (path: string, text: string) => {
+      duringRead = () => write(path, text);
+    },
     read: async () => {
       const { unstaged } = await service.read({
         repositoryId,
@@ -70,20 +77,21 @@ describe.skipIf(process.platform === "win32")("edits outside the app", () => {
     await f.announced(2);
   });
 
-  it("leaves a file that never stops changing to the next regular check", async () => {
+  it("leaves files that keep changing while they are read to the regular check", async () => {
     const f = await fixture();
     await f.read();
+    await f.write("output.txt", "0\n");
+    await f.announced(1);
 
     for (let edit = 1; edit <= 5; edit += 1) {
-      await f.write("output.txt", `${edit}\n`);
-      await f.announced(edit);
+      f.editDuringNextRead("output.txt", `${edit}\n`);
       await f.read();
+      await f.announced(Math.min(edit, 3) + 1);
     }
-    await f.write("output.txt", "more\n");
     await f.read();
     await f.write("output.txt", "later\n");
 
-    await f.announced(6);
+    await f.announced(5);
   });
 
   it("stays quiet about ignored files", async () => {
