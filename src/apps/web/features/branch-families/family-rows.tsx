@@ -151,7 +151,9 @@ export function FamilyRowBody({
       <span className={cn(body, "flex-col px-2.5 py-2")}>
         <span className="flex h-5 items-center gap-1.5 text-meta text-muted-foreground">
           <PrefixBadge name={row.name} />
-          <span className="min-w-0 truncate">{row.name.slice(0, at)}</span>
+          <span className="min-w-0 truncate">
+            {row.name.slice(0, Math.max(at, 0))}
+          </span>
           <span className="ml-auto flex shrink-0 items-center">
             {state}
             {history}

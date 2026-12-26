@@ -9,6 +9,8 @@ import {
   WorktreeScope,
 } from "#contracts/git/git-values.contract.ts";
 
+export const maximumBranches = 10_000;
+
 export const BranchGroupName = z
   .string()
   .max(80)
@@ -27,13 +29,13 @@ export type FamilyBranch = z.infer<typeof FamilyBranch>;
 
 export const BranchFamilies = z.object({
   trunk: RefName.exactOptional(),
-  branches: z.array(FamilyBranch).max(10_000).readonly(),
+  branches: z.array(FamilyBranch).max(maximumBranches).readonly(),
 });
 export type BranchFamilies = z.infer<typeof BranchFamilies>;
 
 export const ArrangeBranches = z.object({
   ...WorktreeScope.shape,
-  names: z.array(RefName).min(1).max(1_000).readonly(),
+  names: z.array(RefName).min(1).max(maximumBranches).readonly(),
   place: z.discriminatedUnion("_tag", [
     z.object({ _tag: z.literal("Parent"), name: RefName }),
     z.object({ _tag: z.literal("Group"), name: BranchGroupName.nullable() }),

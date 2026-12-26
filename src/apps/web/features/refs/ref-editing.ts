@@ -6,6 +6,7 @@ import type {
   RepositoryRefs,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryTagsApi } from "#contracts/repository-refs/repository-tags.contract.ts";
+import { useBranchOrigin } from "#web/features/branch-families/branch-origin.ts";
 import {
   type ErrorAction,
   useErrorToast,
@@ -65,6 +66,7 @@ export function useRefEditing({
   };
   const renameBranch = useCommand(RepositoryBranchesApi.rename);
   const changeUpstream = useCommand(RepositoryBranchesApi.setUpstream);
+  const origin = useBranchOrigin();
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
   const [edit, setEdit] = useState<RefEdit>();
@@ -125,6 +127,7 @@ export function useRefEditing({
         name,
         created,
       );
+    if (ref === "branch") origin.record(name, startPoint);
     finish(ref, name);
     if (ref === "branch" && checkout) onCreated(name);
     return undefined;
@@ -138,6 +141,7 @@ export function useRefEditing({
         ...(target === undefined ? {} : { expectedTarget: target }),
         name,
         newName,
+        ...(origin.followed ? { keepChildren: true } : {}),
       });
       if (renamed._tag !== "Ok")
         return refused("renameBranch", newName, renamed);

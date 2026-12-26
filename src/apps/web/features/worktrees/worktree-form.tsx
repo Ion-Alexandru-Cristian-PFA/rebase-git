@@ -7,6 +7,7 @@ import {
 } from "react";
 import { Button } from "#web/components/ui/button.tsx";
 import { Input } from "#web/components/ui/input.tsx";
+import { useBranchOrigin } from "#web/features/branch-families/branch-origin.ts";
 import { branchChoices } from "#web/features/branch-picker/branch-choices.tsx";
 import { BranchNameInput } from "#web/features/branch-picker/branch-name-input.tsx";
 import { refNameFrom, type StartPoint } from "#web/features/refs/ref-kinds.ts";
@@ -34,6 +35,7 @@ export function WorktreeForm({
   const branchRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(draft.name);
   const [folder, setFolder] = useState<string>();
+  const origin = useBranchOrigin();
   const [error, setError] = useState<string>();
   useLayoutEffect(() => {
     branchRef.current?.focus();
@@ -87,8 +89,12 @@ export function WorktreeForm({
       return;
     setError(undefined);
     const failure = await worktrees.create(path.trim(), plan.start);
-    if (failure === undefined) onDone();
-    else setError(failure);
+    if (failure !== undefined) {
+      setError(failure);
+      return;
+    }
+    if (plan.start._tag === "NewBranch") origin.record(plan.start.name, start);
+    onDone();
   };
   return (
     <form

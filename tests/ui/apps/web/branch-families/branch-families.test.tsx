@@ -1,22 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import {
-  type ArrangeBranches,
-  BranchFamiliesApi,
-  type FamilyBranch,
-} from "#contracts/branch-families/branch-families.contract.ts";
-import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
-import { RepositoryWorktreesApi } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
+  fakeBranchFamilies,
+  familyBranch,
+} from "#tests-support/branch-families.ts";
 import { BranchesSidebarFixture } from "#tests-support/branches-sidebar-fixture.tsx";
-import {
-  fakeRequests,
-  idleOperation,
-  respond,
-} from "#tests-support/fake-requests.ts";
+import { fakeRequests, idleOperation } from "#tests-support/fake-requests.ts";
 import {
   mainPath,
   repositoryId,
-  repositoryRefs,
   repositoryScope,
 } from "#tests-support/fixtures.ts";
 import { render, testChanges } from "#tests-support/render.tsx";
@@ -68,10 +60,12 @@ describe("branch families", () => {
     await expect.element(branch("stack-top")).not.toBeInTheDocument();
   });
 
-  it("moves a branch by dropping it on a branch, a group and the trunk", async () => {
+  it("moves a branch, but never the trunk, by dropping it on a branch, a group and the trunk", async () => {
     const { arranged, branch, screen } = await renderFamilies();
     const group = screen.getByRole("treeitem", { name: /^Look, group/ });
 
+    await branch("main").click();
+    await branch("alone").click({ modifiers: ["ControlOrMeta"] });
     await userEvent.dragAndDrop(branch("alone"), branch("stack-top"));
     await expect.element(branch("alone")).toHaveAttribute("aria-level", "4");
     await userEvent.dragAndDrop(branch("alone"), group);
@@ -108,6 +102,19 @@ describe("branch families", () => {
     });
   });
 
+  it("keeps a new branch under the one it was made from", async () => {
+    const { branch, screen } = await renderFamilies();
+    await branch("alone").click({ button: "right" });
+    await screen.getByRole("menuitem", { name: "Create" }).click();
+    await screen.getByRole("menuitem", { name: /^Branch/ }).click();
+    await userEvent.keyboard("idea");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(branch("idea")).toHaveAttribute("aria-level", "3");
+    await expect
+      .element(branch("alone"))
+      .toHaveAttribute("aria-expanded", "true");
+  });
+
   it("makes a group from the selected branches, renames it and takes it apart", async () => {
     const { branch, screen } = await renderFamilies();
     await branch("alone").click();
@@ -136,16 +143,17 @@ describe("branch families", () => {
 });
 
 async function renderFamilies({ on = true } = {}) {
-  let branches: readonly FamilyBranch[] = [
-    { name: "main", committedAt: 1 },
-    { name: "stack", committedAt: 5 },
-    { name: "stack-top", committedAt: 4, parent: "stack" },
-    { name: "alone", committedAt: 3 },
-    { name: "grouped", committedAt: 2, group: "Look" },
-  ];
   const changes = testChanges();
-  const arranged =
-    vi.fn<(change: Pick<ArrangeBranches, "names" | "place">) => void>();
+  const { arranged, routes } = fakeBranchFamilies(
+    [
+      familyBranch("main", { committedAt: 1 }),
+      familyBranch("stack", { committedAt: 5 }),
+      familyBranch("stack-top", { committedAt: 4, parent: "stack" }),
+      familyBranch("alone", { committedAt: 3 }),
+      familyBranch("grouped", { committedAt: 2, group: "Look" }),
+    ],
+    () => changes.publish([repositoryId], "Refs"),
+  );
   const screen = await render(
     <RepositoryScopeProvider
       scope={repositoryScope({ repositoryId, worktreePath: mainPath })}
@@ -158,44 +166,7 @@ async function renderFamilies({ on = true } = {}) {
     {
       environment: {
         environmentId: crypto.randomUUID(),
-        requests: fakeRequests(
-          idleOperation,
-          respond(RepositoryRefsApi.read, async () =>
-            repositoryRefs({
-              branches: branches.map(({ name }) =>
-                name === "main" ? { name, worktreePath: mainPath } : { name },
-              ),
-            }),
-          ),
-          respond(RepositoryWorktreesApi.status, async () => ({
-            worktrees: [],
-          })),
-          respond(BranchFamiliesApi.read, async () => ({
-            trunk: "main",
-            branches,
-          })),
-          respond(BranchFamiliesApi.arrange, async ({ names, place }) => {
-            arranged({ names, place });
-            branches = branches.map(({ group, parent, ...branch }) => {
-              const kept = {
-                ...(group === undefined ? {} : { group }),
-                ...(parent === undefined ? {} : { parent }),
-              };
-              if (!names.includes(branch.name)) return { ...branch, ...kept };
-              if (place._tag === "Parent")
-                return place.name === "main"
-                  ? branch
-                  : { ...branch, parent: place.name };
-              return {
-                ...branch,
-                ...(parent === undefined ? {} : { parent }),
-                ...(place.name === null ? {} : { group: place.name }),
-              };
-            });
-            changes.publish([repositoryId], "Refs");
-            return {};
-          }),
-        ),
+        requests: fakeRequests(idleOperation, ...routes),
       },
       notifications: { currentRepositoryId: repositoryId },
       queryClient: changes.queryClient,

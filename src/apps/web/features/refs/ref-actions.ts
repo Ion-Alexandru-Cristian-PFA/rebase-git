@@ -557,7 +557,12 @@ function refStartPoint(
   const source = refSource(refs, target);
   if (source === undefined) return undefined;
   if (target._tag !== "RemoteBranch")
-    return { label: source.label, name: "", oid: source.commit };
+    return {
+      label: source.label,
+      name: "",
+      oid: source.commit,
+      ...(target._tag === "LocalBranch" ? { branch: target.name } : {}),
+    };
   return {
     label: source.label,
     name: target.name,

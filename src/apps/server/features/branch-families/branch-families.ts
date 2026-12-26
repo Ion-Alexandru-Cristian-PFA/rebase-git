@@ -3,6 +3,7 @@ import {
   type BranchFamilies,
   BranchFamiliesApi,
   BranchGroupName,
+  maximumBranches,
 } from "#contracts/branch-families/branch-families.contract.ts";
 import { repositoryRejected } from "#contracts/git/git-failures.contract.ts";
 import type { EnvironmentEventPublisher } from "#server/adapters/environment-transport/environment-event-publisher.ts";
@@ -10,6 +11,7 @@ import {
   type EnvironmentFeature,
   type RepositoryDependencies,
   repositoryRoutes,
+  uninterruptible,
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   type GitCommandRunner,
@@ -29,7 +31,6 @@ import { mapConcurrently } from "#server/features/source-control/git-host.ts";
 
 const parentKey = "gh-merge-base";
 const groupKey = "rebaseGroup";
-const maximumBranches = 10_000;
 const basesPerCount = 100;
 const countsAtOnce = 4;
 const largeOutput = { maxOutputBytes: 16 * 1_048_576 };
@@ -75,14 +76,16 @@ export function branchFamiliesFeature(
               "Missing",
               `${place.name} no longer exists.`,
             );
-          await writeBranchConfig(
-            runner,
-            coordination,
-            worktreePath,
-            names.filter(
-              (name) => place._tag === "Group" || name !== place.name,
+          await uninterruptible(() =>
+            writeBranchConfig(
+              runner,
+              coordination,
+              worktreePath,
+              names.filter(
+                (name) => place._tag === "Group" || name !== place.name,
+              ),
+              placementConfig(place),
             ),
-            placementConfig(place),
           );
           events.publishChanged([repositoryId], "Refs");
           return {};
@@ -342,19 +345,22 @@ async function withoutGitFailure<Value>(running: Promise<Value>) {
   }
 }
 
-export async function followRenamedParent(
+export function followRenamedParent(
   git: GitCommandRunner,
   directory: string,
   name: string,
   newName: string,
 ) {
-  const placements = await readPlacements(git, directory);
-  for (const [child, { parent }] of placements)
-    if (parent === name)
-      await runRepositoryGit(git, directory, [
-        "config",
-        "--local",
-        `branch.${child}.${parentKey}`,
-        newName,
-      ]);
+  return withoutGitFailure(
+    (async () => {
+      for (const [child, { parent }] of await readPlacements(git, directory))
+        if (parent === name)
+          await runRepositoryGit(git, directory, [
+            "config",
+            "--local",
+            `branch.${child}.${parentKey}`,
+            newName,
+          ]);
+    })(),
+  );
 }

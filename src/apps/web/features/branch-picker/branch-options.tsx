@@ -4,6 +4,7 @@ import { RepositoryBranchesApi } from "#contracts/repository-refs/repository-bra
 import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type { Action } from "#web/components/ui/action-menu.tsx";
 import { NamePhrase } from "#web/components/ui/middle-cut-name.tsx";
+import { useBranchOrigin } from "#web/features/branch-families/branch-origin.ts";
 import {
   type BranchChoice,
   BranchChoiceLabel,
@@ -67,6 +68,7 @@ export function useBranchOptions({
 } {
   const errorToast = useErrorToast();
   const create = useCommand(RepositoryBranchesApi.create);
+  const origin = useBranchOrigin();
   const blocked = useOperationInProgress();
   const newName = refNameFrom(query);
   const active = useCurrentBranch().name;
@@ -194,8 +196,9 @@ export function useBranchOptions({
       startPoint: start.oid,
     });
     errorToast.failure("createBranch", created, refFailureMessages(newName));
-    if (created._tag === "Ok")
-      activation.select({ _tag: "LocalBranch", name: newName });
+    if (created._tag !== "Ok") return;
+    origin.record(newName, start);
+    activation.select({ _tag: "LocalBranch", name: newName });
   };
   const creation = checked("create", fromStart(), () => void createBranch());
   const groupStarts = (list: readonly BranchChoice[], index: number) =>

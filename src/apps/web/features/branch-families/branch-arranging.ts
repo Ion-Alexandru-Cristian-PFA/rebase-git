@@ -162,10 +162,9 @@ export function useBranchArranging({
     },
     canBeParent,
     branchActions: (
-      selected: readonly string[],
+      names: readonly string[],
       rowId: string,
     ): readonly Action[] => {
-      const names = selected.filter((name) => name !== data?.trunk);
       if (data === undefined || names.length === 0) return [];
       return [
         action(

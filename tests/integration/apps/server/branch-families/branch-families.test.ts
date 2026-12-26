@@ -75,13 +75,15 @@ describe("branch families", () => {
     expect(await groups()).toEqual([]);
   });
 
-  it("keeps children under a parent that gets renamed", async () => {
+  it("keeps children under a renamed parent only when asked", async () => {
     const f = await familiesFixture();
     await f.arrange(["single"], { _tag: "Parent", name: "stack" });
 
-    await f.rename("stack", "renamed");
-
+    await f.rename("stack", "renamed", { keepChildren: true });
     expect((await f.read()).branches.single?.parent).toBe("renamed");
+
+    await f.rename("renamed", "again", {});
+    expect((await f.read()).branches.single?.parent).toBeUndefined();
   });
 });
 
@@ -119,9 +121,14 @@ async function familiesFixture() {
       names: readonly string[],
       place: Parameters<typeof families.arrange>[0]["place"],
     ) => families.arrange({ ...target, names, place }),
-    rename: async (name: string, newName: string) =>
+    rename: async (
+      name: string,
+      newName: string,
+      options: { readonly keepChildren?: boolean },
+    ) =>
       branches.rename({
         ...target,
+        ...options,
         name,
         newName,
         expectedTarget: await git(path, "rev-parse", name),

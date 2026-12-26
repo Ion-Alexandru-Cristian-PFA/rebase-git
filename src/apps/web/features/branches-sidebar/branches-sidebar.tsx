@@ -322,7 +322,7 @@ export function BranchesSidebar({
       : refSectionId(kind);
     openRows.setSection(sectionId, true);
     openRows.setFolders(
-      families.data === undefined
+      families.data === undefined || sectionId !== localBranchesSectionId
         ? refFolderIds(sectionId, name)
         : [name, ...ancestorsOf(parentsOf(families.data), name)].flatMap(
             (above) => {
@@ -509,6 +509,11 @@ export function BranchesSidebar({
         )
       : [row];
 
+  const arrangeable = (selection: readonly BranchesSidebarRefRow[]) =>
+    selection.flatMap(({ family, name }) =>
+      family === undefined || name === families.data?.trunk ? [] : name,
+    );
+
   const actionsFor = (row: BranchesSidebarRefRow): readonly Action[] => {
     const selection = selectionOf(row);
     const actions: readonly Action[] =
@@ -525,7 +530,7 @@ export function BranchesSidebar({
     return actions.toSpliced(
       last < 0 ? actions.length : last,
       0,
-      ...arranging.branchActions(familyNames(selection), row.id),
+      ...arranging.branchActions(arrangeable(selection), row.id),
     );
   };
 
@@ -906,7 +911,7 @@ export function BranchesSidebar({
         drop={arranging.dropOn(
           row.id,
           { _tag: "Parent", name: row.name },
-          row.family.look === "trunk" ? [] : familyNames(selectionOf(row)),
+          arrangeable(selectionOf(row)),
         )}
         family={row.family}
         key={row.id}
@@ -997,10 +1002,6 @@ export function BranchesSidebar({
       <TagPushConfirmation push={tagPush} />
     </nav>
   );
-}
-
-function familyNames(rows: readonly BranchesSidebarRefRow[]) {
-  return rows.flatMap(({ family, name }) => (family === undefined ? [] : name));
 }
 
 function rowNearest(

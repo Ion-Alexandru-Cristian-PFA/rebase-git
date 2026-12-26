@@ -68,11 +68,11 @@ export function BranchState({
     return (
       <Mark
         className="text-warning"
-        label={`${changes.toLocaleString()} changed files`}
+        label={`${changes.toLocaleString()} ${changes === 1 ? "change" : "changes"}`}
       >
         <IconPencil className="size-3.5" />
         {changes.toLocaleString()}
-        {short ? null : " changed"}
+        {short ? null : changes === 1 ? " change" : " changes"}
       </Mark>
     );
   if (checks === "Passing" && pullRequest?.state === "Open")

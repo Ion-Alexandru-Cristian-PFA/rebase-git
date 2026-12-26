@@ -26,7 +26,7 @@ export async function renameBranch(
   access: RepositoryAccess,
   command: RenameRepositoryBranch,
 ): Promise<RepositoryBranchRenamed> {
-  const { name, newName, worktreePath } = command;
+  const { keepChildren = false, name, newName, worktreePath } = command;
   await requireValidBranchName(git, worktreePath, newName);
   const before = await access.worktrees(worktreePath);
   rejectHeldElsewhere(before, name, worktreePath);
@@ -41,9 +41,10 @@ export async function renameBranch(
   } catch (error) {
     throw isGitFailed(error) ? branchWriteFailed(error, newName) : error;
   }
-  await uninterruptible(() =>
-    followRenamedParent(git, worktreePath, name, newName),
-  );
+  if (keepChildren)
+    await uninterruptible(() =>
+      followRenamedParent(git, worktreePath, name, newName),
+    );
   const after = await access.worktrees(worktreePath);
   const branch = await readLocalBranch(git, worktreePath, after, newName);
   return { branch, previousName: name };
