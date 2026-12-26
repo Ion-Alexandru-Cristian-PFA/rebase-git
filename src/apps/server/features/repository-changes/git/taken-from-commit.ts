@@ -154,7 +154,7 @@ export async function putBackTaken(
     });
     const next = new Map<string, IndexEntry>(entries.flat());
     for (const path of blockedPaths(index, next)) next.delete(path);
-    await writeIndexEntries(git, directory, indexFile, next);
+    await writeIndexEntries(git, directory, { indexFile }, next);
   }
   return () => dropAmendRecord(dirname(indexFile));
 }
