@@ -53,6 +53,7 @@ export async function bridgeMcp(
     pending.add(request);
     void request.finally(() => pending.delete(request));
   }
+  for (const request of running.values()) request.abort();
   await Promise.all(pending);
 }
 
@@ -80,6 +81,7 @@ function sender(reachServer: () => Promise<RuntimeMarker>) {
       forget();
       throw error;
     });
+    signal.throwIfAborted();
     const response = await post(marker, line, signal).catch(
       (error: NodeJS.ErrnoException) => {
         if (error.code !== "ECONNREFUSED" || !retry) throw error;

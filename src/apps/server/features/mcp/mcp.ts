@@ -183,7 +183,8 @@ async function callTool(
     const value = await inRequest(scope, () =>
       handle(request.data, { ...localAgent, signal }),
     );
-    return text(JSON.stringify(route.success.parse(value) ?? {}));
+    const result = route.success.parse(value);
+    return text(JSON.stringify(result === undefined ? {} : result));
   } catch (error) {
     if (!signal.aborted) report(route._tag, error, scope.repositoryId);
     const known = route.failure.safeParse(error);
