@@ -11,7 +11,6 @@ export type GitObjectFormat = "sha1" | "sha256";
 export interface HistoryLayout {
   readonly objectFormat: GitObjectFormat;
   readonly shallowFile: string;
-  readonly commitGraphFiles: readonly string[];
 }
 
 export type HistoryLayoutRead = (
@@ -48,17 +47,11 @@ async function readHistoryLayout(
     "--path-format=absolute",
     "--git-path",
     "shallow",
-    "--git-path",
-    "objects/info/commit-graph",
-    "--git-path",
-    "objects/info/commit-graphs/commit-graph-chain",
   ]);
-  const [objectFormat, shallowFile, ...commitGraphFiles] = output
-    .trimEnd()
-    .split("\n");
+  const [objectFormat, shallowFile] = output.trimEnd().split("\n");
   if (objectFormat !== "sha1" && objectFormat !== "sha256")
     throw historyFailed(`Unsupported Git object format: ${objectFormat}`);
   if (!shallowFile)
     throw historyFailed("Could not read shallow repository history");
-  return { objectFormat, shallowFile, commitGraphFiles };
+  return { objectFormat, shallowFile };
 }
