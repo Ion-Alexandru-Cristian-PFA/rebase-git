@@ -71,7 +71,7 @@ export const mcpTools: readonly McpTool[] = [
   writes(
     "group_branches",
     BranchDetailsApi.group,
-    "Puts local branches in a named group, or takes them out with group null. A new name creates the group. Names of branches that do not exist are skipped.",
+    "Puts local branches in a named group, or takes them out with group null. A new name creates the group. To rename a group, send all its branches with renames set to the old name, so it keeps its place. Names of branches that do not exist are skipped.",
   ),
   writes(
     "settle_branches",
