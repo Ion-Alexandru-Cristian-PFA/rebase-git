@@ -166,21 +166,6 @@ describe("rebase serve", () => {
     }
   });
 
-  it("fails before reporting ready when Git is unavailable", async () => {
-    const directory = await createTemporaryDirectory();
-    const runtimePath = join(directory, ".rebase", "runtime", "runtime.json");
-    const processOutput = startCli([], directory, { PATH: directory });
-
-    const exit = await waitForExit(processOutput.child);
-
-    expect(exit.code).toBe(1);
-    expect(processOutput.stderr()).toContain(
-      "Git 2.36 or newer is required, but Git was not found.",
-    );
-    expect(processOutput.stdout()).not.toContain("Listening URL:");
-    await expect(access(runtimePath)).rejects.toMatchObject({ code: "ENOENT" });
-  });
-
   it("reuses its automatic port without letting an override replace it", async () => {
     const directory = await createTemporaryDirectory();
     const statePath = join(directory, ".rebase", "state", "state.sqlite");

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { EnvironmentFilesystemApi } from "#contracts/environment-filesystem/environment-filesystem.contract.ts";
+import { GitInstallationApi } from "#contracts/git-installation/git-installation.contract.ts";
 import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import {
   type WorktreeLocation,
@@ -15,7 +16,10 @@ import {
   rejected,
   respond,
 } from "#tests-support/fake-requests.ts";
-import { sourceControlDiscovery } from "#tests-support/fixtures.ts";
+import {
+  gitInstallation,
+  sourceControlDiscovery,
+} from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { SourceControlSettings } from "#web/features/settings/source-control-settings.tsx";
 
@@ -55,9 +59,6 @@ describe("source control settings", () => {
       },
     });
 
-    await expect
-      .element(page.getByText("2.51.0", { exact: true }))
-      .toBeVisible();
     expect(page.getByText("octo", { exact: true }).elements()).toHaveLength(0);
     await page
       .getByRole("button", { name: "Show account on github.com" })
@@ -137,9 +138,11 @@ describe("source control settings", () => {
     await render(<SourceControlSettings />, {
       environment: {
         requests: fakeRequests(
+          respond(GitInstallationApi.read, () =>
+            gitInstallation({ git: { _tag: "Missing", installer: null } }),
+          ),
           respond(SourceControlApi.discover, async () =>
             sourceControlDiscovery({
-              git: { _tag: "Missing" },
               lfs: { _tag: "Missing" },
               github: { _tag: "Missing", kind: "github", enabled: true },
             }),

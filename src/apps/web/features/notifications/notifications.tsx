@@ -112,6 +112,8 @@ const errorTitles = {
   clearAllHistory: "Couldn't clear the downloaded history",
   checkUpdates: "Couldn't check for updates",
   installUpdate: "Couldn't install the update",
+  installGit: "Couldn't install Git",
+  updateGit: "Couldn't update Git",
   saveUpdateSettings: "Couldn't save the update settings",
   saveSourceControl: "Couldn't save the source control settings",
   openTerminal: "Couldn't open a terminal",

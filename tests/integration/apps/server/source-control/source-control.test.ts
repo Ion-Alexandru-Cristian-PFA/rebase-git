@@ -11,15 +11,11 @@ import { fakeGitLab } from "#tests-support/git-hosts/gitlab.ts";
 import { openTestEnvironment } from "#tests-support/server.ts";
 
 describe("source control", () => {
-  it("reports Git, the logins of every host and the Bitbucket token", async () => {
+  it("reports the logins of every host and the Bitbucket token", async () => {
     const f = await fixture();
 
-    const { git: gitStatus, hosts } = await f.discover();
+    const { hosts } = await f.discover();
 
-    expect(gitStatus).toEqual({
-      _tag: "Available",
-      version: expect.stringMatching(/^git version /),
-    });
     expect(hosts).toEqual([
       {
         _tag: "SignedIn",

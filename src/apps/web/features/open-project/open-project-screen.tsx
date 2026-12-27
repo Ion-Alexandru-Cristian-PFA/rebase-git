@@ -17,13 +17,19 @@ import {
   RepositoryCatalogApi,
   type RepositoryCatalogEntry,
 } from "#contracts/repository-catalog/repository-catalog.contract.ts";
+import { Button } from "#web/components/ui/button.tsx";
+import {
+  GitSetupRow,
+  needsGit,
+} from "#web/features/git-installation/git-installation.tsx";
+import { useGitInstall } from "#web/features/git-installation/use-git-install.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { cloneDestinationId } from "#web/features/open-project/clone-line.tsx";
 import {
   HostRepositoriesGroup,
   UrlGroup,
 } from "#web/features/open-project/clone-sources.tsx";
-import { OpenProjectToolbar } from "#web/features/open-project/open-project-toolbar.tsx";
+import { OpenProjectSearch } from "#web/features/open-project/open-project-search.tsx";
 import {
   FolderResult,
   OpenProjectSectionHeading,
@@ -67,6 +73,8 @@ export function OpenProjectScreen({
   const [chosenKey, setChosenKey] = useState<string>();
   const [expandedKey, setExpandedKey] = useState<string>();
   const inputRef = useRef<HTMLInputElement>(null);
+  const gitInstall = useGitInstall();
+  const locked = needsGit(gitInstall);
   const {
     projects,
     hiddenProjectCount,
@@ -90,8 +98,8 @@ export function OpenProjectScreen({
     setChosenKey(activeKey);
 
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+    if (!locked) inputRef.current?.focus();
+  }, [locked]);
 
   useEffect(() => {
     if (activeKey === undefined) return;
@@ -201,95 +209,113 @@ export function OpenProjectScreen({
       className="h-full overflow-x-hidden overflow-y-auto bg-repository"
     >
       <div className="mx-auto w-full max-w-[46rem] px-4 pt-10 pb-20 sm:px-8 sm:pt-12">
-        <OpenProjectToolbar
-          activeDescendant={
-            activeKey === undefined ? undefined : openProjectItemId(activeKey)
-          }
-          browseAvailable={available}
-          inputRef={inputRef}
-          onBrowse={firstRun ? undefined : () => browse()}
-          onChange={handleQueryChange}
-          onKeyDown={handleSearchKeyDown}
-          purpose={cloning ? "clone" : firstRun ? "paste" : "search"}
-          query={query}
-        />
-        {environmentStatus.detail === undefined ? null : (
-          <p
-            role="status"
-            className={`mt-4 text-body ${environmentStatus.availability === "unavailable" ? "text-destructive" : "text-muted-foreground"}`}
-          >
-            {environmentStatus.detail}
-          </p>
-        )}
-        {firstRun ? (
-          <FirstRun
-            cloning={cloning}
-            onBrowse={() => browse()}
-            onClone={() => {
-              setCloning(true);
-              inputRef.current?.focus();
-            }}
-            onCreate={() => browse({ naming: true })}
-          />
-        ) : null}
-        {projects.length > 0 ||
-        pastedUrl !== undefined ||
-        folder !== undefined ||
-        hasCloneSources ? (
-          <div
-            aria-label="Repositories"
-            className={cn("space-y-8", alone ? "mt-4" : "mt-6")}
-            id="open-project-results"
-            role="listbox"
-          >
-            {pastedUrl === undefined ? null : (
-              <UrlGroup source={pastedUrl} {...cloneActions} />
-            )}
-            {folder === undefined ? null : (
-              <FolderResult
-                active={activeKey === folder.key}
-                item={folder}
-                onOpen={() => void openFolder(folder.folder)}
-              />
-            )}
-            <ProjectList
-              activeKey={activeKey}
-              alone={alone}
+        <div className="mb-6 flex min-h-8 items-center gap-4">
+          <h1 className="text-title leading-tight font-semibold tracking-[-.018em]">
+            Open project
+          </h1>
+          {firstRun || locked ? null : (
+            <Button
+              className="ml-auto"
               disabled={!available}
-              hiddenCount={hiddenProjectCount}
-              items={projects}
-              onActivate={setChosenKey}
-              onOpen={onOpenRepository}
-              onOpenSettings={openSettings}
-              onShowAll={() => {
-                setShowAllProjects(true);
+              onClick={() => browse()}
+              type="button"
+              variant="outline"
+            >
+              <IconFolderOpen aria-hidden="true" />
+              Open a folder
+            </Button>
+          )}
+        </div>
+        <GitSetupRow install={gitInstall} />
+        <div className="inert:opacity-40" inert={locked}>
+          <OpenProjectSearch
+            activeDescendant={
+              activeKey === undefined ? undefined : openProjectItemId(activeKey)
+            }
+            inputRef={inputRef}
+            onChange={handleQueryChange}
+            onKeyDown={handleSearchKeyDown}
+            purpose={cloning ? "clone" : firstRun ? "paste" : "search"}
+            query={query}
+          />
+          {environmentStatus.detail === undefined ? null : (
+            <p
+              role="status"
+              className={`mt-4 text-body ${environmentStatus.availability === "unavailable" ? "text-destructive" : "text-muted-foreground"}`}
+            >
+              {environmentStatus.detail}
+            </p>
+          )}
+          {firstRun ? (
+            <FirstRun
+              cloning={cloning}
+              onBrowse={() => browse()}
+              onClone={() => {
+                setCloning(true);
                 inputRef.current?.focus();
               }}
+              onCreate={() => browse({ naming: true })}
             />
-            {hasCloneSources ? (
-              <section aria-labelledby="open-project-clone-heading">
-                <OpenProjectSectionHeading id="open-project-clone-heading">
-                  Clone
-                </OpenProjectSectionHeading>
-                <div className="space-y-[1.2rem]">
-                  {groups.map((group) => (
-                    <HostRepositoriesGroup
-                      group={group}
-                      key={group.id}
-                      onOpenChange={(open) =>
-                        setGroupCollapsed(group.id, !open)
-                      }
-                      open={!collapsedGroupIds.has(group.id)}
-                      {...cloneActions}
-                    />
-                  ))}
-                </div>
-              </section>
-            ) : null}
-          </div>
-        ) : query.trim().length > 0 && !folderLoading ? (
-          <EmptySearch message={folderError ?? "No matches"} />
-        ) : null}
+          ) : null}
+          {projects.length > 0 ||
+          pastedUrl !== undefined ||
+          folder !== undefined ||
+          hasCloneSources ? (
+            <div
+              aria-label="Repositories"
+              className={cn("space-y-8", alone ? "mt-4" : "mt-6")}
+              id="open-project-results"
+              role="listbox"
+            >
+              {pastedUrl === undefined ? null : (
+                <UrlGroup source={pastedUrl} {...cloneActions} />
+              )}
+              {folder === undefined ? null : (
+                <FolderResult
+                  active={activeKey === folder.key}
+                  item={folder}
+                  onOpen={() => void openFolder(folder.folder)}
+                />
+              )}
+              <ProjectList
+                activeKey={activeKey}
+                alone={alone}
+                disabled={!available}
+                hiddenCount={hiddenProjectCount}
+                items={projects}
+                onActivate={setChosenKey}
+                onOpen={onOpenRepository}
+                onOpenSettings={openSettings}
+                onShowAll={() => {
+                  setShowAllProjects(true);
+                  inputRef.current?.focus();
+                }}
+              />
+              {hasCloneSources ? (
+                <section aria-labelledby="open-project-clone-heading">
+                  <OpenProjectSectionHeading id="open-project-clone-heading">
+                    Clone
+                  </OpenProjectSectionHeading>
+                  <div className="space-y-[1.2rem]">
+                    {groups.map((group) => (
+                      <HostRepositoriesGroup
+                        group={group}
+                        key={group.id}
+                        onOpenChange={(open) =>
+                          setGroupCollapsed(group.id, !open)
+                        }
+                        open={!collapsedGroupIds.has(group.id)}
+                        {...cloneActions}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+            </div>
+          ) : query.trim().length > 0 && !folderLoading ? (
+            <EmptySearch message={folderError ?? "No matches"} />
+          ) : null}
+        </div>
       </div>
       <RepositoryFolderPicker
         onOpenChange={(open) => {

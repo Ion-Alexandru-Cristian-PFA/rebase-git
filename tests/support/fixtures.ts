@@ -21,6 +21,7 @@ import type {
   FileHistory,
   FileHistoryEntry,
 } from "#contracts/file-history/file-history.contract.ts";
+import type { GitInstallation } from "#contracts/git-installation/git-installation.contract.ts";
 import type { SigningKey } from "#contracts/git-signing/git-signing.contract.ts";
 import type { PullRequest } from "#contracts/pull-requests/pull-requests.contract.ts";
 import type { RepositoryCatalogEntry } from "#contracts/repository-catalog/repository-catalog.contract.ts";
@@ -446,8 +447,18 @@ export function pullRequest(
   };
 }
 
+export function gitInstallation(
+  overrides: Partial<GitInstallation> = {},
+): GitInstallation {
+  return {
+    git: { _tag: "Ready", version: "2.56.1" },
+    update: null,
+    progress: null,
+    ...overrides,
+  };
+}
+
 export function sourceControlDiscovery({
-  git = { _tag: "Available", version: "git version 2.51.0" },
   lfs = { _tag: "Available", version: "git-lfs/3.8.0" },
   github = {
     _tag: "SignedIn",
@@ -459,14 +470,12 @@ export function sourceControlDiscovery({
   gitlab = { _tag: "Missing", kind: "gitlab", enabled: true },
   bitbucket = { _tag: "Token", kind: "bitbucket", enabled: true, saved: null },
 }: {
-  readonly git?: GitStatus;
   readonly lfs?: GitStatus;
   readonly github?: GitHostStatus;
   readonly gitlab?: GitHostStatus;
   readonly bitbucket?: GitHostStatus;
 } = {}) {
   return {
-    git,
     lfs,
     hosts: [
       github,

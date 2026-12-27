@@ -2,6 +2,7 @@ import { IconFolderOpen, IconSettings } from "@tabler/icons-react";
 import { type JSX, useRef } from "react";
 import type { RepositoryCatalogEntry } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { useCommands } from "#web/features/commands/commands.ts";
+import { GitUpdateButton } from "#web/features/git-installation/git-installation.tsx";
 import { useStatusToast } from "#web/features/notifications/notifications.tsx";
 import {
   type ProjectActions,
@@ -116,6 +117,7 @@ export function ProjectsSidebar({
           settingsId={navigation.repositorySettingsId}
         />
       </div>
+      <GitUpdateButton openingProject={openingProject} />
       <button
         aria-keyshortcuts={shortcutAria("settings")}
         aria-label="Settings"
