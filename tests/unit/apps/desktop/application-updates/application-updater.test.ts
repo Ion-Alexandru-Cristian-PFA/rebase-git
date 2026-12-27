@@ -194,6 +194,9 @@ describe("desktop application updater", () => {
       _tag: "Error",
       message: "Permission denied",
     });
+    expect(() => applicationUpdater.installUpdate()).toThrow(
+      "no longer ready to install",
+    );
   });
 
   it("marks updates unavailable when its platform updater is inactive", async () => {

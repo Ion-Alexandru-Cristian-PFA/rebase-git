@@ -170,7 +170,8 @@ export function createApplicationUpdater(
     checkForUpdates: () => enqueueCommand(checkForUpdates),
     getSnapshot: () => snapshot,
     installUpdate: () => {
-      if (snapshot.status._tag !== "Ready") return;
+      if (snapshot.status._tag !== "Ready")
+        throw new Error("The update is no longer ready to install.");
       try {
         updater.quitAndInstall();
       } catch (error) {
