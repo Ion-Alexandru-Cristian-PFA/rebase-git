@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import {
-  type GitInstallation,
-  GitInstallationApi,
-} from "#contracts/git-installation/git-installation.contract.ts";
+import { GitInstallationApi } from "#contracts/git-installation/git-installation.contract.ts";
 import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { SourceControlApi } from "#contracts/source-control/source-control.contract.ts";
 import {
@@ -12,18 +9,10 @@ import {
   rejected,
   respond,
 } from "#tests-support/fake-requests.ts";
+import { gitInstallation } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { GitUpdateButton } from "#web/features/git-installation/git-installation.tsx";
 import { OpenProjectScreen } from "#web/features/open-project/open-project-screen.tsx";
-
-const gitInstallation = (
-  overrides: Partial<GitInstallation>,
-): GitInstallation => ({
-  git: { _tag: "Ready", version: "2.56.1" },
-  update: null,
-  progress: null,
-  ...overrides,
-});
 
 const passwordFor = { user: "alex", machine: "foundation" };
 

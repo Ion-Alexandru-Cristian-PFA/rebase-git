@@ -29,7 +29,10 @@ import {
 import { Switch } from "#web/components/ui/switch.tsx";
 import { ServerIdentityRow } from "#web/features/git-identity/git-identity.tsx";
 import { GitInstallAction } from "#web/features/git-installation/git-installation.tsx";
-import { useGitInstall } from "#web/features/git-installation/use-git-install.ts";
+import {
+  type GitInstall,
+  useGitInstall,
+} from "#web/features/git-installation/use-git-install.ts";
 import { ServerSigningRow } from "#web/features/git-signing/git-signing.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import {
@@ -128,13 +131,11 @@ export function SourceControlSettings() {
   return (
     <SettingsPage title="Source control">
       <SettingsSection action={rescan} title="Tools">
+        <GitRow />
         {discovery.data === undefined ? (
           <Checking failed={discovery.isError} />
         ) : (
-          <>
-            <GitRow git={discovery.data.git} />
-            <LfsRow lfs={discovery.data.lfs} />
-          </>
+          <LfsRow lfs={discovery.data.lfs} />
         )}
         <ServerSigningRow />
       </SettingsSection>
@@ -167,33 +168,17 @@ function versionNumber(version: string) {
 
 const gitIcon = <IconBrandGit aria-hidden="true" className="size-4.5" />;
 
-function GitRow({ git }: { readonly git: GitStatus }) {
+function GitRow() {
   const install = useGitInstall();
-  const { git: installed, offer, progress } = install;
+  const { git, offer, progress, finished } = install;
+  if (git === undefined) return null;
+  const idle = progress === null && !finished;
   const action = <GitInstallAction install={install} />;
-  return git._tag === "Available" ? (
-    <ServerIdentityRow
-      badge={
-        progress !== null
-          ? undefined
-          : installed?._tag === "Outdated"
-            ? "Too old"
-            : offer === undefined
-              ? undefined
-              : offer.version
-                ? `${offer.version} available`
-                : "Update available"
-      }
-      icon={gitIcon}
-      version={versionNumber(git.version)}
-    >
-      {action}
-    </ServerIdentityRow>
-  ) : (
+  return git._tag === "Missing" ? (
     <SettingsRow
-      badge="Not installed"
+      {...(idle && { badge: "Not installed" })}
       description={
-        offer === undefined ? (
+        idle && offer === undefined ? (
           <>
             Get it from <WebLink url={setupLinks.git} />
           </>
@@ -204,7 +189,21 @@ function GitRow({ git }: { readonly git: GitStatus }) {
     >
       {action}
     </SettingsRow>
+  ) : (
+    <ServerIdentityRow
+      badge={idle ? updateBadge(install) : undefined}
+      icon={gitIcon}
+      version={git.version}
+    >
+      {action}
+    </ServerIdentityRow>
   );
+}
+
+function updateBadge({ git, offer }: GitInstall) {
+  if (git?._tag === "Outdated") return "Too old";
+  if (offer === undefined) return undefined;
+  return offer.version ? `${offer.version} available` : "Update available";
 }
 
 function LfsRow({ lfs }: { readonly lfs: GitStatus }) {

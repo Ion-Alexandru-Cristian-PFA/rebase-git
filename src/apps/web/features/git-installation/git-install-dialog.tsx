@@ -1,6 +1,9 @@
 import { IconArrowRight } from "@tabler/icons-react";
 import { type FormEvent, useId, useState } from "react";
-import type { GitInstallerDescription } from "#contracts/git-installation/git-installation.contract.ts";
+import type {
+  GitInstallerDescription,
+  GitInstallRejected,
+} from "#contracts/git-installation/git-installation.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import {
   Dialog,
@@ -20,6 +23,12 @@ export const sourceNotes: Record<
 > = {
   CommandLineTools: "Apple's Command Line Tools include Git.",
   GitCorePpa: "Adds the Git maintainers' package source for Ubuntu 22.04.",
+};
+
+const refusals: Partial<Record<GitInstallRejected["reason"], string>> = {
+  WrongPassword: "Incorrect password. Try again.",
+  NotAllowed:
+    "This account can't install software here. Ask an administrator to install Git.",
 };
 
 export function GitInstallDialog({
@@ -60,12 +69,7 @@ function GitInstallForm({
     setPassword("");
     void install.run(passwordFor === null ? null : password);
   };
-  const refusal =
-    install.running || install.refused === undefined
-      ? undefined
-      : install.refused === "WrongPassword"
-        ? "Incorrect password. Try again."
-        : "This account can't install software here. Ask an administrator to install Git.";
+  const refusal = install.refused && refusals[install.refused];
   return (
     <form className="grid gap-4" onSubmit={submit}>
       <DialogTitle className="text-heading font-medium">
@@ -77,9 +81,10 @@ function GitInstallForm({
           <dd className="flex items-center gap-1.5 font-mono text-meta">
             <span className="text-muted-foreground">{offer.current}</span>
             <IconArrowRight
-              aria-label="to"
+              aria-hidden="true"
               className="size-3.5 text-muted-foreground"
             />
+            <span className="sr-only">to</span>
             {offer.version}
           </dd>
         </dl>

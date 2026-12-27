@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { eq, isNotNull } from "drizzle-orm";
 import {
@@ -7,7 +6,6 @@ import {
   type GitHostKind,
   GitHostKind as GitHostKinds,
   type GitHostStatus,
-  type GitStatus,
   SourceControlApi,
 } from "#contracts/source-control/source-control.contract.ts";
 import type { EnvironmentEventPublisher } from "#server/adapters/environment-transport/environment-event-publisher.ts";
@@ -156,8 +154,7 @@ export function createSourceControl(
     },
     discover: async () => {
       const disabled = await disabledKinds();
-      const [gitState, lfsState, hostStates] = await Promise.all([
-        gitStatus(git),
+      const [lfsState, hostStates] = await Promise.all([
         lfs.rescan(),
         Promise.all(
           hosts
@@ -169,7 +166,7 @@ export function createSourceControl(
             .map((host) => hostStatus(host, !disabled.has(host.kind))),
         ),
       ]);
-      return { git: gitState, lfs: lfsState, hosts: hostStates };
+      return { lfs: lfsState, hosts: hostStates };
     },
     setHostEnabled: async (kind: GitHostKind, enabled: boolean) => {
       await context.write(
@@ -242,21 +239,6 @@ function configRemoteUrls(config: string) {
   return [...config.matchAll(/^\s*url\s*=\s*(.+?)\s*$/gm)].flatMap(
     (match) => match[1] ?? [],
   );
-}
-
-async function gitStatus(git: GitCommandRunner): Promise<GitStatus> {
-  try {
-    const { exitCode, stdout } = await git.run({
-      directory: homedir(),
-      arguments: ["--version"],
-    });
-    const version = stdout.split("\n")[0]?.trim();
-    return exitCode === 0 && version
-      ? { _tag: "Available", version }
-      : { _tag: "Missing" };
-  } catch {
-    return { _tag: "Missing" };
-  }
 }
 
 async function hostStatus(

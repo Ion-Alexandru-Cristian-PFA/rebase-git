@@ -29,7 +29,7 @@ describe.runIf(process.platform === "linux")("installing Git with sudo", () => {
       _tag: "GitInstallRejected",
       reason: "WrongPassword",
     });
-    expect(published).not.toContain("GitInstallation");
+    expect(published).toEqual([]);
 
     expect(await install({ password: "right" })).toEqual({
       git: { _tag: "Ready", version: "2.99.0" },
@@ -65,8 +65,9 @@ async function computerWithoutGit() {
     [
       '[ "$1" = install ] || exit 0',
       "echo pmstatus:git:50.0:Unpacking",
-      `printf '#!/bin/sh\\necho git version 2.99.0\\n' > ${programs}/git`,
-      `chmod +x ${programs}/git`,
+      'cd "$(dirname "$0")"',
+      "printf '#!/bin/sh\\necho git version 2.99.0\\n' > git",
+      "chmod +x git",
     ].join("\n"),
   );
   vi.spyOn(process, "getuid").mockReturnValue(1_000);

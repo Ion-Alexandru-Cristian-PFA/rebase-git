@@ -69,6 +69,7 @@ export interface CommandOptions<Route extends EnvironmentRoute> {
   readonly subject?: string;
   readonly changes?: RepositoryChangeKind;
   readonly rereads?: boolean;
+  readonly gcTime?: number;
   readonly before?: (input: RouteInput<Route>) => Promise<boolean>;
   readonly progress?: (update: CommandProgressUpdate) => void;
   readonly output?: (line: string) => void;
@@ -109,6 +110,7 @@ export function useCommand<Route extends EnvironmentRoute>(
     subject,
     changes,
     rereads = true,
+    gcTime,
     before,
     progress,
     output,
@@ -132,6 +134,7 @@ export function useCommand<Route extends EnvironmentRoute>(
   const started = useRef<AbortController>(undefined);
   const mutation = useMutation<CommandResult<Route>, never, RouteInput<Route>>({
     mutationKey: key,
+    ...(gcTime === undefined ? {} : { gcTime }),
     mutationFn: async (input) => {
       const ready = await prepare(before, input);
       if (ready !== undefined) return ready;

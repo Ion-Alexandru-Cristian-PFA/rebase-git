@@ -7,6 +7,7 @@ import { StringDecoder } from "node:string_decoder";
 import { setImmediate } from "node:timers/promises";
 import { boundedDetail } from "#contracts/git/git-failures.contract.ts";
 import { environmentWithoutRepository } from "#server/adapters/local-git/git-environment.ts";
+import { gitOpensAppleDialog } from "#server/adapters/local-git/git-on-path.ts";
 
 export interface GitCommand {
   readonly arguments: readonly string[];
@@ -78,9 +79,19 @@ const progressLines = [
 
 export function createLocalGitCommandRunner(): GitCommandRunner {
   return {
-    run: runLocalGitCommand,
-    stream: streamLocalGitCommand,
+    run: async (command) => {
+      await requireGit();
+      return runLocalGitCommand(command);
+    },
+    stream: async function* (command) {
+      await requireGit();
+      yield* streamLocalGitCommand(command);
+    },
   };
+}
+
+async function requireGit() {
+  if (await gitOpensAppleDialog()) throw gitFailed("GitUnavailable");
 }
 
 export async function runRepositoryGit(

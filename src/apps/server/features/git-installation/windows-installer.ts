@@ -3,17 +3,19 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { windowsGitDirectories } from "#server/adapters/local-git/git-on-path.ts";
 import {
   countedPercent,
+  type FoundGit,
   type GitInstaller,
   installFailed,
   type ReportProgress,
   runProcess,
 } from "#server/features/git-installation/git-installer.ts";
-import { windowsGitDirectories } from "#server/features/git-installation/git-on-path.ts";
 
 const latestReleaseUrl =
   "https://api.github.com/repos/git-for-windows/git/releases/latest";
+const downloadDeadlineMilliseconds = 30 * 60_000;
 const setupArguments =
   "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCANCEL /SP-";
 
@@ -23,21 +25,21 @@ const Release = z.object({
     z.object({
       name: z.string(),
       size: z.number(),
-      digest: z.templateLiteral(["sha256:", z.string()]),
+      digest: z.string().nullable(),
       browser_download_url: z.url(),
     }),
   ),
 });
 
 export function findWindowsInstaller(
-  usableGit: string | undefined,
+  found: FoundGit | undefined,
 ): GitInstaller | undefined {
-  if (usableGit === undefined) return windowsInstaller("RunAs");
-  const directory = dirname(usableGit).toLowerCase();
-  if (directory === windowsGitDirectories.everyone.toLowerCase())
-    return windowsInstaller("RunAs");
-  return directory === windowsGitDirectories.user.toLowerCase()
-    ? windowsInstaller("Open")
+  const directory = found && dirname(found.path).toLowerCase();
+  if (directory === windowsGitDirectories.user.toLowerCase())
+    return windowsInstaller("Open");
+  return !found?.supported ||
+    directory === windowsGitDirectories.everyone.toLowerCase()
+    ? windowsInstaller("RunAs")
     : undefined;
 }
 
@@ -65,7 +67,13 @@ async function runSetup(setup: string, verb: string) {
   const { exitCode, output } = await runProcess(
     "powershell.exe",
     ["-NoProfile", "-NonInteractive", "-Command", setupScript],
-    { environment: { REBASE_GIT_SETUP: setup, REBASE_GIT_SETUP_VERB: verb } },
+    {
+      environment: {
+        PSModulePath: undefined,
+        REBASE_GIT_SETUP: setup,
+        REBASE_GIT_SETUP_VERB: verb,
+      },
+    },
   );
   if (exitCode !== 0)
     throw installFailed(
@@ -93,7 +101,9 @@ async function downloadSetup(target: string, report: ReportProgress) {
     throw installFailed("Git has no installer for this computer.");
   const hash = createHash("sha256");
   let received = 0;
-  await fetch(asset.browser_download_url)
+  await fetch(asset.browser_download_url, {
+    signal: AbortSignal.timeout(downloadDeadlineMilliseconds),
+  })
     .then(async ({ ok, body }) => {
       if (!ok || body === null) throw downloadFailed();
       await writeFile(

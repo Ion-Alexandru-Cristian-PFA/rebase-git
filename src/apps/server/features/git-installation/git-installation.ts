@@ -19,6 +19,11 @@ import {
   isGitFailed,
 } from "#server/adapters/local-git/git-commands.ts";
 import {
+  findOnPath,
+  preferInstalledGit,
+} from "#server/adapters/local-git/git-on-path.ts";
+import {
+  type FoundGit,
   findRootAccess,
   type GitInstaller,
   installFailed,
@@ -27,30 +32,19 @@ import {
   type RootAccess,
   rootRunner,
 } from "#server/features/git-installation/git-installer.ts";
-import {
-  findOnPath,
-  preferInstalledGit,
-} from "#server/features/git-installation/git-on-path.ts";
 import { findLinuxInstaller } from "#server/features/git-installation/linux-installers.ts";
-import {
-  findMacInstaller,
-  isApplePlaceholder,
-} from "#server/features/git-installation/macos-installers.ts";
+import { findMacInstaller } from "#server/features/git-installation/macos-installers.ts";
 import { findWindowsInstaller } from "#server/features/git-installation/windows-installer.ts";
 import type { GitLfs } from "#server/features/repository-lfs/git-lfs.ts";
 
-interface FoundGit {
-  readonly path: string;
-  readonly version: string;
-}
-
 interface UpdateCheck {
-  at: number;
   readonly version: string;
-  update: GitUpdate | null;
+  readonly update: GitUpdate | null;
+  readonly nextAt: number;
 }
 
-const updateCheckAge = 24 * 60 * 60_000;
+const checkAgainAfter = 24 * 60 * 60_000;
+const retryFailedCheckAfter = 60 * 60_000;
 
 export function gitInstallationFeature({
   events,
@@ -70,33 +64,35 @@ export function gitInstallationFeature({
     if (progress === null || lastRead === undefined) {
       const found = await findGit(git);
       lastRead = await describeGit(found);
-      if (found !== undefined && lastRead._tag === "Ready") checkUpdate(found);
+      if (found?.supported) void checkUpdate(found);
+      else checked = undefined;
     }
     return { git: lastRead, update: checked?.update ?? null, progress };
   };
 
-  const checkUpdate = (found: FoundGit) => {
-    if (
-      checked?.version === found.version &&
-      Date.now() - checked.at < updateCheckAge
-    )
-      return;
-    const check: UpdateCheck = {
-      at: Date.now(),
-      version: found.version,
-      update: checked?.version === found.version ? checked.update : null,
+  const checkUpdate = async ({ version, ...found }: FoundGit) => {
+    const previous = checked?.version === version ? checked : undefined;
+    if (previous !== undefined && Date.now() < previous.nextAt) return;
+    const before = previous?.update ?? null;
+    const checking: UpdateCheck = {
+      version,
+      update: before,
+      nextAt: Number.POSITIVE_INFINITY,
     };
-    checked = check;
-    void uninterruptible(() => findUpdate(found))
-      .catch(() => {
-        check.at = 0;
-        return null;
-      })
-      .then((update) => {
-        check.update = update;
-        if (update !== null && checked === check)
-          events.publishChanged(undefined, "GitInstallation");
-      });
+    checked = checking;
+    const update = await findUpdate({ version, ...found }).catch(
+      () => undefined,
+    );
+    if (checked !== checking) return;
+    checked = {
+      version,
+      update: update === undefined ? before : update,
+      nextAt:
+        Date.now() +
+        (update === undefined ? retryFailedCheckAfter : checkAgainAfter),
+    };
+    if (checked.update !== before)
+      events.publishChanged(undefined, "GitInstallation");
   };
 
   const report = (next: GitInstallProgress | null) => {
@@ -107,8 +103,7 @@ export function gitInstallationFeature({
   };
 
   const install = async (password: string | null) => {
-    const before = await findGit(git);
-    const installer = await findInstaller(before);
+    const installer = await findInstaller(await findGit(git));
     if (installer === undefined)
       throw installFailed("Rebase can't install Git on this computer.");
     const access = installer.asRoot ? await findRootAccess() : "Direct";
@@ -116,26 +111,27 @@ export function gitInstallationFeature({
       throw installRejected("NotAllowed", "sudo isn't installed.");
     try {
       await installer.install({
-        present: before !== undefined,
         root: rootRunner(access, password, () =>
           report({ stage: "Downloading", percent: null }),
         ),
         report,
       });
-      const after = await findGit(git);
-      if (after === undefined || !isSupported(after.version))
+      const installed = await findGit(git);
+      if (!installed?.supported)
         throw installFailed(
-          after === undefined
+          installed === undefined
             ? "The installer finished, but Git wasn't found."
-            : `The newest Git here is ${after.version}. Rebase needs ${minimumGitVersion} or newer.`,
+            : `The newest Git here is ${installed.version}. Rebase needs ${minimumGitVersion} or newer.`,
         );
       await lfs.rescan();
-      progress = null;
-      return await read();
-    } finally {
-      progress = null;
-      events.publishChanged();
+    } catch (error) {
+      report(null);
+      throw error;
     }
+    progress = null;
+    checked = undefined;
+    events.publishChanged();
+    return read();
   };
 
   return {
@@ -153,20 +149,26 @@ export function gitInstallationFeature({
 
 async function findGit(git: GitCommandRunner): Promise<FoundGit | undefined> {
   const found = await gitOnPath(git);
-  if (found !== undefined && isSupported(found.version)) return found;
+  if (found?.supported) return found;
   return (await preferInstalledGit()) ? gitOnPath(git) : found;
 }
 
 async function gitOnPath(git: GitCommandRunner): Promise<FoundGit | undefined> {
   const path = await findOnPath("git");
-  if (path === undefined || (await isApplePlaceholder(path))) return undefined;
+  if (path === undefined) return undefined;
   try {
     const { stdout } = await git.run({
       directory: homedir(),
       arguments: ["--version"],
     });
     const version = readGitVersion(stdout);
-    return version === undefined ? undefined : { path, version };
+    return version === undefined
+      ? undefined
+      : {
+          path,
+          version,
+          supported: compareVersions(version, minimumGitVersion) >= 0,
+        };
   } catch (error) {
     if (isGitFailed(error)) return undefined;
     throw error;
@@ -174,8 +176,7 @@ async function gitOnPath(git: GitCommandRunner): Promise<FoundGit | undefined> {
 }
 
 async function describeGit(found: FoundGit | undefined): Promise<InstalledGit> {
-  if (found !== undefined && isSupported(found.version))
-    return { _tag: "Ready", version: found.version };
+  if (found?.supported) return { _tag: "Ready", version: found.version };
   const installer =
     (await describeInstaller(await findInstaller(found))) ?? null;
   return found === undefined
@@ -197,15 +198,13 @@ async function findUpdate(found: FoundGit): Promise<GitUpdate | null> {
 async function findInstaller(
   found: FoundGit | undefined,
 ): Promise<GitInstaller | undefined> {
-  const usable =
-    found !== undefined && isSupported(found.version) ? found.path : undefined;
   switch (process.platform) {
     case "win32":
-      return findWindowsInstaller(usable);
+      return findWindowsInstaller(found);
     case "darwin":
-      return findMacInstaller(usable);
+      return findMacInstaller(found);
     case "linux":
-      return findLinuxInstaller(usable);
+      return findLinuxInstaller(found);
     default:
       return undefined;
   }
@@ -227,7 +226,7 @@ async function describeInstaller(
 }
 
 export function readGitVersion(output: string) {
-  const version = /^git version (\S+)/.exec(output)?.[1];
+  const version = /^git version (\d\S*)/.exec(output)?.[1];
   return version === undefined ? undefined : comparableVersion(version);
 }
 
@@ -237,10 +236,6 @@ function comparableVersion(version: string) {
     .replace(".windows.", ".")
     .replace(/[^\d.].*$/, "")
     .replace(/\.$/, "");
-}
-
-export function isSupported(version: string) {
-  return compareVersions(version, minimumGitVersion) >= 0;
 }
 
 export function compareVersions(left: string, right: string) {

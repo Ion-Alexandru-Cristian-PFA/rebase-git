@@ -10,10 +10,7 @@ import {
   readDnfProgress,
   readPacmanProgress,
 } from "#server/features/git-installation/linux-installers.ts";
-import {
-  commandLineToolsLabel,
-  readSoftwareUpdateProgress,
-} from "#server/features/git-installation/macos-installers.ts";
+import { readSoftwareUpdateProgress } from "#server/features/git-installation/macos-installers.ts";
 
 describe("installer progress", () => {
   it.each([
@@ -67,29 +64,15 @@ describe("installer progress", () => {
       [
         "Finding available software",
         "Downloading Command Line Tools for Xcode",
-        "Downloading: 12.50%",
+        "Progress: 12.50%",
         "Installing Command Line Tools for Xcode",
+        "Installing: 40.00%",
       ],
-      ["Downloading ?", "Downloading 13", "Installing ?"],
+      ["Downloading ?", "Downloading 13", "Installing ?", "Installing 40"],
     ],
   ])("follows %s", (_, reader, lines, expected) => {
     expect(progressOf(reader, lines)).toEqual(expected);
   });
-});
-
-it("picks the newest Command Line Tools and never a macOS update", () => {
-  const listing = [
-    "* Label: macOS 27.3.1-26C91",
-    "\tTitle: macOS 27.3.1, Version: 27.3.1, Size: 3023594KiB, Recommended: YES, Action: restart, ",
-    "* Label: Command Line Tools for Xcode 27.10-27.10",
-    "\tTitle: Command Line Tools for Xcode 27.10, Version: 27.10, Size: 900000KiB, Recommended: YES, ",
-    "* Label: Command Line Tools for Xcode 27.9-27.9",
-  ];
-
-  expect(commandLineToolsLabel(listing.join("\n"))).toBe(
-    "Command Line Tools for Xcode 27.10-27.10",
-  );
-  expect(commandLineToolsLabel(listing.slice(0, 2).join("\n"))).toBeUndefined();
 });
 
 it.each([
@@ -98,7 +81,7 @@ it.each([
   ["git version 2.56.1.windows.1\n", "2.56.1"],
   ["git version 2.56.1.windows.2\n", "2.56.1.2"],
   ["git version 2.98.0.rc1\n", "2.98.0"],
-  ["command not found", undefined],
+  ["git version unknown", undefined],
 ])("reads the version in %j", (output, version) => {
   expect(readGitVersion(output)).toBe(version);
 });

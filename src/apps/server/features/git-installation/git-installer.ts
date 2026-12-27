@@ -8,12 +8,17 @@ import type {
 
 export type ReportProgress = (progress: GitInstallProgress) => void;
 
+export interface FoundGit {
+  readonly path: string;
+  readonly version: string;
+  readonly supported: boolean;
+}
+
 export interface GitInstaller {
   readonly source: GitInstallerDescription["source"];
   readonly asRoot: boolean;
   readonly newestVersion: () => Promise<string | null | undefined>;
   readonly install: (options: {
-    readonly present: boolean;
     readonly root: RunAsRoot;
     readonly report: ReportProgress;
   }) => Promise<void>;
@@ -25,9 +30,10 @@ export type RunAsRoot = (
 ) => Promise<void>;
 
 interface ProcessOptions {
-  readonly environment?: Readonly<Record<string, string>>;
+  readonly environment?: Readonly<Record<string, string | undefined>>;
   readonly input?: string;
   readonly onLine?: (line: string) => void;
+  readonly timeoutMilliseconds?: number;
 }
 
 interface ProcessResult {
@@ -38,15 +44,17 @@ interface ProcessResult {
 export type RootAccess = "Direct" | "Sudo" | "Wsl" | "Password";
 
 const keptOutputLines = 20;
+const probeDeadline = { timeoutMilliseconds: 10_000 };
+const lookupDeadlineMilliseconds = 3 * 60_000;
 const started = "REBASE_INSTALL_STARTED";
 
 export async function findRootAccess(): Promise<RootAccess | undefined> {
   if (process.getuid?.() === 0) return "Direct";
   const [sudo, wsl] = await Promise.all([
-    runProcess("sudo", ["-n", "true"]),
+    runProcess("sudo", ["-n", "sh", "-c", "true"], probeDeadline),
     process.env.WSL_DISTRO_NAME === undefined
       ? undefined
-      : runProcess("wsl.exe", wslArguments("true")),
+      : runProcess("wsl.exe", wslArguments("true"), probeDeadline),
   ]);
   if (sudo.exitCode === 0) return "Sudo";
   if (wsl?.exitCode === 0) return "Wsl";
@@ -63,6 +71,8 @@ export function rootRunner(
   onStarted: () => void,
 ): RunAsRoot {
   return async (script, onLine) => {
+    if (access === "Password" && password === null)
+      throw installRejected("PasswordNeeded", "");
     let running = false;
     const [command, args, input] = rootCommand(access, script, password);
     const result = await runProcess(command, args, {
@@ -76,7 +86,7 @@ export function rootRunner(
       },
     });
     if (result.exitCode === 0) return;
-    if (running || access === "Direct") throw installFailed(result.output);
+    if (running || access !== "Password") throw installFailed(result.output);
     throw installRejected(
       /not in the sudoers|not allowed|may not run|can't do that/i.test(
         result.output,
@@ -91,12 +101,18 @@ export function rootRunner(
 export function runProcess(
   command: string,
   args: readonly string[],
-  { environment = {}, input = "", onLine }: ProcessOptions = {},
+  {
+    environment = {},
+    input = "",
+    onLine,
+    timeoutMilliseconds,
+  }: ProcessOptions = {},
 ): Promise<ProcessResult> {
   return new Promise((resolve) => {
     const child = spawn(command, args, {
       detached: process.platform !== "win32",
       env: { ...process.env, LC_ALL: "C", ...environment },
+      timeout: timeoutMilliseconds,
       windowsHide: true,
     });
     const kept: string[] = [];
@@ -133,6 +149,7 @@ export async function outputOf(command: string, args: readonly string[]) {
   const lines: string[] = [];
   const { exitCode } = await runProcess(command, args, {
     onLine: (line) => lines.push(line),
+    timeoutMilliseconds: lookupDeadlineMilliseconds,
   });
   return { exitCode, stdout: lines.join("\n") };
 }

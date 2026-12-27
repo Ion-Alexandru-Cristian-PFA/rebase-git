@@ -3,6 +3,7 @@ import {
   type GitInstallation,
   GitInstallationApi,
   type GitInstallerDescription,
+  type GitInstallRejected,
 } from "#contracts/git-installation/git-installation.contract.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
@@ -28,31 +29,33 @@ export function useGitInstall() {
   }).data;
   const errorToast = useErrorToast();
   const command = useCommand(GitInstallationApi.install, {
+    gcTime: 0,
     answers: (value) => [answer(GitInstallationApi.read, undefined, value)],
   });
   const [asking, setAsking] = useState(false);
+  const [refused, setRefused] = useState<GitInstallRejected["reason"]>();
   const [finished, setFinished] = useState(false);
   const offer = installation && offerFor(installation);
   const progress = installation?.progress ?? null;
   if (asking && progress !== null) setAsking(false);
 
   const run = async (password: string | null) => {
+    setRefused(undefined);
     const result = await command.run({ password });
+    command.reset();
     if (result._tag === "Ok") {
       setAsking(false);
       setFinished(true);
       return;
     }
     const reason = rejection(result)?.reason;
-    if (reason === "WrongPassword" || reason === "NotAllowed") {
-      setAsking(true);
-      return;
-    }
-    setAsking(false);
-    errorToast.failure(
-      offer?.action === "Update Git" ? "updateGit" : "installGit",
-      result,
-    );
+    setRefused(reason);
+    setAsking(reason !== undefined && reason !== "Failed");
+    if (reason === "Failed")
+      errorToast.failure(
+        offer?.action === "Update Git" ? "updateGit" : "installGit",
+        result,
+      );
   };
 
   return {
@@ -62,8 +65,8 @@ export function useGitInstall() {
     finished,
     finish: () => setFinished(false),
     begin: () => {
-      command.reset();
-      if (offer?.current === undefined && offer?.installer.passwordFor === null)
+      setRefused(undefined);
+      if (offer?.version === undefined && offer?.installer.passwordFor === null)
         void run(null);
       else setAsking(true);
     },
@@ -71,7 +74,7 @@ export function useGitInstall() {
     cancel: () => setAsking(false),
     run,
     running: command.running,
-    refused: rejection(command.failure)?.reason,
+    refused,
   };
 }
 

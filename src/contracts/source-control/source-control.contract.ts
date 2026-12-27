@@ -110,7 +110,6 @@ export type HostRepositories = z.infer<typeof HostRepositories>;
 export const SourceControlApi = {
   discover: route("source-control/discover", {
     success: z.object({
-      git: GitStatus,
       lfs: GitStatus,
       hosts: z.array(GitHostStatus).max(16).readonly(),
     }),

@@ -1,28 +1,30 @@
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
+import { findOnPath } from "#server/adapters/local-git/git-on-path.ts";
 import {
   countedPercent,
+  type FoundGit,
   type GitInstaller,
   outputOf,
   type ReportProgress,
 } from "#server/features/git-installation/git-installer.ts";
-import { findOnPath } from "#server/features/git-installation/git-on-path.ts";
 
 const gitCorePpa = "ppa:git-core/ppa";
 
 export async function findLinuxInstaller(
-  usableGit: string | undefined,
+  found: FoundGit | undefined,
 ): Promise<GitInstaller | undefined> {
-  if (usableGit !== undefined && usableGit !== "/usr/bin/git") return undefined;
-  if (await findOnPath("apt-get")) return aptInstaller(usableGit !== undefined);
+  if (found !== undefined && (await realpath(found.path)) !== "/usr/bin/git")
+    return undefined;
+  if (await findOnPath("apt-get")) return aptInstaller(!found?.supported);
   if (await findOnPath("dnf")) return dnfInstaller;
   if (await findOnPath("pacman")) return pacmanInstaller;
   return undefined;
 }
 
-async function aptInstaller(usable: boolean): Promise<GitInstaller> {
+async function aptInstaller(needsNewer: boolean): Promise<GitInstaller> {
   const addsPpa =
-    !usable &&
-    /^UBUNTU_CODENAME=jammy$/m.test(
+    needsNewer &&
+    /^UBUNTU_CODENAME="?jammy"?$/m.test(
       await readFile("/etc/os-release", "utf8").catch(() => ""),
     );
   return {

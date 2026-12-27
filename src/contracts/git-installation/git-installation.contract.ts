@@ -48,7 +48,7 @@ export type GitInstallation = z.infer<typeof GitInstallation>;
 
 export const GitInstallRejected = z.object({
   _tag: z.literal("GitInstallRejected"),
-  reason: z.enum(["WrongPassword", "NotAllowed", "Failed"]),
+  reason: z.enum(["PasswordNeeded", "WrongPassword", "NotAllowed", "Failed"]),
   detail: z.string().max(16_384),
 });
 export type GitInstallRejected = z.infer<typeof GitInstallRejected>;
