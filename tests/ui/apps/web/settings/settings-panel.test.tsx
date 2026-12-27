@@ -154,6 +154,14 @@ describe("settings panel", () => {
     await update.click();
     await dialog.getByRole("button", { name: "Update and restart" }).click();
     expect(installUpdate).toHaveBeenCalledOnce();
+
+    publish({
+      settings: { checkAutomatically: true, releaseChannel: "stable" },
+      status: { _tag: "Error", message: "The installer is damaged." },
+    });
+    await expect
+      .element(page.getByText("Couldn't install the update"))
+      .toBeVisible();
   });
 
   it("switches between light, dark and the system theme", async () => {

@@ -23,7 +23,7 @@ export function UpdateButton({
   const update = useRebaseUpdate(desktopUpdates, productVersion);
   const git = useGitInstall();
   if (update.running && git.asking) git.cancel();
-  if (openingProject && needsGit(git)) return null;
+  if (openingProject && needsGit(git) && !update.reconnecting) return null;
   const rebase = update.offered && !needsGit(git) ? update : undefined;
   const ring =
     git.progress !== null || git.finished ? (

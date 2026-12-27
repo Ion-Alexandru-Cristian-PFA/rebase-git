@@ -318,12 +318,14 @@ export function environmentFeatures(
     dependencies.gitHosts,
     dependencies.lfs,
   );
+  const gitInstallation = gitInstallationFeature(dependencies);
   const features = combineEnvironmentFeatures([
     environmentAuthorizationFeature(dependencies.authorization),
     environmentFilesystemFeature(),
     cliUpdatesFeature({
       current: productVersion(),
       events: dependencies.events,
+      gitInstalled: gitInstallation.installed,
       restartable: !dependencies.foreground,
       runtimeDirectory: dependencies.paths.runtimeDirectory,
     }),
@@ -364,7 +366,7 @@ export function environmentFeatures(
     repositoryStashesFeature(dependencies),
     repositoryWorktreesFeature(dependencies),
     gitIdentityFeature(dependencies),
-    gitInstallationFeature(dependencies),
+    gitInstallation,
     signatureVerificationFeature(dependencies),
     gitSigningFeature(dependencies),
     sourceControlFeature({ events: dependencies.events, sourceControl }),

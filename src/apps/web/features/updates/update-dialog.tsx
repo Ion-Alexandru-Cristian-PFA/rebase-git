@@ -101,11 +101,13 @@ function UpdateForm({
     if (!canRun) return;
     setPassword("");
     if (git === undefined || offer === undefined) void rebase?.start();
-    else
+    else {
+      rebase?.cancel();
       void git.run(
         passwordFor === null ? null : password,
         rebase && (() => void rebase.start()),
       );
+    }
   };
   const refusal = git?.refused && refusals[git.refused];
   return (

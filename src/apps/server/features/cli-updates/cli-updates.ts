@@ -25,11 +25,13 @@ const checkAgainAfter = 60 * 60_000;
 export function cliUpdatesFeature({
   current,
   events,
+  gitInstalled,
   restartable,
   runtimeDirectory,
 }: {
   readonly current: string;
   readonly events: EnvironmentEventPublisher;
+  readonly gitInstalled: () => Promise<void>;
   readonly restartable: boolean;
   readonly runtimeDirectory: string;
 }): EnvironmentFeature {
@@ -71,6 +73,7 @@ export function cliUpdatesFeature({
     report(0);
     try {
       await installRelease(versions, version, { signal, onPercent: report });
+      await gitInstalled();
       signal.throwIfAborted();
     } catch (error) {
       report(null);

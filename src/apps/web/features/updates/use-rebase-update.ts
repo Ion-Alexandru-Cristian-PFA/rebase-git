@@ -1,5 +1,5 @@
 import { skipToken } from "@tanstack/react-query";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { CliUpdatesApi } from "#contracts/cli-updates/cli-updates.contract.ts";
 import type {
   DesktopUpdateSnapshot,
@@ -37,6 +37,15 @@ export function useRebaseUpdate(
   const errorToast = useErrorToast();
   const [asking, setAsking] = useState(false);
   const status = desktop.snapshot?.status;
+  const restarting = useRef(false);
+  const showFailure = useEffectEvent((message: string) => {
+    if (!restarting.current) return;
+    restarting.current = false;
+    errorToast.show("installUpdate", message);
+  });
+  useEffect(() => {
+    if (status?._tag === "Error") showFailure(status.message);
+  }, [status]);
   const version = status?._tag === "Ready" ? status.version : cli?.version;
   const progress = cli?.progress ?? null;
 
@@ -46,6 +55,7 @@ export function useRebaseUpdate(
   const start = async () => {
     setAsking(false);
     if (desktopUpdates !== undefined) {
+      restarting.current = true;
       await desktopUpdates
         .installUpdate()
         .catch(() => errorToast.show("installUpdate"));
