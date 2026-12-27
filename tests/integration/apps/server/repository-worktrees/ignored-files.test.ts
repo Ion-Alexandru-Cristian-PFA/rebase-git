@@ -35,13 +35,22 @@ describe("ignored files of a worktree", () => {
       join(root, name),
     ) as [string, string, string];
     await createRepository(from);
-    await writeFile(join(from, ".git", "info", "exclude"), ".env\nlink\n");
+    await writeFile(
+      join(from, ".git", "info", "exclude"),
+      ".env\nlink\npackages/\n",
+    );
     for (const folder of ["mixed", "kept", "linked"]) {
       await mkdir(join(from, folder));
       await writeFile(join(from, folder, ".env"), "KEY=1\n");
     }
     await writeFile(join(from, "mixed", "new.txt"), "untracked");
     await symlink(join(from, "mixed"), join(from, "link"), "junction");
+    await mkdir(join(from, "packages"));
+    await symlink(
+      join(from, "mixed"),
+      join(from, "packages", "one"),
+      "junction",
+    );
     await mkdir(join(to, "kept"), { recursive: true });
     await mkdir(outside);
     await symlink(outside, join(to, "linked"), "junction");
@@ -53,8 +62,9 @@ describe("ignored files of a worktree", () => {
     expect(await readdir(join(to, "mixed"))).toEqual([".env"]);
     expect(await readFile(join(to, "kept", ".env"), "utf8")).toBe("KEY=1\n");
     expect(await readdir(outside)).toEqual([]);
-    expect(await realpath(join(to, "link"))).toBe(join(to, "mixed"));
-    const copies = ["mixed/.env", "kept/.env", "link"];
+    for (const link of ["link", "packages/one"])
+      expect(await realpath(join(to, link))).toBe(join(to, "mixed"));
+    const copies = ["mixed/.env", "kept/.env", "link", "packages/one"];
     expect(await filesUnlike(from, to, copies)).toEqual([]);
     await rm(join(to, "link"));
     await symlink(outside, join(to, "link"), "junction");

@@ -101,7 +101,9 @@ async function moveBranch(
   const { mainBranch, worktreePath } = await inMain(async () => {
     const mainBranch = await freeDefaultBranch(git, main, name);
     const path = await folderFor(git, paths, command);
-    await addWorktree(git, main, name, path, ["--detach"]);
+    await uninterruptible(() =>
+      addWorktree(git, main, name, path, ["--detach"]),
+    );
     return { mainBranch, worktreePath: await realpath(path) };
   });
   try {
@@ -113,10 +115,18 @@ async function moveBranch(
     );
     return { worktreePath, mainBranch, ...stash, ...copied };
   } catch (error) {
-    await runRepositoryGit(git, main, ["worktree", "remove", worktreePath], {
-      ...worktreeCommand,
-      signal: new AbortController().signal,
-    }).catch(() => undefined);
+    await runRepositoryGit(
+      git,
+      main,
+      [
+        "-c",
+        "status.showUntrackedFiles=all",
+        "worktree",
+        "remove",
+        worktreePath,
+      ],
+      { ...worktreeCommand, signal: new AbortController().signal },
+    ).catch(() => undefined);
     throw error;
   }
 }

@@ -227,7 +227,7 @@ export function useBranchOptions({
   const creationInWorktree = checked("create", fromStart(), createInWorktree);
   const inWorktree = (choice: BranchChoice) => {
     const opened = newWorktreeStart(refs, checkoutTarget(refs, choice, query));
-    return opened === undefined || !newWorktree.canRun
+    return opened === undefined || !newWorktree.canRun || defaults.loading
       ? undefined
       : () => openWorktree(opened);
   };

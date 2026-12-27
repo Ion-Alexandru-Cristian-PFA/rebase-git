@@ -4,6 +4,7 @@ import {
   readFile,
   realpath,
   stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -124,13 +125,20 @@ describe("opening a branch in a worktree", () => {
     expect(await git(main, "branch", "--show-current")).toBe("topic");
   });
 
-  it("copies ignored files except nested repositories and asks only about the ones that changed", async () => {
-    const { main, paths } = await onTopic();
+  it("copies ignored files except nested repositories, asks only about the ones that changed and removes nothing behind a link", async () => {
+    const { root, main, paths } = await onTopic();
     await git(main, "branch", "other");
     await mkdir(join(main, "build", "deep"), { recursive: true });
     await writeFile(join(main, "build", "deep", "app.js"), "built\n");
     await writeFile(join(main, ".env"), "KEY=1\n");
     await createRepository(join(main, "build", "nested"));
+    await mkdir(join(root, "outside"));
+    await writeFile(join(root, "outside", "kept.md"), "kept");
+    await symlink(
+      join(root, "outside"),
+      join(main, "build", "linked"),
+      "junction",
+    );
     const create = () =>
       openWorktree(
         runner,
@@ -168,6 +176,9 @@ describe("opening a branch in a worktree", () => {
     await remove("automatic");
 
     await expect(stat(worktreePath)).rejects.toThrow();
+    expect(await readFile(join(root, "outside", "kept.md"), "utf8")).toBe(
+      "kept",
+    );
   });
 
   it("creates branches in worktrees when the project says so, unless the caller chose", async () => {

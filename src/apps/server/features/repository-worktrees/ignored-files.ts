@@ -3,6 +3,7 @@ import {
   copyFile,
   lstat,
   mkdir,
+  readdir,
   readlink,
   stat,
   symlink,
@@ -15,6 +16,8 @@ import {
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
+
+const copiedTimePrecision = 0.01;
 
 export async function copyIgnoredFiles(
   git: GitCommandRunner,
@@ -43,8 +46,7 @@ export async function copyIgnoredFiles(
     await listIgnoredFiles(git, from),
     async (file) =>
       (await openFolder(dirname(file))) &&
-      copyEntry(from, to, file).then(
-        () => true,
+      copyEntry(from, to, file).catch(
         (error: NodeJS.ErrnoException) => error.code === "EEXIST",
       ),
   );
@@ -55,12 +57,54 @@ async function listIgnoredFiles(git: GitCommandRunner, directory: string) {
   const output = await runRepositoryGit(
     git,
     directory,
-    ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"],
+    [
+      "status",
+      "--porcelain",
+      "-z",
+      "--no-renames",
+      "--untracked-files=all",
+      "--ignored=matching",
+      "--ignore-submodules=all",
+    ],
     fullListing,
   );
-  return output
+  const ignored = output
     .split("\0")
-    .filter((entry) => entry !== "" && !entry.endsWith("/"));
+    .flatMap((entry) => (entry.startsWith("!! ") ? [entry.slice(3)] : []));
+  const files = ignored.filter((entry) => !entry.endsWith("/"));
+  let folders: string[] = [];
+  for (const entry of ignored.filter((entry) => entry.endsWith("/"))) {
+    const path = entry.slice(0, -1);
+    const linked = await lstat(join(directory, path)).then(
+      (found) => found.isSymbolicLink(),
+      () => false,
+    );
+    (linked ? files : folders).push(path);
+  }
+  while (folders.length > 0) {
+    const listed = await mapConcurrently(folders, (folder) =>
+      listFolder(directory, folder),
+    );
+    const children = listed.flat();
+    folders = children.filter((child) => child.folder).map(({ path }) => path);
+    for (const { path, folder } of children) if (!folder) files.push(path);
+  }
+  return files;
+}
+
+async function listFolder(directory: string, folder: string) {
+  try {
+    const children = await readdir(join(directory, folder), {
+      withFileTypes: true,
+    });
+    if (children.some(({ name }) => name === ".git")) return [];
+    return children.map((child) => ({
+      path: `${folder}/${child.name}`,
+      folder: child.isDirectory(),
+    }));
+  } catch {
+    return [{ path: folder, folder: false }];
+  }
 }
 
 export async function filesUnlike(
@@ -93,7 +137,7 @@ async function isCopy(original: string, copy: string, file: string) {
     before.isFile() &&
     now.isFile() &&
     before.size === now.size &&
-    Math.abs(before.mtimeMs - now.mtimeMs) < 1
+    Math.abs(before.mtime.getTime() - now.mtimeMs) < copiedTimePrecision
   );
 }
 
@@ -109,15 +153,16 @@ async function copyEntry(from: string, to: string, file: string) {
     const link = copiedLink(from, to, await readlink(source));
     const folderLink = isAbsolute(link) ? "junction" : "dir";
     await symlink(link, target, linksFolder ? folderLink : "file");
-    return;
+    return true;
   }
-  if (!info.isFile()) return;
+  if (!info.isFile()) return !info.isDirectory();
   await copyFile(
     source,
     target,
     constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE,
   );
   await utimes(target, info.atime, info.mtime);
+  return true;
 }
 
 function copiedLink(from: string, to: string, link: string) {
