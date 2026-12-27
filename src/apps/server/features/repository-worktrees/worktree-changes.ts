@@ -13,7 +13,10 @@ import {
   worktreeIdentities,
 } from "#server/features/repository-changes/git/change-files.ts";
 import { conflicted } from "#server/features/repository-changes/git/read-changes.ts";
-import { filesUnlike } from "#server/features/repository-worktrees/ignored-files.ts";
+import {
+  filesUnlike,
+  listIgnoredFiles,
+} from "#server/features/repository-worktrees/ignored-files.ts";
 import {
   contentIdentity,
   fingerprint,
@@ -91,7 +94,6 @@ export async function confirmRemoval(
   const paths = new Set(
     parseWorktreeStatus(status).status.map((entry) => entry.slice(3)),
   );
-  const ignored: string[] = [];
   for (const entry of status.split("\0")) {
     if (
       ((entry.startsWith("? ") || entry.startsWith("! ")) &&
@@ -103,9 +105,9 @@ export async function confirmRemoval(
         "Move or save changes in the nested repository first.",
       );
     if (entry.startsWith("? ")) paths.add(entry.slice(2));
-    if (entry.startsWith("! ")) ignored.push(entry.slice(2));
   }
   const files = [...paths];
+  const ignored = await listIgnoredFiles(git, path);
   const unlike =
     main === undefined ? ignored : await filesUnlike(main, path, ignored);
   if (confirmation === "automatic") {

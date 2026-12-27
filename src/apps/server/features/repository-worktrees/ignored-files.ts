@@ -53,7 +53,10 @@ export async function copyIgnoredFiles(
   return copied.filter((done) => !done).length;
 }
 
-async function listIgnoredFiles(git: GitCommandRunner, directory: string) {
+export async function listIgnoredFiles(
+  git: GitCommandRunner,
+  directory: string,
+) {
   const output = await runRepositoryGit(
     git,
     directory,
