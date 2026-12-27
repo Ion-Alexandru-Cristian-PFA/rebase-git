@@ -29,7 +29,10 @@ import {
   switchTo,
 } from "#server/features/repository-refs/git/checkout-repository-ref.ts";
 import { refCommand } from "#server/features/repository-refs/git/ref-git.ts";
-import { copyIgnoredFiles } from "#server/features/repository-worktrees/ignored-files.ts";
+import {
+  copyIgnoredFiles,
+  removeIgnoredLinks,
+} from "#server/features/repository-worktrees/ignored-files.ts";
 import { countChanges } from "#server/features/repository-worktrees/worktree-changes.ts";
 import {
   readWorktreeFolder,
@@ -42,7 +45,7 @@ import {
   withRemoteLock,
 } from "#server/repository/repository-coordination.ts";
 
-export const worktreeCommand = {
+const worktreeCommand = {
   ...refCommand,
   timeoutMilliseconds: worktreeTimeoutMilliseconds,
 };
@@ -115,20 +118,36 @@ async function moveBranch(
     );
     return { worktreePath, mainBranch, ...stash, ...copied };
   } catch (error) {
+    await deleteWorktree(git, main, { path: worktreePath }).catch(
+      () => undefined,
+    );
+    throw error;
+  }
+}
+
+export function deleteWorktree(
+  git: GitCommandRunner,
+  directory: string,
+  { path, missing }: Pick<RepositoryWorktree, "path" | "missing">,
+  force = false,
+) {
+  return uninterruptible(async () => {
+    if (process.platform === "win32" && missing !== true)
+      await removeIgnoredLinks(git, path);
     await runRepositoryGit(
       git,
-      main,
+      directory,
       [
         "-c",
         "status.showUntrackedFiles=all",
         "worktree",
         "remove",
-        worktreePath,
+        ...(force ? ["--force"] : []),
+        path,
       ],
-      { ...worktreeCommand, signal: new AbortController().signal },
-    ).catch(() => undefined);
-    throw error;
-  }
+      worktreeCommand,
+    );
+  });
 }
 
 async function handOver(

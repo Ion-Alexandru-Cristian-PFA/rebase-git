@@ -11,7 +11,6 @@ import {
   type EnvironmentFeature,
   type RepositoryDependencies,
   repositoryRoutes,
-  uninterruptible,
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   type GitCommandRunner,
@@ -20,8 +19,8 @@ import {
 import { gitConfigSettingRoutes } from "#server/features/git-config-settings/git-config-setting.ts";
 import { refCommand } from "#server/features/repository-refs/git/ref-git.ts";
 import {
+  deleteWorktree,
   openWorktree,
-  worktreeCommand,
   worktreePolicy,
 } from "#server/features/repository-worktrees/create-worktree.ts";
 import {
@@ -137,14 +136,7 @@ async function removeFound(
     main,
     command.confirmation,
   );
-  await uninterruptible(() =>
-    runRepositoryGit(
-      git,
-      command.worktreePath,
-      ["worktree", "remove", ...(force ? ["--force"] : []), worktree.path],
-      worktreeCommand,
-    ),
-  );
+  await deleteWorktree(git, command.worktreePath, worktree, force);
   return {};
 }
 

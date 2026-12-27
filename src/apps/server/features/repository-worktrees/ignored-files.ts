@@ -7,6 +7,7 @@ import {
   readlink,
   stat,
   symlink,
+  unlink,
   utimes,
 } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -93,6 +94,19 @@ export async function listIgnoredFiles(
     for (const { path, folder } of children) if (!folder) files.push(path);
   }
   return files;
+}
+
+export async function removeIgnoredLinks(
+  git: GitCommandRunner,
+  directory: string,
+) {
+  await mapConcurrently(
+    await listIgnoredFiles(git, directory),
+    async (file) => {
+      const path = join(directory, file);
+      if ((await lstat(path)).isSymbolicLink()) await unlink(path);
+    },
+  );
 }
 
 async function listFolder(directory: string, folder: string) {
