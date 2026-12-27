@@ -56,9 +56,10 @@ export function useRebaseUpdate(
     setAsking(false);
     if (desktopUpdates !== undefined) {
       restarting.current = true;
-      await desktopUpdates
-        .installUpdate()
-        .catch(() => errorToast.show("installUpdate"));
+      await desktopUpdates.installUpdate().catch(() => {
+        restarting.current = false;
+        errorToast.show("installUpdate");
+      });
       return;
     }
     if (version === undefined) return;
