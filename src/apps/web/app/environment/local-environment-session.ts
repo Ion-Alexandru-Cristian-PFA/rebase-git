@@ -61,6 +61,7 @@ export interface LocalEnvironmentSessionOptions {
   readonly gateway: LocalEnvironmentGateway;
   readonly invalidation: EnvironmentInvalidation;
   readonly onConnect?: (credential: EnvironmentCredential) => void;
+  readonly onVersionChange?: () => void;
 }
 
 type Publish = (state: LocalEnvironmentSessionState) => void;
@@ -140,6 +141,7 @@ async function maintainConnection(
   let attempt = 0;
   let credential = authorized;
   let environmentId: string | undefined;
+  let version: string | undefined;
   while (!signal.aborted) {
     if (attempt === 0) publish({ _tag: "Connecting" });
     else {
@@ -153,6 +155,9 @@ async function maintainConnection(
     try {
       const active = await options.gateway.connect(credential);
       environmentId = active.environmentId;
+      if (version !== undefined && version !== active.version)
+        options.onVersionChange?.();
+      version = active.version;
       await serveConnection(options, credential, active, publish, signal);
       attempt = 1;
     } catch (error) {
@@ -161,6 +166,8 @@ async function maintainConnection(
     }
     const terminal = terminalState(failure, credential);
     if (terminal !== undefined) {
+      if (version !== undefined && terminal._tag === "ProtocolMismatch")
+        options.onVersionChange?.();
       publish(terminal);
       return;
     }

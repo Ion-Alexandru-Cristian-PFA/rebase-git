@@ -63,6 +63,7 @@ export const EnvironmentHello = z.object({
 
 export const EnvironmentGreeting = z.object({
   environmentId: EnvironmentId,
+  version: z.string().exactOptional(),
 });
 export type EnvironmentGreeting = z.infer<typeof EnvironmentGreeting>;
 
@@ -79,6 +80,7 @@ export const RepositoryChangeKind = z.enum([
   "Fetch",
   "Terminals",
   "GitInstallation",
+  "CliUpdates",
 ]);
 export type RepositoryChangeKind = z.infer<typeof RepositoryChangeKind>;
 

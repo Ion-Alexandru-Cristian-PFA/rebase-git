@@ -30,6 +30,7 @@ import {
   type GitCommandRunner,
   gitFailed,
 } from "#server/adapters/local-git/git-commands.ts";
+import { productVersion } from "#server/app/runtime/product-version.ts";
 import {
   createResourceScope,
   type ResourceScope,
@@ -114,6 +115,7 @@ export async function openTestEnvironment(
     environmentId: "00000000-0000-4000-8000-000000000001",
     events: dependencies.events,
     features: environmentFeatures(dependencies, scope),
+    version: productVersion(),
   });
   const procedures = createRouterClient(router, {
     context: testContext,

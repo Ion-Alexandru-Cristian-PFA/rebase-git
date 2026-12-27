@@ -28,11 +28,6 @@ import {
 } from "#web/components/ui/settings-layout.tsx";
 import { Switch } from "#web/components/ui/switch.tsx";
 import { ServerIdentityRow } from "#web/features/git-identity/git-identity.tsx";
-import { GitInstallAction } from "#web/features/git-installation/git-installation.tsx";
-import {
-  type GitInstall,
-  useGitInstall,
-} from "#web/features/git-installation/use-git-install.ts";
 import { ServerSigningRow } from "#web/features/git-signing/git-signing.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import {
@@ -42,6 +37,11 @@ import {
 import { CloneFolderRow } from "#web/features/repository-catalog/clone-folder-row.tsx";
 import { BitbucketTokenForm } from "#web/features/settings/bitbucket-token-form.tsx";
 import { ServerSettingRow } from "#web/features/settings/setting-rows.tsx";
+import { GitInstallAction } from "#web/features/updates/git-setup.tsx";
+import {
+  type GitInstall,
+  useGitInstall,
+} from "#web/features/updates/use-git-install.ts";
 import { ServerWorktreeLocationRow } from "#web/features/worktrees/worktree-location-row.tsx";
 import {
   newBranchWorktreeSetting,

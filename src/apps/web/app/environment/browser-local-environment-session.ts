@@ -40,6 +40,9 @@ export function createBrowserLocalEnvironmentSession(
   const session = createLocalEnvironmentSession({
     invalidation: lifetime.invalidation,
     onConnect: (credential) => lifetime.onConnect?.({ origin, credential }),
+    ...(host === undefined && {
+      onVersionChange: () => window.location.reload(),
+    }),
     gateway: {
       authorize: async (purpose): Promise<EnvironmentCredential> => {
         if (host !== undefined) {

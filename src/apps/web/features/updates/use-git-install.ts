@@ -21,7 +21,7 @@ export interface GitOffer {
   readonly installer: GitInstallerDescription;
 }
 
-export function useGitInstall() {
+export function useGitInstall(afterInstall?: () => void) {
   const query = useEnvironmentQuery(GitInstallationApi.read, undefined, {
     changes: "git-installation",
     refetchOnWindowFocus: true,
@@ -46,7 +46,8 @@ export function useGitInstall() {
     command.reset();
     if (result._tag === "Ok") {
       setAsking(false);
-      setFinished(true);
+      if (afterInstall === undefined) setFinished(true);
+      else afterInstall();
       return;
     }
     const reason = rejection(result)?.reason;

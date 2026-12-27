@@ -16,5 +16,8 @@ it("keeps the handshake readable across protocol numbers", () => {
   expect(EnvironmentSessionApi.hello.request).toBe(EnvironmentHello);
   expect(EnvironmentHello.parse(hello)).toEqual(hello);
   expect(EnvironmentGreeting.parse(greeting)).toEqual(greeting);
+  expect(
+    EnvironmentGreeting.parse({ ...greeting, version: "0.0.1" }),
+  ).toMatchObject(greeting);
   expect(ProtocolMismatch.parse(mismatch)).toEqual(mismatch);
 });

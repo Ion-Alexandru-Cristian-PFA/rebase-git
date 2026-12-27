@@ -16,6 +16,7 @@ export function terminalFeature({
 }): EnvironmentFeature {
   return {
     routes: [
+      route(TerminalsApi.busy, () => terminals.runningCommand()),
       route(TerminalsApi.list, async (input) => {
         await access.requireWorktree(input);
         return terminals.list(input);

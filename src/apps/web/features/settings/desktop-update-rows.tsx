@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   type DesktopUpdateSnapshot,
   type DesktopUpdates,
   type ReleaseChannel,
   releaseChannels as releaseChannelValues,
 } from "#contracts/desktop-updates/desktop-updates.contract.ts";
-import { ConfirmDialog } from "#web/components/ui/alert-dialog.tsx";
 import { Button } from "#web/components/ui/button.tsx";
 import { SettingsRow } from "#web/components/ui/settings-layout.tsx";
 import { SettingsSelect } from "#web/components/ui/settings-select.tsx";
@@ -15,6 +14,8 @@ import {
   useErrorToast,
 } from "#web/features/notifications/notifications.tsx";
 import { VersionNumber } from "#web/features/settings/setting-rows.tsx";
+import { RebaseUpdateAction } from "#web/features/updates/update-dialog.tsx";
+import { useRebaseUpdate } from "#web/features/updates/use-rebase-update.ts";
 
 const releaseChannelLabels: Record<ReleaseChannel, string> = {
   nightly: "Nightly",
@@ -40,12 +41,12 @@ export function DesktopUpdateRows({
   readonly desktopUpdates: DesktopUpdates;
   readonly productVersion: string;
 }) {
+  const update = useRebaseUpdate(desktopUpdates, productVersion);
   const { snapshot: updateSnapshot, loadError: updateLoadError } =
-    useDesktopUpdateSnapshot(desktopUpdates);
+    update.desktop;
   const snapshot = updateSnapshot ?? unavailableSnapshot;
   const errorToast = useErrorToast();
   const [settingsPending, setSettingsPending] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const desktopReady =
     updateSnapshot !== undefined && updateLoadError === undefined;
   const checking =
@@ -58,7 +59,6 @@ export function DesktopUpdateRows({
     (snapshot.status._tag === "Idle" ||
       snapshot.status._tag === "UpToDate" ||
       snapshot.status._tag === "Error");
-  const canInstall = desktopReady && !settingsPending;
 
   const changeSetting = async (action: () => Promise<void>) => {
     setSettingsPending(true);
@@ -91,31 +91,7 @@ export function DesktopUpdateRows({
       >
         <VersionNumber version={productVersion} />
         {snapshot.status._tag === "Ready" ? (
-          <>
-            <Button
-              aria-describedby="updates-description"
-              aria-haspopup="dialog"
-              disabled={!canInstall}
-              onClick={() => setConfirming(true)}
-              size="sm"
-            >
-              Restart to update…
-            </Button>
-            <ConfirmDialog
-              open={confirming}
-              title={`Restart Rebase to install ${snapshot.status.version}?`}
-              action="Restart and install"
-              variant="default"
-              cancelLabel="Later"
-              onClose={() => setConfirming(false)}
-              onConfirm={() =>
-                void runAction(
-                  () => desktopUpdates.installUpdate(),
-                  "installUpdate",
-                )
-              }
-            />
-          </>
+          <RebaseUpdateAction update={update} />
         ) : (
           <Button
             aria-describedby="updates-description"
@@ -182,8 +158,9 @@ function updateDescription(
   if (!desktopReady) return "";
 
   switch (snapshot.status._tag) {
-    case "Downloading":
     case "Ready":
+      return `${snapshot.status.version} available`;
+    case "Downloading":
       return `Version ${snapshot.status.version}`;
     case "UpToDate":
       return "Up to date";
@@ -195,45 +172,4 @@ function updateDescription(
     case "Idle":
       return "";
   }
-}
-
-function useDesktopUpdateSnapshot(desktopUpdates: DesktopUpdates) {
-  const [snapshot, setSnapshot] = useState<DesktopUpdateSnapshot>();
-  const [loadError, setLoadError] = useState<string>();
-
-  useEffect(() => {
-    let active = true;
-    let receivedSubscriptionSnapshot = false;
-    setLoadError(undefined);
-    const unsubscribe = desktopUpdates.subscribe((snapshot) => {
-      if (active) {
-        receivedSubscriptionSnapshot = true;
-        setLoadError(undefined);
-        setSnapshot(snapshot);
-      }
-    });
-    void desktopUpdates
-      .getSnapshot()
-      .then((snapshot) => {
-        if (active && !receivedSubscriptionSnapshot) {
-          setLoadError(undefined);
-          setSnapshot(snapshot);
-        }
-      })
-      .catch((error: unknown) => {
-        if (active && !receivedSubscriptionSnapshot) {
-          setLoadError(
-            error instanceof Error
-              ? error.message
-              : "Update settings could not be loaded.",
-          );
-        }
-      });
-
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, [desktopUpdates]);
-  return { snapshot, loadError };
 }

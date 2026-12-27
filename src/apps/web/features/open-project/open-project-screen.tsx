@@ -18,11 +18,6 @@ import {
   type RepositoryCatalogEntry,
 } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
-import {
-  GitSetupRow,
-  needsGit,
-} from "#web/features/git-installation/git-installation.tsx";
-import { useGitInstall } from "#web/features/git-installation/use-git-install.ts";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import { cloneDestinationId } from "#web/features/open-project/clone-line.tsx";
 import {
@@ -44,6 +39,8 @@ import {
   repositorySelectionError,
 } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 import type { FolderStart } from "#web/features/repository-folder-picker/use-folder-browser.ts";
+import { GitSetupRow, needsGit } from "#web/features/updates/git-setup.tsx";
+import { useGitInstall } from "#web/features/updates/use-git-install.ts";
 import { revealHiddenOption } from "#web/lib/reveal-option.ts";
 import { cn } from "#web/lib/utils.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";

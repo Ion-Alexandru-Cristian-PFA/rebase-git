@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { CliUpdatesApi } from "#contracts/cli-updates/cli-updates.contract.ts";
 import { GitInstallationApi } from "#contracts/git-installation/git-installation.contract.ts";
 import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { SourceControlApi } from "#contracts/source-control/source-control.contract.ts";
+import { TerminalsApi } from "#contracts/terminal/terminal.contract.ts";
 import {
+  cliUpdate,
   type FakeRoute,
   fakeRequests,
   rejected,
@@ -11,9 +14,16 @@ import {
 } from "#tests-support/fake-requests.ts";
 import { gitInstallation } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
-import { GitUpdateButton } from "#web/features/git-installation/git-installation.tsx";
 import { OpenProjectScreen } from "#web/features/open-project/open-project-screen.tsx";
+import { UpdateButton } from "#web/features/updates/update-button.tsx";
 
+const updateButton = (
+  <UpdateButton
+    desktopUpdates={undefined}
+    openingProject={false}
+    productVersion="0.0.9"
+  />
+);
 const passwordFor = { user: "alex", machine: "foundation" };
 
 describe("installing Git", () => {
@@ -103,9 +113,10 @@ it("asks for a password only once the update turns out to need one", async () =>
       installer: { passwordFor: null, source: null },
     },
   });
-  await render(<GitUpdateButton openingProject={false} />, {
+  await render(updateButton, {
     environment: {
       requests: fakeRequests(
+        cliUpdate(),
         respond(GitInstallationApi.read, () => installation),
         respond(GitInstallationApi.install, ({ password }) => {
           if (password === null) {
@@ -145,6 +156,52 @@ it("asks for a password only once the update turns out to need one", async () =>
     .toBeVisible();
   await expect.element(page.getByRole("progressbar")).not.toBeInTheDocument();
   await expect.element(update).not.toBeInTheDocument();
+});
+
+it("updates Git and then Rebase from one button", async () => {
+  const updated: string[] = [];
+  let installation = gitInstallation({
+    update: {
+      version: "2.57.0",
+      installer: { passwordFor: null, source: null },
+    },
+  });
+  await render(updateButton, {
+    environment: {
+      requests: fakeRequests(
+        respond(TerminalsApi.busy, () => true),
+        respond(GitInstallationApi.read, () => installation),
+        respond(GitInstallationApi.install, () => {
+          updated.push("Git");
+          installation = gitInstallation({});
+          return installation;
+        }),
+        respond(CliUpdatesApi.read, () => ({
+          version: "0.0.10",
+          restartable: true,
+          progress: null,
+        })),
+        respond(CliUpdatesApi.install, () => {
+          updated.push("Rebase");
+          return new Promise(() => {});
+        }),
+      ),
+    },
+  });
+
+  await page.getByRole("button", { name: "Update Git and Rebase" }).click();
+  const dialog = page.getByRole("dialog", { name: "Update Git and Rebase" });
+  await expect.element(dialog).toMatchTextContent(/0\.0\.9.*0\.0\.10/);
+  await expect
+    .element(page.getByText("Restarting will stop the running terminal job."))
+    .toBeVisible();
+  await dialog.getByRole("button", { name: "Update and restart" }).click();
+
+  await expect
+    .element(page.getByRole("progressbar", { name: "Downloading Rebase" }))
+    .toBeVisible();
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(updated).toEqual(["Git", "Rebase"]);
 });
 
 function renderOpenProject(...routes: readonly FakeRoute[]) {

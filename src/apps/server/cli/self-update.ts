@@ -1,16 +1,6 @@
-import { execFile } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
-import {
-  chmod,
-  mkdir,
-  readdir,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { chmod, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { promisify } from "node:util";
 import { gt, valid } from "semver";
 import {
   ReleaseChannel,
@@ -22,21 +12,15 @@ import {
   startServer,
   stopServer,
 } from "#server/cli/background-server.ts";
-import { errorMessage, isFileSystemError } from "#server/error-inspection.ts";
+import { errorMessage } from "#server/error-inspection.ts";
 import {
   installedVersionDirectory,
+  installRelease,
   latestVersion,
   releaseChannelOf,
-  releasesUrl,
-} from "#server/features/cli-updates/cli-updates.ts";
+} from "#server/features/cli-updates/releases.ts";
 
-const execute = promisify(execFile);
-const downloadDeadlineMilliseconds = 10 * 60_000;
 const windows = process.platform === "win32";
-
-export function releaseArchiveName(version: string) {
-  return `rebase-${version}-${process.platform}-${process.arch}.${windows ? "zip" : "tar.gz"}`;
-}
 
 export async function updateInstallation(
   home: string,
@@ -68,12 +52,8 @@ export async function updateInstallation(
     return;
   }
   const target = join(versions, version);
-  if (await exists(target)) {
-    await verifyExecutable(target);
-  } else {
-    process.stdout.write(`Downloading Rebase ${version}...\n`);
-    await installRelease(versions, version);
-  }
+  process.stdout.write(`Installing Rebase ${version}...\n`);
+  await installRelease(versions, version);
   await writeLauncher(home, versions, version);
   const stopped = await warnOnFailure("Could not stop the running server", () =>
     stopServer(home, "update"),
@@ -123,65 +103,6 @@ async function warnOnFailure<A>(warning: string, action: () => Promise<A>) {
   }
 }
 
-async function installRelease(versions: string, version: string) {
-  const name = releaseArchiveName(version);
-  const releaseUrl = `${releasesUrl()}/download/v${version}`;
-  const checksums = await download(`${releaseUrl}/SHA256SUMS`);
-  const archive = await download(`${releaseUrl}/${name}`);
-  const expected = checksums
-    .toString("utf8")
-    .split(/\r?\n/)
-    .map((line) => line.split(/\s+\*?/))
-    .find(([, file]) => file === name)?.[0];
-  if (expected === undefined) throw new Error(`SHA256SUMS has no ${name}.`);
-  if (createHash("sha256").update(archive).digest("hex") !== expected) {
-    throw new Error(`The checksum of ${name} does not match SHA256SUMS.`);
-  }
-
-  const staging = join(versions, `.${version}-${randomUUID()}`);
-  try {
-    await mkdir(staging, { recursive: true });
-    await writeFile(join(staging, name), archive);
-    await execute(tarCommand(), ["-xf", name], { cwd: staging });
-    await rm(join(staging, name));
-    await verifyExecutable(staging);
-    await moveVerifiedRelease(staging, join(versions, version));
-  } catch (error) {
-    await rm(staging, { force: true, recursive: true, maxRetries: 5 }).catch(
-      () => undefined,
-    );
-    throw error;
-  }
-}
-
-async function moveVerifiedRelease(staging: string, target: string) {
-  const deadline = performance.now() + 5_000;
-  while (true) {
-    try {
-      await rename(staging, target);
-      return;
-    } catch (error) {
-      if (
-        !windows ||
-        !isFileSystemError(error) ||
-        !["EBUSY", "EPERM", "EACCES"].includes(error.code ?? "") ||
-        performance.now() >= deadline
-      )
-        throw error;
-    }
-  }
-}
-
-async function verifyExecutable(directory: string) {
-  await execute(
-    windows
-      ? (process.env.ComSpec ?? "cmd.exe")
-      : join(directory, "bin", "rebase"),
-    windows ? ["/d", "/c", ".\\rebase.cmd", "--version"] : ["--version"],
-    { cwd: join(directory, "bin"), windowsHide: true, timeout: 30_000 },
-  );
-}
-
 async function writeLauncher(home: string, versions: string, version: string) {
   const launcher = windows
     ? join(home, ".rebase", "bin", "rebase.cmd")
@@ -212,29 +133,4 @@ function versionLaunch(target: string): ServerLaunch {
     command: join(target, windows ? "node.exe" : "node"),
     arguments: [join(target, "runtime.js")],
   };
-}
-
-async function download(url: string) {
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(downloadDeadlineMilliseconds),
-  });
-  if (!response.ok) {
-    throw new Error(`Could not download ${url}: HTTP ${response.status}.`);
-  }
-  return Buffer.from(await response.arrayBuffer());
-}
-
-export function tarCommand() {
-  return windows
-    ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe")
-    : "tar";
-}
-
-async function exists(path: string) {
-  try {
-    await stat(path);
-    return true;
-  } catch {
-    return false;
-  }
 }

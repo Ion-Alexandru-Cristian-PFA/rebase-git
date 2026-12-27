@@ -53,6 +53,7 @@ const separateChanges: Partial<
 > = {
   Terminals: "terminals",
   GitInstallation: "git-installation",
+  CliUpdates: "cli-updates",
 };
 
 export function invalidatedByChange(

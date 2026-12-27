@@ -1,8 +1,7 @@
 import { IconFolderOpen, IconSettings } from "@tabler/icons-react";
-import { type JSX, useRef } from "react";
+import { type JSX, type ReactNode, useRef } from "react";
 import type { RepositoryCatalogEntry } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { useCommands } from "#web/features/commands/commands.ts";
-import { GitUpdateButton } from "#web/features/git-installation/git-installation.tsx";
 import { useStatusToast } from "#web/features/notifications/notifications.tsx";
 import {
   type ProjectActions,
@@ -34,7 +33,9 @@ export function ProjectsSidebar({
   openSettings,
   openRepositorySettings,
   selectRepository,
+  updates,
 }: {
+  readonly updates: (openingProject: boolean) => ReactNode;
   readonly closeRepository: (repository: OpenRepository) => () => void;
   readonly moveRepository: ProjectActions["move"];
   readonly navigation: ProjectsNavigation;
@@ -117,7 +118,7 @@ export function ProjectsSidebar({
           settingsId={navigation.repositorySettingsId}
         />
       </div>
-      <GitUpdateButton openingProject={openingProject} />
+      {updates(openingProject)}
       <button
         aria-keyshortcuts={shortcutAria("settings")}
         aria-label="Settings"

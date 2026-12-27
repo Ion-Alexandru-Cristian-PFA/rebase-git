@@ -93,6 +93,34 @@ describe("local Environment session", () => {
     session.stop();
   });
 
+  it("reports a server that came back as another version, not one that only restarted", async () => {
+    const [initial, restarted, updated] = [
+      createConnection(),
+      createConnection(),
+      createConnection("0.0.2"),
+    ];
+    const onVersionChange = vi.fn();
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const session = createSession({
+      gateway: createGateway(initial, restarted, updated),
+      onVersionChange,
+    });
+    session.start();
+    await expectState(session.getSnapshot, "Connected");
+
+    initial.disconnect.resolve();
+    await expectState(session.getSnapshot, "Reconnecting");
+    vi.runOnlyPendingTimers();
+    await expectState(session.getSnapshot, "Connected");
+    expect(onVersionChange).not.toHaveBeenCalled();
+
+    restarted.disconnect.resolve();
+    await expectState(session.getSnapshot, "Reconnecting");
+    vi.runOnlyPendingTimers();
+    await expect.poll(() => onVersionChange).toHaveBeenCalledOnce();
+    session.stop();
+  });
+
   it("reconnects with the access of a restarted server and keeps the old one when none is offered", async () => {
     const [initial, second, third] = [
       createConnection(),
@@ -175,7 +203,7 @@ function createGateway(...connections: ReturnType<typeof createConnection>[]) {
   };
 }
 
-function createConnection() {
+function createConnection(version = "0.0.1") {
   const disconnect = Promise.withResolvers<void>();
   return {
     close: vi.fn(),
@@ -184,6 +212,7 @@ function createConnection() {
     environmentId,
     requests: vi.fn(),
     subscribe: vi.fn(),
+    version,
   } satisfies EnvironmentConnection & {
     readonly disconnect: PromiseWithResolvers<void>;
   };
