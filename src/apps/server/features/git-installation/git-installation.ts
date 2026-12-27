@@ -109,6 +109,20 @@ export function gitInstallationFeature({
     const access = installer.asRoot ? await findRootAccess() : "Direct";
     if (access === undefined)
       throw installRejected("NotAllowed", "sudo isn't installed.");
+    if (access === "Password" && password === null) {
+      if (checked?.update)
+        checked = {
+          ...checked,
+          update: {
+            ...checked.update,
+            installer: {
+              ...checked.update.installer,
+              passwordFor: passwordOwner(),
+            },
+          },
+        };
+      throw installRejected("PasswordNeeded", "");
+    }
     try {
       await installer.install({
         root: rootRunner(access, password, () =>

@@ -95,7 +95,7 @@ describe("installing Git", () => {
   });
 });
 
-it("updates Git from the button and then removes the button", async () => {
+it("asks for a password only once the update turns out to need one", async () => {
   let installation = gitInstallation({
     git: { _tag: "Ready", version: "2.51.0" },
     update: {
@@ -107,7 +107,21 @@ it("updates Git from the button and then removes the button", async () => {
     environment: {
       requests: fakeRequests(
         respond(GitInstallationApi.read, () => installation),
-        respond(GitInstallationApi.install, () => {
+        respond(GitInstallationApi.install, ({ password }) => {
+          if (password === null) {
+            installation = gitInstallation({
+              git: { _tag: "Ready", version: "2.51.0" },
+              update: {
+                version: "2.56.1",
+                installer: { passwordFor, source: null },
+              },
+            });
+            throw rejected({
+              _tag: "GitInstallRejected",
+              reason: "PasswordNeeded",
+              detail: "",
+            });
+          }
           installation = gitInstallation({});
           return installation;
         }),
@@ -120,6 +134,11 @@ it("updates Git from the button and then removes the button", async () => {
   const dialog = page.getByRole("dialog", { name: "Update Git" });
   await expect.element(dialog).toMatchTextContent(/2\.51\.0.*2\.56\.1/);
   await dialog.getByRole("button", { name: "Update Git" }).click();
+  const password = page.getByLabelText("Password for alex on foundation");
+  await expect.element(password).toHaveFocus();
+  expect(page.getByRole("alert").elements()).toHaveLength(0);
+  await password.fill("right");
+  await userEvent.keyboard("{Enter}");
 
   await expect
     .element(page.getByRole("progressbar", { name: "Git installed" }))

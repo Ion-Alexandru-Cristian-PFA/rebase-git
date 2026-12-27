@@ -33,7 +33,7 @@ async function aptInstaller(needsNewer: boolean): Promise<GitInstaller> {
     newestVersion: async () =>
       packageVersion(
         /^ *Candidate: (\S+)$/m.exec(
-          (await outputOf("apt-cache", ["policy", "git"])).stdout,
+          await outputOf("apt-cache", ["policy", "git"]),
         )?.[1],
       ),
     install: async ({ root, report }) => {
@@ -62,7 +62,7 @@ const dnfInstaller: GitInstaller = {
   newestVersion: async () =>
     packageVersion(
       /^git\.\S+\s+(\S+)/m.exec(
-        (await outputOf("dnf", ["-q", "check-upgrade", "git"])).stdout,
+        await outputOf("dnf", ["-q", "check-upgrade", "git"], [0, 100]),
       )?.[1],
     ),
   install: async ({ root, report }) => {

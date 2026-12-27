@@ -116,11 +116,15 @@ export function SourceControlSettings() {
     changes: "none",
     refetchOnWindowFocus: "always",
   });
+  const install = useGitInstall();
   const rescan = (
     <Button
       aria-label="Rescan"
-      disabled={discovery.isFetching}
-      onClick={() => void discovery.refetch()}
+      disabled={discovery.isFetching || install.rereading}
+      onClick={() => {
+        void discovery.refetch();
+        void install.reread();
+      }}
       size="icon-xs"
       variant="ghost"
     >
@@ -131,7 +135,7 @@ export function SourceControlSettings() {
   return (
     <SettingsPage title="Source control">
       <SettingsSection action={rescan} title="Tools">
-        <GitRow />
+        <GitRow install={install} />
         {discovery.data === undefined ? (
           <Checking failed={discovery.isError} />
         ) : (
@@ -168,8 +172,7 @@ function versionNumber(version: string) {
 
 const gitIcon = <IconBrandGit aria-hidden="true" className="size-4.5" />;
 
-function GitRow() {
-  const install = useGitInstall();
+function GitRow({ install }: { readonly install: GitInstall }) {
   const { git, offer, progress, finished } = install;
   if (git === undefined) return null;
   const idle = progress === null && !finished;

@@ -50,14 +50,22 @@ function windowsInstaller(verb: "RunAs" | "Open"): GitInstaller {
     newestVersion: async () => (await latestRelease()).tag_name.slice(1),
     install: async ({ report }) => {
       report({ stage: "Downloading", percent: 0 });
-      const directory = await mkdtemp(join(tmpdir(), "rebase-git-"));
+      const directory = await mkdtemp(join(tmpdir(), "rebase-git-")).catch(
+        () => {
+          throw installFailed("Couldn't create a temporary folder.");
+        },
+      );
       try {
         const setup = join(directory, "git-setup.exe");
         await downloadSetup(setup, report);
         report({ stage: "Installing", percent: null });
         await runSetup(setup, verb);
       } finally {
-        await rm(directory, { force: true, recursive: true, maxRetries: 5 });
+        await rm(directory, {
+          force: true,
+          recursive: true,
+          maxRetries: 5,
+        }).catch(() => undefined);
       }
     },
   };

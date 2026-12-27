@@ -34,8 +34,8 @@ export async function findMacInstaller(
   }
   if (found === undefined) return commandLineToolsInstaller;
   if (found.path !== appleGit) return undefined;
-  const { stdout } = await outputOf("xcode-select", ["-p"]);
-  return stdout.trim() === commandLineTools
+  const selected = await outputOf("xcode-select", ["-p"]);
+  return selected.trim() === commandLineTools
     ? commandLineToolsInstaller
     : undefined;
 }
@@ -75,9 +75,7 @@ const commandLineToolsInstaller: GitInstaller = {
   source: "CommandLineTools",
   asRoot: true,
   newestVersion: async () =>
-    /Label: Command Line Tools/.test(
-      (await outputOf("softwareupdate", ["-l"])).stdout,
-    )
+    /Label: Command Line Tools/.test(await outputOf("softwareupdate", ["-l"]))
       ? null
       : undefined,
   install: ({ root, report }) =>

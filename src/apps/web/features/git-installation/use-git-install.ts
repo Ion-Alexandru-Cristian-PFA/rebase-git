@@ -22,11 +22,12 @@ export interface GitOffer {
 }
 
 export function useGitInstall() {
-  const installation = useEnvironmentQuery(GitInstallationApi.read, undefined, {
+  const query = useEnvironmentQuery(GitInstallationApi.read, undefined, {
     changes: "git-installation",
     refetchOnWindowFocus: true,
     staleTime: (data) => (data?.git._tag === "Ready" ? rereadAfter : 0),
-  }).data;
+  });
+  const installation = query.data;
   const errorToast = useErrorToast();
   const command = useCommand(GitInstallationApi.install, {
     gcTime: 0,
@@ -49,6 +50,7 @@ export function useGitInstall() {
       return;
     }
     const reason = rejection(result)?.reason;
+    if (reason === "PasswordNeeded") await query.refetch();
     setRefused(reason);
     setAsking(reason !== undefined && reason !== "Failed");
     if (reason === "Failed")
@@ -60,6 +62,8 @@ export function useGitInstall() {
 
   return {
     git: installation?.git,
+    reread: query.refetch,
+    rereading: query.isFetching,
     offer,
     progress,
     finished,

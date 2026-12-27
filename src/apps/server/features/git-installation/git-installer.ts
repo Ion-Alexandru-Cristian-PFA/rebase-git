@@ -71,8 +71,6 @@ export function rootRunner(
   onStarted: () => void,
 ): RunAsRoot {
   return async (script, onLine) => {
-    if (access === "Password" && password === null)
-      throw installRejected("PasswordNeeded", "");
     let running = false;
     const [command, args, input] = rootCommand(access, script, password);
     const result = await runProcess(command, args, {
@@ -145,13 +143,18 @@ export function runProcess(
   });
 }
 
-export async function outputOf(command: string, args: readonly string[]) {
+export async function outputOf(
+  command: string,
+  args: readonly string[],
+  exitCodes: readonly number[] = [0],
+) {
   const lines: string[] = [];
-  const { exitCode } = await runProcess(command, args, {
+  const { exitCode = -1, output } = await runProcess(command, args, {
     onLine: (line) => lines.push(line),
     timeoutMilliseconds: lookupDeadlineMilliseconds,
   });
-  return { exitCode, stdout: lines.join("\n") };
+  if (!exitCodes.includes(exitCode)) throw installFailed(output);
+  return lines.join("\n");
 }
 
 export function installRejected(
