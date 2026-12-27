@@ -17,6 +17,7 @@ export type CliUpdateFailed = z.infer<typeof CliUpdateFailed>;
 export const CliUpdatesApi = {
   read: route("cli-updates/read", { success: CliUpdate.nullable() }),
   install: route("cli-updates/install", {
+    request: z.object({ version: z.string() }),
     success: z.object({}),
     failure: CliUpdateFailed,
   }),

@@ -118,6 +118,8 @@ describe("local Environment session", () => {
     await expectState(session.getSnapshot, "Reconnecting");
     vi.runOnlyPendingTimers();
     await expect.poll(() => onVersionChange).toHaveBeenCalledOnce();
+    expect(updated.close).toHaveBeenCalledOnce();
+    expect(session.getSnapshot()._tag).toBe("Reconnecting");
     session.stop();
   });
 

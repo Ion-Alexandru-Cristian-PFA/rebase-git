@@ -34,12 +34,8 @@ export function releaseChannelOf(version: string): ReleaseChannel {
   return version.includes("-nightly.") ? "nightly" : "stable";
 }
 
-export async function latestVersion(
-  channel: ReleaseChannel,
-  request?: AbortSignal,
-) {
-  const timeout = AbortSignal.timeout(30_000);
-  const signal = request ? AbortSignal.any([request, timeout]) : timeout;
+export async function latestVersion(channel: ReleaseChannel) {
+  const signal = AbortSignal.timeout(30_000);
   if (channel === "nightly") {
     const api = process.env.REBASE_RELEASE_BASE_URL
       ? `${releasesUrl()}/releases`
@@ -107,7 +103,10 @@ export async function installRelease(
   try {
     await mkdir(staging, { recursive: true });
     await writeFile(join(staging, name), archive);
-    await execute(tarCommand(), ["-xf", name], { cwd: staging });
+    await execute(tarCommand(), ["-xf", name], {
+      cwd: staging,
+      windowsHide: true,
+    });
     await rm(join(staging, name));
     await verifyExecutable(staging);
     await moveVerifiedRelease(staging, target);

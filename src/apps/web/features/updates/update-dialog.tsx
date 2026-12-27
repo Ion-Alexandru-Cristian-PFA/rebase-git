@@ -1,4 +1,5 @@
 import { IconAlertTriangle, IconArrowRight } from "@tabler/icons-react";
+import { skipToken } from "@tanstack/react-query";
 import { type FormEvent, useId, useState } from "react";
 import type {
   GitInstallerDescription,
@@ -43,6 +44,13 @@ export function updateTitle(
   return git === undefined ? "Update Rebase" : "Update Git and Rebase";
 }
 
+export function canUpdate(
+  git: GitInstall | undefined,
+  rebase: RebaseUpdate | undefined,
+) {
+  return (git?.offer === undefined || git.canRun) && rebase?.canRun !== false;
+}
+
 export function UpdateDialog({
   git,
   rebase,
@@ -82,13 +90,22 @@ function UpdateForm({
   const passwordFor = offer?.installer.passwordFor ?? null;
   const source = offer?.installer.source ?? null;
   const checking = git?.running === true;
-  const canRun = git?.canRun !== false && rebase?.canRun !== false;
+  const terminals = useEnvironmentQuery(
+    TerminalsApi.busy,
+    rebase?.stopsTerminals ? undefined : skipToken,
+    { changes: "none", gcTime: 0, staleTime: 0 },
+  );
+  const canRun = canUpdate(git, rebase) && !terminals.isFetching;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!canRun) return;
     setPassword("");
     if (git === undefined || offer === undefined) void rebase?.start();
-    else void git.run(passwordFor === null ? null : password);
+    else
+      void git.run(
+        passwordFor === null ? null : password,
+        rebase && (() => void rebase.start()),
+      );
   };
   const refusal = git?.refused && refusals[git.refused];
   return (
@@ -111,7 +128,12 @@ function UpdateForm({
       {source === null ? null : (
         <p className="text-body text-muted-foreground">{sourceNotes[source]}</p>
       )}
-      {rebase?.stopsTerminals ? <RunningTerminalWarning /> : null}
+      {terminals.data === true ? (
+        <p className="flex items-center gap-2 text-body text-warning">
+          <IconAlertTriangle aria-hidden="true" className="size-4.5 shrink-0" />
+          Restarting will stop the running terminal job.
+        </p>
+      ) : null}
       {passwordFor === null ? (
         refusal === undefined ? null : (
           <p className="text-meta text-destructive" role="alert">
@@ -183,20 +205,6 @@ function VersionChange({
       </dd>
     </div>
   );
-}
-
-function RunningTerminalWarning() {
-  const { data: busy } = useEnvironmentQuery(TerminalsApi.busy, undefined, {
-    changes: "none",
-    gcTime: 0,
-    staleTime: 0,
-  });
-  return busy === true ? (
-    <p className="flex items-center gap-2 text-body text-warning">
-      <IconAlertTriangle aria-hidden="true" className="size-4.5 shrink-0" />
-      Restarting will stop the running terminal job.
-    </p>
-  ) : null;
 }
 
 function shortVersion(version: string) {

@@ -154,9 +154,16 @@ async function maintainConnection(
     let failure = unavailable;
     try {
       const active = await options.gateway.connect(credential);
+      if (
+        options.onVersionChange !== undefined &&
+        version !== undefined &&
+        version !== active.version
+      ) {
+        active.close();
+        options.onVersionChange();
+        return;
+      }
       environmentId = active.environmentId;
-      if (version !== undefined && version !== active.version)
-        options.onVersionChange?.();
       version = active.version;
       await serveConnection(options, credential, active, publish, signal);
       attempt = 1;
@@ -166,9 +173,13 @@ async function maintainConnection(
     }
     const terminal = terminalState(failure, credential);
     if (terminal !== undefined) {
-      if (version !== undefined && terminal._tag === "ProtocolMismatch")
-        options.onVersionChange?.();
-      publish(terminal);
+      if (
+        options.onVersionChange !== undefined &&
+        version !== undefined &&
+        terminal._tag === "ProtocolMismatch"
+      )
+        options.onVersionChange();
+      else publish(terminal);
       return;
     }
   }

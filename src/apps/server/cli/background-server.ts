@@ -45,6 +45,7 @@ export interface ServerLaunch {
 
 const startDeadlineMilliseconds = 20_000;
 const stopDeadlineMilliseconds = 20_000;
+const updateStopDeadlineMilliseconds = 10 * 60_000;
 const requestDeadlineMilliseconds = 5_000;
 
 export function serverLogPath(home: string) {
@@ -191,7 +192,13 @@ export async function stopServer(
   const response = await controlRequest(marker, environmentShutdownPath);
   if (response.status === 404) return { state: "desktop", marker };
   assertAccepted(marker, response);
-  await untilStopped(home, marker);
+  await untilStopped(
+    home,
+    marker,
+    reason === "update"
+      ? updateStopDeadlineMilliseconds
+      : stopDeadlineMilliseconds,
+  );
   return { state: "stopped", marker };
 }
 
@@ -208,8 +215,12 @@ async function stopIdleServer(home: string, marker: RuntimeMarker) {
   return undefined;
 }
 
-async function untilStopped(home: string, marker: RuntimeMarker) {
-  const stopped = await untilMarker(home, stopDeadlineMilliseconds, async () =>
+async function untilStopped(
+  home: string,
+  marker: RuntimeMarker,
+  deadlineMilliseconds = stopDeadlineMilliseconds,
+) {
+  const stopped = await untilMarker(home, deadlineMilliseconds, async () =>
     (await readRuntimeMarker(markerPath(home)))?.pid !== marker.pid ||
     !isProcessAlive(marker.pid)
       ? true

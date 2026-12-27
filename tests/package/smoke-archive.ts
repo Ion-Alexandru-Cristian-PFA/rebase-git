@@ -205,12 +205,17 @@ async function updateFromTheApp(origin: string, opened: CommandOutput) {
   const client = createORPCClient<
     Record<string, (input?: unknown) => Promise<unknown>>
   >(new RPCLink({ websocket: socket }));
-  const update = CliUpdatesApi.read.success.parse(
-    await client[CliUpdatesApi.read._tag]?.(),
-  );
-  expect(update?.version, updateVersion, "update offered in the app");
-  await Promise.race([closed, client[CliUpdatesApi.install._tag]?.()]);
   const deadline = Date.now() + 60_000;
+  let offered: string | undefined;
+  while (offered === undefined && Date.now() < deadline)
+    offered = CliUpdatesApi.read.success.parse(
+      await client[CliUpdatesApi.read._tag]?.(),
+    )?.version;
+  expect(offered, updateVersion, "update offered in the app");
+  await Promise.race([
+    closed,
+    client[CliUpdatesApi.install._tag]?.({ version: offered }),
+  ]);
   while ((await rebase(["status"])).code !== 0)
     if (Date.now() > deadline)
       throw new Error("The server did not come back after the update.");

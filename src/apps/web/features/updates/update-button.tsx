@@ -3,6 +3,7 @@ import type { DesktopUpdates } from "#contracts/desktop-updates/desktop-updates.
 import { PersistentNotification } from "#web/features/notifications/persistent-notification.tsx";
 import { needsGit } from "#web/features/updates/git-setup.tsx";
 import {
+  canUpdate,
   UpdateDialog,
   updateTitle,
 } from "#web/features/updates/update-dialog.tsx";
@@ -20,9 +21,8 @@ export function UpdateButton({
   readonly openingProject: boolean;
 }) {
   const update = useRebaseUpdate(desktopUpdates, productVersion);
-  const git = useGitInstall(
-    update.offered ? () => void update.start() : undefined,
-  );
+  const git = useGitInstall();
+  if (update.running && git.asking) git.cancel();
   if (openingProject && needsGit(git)) return null;
   const rebase = update.offered && !needsGit(git) ? update : undefined;
   const ring =
@@ -41,7 +41,7 @@ export function UpdateButton({
         <button
           aria-label={updateTitle(git.offer, rebase)}
           className="relative mx-auto grid size-10 shrink-0 place-items-center rounded-control text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-ring"
-          disabled={!git.canRun || rebase?.canRun === false}
+          disabled={!canUpdate(git, rebase)}
           onClick={git.offer === undefined ? update.ask : git.begin}
           type="button"
         >

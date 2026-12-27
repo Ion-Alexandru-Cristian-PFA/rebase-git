@@ -40,6 +40,9 @@ export function useRebaseUpdate(
   const version = status?._tag === "Ready" ? status.version : cli?.version;
   const progress = cli?.progress ?? null;
 
+  const running = command.running || progress !== null;
+  if (asking && running) setAsking(false);
+
   const start = async () => {
     setAsking(false);
     if (desktopUpdates !== undefined) {
@@ -48,7 +51,8 @@ export function useRebaseUpdate(
         .catch(() => errorToast.show("installUpdate"));
       return;
     }
-    const result = await command.run(undefined);
+    if (version === undefined) return;
+    const result = await command.run({ version });
     command.reset();
     if (result._tag === "Rejected") errorToast.failure("installUpdate", result);
   };
@@ -60,11 +64,11 @@ export function useRebaseUpdate(
     offered:
       version !== undefined &&
       (desktopUpdates !== undefined || cli?.restartable === true),
-    running: command.running || progress !== null,
+    running,
     progress,
     stopsTerminals: inBrowser,
     reconnecting: progress !== null && !connected,
-    canRun: desktopUpdates !== undefined || command.canRun,
+    canRun: desktopUpdates !== undefined || (command.canRun && !running),
     asking,
     ask: () => setAsking(true),
     cancel: () => setAsking(false),

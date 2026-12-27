@@ -181,8 +181,8 @@ it("updates Git and then Rebase from one button", async () => {
           restartable: true,
           progress: null,
         })),
-        respond(CliUpdatesApi.install, () => {
-          updated.push("Rebase");
+        respond(CliUpdatesApi.install, ({ version }) => {
+          updated.push(`Rebase ${version}`);
           return new Promise(() => {});
         }),
       ),
@@ -201,7 +201,38 @@ it("updates Git and then Rebase from one button", async () => {
     .element(page.getByRole("progressbar", { name: "Downloading Rebase" }))
     .toBeVisible();
   await expect.element(dialog).not.toBeInTheDocument();
-  expect(updated).toEqual(["Git", "Rebase"]);
+  expect(updated).toEqual(["Git", "Rebase 0.0.10"]);
+});
+
+it("leaves Rebase alone when only a missing Git was confirmed", async () => {
+  let installation = gitInstallation({
+    git: { _tag: "Missing", installer: { passwordFor: null, source: null } },
+  });
+  await render(updateButton, {
+    environment: {
+      requests: fakeRequests(
+        respond(GitInstallationApi.read, () => installation),
+        respond(GitInstallationApi.install, () => {
+          installation = gitInstallation({});
+          return installation;
+        }),
+        respond(CliUpdatesApi.read, () => ({
+          version: "0.0.10",
+          restartable: true,
+          progress: null,
+        })),
+      ),
+    },
+  });
+
+  await page.getByRole("button", { name: "Install Git" }).click();
+
+  await expect
+    .element(page.getByRole("progressbar", { name: "Git installed" }))
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Update Rebase" }))
+    .toBeVisible();
 });
 
 function renderOpenProject(...routes: readonly FakeRoute[]) {

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { gt } from "semver";
 import {
   type CliUpdate,
@@ -20,6 +20,8 @@ import {
   releaseChannelOf,
 } from "#server/features/cli-updates/releases.ts";
 
+const checkAgainAfter = 60 * 60_000;
+
 export function cliUpdatesFeature({
   current,
   events,
@@ -33,19 +35,27 @@ export function cliUpdatesFeature({
 }): EnvironmentFeature {
   const versions = join(runtimeDirectory, "versions");
   let newest: string | undefined;
+  let nextCheckAt = 0;
   let progress: number | null = null;
-  let installing: Promise<Record<string, never>> | undefined;
 
-  const read = async (signal: AbortSignal): Promise<CliUpdate | null> => {
-    if (progress === null) {
-      if (!(await installedVersionDirectory(versions))) return null;
-      newest = await latestVersion(releaseChannelOf(current), signal).catch(
-        () => newest,
-      );
-    }
-    return newest !== undefined && gt(newest, current)
-      ? { version: newest, restartable, progress }
-      : null;
+  const read = async (): Promise<CliUpdate | null> => {
+    if (!(await installedVersionDirectory(versions))) return null;
+    if (progress === null) void check();
+    return newest === undefined
+      ? null
+      : { version: newest, restartable, progress };
+  };
+
+  const check = async () => {
+    if (Date.now() < nextCheckAt) return;
+    nextCheckAt = Date.now() + checkAgainAfter;
+    const latest = await latestVersion(releaseChannelOf(current)).catch(
+      () => newest,
+    );
+    const offered = latest && gt(latest, current) ? latest : undefined;
+    if (offered === newest || progress !== null) return;
+    newest = offered;
+    events.publishChanged(undefined, "CliUpdates");
   };
 
   const report = (next: number | null) => {
@@ -54,52 +64,61 @@ export function cliUpdatesFeature({
     events.publishChanged(undefined, "CliUpdates");
   };
 
-  const install = async (signal: AbortSignal) => {
-    const directory = await installedVersionDirectory(versions);
-    if (directory === undefined || newest === undefined || !restartable)
-      throw failed("There is no update to install.");
-    const version = newest;
+  const install = async (version: string, signal: AbortSignal) => {
+    if (progress !== null) throw failed("Rebase is already updating.");
+    if (!restartable || version !== newest)
+      throw failed("This version is no longer offered. Try again.");
     report(0);
     try {
       await installRelease(versions, version, { signal, onPercent: report });
-      await restartInto(version, directory, signal);
-      return {};
+      signal.throwIfAborted();
     } catch (error) {
       report(null);
       signal.throwIfAborted();
       throw failed(errorMessage(error));
     }
+    const exited = restartInto(version).finally(() => report(null));
+    await Promise.race([exited, aborted(signal)]);
+    if (signal.aborted) return {};
+    throw failed(
+      "Rebase couldn't restart. Run rebase stop, then rebase open in a terminal.",
+    );
   };
 
   return {
     routes: [
-      route(CliUpdatesApi.read, (_, { signal }) => read(signal)),
-      route(CliUpdatesApi.install, (_, { signal }) => {
-        installing ??= install(signal).finally(() => {
-          installing = undefined;
-        });
-        return installing;
-      }),
+      route(CliUpdatesApi.read, read),
+      route(CliUpdatesApi.install, ({ version }, { signal }) =>
+        install(version, signal),
+      ),
     ],
   };
 }
 
-async function restartInto(
-  version: string,
-  directory: string,
-  signal: AbortSignal,
-) {
+function restartInto(version: string) {
   const updater = spawn(
     process.execPath,
-    [join(directory, "runtime.js"), "update", "--version", version],
+    [
+      join(dirname(process.execPath), "runtime.js"),
+      "update",
+      "--version",
+      version,
+    ],
     {
       detached: true,
       stdio: ["ignore", "inherit", "inherit"],
       windowsHide: true,
     },
   );
-  await once(updater, "exit", { signal });
-  throw new Error("Rebase couldn't restart. Run rebase update in a terminal.");
+  updater.unref();
+  return once(updater, "exit").catch(() => undefined);
+}
+
+function aborted(signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    if (signal.aborted) resolve();
+    else signal.addEventListener("abort", () => resolve(), { once: true });
+  });
 }
 
 function failed(detail: string): CliUpdateFailed {

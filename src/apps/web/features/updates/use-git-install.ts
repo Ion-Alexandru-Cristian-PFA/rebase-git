@@ -21,7 +21,7 @@ export interface GitOffer {
   readonly installer: GitInstallerDescription;
 }
 
-export function useGitInstall(afterInstall?: () => void) {
+export function useGitInstall() {
   const query = useEnvironmentQuery(GitInstallationApi.read, undefined, {
     changes: "git-installation",
     refetchOnWindowFocus: true,
@@ -40,7 +40,7 @@ export function useGitInstall(afterInstall?: () => void) {
   const progress = installation?.progress ?? null;
   if (asking && progress !== null) setAsking(false);
 
-  const run = async (password: string | null) => {
+  const run = async (password: string | null, afterInstall?: () => void) => {
     setRefused(undefined);
     const result = await command.run({ password });
     command.reset();
