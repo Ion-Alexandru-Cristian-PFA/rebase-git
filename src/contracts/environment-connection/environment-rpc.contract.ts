@@ -16,6 +16,7 @@ import { EnvironmentFilesystemApi } from "#contracts/environment-filesystem/envi
 import { FileBlameApi } from "#contracts/file-blame/file-blame.contract.ts";
 import { FileHistoryApi } from "#contracts/file-history/file-history.contract.ts";
 import { GitIdentityApi } from "#contracts/git-identity/git-identity.contract.ts";
+import { GitInstallationApi } from "#contracts/git-installation/git-installation.contract.ts";
 import { GitSigningApi } from "#contracts/git-signing/git-signing.contract.ts";
 import { HistorySearchApi } from "#contracts/history-search/history-search.contract.ts";
 import { PullRequestsApi } from "#contracts/pull-requests/pull-requests.contract.ts";
@@ -48,7 +49,7 @@ import { SourceControlApi } from "#contracts/source-control/source-control.contr
 import { TerminalsApi } from "#contracts/terminal/terminal.contract.ts";
 import { WorktreeFilesApi } from "#contracts/worktree-files/worktree-files.contract.ts";
 
-export const environmentProtocol = 7;
+export const environmentProtocol = 8;
 export const environmentMaxMessageBytes = 64 * 1_048_576;
 export const environmentLivePath = "/api/environment/live";
 export const environmentSubprotocol = "rebase";
@@ -77,6 +78,7 @@ export const RepositoryChangeKind = z.enum([
   "Worktree",
   "Fetch",
   "Terminals",
+  "GitInstallation",
 ]);
 export type RepositoryChangeKind = z.infer<typeof RepositoryChangeKind>;
 
@@ -131,6 +133,7 @@ export const environmentRoutes: readonly AnyEnvironmentRoute[] = [
   SwitchToNewBranchApi,
   WorktreeLocationApi,
   SourceControlApi,
+  GitInstallationApi,
   GitIdentityApi,
   SignatureVerificationApi,
   GitSigningApi,

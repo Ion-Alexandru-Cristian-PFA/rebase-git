@@ -48,6 +48,13 @@ export function createEnvironmentInvalidation(
   };
 }
 
+const separateChanges: Partial<
+  Record<RepositoryChangeKind, EnvironmentQueryMeta["changes"]>
+> = {
+  Terminals: "terminals",
+  GitInstallation: "git-installation",
+};
+
 export function invalidatedByChange(
   meta: EnvironmentQueryMeta | undefined,
   repositoryIds?: readonly string[],
@@ -55,7 +62,12 @@ export function invalidatedByChange(
 ) {
   if (meta === undefined || meta.changes === "none" || meta.changes === "focus")
     return false;
-  if ((kind === "Terminals") !== (meta.changes === "terminals"))
+  const separate = kind && separateChanges[kind];
+  if (
+    separate !== meta.changes &&
+    (separate !== undefined ||
+      Object.values(separateChanges).includes(meta.changes))
+  )
     return kind === undefined && repositoryIds === undefined;
   if (kind === "Worktree" && meta.changes !== "worktree") return false;
   if (kind === "Index" && meta.changes === "refs") return false;

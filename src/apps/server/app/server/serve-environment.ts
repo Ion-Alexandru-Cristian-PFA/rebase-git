@@ -20,7 +20,6 @@ import {
   acquireServerLock,
   type RuntimeMarker,
 } from "#server/app/runtime/runtime-marker.ts";
-import { verifyGitVersion } from "#server/app/runtime/runtime-requirements.ts";
 import {
   acquireEnvironmentListener,
   type EnvironmentListener,
@@ -62,6 +61,7 @@ import { environmentFilesystemFeature } from "#server/features/environment-files
 import { fileBlameFeature } from "#server/features/file-blame/file-blame.ts";
 import { fileHistoryFeature } from "#server/features/file-history/file-history.ts";
 import { gitIdentityFeature } from "#server/features/git-identity/git-identity.ts";
+import { gitInstallationFeature } from "#server/features/git-installation/git-installation.ts";
 import { gitSigningFeature } from "#server/features/git-signing/git-signing.ts";
 import { historySearchFeature } from "#server/features/history-search/history-search.ts";
 import { createMcp } from "#server/features/mcp/mcp.ts";
@@ -127,7 +127,6 @@ export async function startEnvironmentServer(
   options: EnvironmentServerOptions,
 ) {
   const git = createLocalGitCommandRunner();
-  await verifyGitVersion(git);
   return acquireScoped(async (scope) => {
     const paths = environmentPaths(join(options.home, ".rebase"));
     scope.use(await acquireServerLock(paths.runtimeDirectory));
@@ -358,6 +357,7 @@ export function environmentFeatures(
     repositoryStashesFeature(dependencies),
     repositoryWorktreesFeature(dependencies),
     gitIdentityFeature(dependencies),
+    gitInstallationFeature(dependencies),
     signatureVerificationFeature(dependencies),
     gitSigningFeature(dependencies),
     sourceControlFeature({ events: dependencies.events, sourceControl }),

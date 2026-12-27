@@ -28,6 +28,8 @@ import {
 } from "#web/components/ui/settings-layout.tsx";
 import { Switch } from "#web/components/ui/switch.tsx";
 import { ServerIdentityRow } from "#web/features/git-identity/git-identity.tsx";
+import { GitInstallAction } from "#web/features/git-installation/git-installation.tsx";
+import { useGitInstall } from "#web/features/git-installation/use-git-install.ts";
 import { ServerSigningRow } from "#web/features/git-signing/git-signing.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
 import {
@@ -166,19 +168,42 @@ function versionNumber(version: string) {
 const gitIcon = <IconBrandGit aria-hidden="true" className="size-4.5" />;
 
 function GitRow({ git }: { readonly git: GitStatus }) {
+  const install = useGitInstall();
+  const { git: installed, offer, progress } = install;
+  const action = <GitInstallAction install={install} />;
   return git._tag === "Available" ? (
-    <ServerIdentityRow icon={gitIcon} version={versionNumber(git.version)} />
+    <ServerIdentityRow
+      badge={
+        progress !== null
+          ? undefined
+          : installed?._tag === "Outdated"
+            ? "Too old"
+            : offer === undefined
+              ? undefined
+              : offer.version
+                ? `${offer.version} available`
+                : "Update available"
+      }
+      icon={gitIcon}
+      version={versionNumber(git.version)}
+    >
+      {action}
+    </ServerIdentityRow>
   ) : (
     <SettingsRow
       badge="Not installed"
       description={
-        <>
-          Get it from <WebLink url={setupLinks.git} />
-        </>
+        offer === undefined ? (
+          <>
+            Get it from <WebLink url={setupLinks.git} />
+          </>
+        ) : undefined
       }
       icon={gitIcon}
       title="Git"
-    />
+    >
+      {action}
+    </SettingsRow>
   );
 }
 

@@ -30,9 +30,13 @@ import type {
 export function ServerIdentityRow({
   icon,
   version,
+  badge,
+  children,
 }: {
   readonly icon: ReactNode;
   readonly version: string;
+  readonly badge?: string | undefined;
+  readonly children?: ReactNode;
 }) {
   const identity = useSetting(
     GitIdentityApi.read,
@@ -51,7 +55,9 @@ export function ServerIdentityRow({
         ? { badge: "Identity missing" }
         : wrongEmail
           ? { badge: "Check the email" }
-          : {})}
+          : badge === undefined
+            ? {}
+            : { badge })}
       description={
         identity.error !== undefined ? (
           `${identity.error}`
@@ -80,7 +86,9 @@ export function ServerIdentityRow({
       icon={icon}
       title="Git"
       value={version}
-    />
+    >
+      {children}
+    </SettingsRow>
   );
 }
 

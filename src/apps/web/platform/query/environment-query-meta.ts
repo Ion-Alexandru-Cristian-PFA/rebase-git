@@ -3,6 +3,7 @@ export type EnvironmentChangeScope =
   | "index"
   | "worktree"
   | "terminals"
+  | "git-installation"
   | "focus"
   | "none";
 

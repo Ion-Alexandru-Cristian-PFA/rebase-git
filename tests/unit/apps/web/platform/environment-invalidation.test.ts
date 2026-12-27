@@ -40,6 +40,22 @@ describe("environment change invalidation", () => {
     expect(invalidatedByChange(undefined)).toBe(false);
   });
 
+  it("keeps installation progress away from every other query", () => {
+    const installation = {
+      changes: "git-installation",
+      repositoryId: null,
+    } as const;
+    expect(
+      invalidatedByChange(installation, undefined, "GitInstallation"),
+    ).toBe(true);
+    expect(invalidatedByChange(refs, undefined, "GitInstallation")).toBe(false);
+    expect(invalidatedByChange(installation, undefined, "Terminals")).toBe(
+      false,
+    );
+    expect(invalidatedByChange(installation, ["one"], "Refs")).toBe(false);
+    expect(invalidatedByChange(installation)).toBe(true);
+  });
+
   it("reads once more after the read in flight when changes arrive during it", async () => {
     const queryClient = createEnvironmentQueryClient();
     const responses: Array<(branches: readonly string[]) => void> = [];
