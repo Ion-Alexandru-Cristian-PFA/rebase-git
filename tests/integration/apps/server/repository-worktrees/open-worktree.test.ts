@@ -3,6 +3,7 @@ import {
   mkdtemp,
   readFile,
   realpath,
+  rm,
   stat,
   symlink,
   writeFile,
@@ -172,6 +173,12 @@ describe("opening a branch in a worktree", () => {
     expect(review.ignored).toEqual({ paths: [".env"], count: 1 });
     await remove(review.fingerprint);
     await create();
+    const stale = join(worktreePath, "build", "stale");
+    await mkdir(stale);
+    await writeFile(join(stale, ".git"), "gitdir: gone\n");
+    await writeFile(join(stale, "unsaved.md"), "unsaved");
+    await expect(remove("automatic")).rejects.toMatchObject({ reason: "Busy" });
+    await rm(stale, { recursive: true });
 
     await remove("automatic");
 

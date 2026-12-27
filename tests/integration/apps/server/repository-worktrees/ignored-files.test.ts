@@ -15,6 +15,7 @@ import { createLocalGitCommandRunner } from "#server/adapters/local-git/git-comm
 import {
   copyIgnoredFiles,
   filesUnlike,
+  withoutLinks,
 } from "#server/features/repository-worktrees/ignored-files.ts";
 import { createRepository } from "#tests-support/git.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
@@ -69,5 +70,35 @@ describe("ignored files of a worktree", () => {
     await rm(join(to, "link"));
     await symlink(outside, join(to, "link"), "junction");
     expect(await filesUnlike(from, to, copies)).toEqual(["link"]);
+  });
+
+  it("removes links without touching what is behind them and puts them back when the removal fails", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "rebase-ig-")));
+    directories.push(root);
+    const [worktree, outside] = [join(root, "worktree"), join(root, "outside")];
+    await createRepository(worktree);
+    await writeFile(join(worktree, ".git", "info", "exclude"), "link\n");
+    await mkdir(join(outside, "kept"), { recursive: true });
+    await writeFile(join(outside, "kept", "notes.md"), "kept");
+    await symlink(join(outside, "kept"), join(outside, "link"), "junction");
+    const links = [join(worktree, "link"), join(worktree, "shortcut")];
+    for (const link of links) await symlink(outside, link, "junction");
+    const remove = (run: () => Promise<void>) =>
+      withoutLinks(
+        createLocalGitCommandRunner(),
+        worktree,
+        { untracked: true },
+        run,
+      );
+
+    await expect(
+      remove(() => Promise.reject(new Error("refused"))),
+    ).rejects.toThrow("refused");
+    for (const link of links) expect(await realpath(link)).toBe(outside);
+
+    await remove(() => Promise.resolve());
+    expect(await readdir(worktree)).toEqual([".git"]);
+    expect(await readdir(outside)).toEqual(["kept", "link"]);
+    expect(await readdir(join(outside, "kept"))).toEqual(["notes.md"]);
   });
 });

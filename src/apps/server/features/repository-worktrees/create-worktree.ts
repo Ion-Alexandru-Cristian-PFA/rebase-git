@@ -31,7 +31,7 @@ import {
 import { refCommand } from "#server/features/repository-refs/git/ref-git.ts";
 import {
   copyIgnoredFiles,
-  removeIgnoredLinks,
+  withoutLinks,
 } from "#server/features/repository-worktrees/ignored-files.ts";
 import { countChanges } from "#server/features/repository-worktrees/worktree-changes.ts";
 import {
@@ -132,21 +132,24 @@ export function deleteWorktree(
   force = false,
 ) {
   return uninterruptible(async () => {
+    const remove = async () => {
+      await runRepositoryGit(
+        git,
+        directory,
+        [
+          "-c",
+          "status.showUntrackedFiles=all",
+          "worktree",
+          "remove",
+          ...(force ? ["--force"] : []),
+          path,
+        ],
+        worktreeCommand,
+      );
+    };
     if (process.platform === "win32" && missing !== true)
-      await removeIgnoredLinks(git, path);
-    await runRepositoryGit(
-      git,
-      directory,
-      [
-        "-c",
-        "status.showUntrackedFiles=all",
-        "worktree",
-        "remove",
-        ...(force ? ["--force"] : []),
-        path,
-      ],
-      worktreeCommand,
-    );
+      await withoutLinks(git, path, { untracked: force }, remove);
+    else await remove();
   });
 }
 

@@ -18,7 +18,10 @@ import {
 } from "#server/adapters/local-git/git-commands.ts";
 import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
 
-const copiedTimePrecision = 0.01;
+const copiedTimePrecision = 0.001;
+
+type LinkType = "dir" | "file" | "junction";
+type Purpose = "copying" | "removing";
 
 export async function copyIgnoredFiles(
   git: GitCommandRunner,
@@ -44,7 +47,7 @@ export async function copyIgnoredFiles(
     );
   };
   const copied = await mapConcurrently(
-    await listIgnoredFiles(git, from),
+    await listFiles(git, from, "copying"),
     async (file) =>
       (await openFolder(dirname(file))) &&
       copyEntry(from, to, file).catch(
@@ -54,9 +57,15 @@ export async function copyIgnoredFiles(
   return copied.filter((done) => !done).length;
 }
 
-export async function listIgnoredFiles(
+export function listIgnoredFiles(git: GitCommandRunner, directory: string) {
+  return listFiles(git, directory, "removing");
+}
+
+async function listFiles(
   git: GitCommandRunner,
   directory: string,
+  purpose: Purpose,
+  codes: readonly string[] = ["!!"],
 ) {
   const output = await runRepositoryGit(
     git,
@@ -72,49 +81,87 @@ export async function listIgnoredFiles(
     ],
     fullListing,
   );
-  const ignored = output
+  const entries = output
     .split("\0")
-    .flatMap((entry) => (entry.startsWith("!! ") ? [entry.slice(3)] : []));
-  const files = ignored.filter((entry) => !entry.endsWith("/"));
+    .filter((entry) => codes.includes(entry.slice(0, 2)))
+    .map((entry) => entry.slice(3));
+  const linkAt = linkFinder(directory);
+  const files = new Set<string>();
   let folders: string[] = [];
-  for (const entry of ignored.filter((entry) => entry.endsWith("/"))) {
-    const path = entry.slice(0, -1);
-    const linked = await lstat(join(directory, path)).then(
-      (found) => found.isSymbolicLink(),
-      () => false,
-    );
-    (linked ? files : folders).push(path);
-  }
+  await mapConcurrently(entries, async (entry) => {
+    const path = entry.replace(/\/$/, "");
+    const link = await linkAt(path);
+    if (link !== undefined) {
+      if (link === path || purpose === "removing") files.add(link);
+    } else if (path === entry) files.add(path);
+    else folders.push(path);
+  });
   while (folders.length > 0) {
     const listed = await mapConcurrently(folders, (folder) =>
-      listFolder(directory, folder),
+      listFolder(directory, folder, purpose),
     );
     const children = listed.flat();
     folders = children.filter((child) => child.folder).map(({ path }) => path);
-    for (const { path, folder } of children) if (!folder) files.push(path);
+    for (const { path, folder } of children) if (!folder) files.add(path);
   }
-  return files;
+  return [...files];
 }
 
-export async function removeIgnoredLinks(
+function linkFinder(directory: string) {
+  const links = new Map<string, Promise<string | undefined>>([
+    [".", Promise.resolve(undefined)],
+  ]);
+  const linkAt = (path: string): Promise<string | undefined> => {
+    const link = links.get(path) ?? findLink(path);
+    links.set(path, link);
+    return link;
+  };
+  const findLink = async (path: string) =>
+    (await linkAt(dirname(path))) ??
+    (await lstat(join(directory, path)).then(
+      (found) => (found.isSymbolicLink() ? path : undefined),
+      () => undefined,
+    ));
+  return linkAt;
+}
+
+export async function withoutLinks(
   git: GitCommandRunner,
   directory: string,
+  { untracked }: { readonly untracked: boolean },
+  remove: () => Promise<void>,
 ) {
-  await mapConcurrently(
-    await listIgnoredFiles(git, directory),
-    async (file) => {
-      const path = join(directory, file);
-      if ((await lstat(path)).isSymbolicLink()) await unlink(path);
-    },
+  const files = await listFiles(
+    git,
+    directory,
+    "removing",
+    untracked ? ["!!", "??"] : ["!!"],
   );
+  const removed: { path: string; link: string; type: LinkType }[] = [];
+  try {
+    for (const file of files) {
+      const path = join(directory, file);
+      if (!(await lstat(path)).isSymbolicLink()) continue;
+      const link = await readlink(path);
+      const type = await linkType(path, link);
+      await unlink(path);
+      removed.push({ path, link, type });
+    }
+    await remove();
+  } catch (error) {
+    for (const { path, link, type } of removed)
+      await symlink(link, path, type).catch(() => undefined);
+    throw error;
+  }
 }
 
-async function listFolder(directory: string, folder: string) {
+async function listFolder(directory: string, folder: string, purpose: Purpose) {
   try {
     const children = await readdir(join(directory, folder), {
       withFileTypes: true,
     });
-    if (children.some(({ name }) => name === ".git")) return [];
+    if (purpose === "copying" && children.some(({ name }) => name === ".git"))
+      return [];
     return children.map((child) => ({
       path: `${folder}/${child.name}`,
       folder: child.isDirectory(),
@@ -163,13 +210,8 @@ async function copyEntry(from: string, to: string, file: string) {
   const target = join(to, file);
   const info = await lstat(source);
   if (info.isSymbolicLink()) {
-    const linksFolder = await stat(source).then(
-      (linked) => linked.isDirectory(),
-      () => false,
-    );
     const link = copiedLink(from, to, await readlink(source));
-    const folderLink = isAbsolute(link) ? "junction" : "dir";
-    await symlink(link, target, linksFolder ? folderLink : "file");
+    await symlink(link, target, await linkType(source, link));
     return true;
   }
   if (!info.isFile()) return !info.isDirectory();
@@ -180,6 +222,15 @@ async function copyEntry(from: string, to: string, file: string) {
   );
   await utimes(target, info.atime, info.mtime);
   return true;
+}
+
+async function linkType(path: string, link: string): Promise<LinkType> {
+  const linksFolder = await stat(path).then(
+    (linked) => linked.isDirectory(),
+    () => false,
+  );
+  if (!linksFolder) return "file";
+  return isAbsolute(link) ? "junction" : "dir";
 }
 
 function copiedLink(from: string, to: string, link: string) {
