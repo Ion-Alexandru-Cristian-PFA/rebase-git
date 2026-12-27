@@ -4,11 +4,13 @@ import {
   lstat,
   mkdir,
   readdir,
+  readFile,
   readlink,
   stat,
   symlink,
   unlink,
   utimes,
+  writeFile,
 } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
@@ -17,8 +19,6 @@ import {
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
-
-const copiedTimePrecision = 0.001;
 
 type LinkType = "dir" | "file" | "junction";
 type Purpose = "copying" | "removing";
@@ -49,12 +49,26 @@ export async function copyIgnoredFiles(
   const copied = await mapConcurrently(
     await listFiles(git, from, "copying"),
     async (file) =>
-      (await openFolder(dirname(file))) &&
-      copyEntry(from, to, file).catch(
-        (error: NodeJS.ErrnoException) => error.code === "EEXIST",
-      ),
+      (await openFolder(dirname(file)))
+        ? copyEntry(from, to, file).catch((error: NodeJS.ErrnoException) =>
+            error.code === "EEXIST" ? 0 : undefined,
+          )
+        : undefined,
   );
-  return copied.filter((done) => !done).length;
+  const times = copied.filter((time) => time !== undefined);
+  await writeFile(
+    await lastCopyFile(git, to),
+    String(times.reduce((last, time) => Math.max(last, time), 0)),
+  );
+  return copied.length - times.length;
+}
+
+async function lastCopyFile(git: GitCommandRunner, directory: string) {
+  const output = await runRepositoryGit(git, directory, [
+    "rev-parse",
+    "--absolute-git-dir",
+  ]);
+  return join(output.replace(/\r?\n$/, ""), "rebase-last-copy");
 }
 
 export function listIgnoredFiles(git: GitCommandRunner, directory: string) {
@@ -104,7 +118,7 @@ async function listFiles(
     folders = children.filter((child) => child.folder).map(({ path }) => path);
     for (const { path, folder } of children) if (!folder) files.add(path);
   }
-  return [...files];
+  return [...files].sort();
 }
 
 function linkFinder(directory: string) {
@@ -137,19 +151,18 @@ export async function withoutLinks(
     "removing",
     untracked ? ["!!", "??"] : ["!!"],
   );
-  const removed: { path: string; link: string; type: LinkType }[] = [];
+  const entries = await mapConcurrently(files, async (file) => {
+    const path = join(directory, file);
+    if (!(await lstat(path)).isSymbolicLink()) return [];
+    const link = await readlink(path);
+    return [{ path, link, type: await linkType(path, link) }];
+  });
+  const links = entries.flat();
   try {
-    for (const file of files) {
-      const path = join(directory, file);
-      if (!(await lstat(path)).isSymbolicLink()) continue;
-      const link = await readlink(path);
-      const type = await linkType(path, link);
-      await unlink(path);
-      removed.push({ path, link, type });
-    }
+    for (const { path } of links) await unlink(path);
     await remove();
   } catch (error) {
-    for (const { path, link, type } of removed)
+    for (const { path, link, type } of links)
       await symlink(link, path, type).catch(() => undefined);
     throw error;
   }
@@ -172,17 +185,28 @@ async function listFolder(directory: string, folder: string, purpose: Purpose) {
 }
 
 export async function filesUnlike(
+  git: GitCommandRunner,
   original: string,
   copy: string,
   files: readonly string[],
 ) {
+  const lastCopy = Number(
+    await readFile(await lastCopyFile(git, copy), "utf8").catch(() => 0),
+  );
   const unlike = await mapConcurrently(files, async (file) =>
-    (await isCopy(original, copy, file).catch(() => false)) ? [] : [file],
+    (await isCopy(original, copy, file, lastCopy).catch(() => false))
+      ? []
+      : [file],
   );
   return unlike.flat();
 }
 
-async function isCopy(original: string, copy: string, file: string) {
+async function isCopy(
+  original: string,
+  copy: string,
+  file: string,
+  lastCopy: number,
+) {
   const [before, now] = await Promise.all([
     lstat(join(original, file)),
     lstat(join(copy, file)),
@@ -201,7 +225,8 @@ async function isCopy(original: string, copy: string, file: string) {
     before.isFile() &&
     now.isFile() &&
     before.size === now.size &&
-    Math.abs(before.mtime.getTime() - now.mtimeMs) < copiedTimePrecision
+    now.ctimeMs <= lastCopy &&
+    Math.abs(before.mtimeMs - now.mtimeMs) < 1
   );
 }
 
@@ -212,16 +237,16 @@ async function copyEntry(from: string, to: string, file: string) {
   if (info.isSymbolicLink()) {
     const link = copiedLink(from, to, await readlink(source));
     await symlink(link, target, await linkType(source, link));
-    return true;
+    return 0;
   }
-  if (!info.isFile()) return !info.isDirectory();
+  if (!info.isFile()) return info.isDirectory() ? undefined : 0;
   await copyFile(
     source,
     target,
     constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE,
   );
   await utimes(target, info.atime, info.mtime);
-  return true;
+  return (await lstat(target)).ctimeMs;
 }
 
 async function linkType(path: string, link: string): Promise<LinkType> {

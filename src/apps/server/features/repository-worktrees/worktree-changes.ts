@@ -109,7 +109,7 @@ export async function confirmRemoval(
   const files = [...paths];
   const ignored = await listIgnoredFiles(git, path);
   const unlike =
-    main === undefined ? ignored : await filesUnlike(main, path, ignored);
+    main === undefined ? ignored : await filesUnlike(git, main, path, ignored);
   if (confirmation === "automatic") {
     if (files.length + unlike.length > 0)
       throw repositoryRejected("Busy", "The worktree has local changes.");

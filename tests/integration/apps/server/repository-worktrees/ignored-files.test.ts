@@ -5,7 +5,9 @@ import {
   readFile,
   realpath,
   rm,
+  stat,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,6 +23,7 @@ import { createRepository } from "#tests-support/git.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 
 const directories: string[] = [];
+const runner = createLocalGitCommandRunner();
 
 afterEach(async () => {
   await Promise.all(
@@ -29,7 +32,7 @@ afterEach(async () => {
 });
 
 describe("ignored files of a worktree", () => {
-  it("copies them next to ordinary files and into existing folders, never through a link, and notices a changed link", async () => {
+  it("copies them next to ordinary files and into existing folders, never through a link, and notices changes even when the times were kept", async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "rebase-ig-")));
     directories.push(root);
     const [from, to, outside] = ["from", "to", "outside"].map((name) =>
@@ -52,13 +55,12 @@ describe("ignored files of a worktree", () => {
       join(from, "packages", "one"),
       "junction",
     );
-    await mkdir(join(to, "kept"), { recursive: true });
+    await createRepository(to);
+    await mkdir(join(to, "kept"));
     await mkdir(outside);
     await symlink(outside, join(to, "linked"), "junction");
 
-    expect(
-      await copyIgnoredFiles(createLocalGitCommandRunner(), from, to),
-    ).toBe(1);
+    expect(await copyIgnoredFiles(runner, from, to)).toBe(1);
 
     expect(await readdir(join(to, "mixed"))).toEqual([".env"]);
     expect(await readFile(join(to, "kept", ".env"), "utf8")).toBe("KEY=1\n");
@@ -66,10 +68,16 @@ describe("ignored files of a worktree", () => {
     for (const link of ["link", "packages/one"])
       expect(await realpath(join(to, link))).toBe(join(to, "mixed"));
     const copies = ["mixed/.env", "kept/.env", "link", "packages/one"];
-    expect(await filesUnlike(from, to, copies)).toEqual([]);
+    expect(await filesUnlike(runner, from, to, copies)).toEqual([]);
     await rm(join(to, "link"));
     await symlink(outside, join(to, "link"), "junction");
-    expect(await filesUnlike(from, to, copies)).toEqual(["link"]);
+    const { atime, mtime } = await stat(join(to, "kept", ".env"));
+    await writeFile(join(to, "kept", ".env"), "KEY=2\n");
+    await utimes(join(to, "kept", ".env"), atime, mtime);
+    expect(await filesUnlike(runner, from, to, copies)).toEqual([
+      "kept/.env",
+      "link",
+    ]);
   });
 
   it("removes links without touching what is behind them and puts them back when the removal fails", async () => {
@@ -84,12 +92,7 @@ describe("ignored files of a worktree", () => {
     const links = [join(worktree, "link"), join(worktree, "shortcut")];
     for (const link of links) await symlink(outside, link, "junction");
     const remove = (run: () => Promise<void>) =>
-      withoutLinks(
-        createLocalGitCommandRunner(),
-        worktree,
-        { untracked: true },
-        run,
-      );
+      withoutLinks(runner, worktree, { untracked: true }, run);
 
     await expect(
       remove(() => Promise.reject(new Error("refused"))),
