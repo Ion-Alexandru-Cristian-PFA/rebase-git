@@ -98,5 +98,7 @@ export const branchKept = respond(RepositoryPushApi.remoteOnly, async () => ({
 }));
 
 export function cliUpdate(version?: string) {
-  return respond(CliUpdatesApi.available, () => (version ? { version } : null));
+  return respond(CliUpdatesApi.read, () =>
+    version ? { version, restartable: false, progress: null } : null,
+  );
 }

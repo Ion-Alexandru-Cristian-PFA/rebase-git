@@ -54,7 +54,7 @@ export function gitInstallationFeature({
   readonly events: EnvironmentEventPublisher;
   readonly git: GitCommandRunner;
   readonly lfs: GitLfs;
-}): EnvironmentFeature {
+}): EnvironmentFeature & { readonly installed: () => Promise<void> } {
   let progress: GitInstallProgress | null = null;
   let installing: Promise<GitInstallation> | undefined;
   let lastRead: InstalledGit | undefined;
@@ -150,6 +150,9 @@ export function gitInstallationFeature({
   };
 
   return {
+    installed: async () => {
+      await installing?.catch(() => undefined);
+    },
     routes: [
       route(GitInstallationApi.read, read),
       route(GitInstallationApi.install, ({ password }) => {

@@ -53,6 +53,7 @@ export type EnvironmentConnectionFailure =
 
 export interface EnvironmentConnection {
   readonly environmentId: string;
+  readonly version?: string | undefined;
   readonly requests: EnvironmentRequests;
   readonly subscribe: EnvironmentSubscriptions;
   readonly closed: Promise<void>;
@@ -136,6 +137,7 @@ export async function connectEnvironment(
     );
     return {
       environmentId: greeting.environmentId,
+      version: greeting.version,
       requests,
       subscribe,
       closed: closed.then(() => undefined),

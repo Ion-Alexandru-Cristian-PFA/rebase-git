@@ -40,13 +40,14 @@ export function useGitInstall() {
   const progress = installation?.progress ?? null;
   if (asking && progress !== null) setAsking(false);
 
-  const run = async (password: string | null) => {
+  const run = async (password: string | null, afterInstall?: () => void) => {
     setRefused(undefined);
     const result = await command.run({ password });
     command.reset();
     if (result._tag === "Ok") {
       setAsking(false);
-      setFinished(true);
+      if (afterInstall === undefined) setFinished(true);
+      else afterInstall();
       return;
     }
     const reason = rejection(result)?.reason;

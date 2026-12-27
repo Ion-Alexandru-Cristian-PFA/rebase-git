@@ -196,6 +196,7 @@ export function serveEnvironment(
         events: dependencies.events,
         features,
         ...(options.host === undefined ? {} : { host: options.host }),
+        version: productVersion(),
         port: useAutomaticPort
           ? (environment.automaticPort ?? 0)
           : options.port,
@@ -291,6 +292,7 @@ export function acquireEnvironment(
       coordination: createRepositoryCoordination(git, locations),
       diagnostics: diagnostics.feature,
       events,
+      foreground: log !== undefined,
       git,
       gitHosts: createGitHostClients(),
       lfs,
@@ -316,10 +318,17 @@ export function environmentFeatures(
     dependencies.gitHosts,
     dependencies.lfs,
   );
+  const gitInstallation = gitInstallationFeature(dependencies);
   const features = combineEnvironmentFeatures([
     environmentAuthorizationFeature(dependencies.authorization),
     environmentFilesystemFeature(),
-    cliUpdatesFeature(dependencies.paths.runtimeDirectory, productVersion()),
+    cliUpdatesFeature({
+      current: productVersion(),
+      events: dependencies.events,
+      gitInstalled: gitInstallation.installed,
+      restartable: !dependencies.foreground,
+      runtimeDirectory: dependencies.paths.runtimeDirectory,
+    }),
     repositoryCatalogFeature(
       dependencies.catalog,
       createRepositoryCreation(dependencies),
@@ -357,7 +366,7 @@ export function environmentFeatures(
     repositoryStashesFeature(dependencies),
     repositoryWorktreesFeature(dependencies),
     gitIdentityFeature(dependencies),
-    gitInstallationFeature(dependencies),
+    gitInstallation,
     signatureVerificationFeature(dependencies),
     gitSigningFeature(dependencies),
     sourceControlFeature({ events: dependencies.events, sourceControl }),

@@ -93,6 +93,7 @@ export const TerminalBusy = z.object({
 export type TerminalBusy = z.infer<typeof TerminalBusy>;
 
 export const TerminalsApi = {
+  busy: route("terminals/busy", { success: z.boolean() }),
   list: repositoryQuery("terminals/list", {
     request: WorktreeScope,
     success: Terminals,

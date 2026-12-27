@@ -1,6 +1,5 @@
 import { IconCopy } from "@tabler/icons-react";
 import type { JSX } from "react";
-import { CliUpdatesApi } from "#contracts/cli-updates/cli-updates.contract.ts";
 import {
   type Editor,
   editors,
@@ -25,7 +24,9 @@ import {
   themePreferences,
   useThemePreference,
 } from "#web/features/theme/theme.ts";
-import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
+import { RebaseUpdateAction } from "#web/features/updates/update-dialog.tsx";
+import { RebaseRing } from "#web/features/updates/update-ring.tsx";
+import { useRebaseUpdate } from "#web/features/updates/use-rebase-update.ts";
 
 const themeLabels: Record<ThemePreference, string> = {
   system: "System",
@@ -107,32 +108,30 @@ function CliVersionRow({
 }: {
   readonly productVersion: string;
 }) {
-  const update = useEnvironmentQuery(CliUpdatesApi.available, undefined, {
-    changes: "none",
-    staleTime: 0,
-    refetchOnWindowFocus: false,
-  });
-  if (!update.data || update.isError)
-    return (
-      <SettingsRow title="Version">
-        <VersionNumber version={productVersion} />
-      </SettingsRow>
-    );
-
+  const update = useRebaseUpdate(undefined, productVersion);
   const command = "rebase update";
   return (
-    <SettingsRow title="Version" badge={`${update.data.version} available`}>
+    <SettingsRow
+      title="Version"
+      {...(update.version && { badge: `${update.version} available` })}
+    >
       <VersionNumber version={productVersion} />
-      <CopyPill
-        value={command}
-        className={buttonVariants({ variant: "outline", size: "sm" })}
-      >
-        <code>{command}</code>
-        <IconCopy
-          aria-hidden="true"
-          className="size-3.5 text-muted-foreground"
-        />
-      </CopyPill>
+      {update.running ? (
+        <RebaseRing update={update} />
+      ) : update.offered ? (
+        <RebaseUpdateAction update={update} />
+      ) : update.version === undefined ? null : (
+        <CopyPill
+          value={command}
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+        >
+          <code>{command}</code>
+          <IconCopy
+            aria-hidden="true"
+            className="size-3.5 text-muted-foreground"
+          />
+        </CopyPill>
+      )}
     </SettingsRow>
   );
 }

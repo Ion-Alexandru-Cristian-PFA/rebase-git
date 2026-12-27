@@ -4,7 +4,10 @@ import { join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 import { buildRuntime, productVersion } from "#packaging/build-runtime.ts";
 import { installNode } from "#packaging/bundled-node.ts";
-import { releaseArchiveName, tarCommand } from "#server/cli/self-update.ts";
+import {
+  releaseArchiveName,
+  tarCommand,
+} from "#server/features/cli-updates/releases.ts";
 
 const execute = promisify(execFile);
 const windows = process.platform === "win32";

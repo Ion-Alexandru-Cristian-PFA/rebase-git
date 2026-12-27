@@ -5,7 +5,12 @@ import type {
   DesktopUpdateSnapshot,
   DesktopUpdates,
 } from "#contracts/desktop-updates/desktop-updates.contract.ts";
-import { cliUpdate, fakeRequests } from "#tests-support/fake-requests.ts";
+import { TerminalsApi } from "#contracts/terminal/terminal.contract.ts";
+import {
+  cliUpdate,
+  fakeRequests,
+  respond,
+} from "#tests-support/fake-requests.ts";
 import { desktopUpdates } from "#tests-support/fixtures.ts";
 import { render } from "#tests-support/render.tsx";
 import { SettingsPanel } from "#web/features/settings/settings-panel.tsx";
@@ -48,7 +53,7 @@ describe("settings panel", () => {
     expect(closeSettings).toHaveBeenCalledOnce();
   });
 
-  it("shows a newer CLI version and copies the terminal command", async () => {
+  it("copies the terminal command when the server runs in a terminal", async () => {
     const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     await renderSettings(vi.fn(), undefined, "0.0.3");
 
@@ -127,8 +132,8 @@ describe("settings panel", () => {
     await expect
       .element(page.getByRole("button", { name: "Check for updates" }))
       .toBeEnabled();
-    const restart = page.getByRole("button", { name: "Restart to update…" });
-    expect(restart.elements()).toHaveLength(0);
+    const update = page.getByRole("button", { name: "Update and restart…" });
+    expect(update.elements()).toHaveLength(0);
     await expect
       .element(page.getByRole("switch", { name: "Check automatically" }))
       .toBeVisible();
@@ -138,24 +143,25 @@ describe("settings panel", () => {
       status: { _tag: "Ready", version: "0.0.3" },
     });
 
-    await expect.element(restart).toHaveAccessibleDescription("Version 0.0.3");
-    await restart.click();
-    const dialog = page.getByRole("alertdialog", {
-      name: "Restart Rebase to install 0.0.3?",
-    });
-    const later = dialog.getByRole("button", { name: "Later" });
-    await expect.element(later).toHaveFocus();
-    await later.click();
-    await expect.element(restart).toHaveFocus();
-    await userEvent.keyboard("{Enter}");
-    await expect.element(later).toHaveFocus();
+    await expect.element(page.getByText("0.0.3 available")).toBeVisible();
+    await update.click();
+    const dialog = page.getByRole("dialog", { name: "Update Rebase" });
+    await expect.element(dialog).toBeVisible();
     await userEvent.keyboard("{Escape}");
-    await expect.element(restart).toHaveFocus();
+    await expect.element(update).toHaveFocus();
     expect(installUpdate).not.toHaveBeenCalled();
 
-    await restart.click();
-    await dialog.getByRole("button", { name: "Restart and install" }).click();
+    await update.click();
+    await dialog.getByRole("button", { name: "Update and restart" }).click();
     expect(installUpdate).toHaveBeenCalledOnce();
+
+    publish({
+      settings: { checkAutomatically: true, releaseChannel: "stable" },
+      status: { _tag: "Error", message: "The installer is damaged." },
+    });
+    await expect
+      .element(page.getByText("Couldn't install the update"))
+      .toBeVisible();
   });
 
   it("switches between light, dark and the system theme", async () => {
@@ -202,7 +208,14 @@ async function renderSettings(
 ) {
   return render(
     <ControlledSettings closeSettings={closeSettings} updates={updates} />,
-    { environment: { requests: fakeRequests(cliUpdate(availableVersion)) } },
+    {
+      environment: {
+        requests: fakeRequests(
+          cliUpdate(availableVersion),
+          respond(TerminalsApi.busy, () => false),
+        ),
+      },
+    },
   );
 }
 

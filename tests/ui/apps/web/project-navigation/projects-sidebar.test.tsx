@@ -179,6 +179,7 @@ function Projects({
         openRepositorySettings={ignored}
         openSettings={ignored}
         selectRepository={({ id }, worktreePath) => onSelect(id, worktreePath)}
+        updates={() => null}
       />
     </div>
   );

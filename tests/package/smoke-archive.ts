@@ -6,8 +6,19 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
+import { createORPCClient } from "@orpc/client";
+import { RPCLink } from "@orpc/client/websocket";
 import { inc } from "semver";
-import { releaseArchiveName, tarCommand } from "#server/cli/self-update.ts";
+import { CliUpdatesApi } from "#contracts/cli-updates/cli-updates.contract.ts";
+import {
+  environmentLivePath,
+  environmentSubprotocol,
+} from "#contracts/environment-connection/environment-rpc.contract.ts";
+import { exchangeEnvironmentPairing } from "#desktop/app/desktop-application.ts";
+import {
+  releaseArchiveName,
+  tarCommand,
+} from "#server/features/cli-updates/releases.ts";
 import { removeTemporaryDirectory } from "#tests-support/temporary-directory.ts";
 
 interface UserPath {
@@ -109,9 +120,14 @@ try {
   );
 
   await mkdir(join(versions, `.${version}-interrupted`));
-  const updated = await rebase(["update"]);
-  expectOutput(updated, 0, `Updated Rebase to ${updateVersion}.`);
-  expectOutput(updated, 0, `Restarted Rebase at ${origin}`);
+  await updateFromTheApp(origin, opened);
+  const reopened = await rebase(["status"]);
+  expectOutput(reopened, 0, `URL: ${origin}`);
+  expect(
+    processId(reopened) !== processId(started),
+    true,
+    "updating from the app restarted the server",
+  );
   expect(
     (await readFile(launcher, "utf8")).includes(updateVersion),
     true,
@@ -122,6 +138,10 @@ try {
     [version, updateVersion].sort().join(),
     "installed versions",
   );
+
+  const updated = await rebase(["update"]);
+  expectOutput(updated, 0, `Updated Rebase to ${updateVersion}.`);
+  expectOutput(updated, 0, `Restarted Rebase at ${origin}`);
   const restarted = await rebase(["status"]);
   expectOutput(restarted, 0, "is running.");
   expectOutput(
@@ -130,7 +150,7 @@ try {
     `Pairing URL: ${origin}/pair#`,
   );
   expect(
-    processId(restarted) !== processId(started),
+    processId(restarted) !== processId(reopened),
     true,
     "the update restarted the server",
   );
@@ -169,6 +189,36 @@ try {
   release.server.close();
   if (windows) await writeUserPath(userPath);
   await removeTemporaryDirectory(root);
+}
+
+async function updateFromTheApp(origin: string, opened: CommandOutput) {
+  const pairingUrl = opened.stdout.match(/^Pairing URL: (\S+)$/m)?.[1] ?? "";
+  const { credential } = await exchangeEnvironmentPairing(origin, {
+    label: "Smoke",
+    pairingMaterial: new URL(pairingUrl).hash.slice(1),
+  });
+  const socket = new WebSocket(
+    `${origin.replace("http", "ws")}${environmentLivePath}`,
+    [environmentSubprotocol, credential],
+  );
+  const closed = once(socket, "close");
+  const client = createORPCClient<
+    Record<string, (input?: unknown) => Promise<unknown>>
+  >(new RPCLink({ websocket: socket }));
+  const deadline = Date.now() + 60_000;
+  let offered: string | undefined;
+  while (offered === undefined && Date.now() < deadline)
+    offered = CliUpdatesApi.read.success.parse(
+      await client[CliUpdatesApi.read._tag]?.(),
+    )?.version;
+  expect(offered, updateVersion, "update offered in the app");
+  await Promise.race([
+    closed,
+    client[CliUpdatesApi.install._tag]?.({ version: offered }),
+  ]);
+  while ((await rebase(["status"])).code !== 0)
+    if (Date.now() > deadline)
+      throw new Error("The server did not come back after the update.");
 }
 
 async function installIntoUserPath(kind: string) {

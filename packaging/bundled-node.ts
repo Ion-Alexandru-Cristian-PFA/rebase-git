@@ -4,7 +4,7 @@ import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { createMessage, readKey, readSignature, verify } from "openpgp";
-import { tarCommand } from "#server/cli/self-update.ts";
+import { tarCommand } from "#server/features/cli-updates/releases.ts";
 
 const execute = promisify(execFile);
 const nodeVersion = (await readFile(".node-version", "utf8")).trim();

@@ -97,6 +97,12 @@ export function createTerminalSessions(
   };
   return {
     busy: () => sessions.size > 0,
+    runningCommand: async () => {
+      const commands = await Promise.all(
+        [...sessions.values()].map(({ process }) => process.command()),
+      );
+      return commands.some((command) => command !== undefined);
+    },
     list: (worktree: WorktreeScope): Terminals => ({
       terminals: inWorktree(worktree).map(({ id, number, folder }) => ({
         id,

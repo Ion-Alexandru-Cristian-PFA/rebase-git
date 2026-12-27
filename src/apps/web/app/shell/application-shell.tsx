@@ -50,6 +50,7 @@ import {
 } from "#web/features/repository-catalog/use-repository-catalog.ts";
 import { repositorySelectionError } from "#web/features/repository-folder-picker/repository-folder-picker-state.ts";
 import { settingsParents } from "#web/features/settings/settings-section-id.ts";
+import { UpdateButton } from "#web/features/updates/update-button.tsx";
 import { WorkspacePanelSessions } from "#web/features/workspace-panel/workspace-panel-sessions.tsx";
 import {
   unavailableRequests,
@@ -202,6 +203,13 @@ function Shell({
                     showRepositorySettings(id)
                   }
                   selectRepository={openRepository}
+                  updates={(openingProject) => (
+                    <UpdateButton
+                      desktopUpdates={desktopUpdates}
+                      openingProject={openingProject}
+                      productVersion={productVersion}
+                    />
+                  )}
                 />
               </RepositoryScopeProvider>
             }

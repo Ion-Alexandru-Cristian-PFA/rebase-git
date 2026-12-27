@@ -1,82 +1,129 @@
-import { realpath } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { dirname, join } from "node:path";
-import { gt, valid } from "semver";
-import { z } from "zod";
-import { CliUpdatesApi } from "#contracts/cli-updates/cli-updates.contract.ts";
-import type { ReleaseChannel } from "#contracts/desktop-updates/desktop-updates.contract.ts";
-import { route } from "#server/adapters/environment-transport/environment-routes.ts";
+import { gt } from "semver";
+import {
+  type CliUpdate,
+  type CliUpdateFailed,
+  CliUpdatesApi,
+} from "#contracts/cli-updates/cli-updates.contract.ts";
+import type { EnvironmentEventPublisher } from "#server/adapters/environment-transport/environment-event-publisher.ts";
+import {
+  type EnvironmentFeature,
+  route,
+} from "#server/adapters/environment-transport/environment-routes.ts";
+import { errorMessage } from "#server/error-inspection.ts";
+import {
+  installedVersionDirectory,
+  installRelease,
+  latestVersion,
+  releaseChannelOf,
+} from "#server/features/cli-updates/releases.ts";
 
-export function cliUpdatesFeature(runtimeDirectory: string, current: string) {
+const checkAgainAfter = 60 * 60_000;
+
+export function cliUpdatesFeature({
+  current,
+  events,
+  gitInstalled,
+  restartable,
+  runtimeDirectory,
+}: {
+  readonly current: string;
+  readonly events: EnvironmentEventPublisher;
+  readonly gitInstalled: () => Promise<void>;
+  readonly restartable: boolean;
+  readonly runtimeDirectory: string;
+}): EnvironmentFeature {
+  const versions = join(runtimeDirectory, "versions");
+  let newest: string | undefined;
+  let nextCheckAt = 0;
+  let progress: number | null = null;
+
+  const read = async (): Promise<CliUpdate | null> => {
+    if (!(await installedVersionDirectory(versions))) return null;
+    if (progress === null) void check();
+    return newest === undefined
+      ? null
+      : { version: newest, restartable, progress };
+  };
+
+  const check = async () => {
+    if (Date.now() < nextCheckAt) return;
+    nextCheckAt = Date.now() + checkAgainAfter;
+    const latest = await latestVersion(releaseChannelOf(current)).catch(
+      () => newest,
+    );
+    const offered = latest && gt(latest, current) ? latest : undefined;
+    if (offered === newest || progress !== null) return;
+    newest = offered;
+    events.publishChanged(undefined, "CliUpdates");
+  };
+
+  const report = (next: number | null) => {
+    if (next === progress) return;
+    progress = next;
+    events.publishChanged(undefined, "CliUpdates");
+  };
+
+  const install = async (version: string, signal: AbortSignal) => {
+    if (progress !== null) throw failed("Rebase is already updating.");
+    if (!restartable || version !== newest)
+      throw failed("This version is no longer offered. Try again.");
+    report(0);
+    try {
+      await installRelease(versions, version, { signal, onPercent: report });
+      await gitInstalled();
+      signal.throwIfAborted();
+    } catch (error) {
+      report(null);
+      signal.throwIfAborted();
+      throw failed(errorMessage(error));
+    }
+    const exited = restartInto(version).finally(() => report(null));
+    await Promise.race([exited, aborted(signal)]);
+    if (signal.aborted) return {};
+    throw failed(
+      "Rebase couldn't restart. Run rebase stop, then rebase open in a terminal.",
+    );
+  };
+
   return {
     routes: [
-      route(CliUpdatesApi.available, async (_, { signal }) => {
-        if (
-          !(await installedVersionDirectory(join(runtimeDirectory, "versions")))
-        )
-          return null;
-        const latest = await latestVersion(
-          releaseChannelOf(current),
-          signal,
-        ).catch(() => undefined);
-        return latest && gt(latest, current) ? { version: latest } : null;
-      }),
+      route(CliUpdatesApi.read, read),
+      route(CliUpdatesApi.install, ({ version }, { signal }) =>
+        install(version, signal),
+      ),
     ],
   };
 }
 
-export async function installedVersionDirectory(versions: string) {
-  const directory = dirname(process.execPath);
-  try {
-    return (await realpath(dirname(directory))) === (await realpath(versions))
-      ? directory
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-export function releasesUrl() {
-  return (
-    process.env.REBASE_RELEASE_BASE_URL ??
-    "https://github.com/Ion-Alexandru-Cristian-PFA/rebase-git/releases"
+function restartInto(version: string) {
+  const updater = spawn(
+    process.execPath,
+    [
+      join(dirname(process.execPath), "runtime.js"),
+      "update",
+      "--version",
+      version,
+    ],
+    {
+      detached: true,
+      stdio: ["ignore", "inherit", "inherit"],
+      windowsHide: true,
+    },
   );
+  updater.unref();
+  return once(updater, "exit").catch(() => undefined);
 }
 
-export function releaseChannelOf(version: string): ReleaseChannel {
-  return version.includes("-nightly.") ? "nightly" : "stable";
-}
-
-export async function latestVersion(
-  channel: ReleaseChannel,
-  request?: AbortSignal,
-) {
-  const timeout = AbortSignal.timeout(30_000);
-  const signal = request ? AbortSignal.any([request, timeout]) : timeout;
-  if (channel === "nightly") {
-    const api = process.env.REBASE_RELEASE_BASE_URL
-      ? `${releasesUrl()}/releases`
-      : "https://api.github.com/repos/Ion-Alexandru-Cristian-PFA/rebase-git/releases";
-    const response = await fetch(`${api}?per_page=20`, { signal });
-    if (!response.ok)
-      throw new Error(`Could not list releases: HTTP ${response.status}.`);
-    const nightly = z
-      .array(z.object({ tag_name: z.string() }))
-      .parse(await response.json())
-      .find(({ tag_name }) =>
-        /^v\d+\.\d+\.\d+-nightly\.\d+\.\d+$/.test(tag_name),
-      );
-    if (nightly) return nightly.tag_name.slice(1);
-    throw new Error("Could not find the latest nightly.");
-  }
-  const response = await fetch(`${releasesUrl()}/latest`, {
-    redirect: "manual",
-    signal,
+function aborted(signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    if (signal.aborted) resolve();
+    else signal.addEventListener("abort", () => resolve(), { once: true });
   });
-  const tag = response.headers.get("location")?.match(/\/tag\/v([^/]+)$/)?.[1];
-  if (!tag || !valid(tag)) {
-    throw new Error(
-      `Could not find the latest release: HTTP ${response.status}.`,
-    );
-  }
-  return tag;
+}
+
+function failed(detail: string): CliUpdateFailed {
+  return { _tag: "CliUpdateFailed", detail };
 }

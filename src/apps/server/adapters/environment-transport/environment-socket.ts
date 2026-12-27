@@ -41,6 +41,7 @@ import {
 
 export interface EnvironmentRouterOptions {
   readonly environmentId: string;
+  readonly version: string;
   readonly events: EnvironmentEventPublisher;
   readonly features: EnvironmentFeature;
   readonly reportFailure?: ReportFailure;
@@ -289,7 +290,10 @@ function sessionHandlers(options: EnvironmentRouterOptions): RouteHandler[] {
             _tag: "ProtocolMismatch",
             serverProtocol: environmentProtocol,
           };
-        return { environmentId: options.environmentId };
+        return {
+          environmentId: options.environmentId,
+          version: options.version,
+        };
       },
     },
     {

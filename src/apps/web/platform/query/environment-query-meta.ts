@@ -4,6 +4,7 @@ export type EnvironmentChangeScope =
   | "worktree"
   | "terminals"
   | "git-installation"
+  | "cli-updates"
   | "focus"
   | "none";
 
