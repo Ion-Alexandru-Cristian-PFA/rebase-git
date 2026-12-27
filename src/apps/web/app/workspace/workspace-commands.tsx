@@ -172,8 +172,8 @@ export function useWorkspaceCommands({
       ? []
       : (["branch", "tag"] as const).map((kind) => ({
           id: `workspace.${kind}`,
-          label: `Create ${kind}…`,
-          also: "new",
+          label: `New ${kind}…`,
+          also: "create",
           detail: sha(oid),
           target: oid,
           enabled: true,

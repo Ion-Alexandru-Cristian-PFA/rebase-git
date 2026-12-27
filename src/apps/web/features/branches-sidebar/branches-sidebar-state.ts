@@ -468,11 +468,9 @@ export function filterTargetRowId(
     matches.map((row) => [historyRefKey(row.target), row.id]),
   );
   const active = activeHead(refs, activeWorktreePath)?.branch;
-  const choice = searchBranches(
-    refs,
-    branchChoices(refs, activeWorktreePath, active),
-    query,
-  ).find(({ target }) => rowIds.has(historyRefKey(target)));
+  const choice = searchBranches(refs, branchChoices(refs, active), query).find(
+    ({ target }) => rowIds.has(historyRefKey(target)),
+  );
   const stashes = rows.filter((row) => row.kind === "stash");
   if (matches.length === 0 && stashes.length === 1) return stashes[0]?.id;
   return choice === undefined

@@ -18,16 +18,8 @@ import type { CommandFailure } from "#web/platform/query/use-command.ts";
 export type RefKind = "branch" | "tag";
 
 export const refKinds = {
-  branch: {
-    noun: "branch",
-    plural: "branches",
-    draftLabel: (at: string) => `New branch from ${at}`,
-  },
-  tag: {
-    noun: "tag",
-    plural: "tags",
-    draftLabel: (at: string) => `New tag at ${at}`,
-  },
+  branch: { noun: "branch", plural: "branches", title: "Branch" },
+  tag: { noun: "tag", plural: "tags", title: "Tag" },
 } as const satisfies Record<RefKind, unknown>;
 
 export interface StartPoint {
@@ -57,12 +49,12 @@ export function refNameProblem(
   existing: readonly { readonly name: string }[],
   current?: string,
 ): string | undefined {
-  const { noun, plural } = refKinds[kind];
+  const { noun, plural, title } = refKinds[kind];
   if (name.length === 0) return `Enter a ${noun} name.`;
-  if (!isValidRefName(name)) return `${name} is not a valid ${noun} name.`;
+  if (!isValidRefName(name)) return `Invalid ${noun} name`;
   for (const { name: other } of existing) {
     if (other === current) continue;
-    if (other === name) return `${name} already exists.`;
+    if (other === name) return `${title} already exists`;
     if (name.startsWith(`${other}/`))
       return `${other} is a ${noun}, not a folder.`;
     if (other.startsWith(`${name}/`))
@@ -120,8 +112,8 @@ export function refFailureMessages(
   name: string,
 ): FailureMessages<RouteFailure<RefRoute>> {
   return {
-    InvalidBranchName: ({ name }) => `${name} is not a valid branch name.`,
-    BranchExists: ({ name }) => `${name} already exists.`,
+    InvalidBranchName: () => "Invalid branch name",
+    BranchExists: () => "Branch already exists",
     BranchMoved: ({ name }) => `${name} changed since it was shown.`,
     TagRejected: ({ reason, name: rejected = name }) =>
       tagRejection(rejected, reason),
@@ -131,9 +123,9 @@ export function refFailureMessages(
 function tagRejection(name: string, reason: TagRejected["reason"]) {
   switch (reason) {
     case "Exists":
-      return `${name} already exists.`;
+      return "Tag already exists";
     case "InvalidName":
-      return `${name} is not a valid tag name.`;
+      return "Invalid tag name";
     case "MessageRequired":
       return "Your Git settings sign every tag. Add a message.";
     case "Moved":

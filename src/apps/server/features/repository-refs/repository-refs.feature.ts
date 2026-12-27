@@ -41,6 +41,9 @@ import {
   readTagAnnotation,
 } from "#server/features/repository-refs/git/repository-tags.ts";
 import type { RepositoryChangePublisher } from "#server/features/repository-refs/repository-change-publisher.ts";
+import { openWorktree } from "#server/features/repository-worktrees/create-worktree.ts";
+import type { WorktreePaths } from "#server/features/repository-worktrees/worktree-location.ts";
+import { createsBranchesInWorktrees } from "#server/features/repository-worktrees/worktree-settings.ts";
 import type { RepositoryAccess } from "#server/repository/repository-access.ts";
 import {
   type RepositoryWritePolicy,
@@ -63,9 +66,10 @@ export function acquireRepositoryRefsFeature(
   dependencies: RepositoryDependencies & {
     readonly events: EnvironmentEventPublisher;
     readonly changes: RepositoryChangePublisher;
+    readonly paths: WorktreePaths;
   },
 ) {
-  const { access, git, changes } = dependencies;
+  const { access, coordination, git, changes } = dependencies;
   const tracking = acquireBranchTracking(dependencies);
   const { command, query, repository } = repositoryRoutes(dependencies);
   const branches = RepositoryBranchesApi;
@@ -91,8 +95,27 @@ export function acquireRepositoryRefsFeature(
       ),
       command(
         branches.create,
-        (input) => withRemoteLock(branchPolicy, input.track !== undefined),
-        (input, git) => createBranch(git, access, input),
+        { ...branchPolicy, locks: [] },
+        async (input, git) => {
+          const { inWorktree, name, startPoint, track, ...scope } = input;
+          if (
+            !(
+              inWorktree ??
+              (await createsBranchesInWorktrees(git, input.worktreePath))
+            )
+          )
+            return coordination.run(
+              input.worktreePath,
+              withRemoteLock(branchPolicy, track !== undefined),
+              () => createBranch(git, access, input),
+            );
+          await openWorktree(git, dependencies, {
+            ...scope,
+            start: { _tag: "NewBranch", name, startPoint, track },
+          });
+          const worktrees = await access.worktrees(input.worktreePath);
+          return readLocalBranch(git, input.worktreePath, worktrees, name);
+        },
       ),
       command(branches.rename, branchPolicy, (input, git) =>
         renameBranch(git, access, input),

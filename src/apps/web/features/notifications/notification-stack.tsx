@@ -16,7 +16,7 @@ import {
   NoticeIcon,
 } from "#web/features/notifications/notice-card.tsx";
 import { useUndoKey } from "#web/features/notifications/undo.ts";
-import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
+import { worktreeName } from "#web/features/worktrees/worktree-names.ts";
 import { cn } from "#web/lib/utils.ts";
 import type { Store } from "#web/platform/store/store.ts";
 import { useStore } from "#web/platform/store/use-store.ts";

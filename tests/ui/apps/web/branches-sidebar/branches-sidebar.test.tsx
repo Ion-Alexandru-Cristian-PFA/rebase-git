@@ -269,7 +269,7 @@ describe("branches sidebar", () => {
     });
     const tree = screen.getByRole("tree", { name: "Branches" });
     await screen.getByRole("button", { name: "New branch" }).click();
-    const field = screen.getByRole("textbox", { name: "New branch from main" });
+    const field = screen.getByRole("textbox", { name: "Name" });
     await expect.element(field).toHaveFocus();
     await userEvent.keyboard("{Escape}");
 
@@ -335,7 +335,7 @@ describe("branches sidebar", () => {
       .toBeVisible();
     await screen.getByRole("button", { name: "Create branch" }).click();
     await expect
-      .element(screen.getByRole("textbox", { name: "New branch from bbbbbbb" }))
+      .element(screen.getByRole("textbox", { name: "Name" }))
       .toHaveFocus();
   });
 
@@ -479,7 +479,7 @@ describe("branches sidebar", () => {
     });
 
     await feature.click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Checkout" }).click();
+    await screen.getByRole("menuitem", { name: "Switch" }).click();
     await expect.poll(() => checkouts).toHaveBeenCalledTimes(2);
     await expect.element(tree).toHaveAttribute("aria-busy", "false");
     expect(checkouts).toHaveBeenLastCalledWith({
@@ -528,7 +528,7 @@ describe("branches sidebar", () => {
     await expect.element(pressed).toHaveAttribute("aria-selected", "true");
   });
 
-  it("opens the name of a new branch or tag between the section headers of a scrolled list", async () => {
+  it("opens the name of a new tag between the section headers of a scrolled list", async () => {
     const { screen } = await renderSidebar({
       refs: { ...refs(), remoteBranches: remoteBranches(30) },
     });
@@ -538,7 +538,7 @@ describe("branches sidebar", () => {
     const origin = tree.getByRole("treeitem", { name: "origin (30)" });
     await origin.click();
     const source = tree.getByRole("treeitem", { name: "remote-20" });
-    const shown = (label: RegExp, above: string, below: string | undefined) =>
+    const shown = (label: RegExp, above: string) =>
       expect
         .poll(() => {
           const field = screen
@@ -546,10 +546,7 @@ describe("branches sidebar", () => {
             .element()
             .closest("fieldset")
             ?.getBoundingClientRect();
-          const end =
-            below === undefined
-              ? tree.element().getBoundingClientRect().bottom
-              : header(below).top;
+          const end = tree.element().getBoundingClientRect().bottom;
           return (
             field !== undefined &&
             field.top >= header(above).bottom &&
@@ -559,15 +556,9 @@ describe("branches sidebar", () => {
         .toBe(true);
 
     await userEvent.wheel(tree, { delta: { y: 500 } });
-    await source.click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Create" }).click();
-    await screen.getByRole("menuitem", { name: "Branch…" }).click();
-    await shown(/^New branch from/, "Local (3)", "origin (30)");
-    await userEvent.keyboard("{Escape}");
-
     await source.click();
     refIntents.emit({ _tag: "DraftRef", kind: "tag", oid: commitId });
-    await shown(/^New tag at/, "Tags (1)", undefined);
+    await shown(/^New tag at/, "Tags (1)");
   });
 
   it("fast-forwards a tracked branch that is not checked out from its menu with pointer and keyboard", async () => {
@@ -597,7 +588,7 @@ describe("branches sidebar", () => {
       .element(screen.getByRole("menuitem", { name: /^Rename/ }))
       .toBeVisible();
     await expect
-      .element(screen.getByRole("menuitem", { name: "Checkout" }))
+      .element(screen.getByRole("menuitem", { name: "Switch" }))
       .not.toBeInTheDocument();
     await expect
       .element(screen.getByRole("menuitem", { name: /^(Pull|Fetch)/ }))
@@ -1041,7 +1032,11 @@ describe("branches sidebar", () => {
 
     await screen.getByRole("treeitem", { name: "feature" }).dblClick();
     await expect
-      .element(screen.getByText("Checked out feature without your changes"))
+      .element(
+        screen.getByText(
+          "Switched to feature. Uncommitted changes were not moved.",
+        ),
+      )
       .toBeVisible();
     await screen.getByRole("button", { name: "Bring back on main" }).click();
 
@@ -1073,7 +1068,9 @@ describe("branches sidebar", () => {
         })),
       ],
     });
-    const offer = screen.getByText("Checked out feature without your changes");
+    const offer = screen.getByText(
+      "Switched to feature. Uncommitted changes were not moved.",
+    );
     await screen.getByRole("treeitem", { name: "feature" }).dblClick();
     await expect.element(offer).toBeVisible();
 
@@ -1132,7 +1129,7 @@ describe("branches sidebar", () => {
       .element(screen.getByText("Couldn't switch branches"))
       .toBeVisible();
     await expect
-      .element(screen.getByText("Local changes would be overwritten."))
+      .element(screen.getByText("Uncommitted changes would be overwritten."))
       .toBeVisible();
     await expect.element(feature).toHaveAttribute("aria-selected", "true");
 
@@ -1192,7 +1189,7 @@ describe("branches sidebar", () => {
     const feature = screen.getByRole("treeitem", { name: "feature" });
     await feature.click({ button: "right" });
     await expect
-      .element(screen.getByRole("menuitem", { name: /^Checkout/ }))
+      .element(screen.getByRole("menuitem", { name: /^Switch/ }))
       .toHaveAttribute("aria-disabled", "true");
     await userEvent.keyboard("{Escape}");
 

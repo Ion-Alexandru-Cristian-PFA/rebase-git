@@ -1,9 +1,9 @@
-import { IconFolder } from "@tabler/icons-react";
 import { type JSX, useState } from "react";
 import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
 import { Button } from "#web/components/ui/button.tsx";
 import { SettingsRow } from "#web/components/ui/settings-layout.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
+import { FolderPath } from "#web/features/repository-folder-picker/folder-path.tsx";
 import { FolderPicker } from "#web/features/repository-folder-picker/repository-folder-browser.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { answer, useCommand } from "#web/platform/query/use-command.ts";
@@ -33,14 +33,15 @@ export function CloneFolderRow(): JSX.Element {
   return (
     <SettingsRow
       title="Clone folder"
-      {...(folder === undefined ? {} : { value: folder })}
+      description={
+        folder === undefined ? undefined : <FolderPath path={folder} />
+      }
     >
       <Button
         disabled={!save.canRun || save.running || folder === undefined}
         onClick={() => setChoosing(true)}
         variant="outline"
       >
-        <IconFolder aria-hidden="true" />
         Change
       </Button>
       <FolderPicker

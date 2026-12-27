@@ -1,90 +1,44 @@
 import { skipToken } from "@tanstack/react-query";
-import { useState } from "react";
 import type { RouteFailure } from "#contracts/environment-connection/environment-route.contract.ts";
 import type {
   RepositoryRefs,
-  RepositoryWorktree,
+  RepositoryRefTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
-  type RepositoryWorktreeStatus,
   RepositoryWorktreesApi,
-  type WorktreeChanged,
   type WorktreeRejected,
   type WorktreeStart,
 } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
-import type { Action } from "#web/components/ui/action-menu.tsx";
 import {
   useErrorToast,
   useStatusToast,
 } from "#web/features/notifications/notifications.tsx";
 import { refFailureMessages } from "#web/features/refs/ref-kinds.ts";
-import { useScopedRepositoryRefs } from "#web/features/refs/repository-refs.ts";
-import { useSwitchWorktree } from "#web/features/workspace-panel/api.ts";
 import {
-  worktreeName,
-  worktreeNames,
-} from "#web/features/worktrees/worktree-draft.ts";
+  defaultBranchName,
+  mainWorktreePath,
+  useScopedRepositoryRefs,
+} from "#web/features/refs/repository-refs.ts";
+import { useSwitchWorktree } from "#web/features/workspace-panel/api.ts";
+import { worktreeName } from "#web/features/worktrees/worktree-names.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
-import {
-  describeFailure,
-  type FailureMessages,
-  rejection,
-} from "#web/platform/query/request-failure.ts";
+import type { FailureMessages } from "#web/platform/query/request-failure.ts";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
 const countsFreshness = 30_000;
 
-export interface WorktreeRow {
-  readonly worktree: RepositoryWorktree;
-  readonly name: string;
-  readonly detail: string;
-  readonly unstaged: number;
-  readonly staged: number;
-  readonly active: boolean;
-}
-
 type WorktreeFailure =
   | RouteFailure<typeof RepositoryWorktreesApi.create>
-  | RouteFailure<typeof RepositoryWorktreesApi.remove>
-  | RouteFailure<typeof RepositoryWorktreesApi.setFolder>;
-
-export function worktreeRows(
-  refs: RepositoryRefs,
-  activePath: string,
-  status: RepositoryWorktreeStatus | undefined,
-): readonly WorktreeRow[] {
-  const names = worktreeNames(refs.worktrees);
-  return refs.worktrees.map((worktree) => {
-    const counts = status?.worktrees.find(({ path }) => path === worktree.path);
-    return {
-      worktree,
-      name: worktree.main
-        ? "Main worktree"
-        : (names.get(worktree.path) ?? worktreeName(worktree.path)),
-      detail:
-        worktree.missing === true
-          ? "Folder missing"
-          : (worktree.head.branch ??
-            `Detached at ${worktree.head.commit.slice(0, 8)}`),
-      unstaged: counts?.unstaged ?? 0,
-      staged: counts?.staged ?? 0,
-      active: worktree.path === activePath,
-    };
-  });
-}
-
-function useWorktreeInput() {
-  const scope = useRepositoryScope();
-  return scope === undefined
-    ? skipToken
-    : { repositoryId: scope.repositoryId, worktreePath: scope.worktreePath };
-}
+  | RouteFailure<typeof RepositoryWorktreesApi.remove>;
 
 export function useWorktreeStatus(enabled: boolean) {
+  const scope = useRepositoryScope();
   return useEnvironmentQuery(
     RepositoryWorktreesApi.status,
-    useWorktreeInput(),
+    scope === undefined
+      ? skipToken
+      : { repositoryId: scope.repositoryId, worktreePath: scope.worktreePath },
     {
       changes: "index",
       enabled,
@@ -96,111 +50,98 @@ export function useWorktreeStatus(enabled: boolean) {
   );
 }
 
-function useWorktreeQueries(enabled: boolean) {
-  const input = useWorktreeInput();
-  const status = useWorktreeStatus(enabled);
-  const folder = useEnvironmentQuery(RepositoryWorktreesApi.folder, input, {
-    changes: "refs",
-    enabled,
-  });
-  return {
-    status: status.data,
-    counting: status.isLoading,
-    uncounted: status.isError && status.data === undefined,
-    folder: folder.data,
-  };
+export function newWorktreeStart(
+  refs: RepositoryRefs,
+  target: RepositoryRefTarget,
+): WorktreeStart | undefined {
+  if (target._tag === "Tag" || target.name === defaultBranchName(refs))
+    return undefined;
+  const { name } = target;
+  const local = refs.branches.find((branch) => branch.name === name);
+  if (target._tag === "RemoteBranch") {
+    const { remote } = target;
+    const source = refs.remoteBranches.find(
+      (branch) => branch.name === name && branch.remote === remote,
+    );
+    if (local === undefined)
+      return source?.target === undefined
+        ? undefined
+        : {
+            _tag: "NewBranch",
+            name,
+            startPoint: source.target,
+            track: { name, remote },
+          };
+    if ((local.upstream?.name ?? `${remote}/${name}`) !== `${remote}/${name}`)
+      return undefined;
+  }
+  const { worktreePath } = local ?? {};
+  return local === undefined ||
+    (worktreePath !== undefined && worktreePath !== mainWorktreePath(refs))
+    ? undefined
+    : { _tag: "Branch", name };
 }
 
-export type Worktrees = ReturnType<typeof useWorktrees>;
-
-export function useWorktrees(wanted: boolean) {
-  const scope = useRepositoryScope();
-  const switchWorktree = useSwitchWorktree();
+export function useNewWorktree() {
   const { refs } = useScopedRepositoryRefs();
-  const { status, counting, uncounted, folder } = useWorktreeQueries(wanted);
-  const activePath = scope?.worktreePath ?? "";
-  const rows = refs === undefined ? [] : worktreeRows(refs, activePath, status);
-  const anchor = rows.find(
-    ({ worktree }) => worktree.main && worktree.missing !== true,
-  )?.worktree.path;
-  const target =
-    scope === undefined || anchor === undefined
-      ? undefined
-      : { repositoryId: scope.repositoryId, worktreePath: anchor };
   const create = useCommand(RepositoryWorktreesApi.create);
-  const remove = useCommand(RepositoryWorktreesApi.remove, { target });
-  const unlock = useCommand(RepositoryWorktreesApi.unlock, { target });
+  const switchWorktree = useSwitchWorktree();
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
-  const [confirming, setConfirming] = useState<{
-    readonly row: WorktreeRow;
-    readonly review?: WorktreeChanged;
-  }>();
-  const removeNow = async (row: WorktreeRow, confirmation?: string) => {
-    const missing = row.worktree.missing === true;
-    if (confirmation === undefined) setConfirming({ row });
-    const result = await remove.run({
-      target: row.worktree.path,
-      confirmation,
-    });
-    const changed = result._tag === "Ok" ? undefined : rejection(result);
-    if (changed?._tag === "WorktreeChanged") {
-      setConfirming((current) =>
-        current?.row === row || missing ? { row, review: changed } : current,
-      );
+  const main = refs && mainWorktreePath(refs);
+  const repository = main === undefined ? "The repository" : worktreeName(main);
+  const open = async (start: WorktreeStart, follow = true) => {
+    const { name } = start;
+    if (create.running && create.latest?.input?.start.name === name) return;
+    statusToast.progress("createWorktree", `Creating worktree for ${name}…`);
+    const result = await create.run({ start });
+    if (result._tag !== "Ok") {
+      errorToast.failure("createWorktree", result, {
+        ...refFailureMessages(name),
+        ...worktreeFailureMessages,
+        WorktreeRejected: ({ reason }) =>
+          reason === "NoDefaultBranch"
+            ? `${repository} has no default branch to switch to.`
+            : rejectionMessage(reason),
+        BranchCheckedOutElsewhere: ({ name }) =>
+          `Cannot switch ${repository} to ${name}. It is already checked out in another worktree.`,
+        CheckoutRejected: () => "Uncommitted changes would be overwritten.",
+        CheckoutStashKept: () =>
+          "Uncommitted changes could not be applied and were kept in a stash.",
+      });
       return;
     }
-    if (result._tag === "Ok") {
-      if (row.active && anchor !== undefined) switchWorktree(anchor);
-      if (!missing)
-        statusToast.success("removeWorktree", `Removed ${row.name}`);
-    } else
-      errorToast.failure("removeWorktree", result, worktreeFailureMessages);
-    setConfirming(undefined);
+    const { mainBranch, skippedFiles, stash, worktreePath } = result.value;
+    const show = () => switchWorktree(worktreePath);
+    if (follow) show();
+    const offered = follow ? undefined : show;
+    if (stash !== undefined)
+      statusToast.warning(
+        "createWorktree",
+        "Worktree created. Uncommitted changes could not be applied and were kept in a stash.",
+      );
+    else if (skippedFiles !== undefined)
+      statusToast.warning(
+        "createWorktree",
+        `Worktree created. ${skippedFiles === 1 ? "1 ignored file" : `${skippedFiles.toLocaleString()} ignored files`} could not be copied.`,
+      );
+    else if (mainBranch !== undefined)
+      statusToast.success(
+        "createWorktree",
+        `Worktree created. ${repository} is now on ${mainBranch}.`,
+        offered,
+        "Switch",
+      );
+    else if (follow) statusToast.close("createWorktree");
+    else
+      statusToast.success(
+        "createWorktree",
+        `Worktree created for ${name}`,
+        offered,
+        "Switch",
+      );
   };
-  return {
-    refs,
-    rows,
-    counting,
-    uncounted,
-    folder,
-    activePath,
-    writable: (scope?.writable ?? false) && create.canRun,
-    creating: create.running,
-    create: async (path: string, start: WorktreeStart) => {
-      const result = await create.run({ path, start });
-      if (result._tag === "Ok") {
-        switchWorktree(result.value.worktreePath);
-        return undefined;
-      }
-      if (result._tag === "Cancelled") return undefined;
-      return describeFailure(result, {
-        ...refFailureMessages(start.name),
-        ...worktreeFailureMessages,
-      });
-    },
-    remove: (row: WorktreeRow) =>
-      void removeNow(row, row.worktree.missing ? "prune" : undefined),
-    unlock: async (row: WorktreeRow) =>
-      errorToast.failure(
-        "unlockWorktree",
-        await unlock.run({ target: row.worktree.path }),
-      ),
-    switchTo: (row: WorktreeRow) => switchWorktree(row.worktree.path),
-    confirmation: {
-      row:
-        rows.find(
-          ({ worktree }) => worktree.path === confirming?.row.worktree.path,
-        ) ?? confirming?.row,
-      review: confirming?.review,
-      busy: confirming?.review !== undefined && remove.running,
-      confirm: () => {
-        if (confirming?.review !== undefined)
-          void removeNow(confirming.row, confirming.review.fingerprint);
-      },
-      cancel: () => setConfirming(undefined),
-    },
-  };
+  return { open, canRun: create.canRun };
 }
 
 export const worktreeFailureMessages: FailureMessages<WorktreeFailure> = {
@@ -222,71 +163,7 @@ function rejectionMessage(reason: WorktreeRejected["reason"]) {
       return "This worktree is open.";
     case "Unsaved":
       return "Its commits aren't on any branch.";
+    case "NoDefaultBranch":
+      return "The repository has no default branch to switch to.";
   }
-}
-
-export function worktreeActions(
-  row: WorktreeRow,
-  writable: boolean,
-  handlers: {
-    readonly switchTo: () => void;
-    readonly copyPath: () => void;
-    readonly unlock: () => void;
-    readonly remove: () => void;
-  },
-): readonly Action[] {
-  const { worktree } = row;
-  const missing = worktree.missing === true;
-  const locked = worktree.locked;
-  const readOnly = writable ? undefined : "Read only";
-  const lockReason =
-    locked === undefined
-      ? undefined
-      : locked.length === 0
-        ? "Locked"
-        : `Locked: ${locked}`;
-  return [
-    ...(row.active || missing
-      ? []
-      : [
-          {
-            id: "switch",
-            label: "Switch to it",
-            enabled: true,
-            run: handlers.switchTo,
-          },
-        ]),
-    {
-      id: "copyPath",
-      label: "Copy path",
-      enabled: true,
-      run: handlers.copyPath,
-    },
-    ...(locked === undefined
-      ? []
-      : [
-          {
-            id: "unlock",
-            label: "Unlock",
-            group: "edit" as const,
-            ...enabledUnless(readOnly),
-            run: handlers.unlock,
-          },
-        ]),
-    ...(worktree.main
-      ? []
-      : [
-          {
-            id: "remove",
-            label: missing ? "Prune" : "Remove…",
-            group: "delete" as const,
-            ...enabledUnless(readOnly ?? lockReason),
-            run: handlers.remove,
-          },
-        ]),
-  ];
-}
-
-function enabledUnless(reason: string | undefined) {
-  return reason === undefined ? { enabled: true } : { enabled: false, reason };
 }

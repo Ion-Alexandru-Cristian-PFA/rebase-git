@@ -30,8 +30,9 @@ describe("ref actions", () => {
     });
     expect(reasons("topic")).toEqual({
       checkout: undefined,
-      deleteLocal: "In another worktree",
+      deleteLocal: undefined,
       newBranch: undefined,
+      removeWorktree: undefined,
       rename: "In another worktree",
     });
     expect(reasons("feature")).toEqual({
@@ -62,10 +63,9 @@ describe("ref actions", () => {
   it("never offers deleting a differently named upstream such as a shared main", () => {
     expect(Object.keys(reasons("tracked"))).toEqual([
       "checkout",
-      "showReflog",
-      "create",
-      "newBranch",
       "newWorktree",
+      "showReflog",
+      "newBranch",
       "copyName",
       "rename",
       "setUpstream",
@@ -285,7 +285,7 @@ describe("ref actions", () => {
       actionsFor("origin/topic", false, undefined, "Merge in progress")[0],
     ).toMatchObject({
       id: "checkout",
-      label: "Switch to topic",
+      label: "Switch",
       enabled: true,
     });
   });
@@ -293,7 +293,6 @@ describe("ref actions", () => {
   it("disables every write without repository write access", () => {
     expect(reasons("feature", false)).toEqual({
       checkout: "Read only",
-      create: "Read only",
       deleteLocal: "Read only",
       newBranch: "Read only",
       newWorktree: "Read only",
@@ -434,6 +433,12 @@ const handlers: RefActionHandlers = {
   pullRequests: () => [],
   settle: () => undefined,
   copyNames: () => undefined,
+  worktrees: {
+    open: () => undefined,
+    ask: () => undefined,
+    remove: () => undefined,
+    unlock: () => undefined,
+  },
   pull: undefined,
   push: undefined,
   pushTags: { pushing: false, run: () => undefined },

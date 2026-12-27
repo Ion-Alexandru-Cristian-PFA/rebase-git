@@ -34,7 +34,7 @@ import {
 } from "#web/features/remote-sync/push-target.ts";
 import { useStashCommands } from "#web/features/stashes/stashes.ts";
 import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
-import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
+import { worktreeName } from "#web/features/worktrees/worktree-names.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import {

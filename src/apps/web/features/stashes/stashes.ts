@@ -17,7 +17,7 @@ import { useOperation } from "#web/features/operation-recovery/use-operation.ts"
 import { useActiveHead } from "#web/features/refs/repository-refs.ts";
 import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
 import { useOpenChanges } from "#web/features/working-changes/show-change.ts";
-import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
+import { worktreeName } from "#web/features/worktrees/worktree-names.ts";
 import { listenerBus } from "#web/lib/listener-bus.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";

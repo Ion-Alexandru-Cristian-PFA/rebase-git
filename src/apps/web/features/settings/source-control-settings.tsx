@@ -37,6 +37,11 @@ import {
 import { CloneFolderRow } from "#web/features/repository-catalog/clone-folder-row.tsx";
 import { BitbucketTokenForm } from "#web/features/settings/bitbucket-token-form.tsx";
 import { ServerSettingRow } from "#web/features/settings/setting-rows.tsx";
+import { ServerWorktreeLocationRow } from "#web/features/worktrees/worktree-location-row.tsx";
+import {
+  newBranchWorktreeSetting,
+  switchToNewBranchSetting,
+} from "#web/features/worktrees/worktree-settings.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
@@ -135,6 +140,11 @@ export function SourceControlSettings() {
         <ServerSettingRow setting={pullStrategySetting} />
         <ServerSettingRow setting={fetchPruneSetting} />
         <CloneFolderRow />
+      </SettingsSection>
+      <SettingsSection title="Branches">
+        <ServerSettingRow setting={newBranchWorktreeSetting} />
+        <ServerSettingRow setting={switchToNewBranchSetting} />
+        <ServerWorktreeLocationRow />
       </SettingsSection>
       <SettingsSection title="Hosts">
         {discovery.data === undefined ? (

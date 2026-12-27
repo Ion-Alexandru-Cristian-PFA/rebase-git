@@ -1,4 +1,4 @@
-import { mkdtemp, rename } from "node:fs/promises";
+import { mkdtemp, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -177,7 +177,9 @@ test("restores open projects and the linked worktree's Changes draft after reloa
     await page
       .getByRole("treeitem", { name: /^topic, linked worktree/ })
       .dblclick();
-    const linked = page.getByRole("button", { name: "Worktree linked" });
+    const linked = page.getByRole("button", {
+      name: "payments, branch topic",
+    });
     await expect(linked).toBeVisible();
     await page.getByRole("button", { name: "Changes", exact: true }).click();
     const subject = page.getByRole("textbox", { name: "Commit subject" });
@@ -191,6 +193,41 @@ test("restores open projects and the linked worktree's Changes draft after reloa
     ).toBeVisible();
     await expect(subject).toHaveValue("Keep this draft");
     await expect(linked).toBeVisible();
+  } finally {
+    await server.stop();
+    await removeTemporaryDirectory(home);
+  }
+});
+
+test("moves the open branch with its changes into a worktree and keeps showing it", async ({
+  page,
+}) => {
+  const home = await mkdtemp(join(tmpdir(), "rebase-move-"));
+  const repository = join(home, "payments");
+  await createRepository(repository);
+  await git(repository, "switch", "-c", "topic");
+  await writeFile(join(repository, "notes.md"), "draft\n");
+  const server = startEnvironmentServer(home);
+  try {
+    await page.goto(await server.waitForPairingUrl());
+    await openRepository(page, "payments");
+    await page.getByRole("button", { name: "Show branches" }).click();
+    await page
+      .getByRole("treeitem", { name: /^topic/ })
+      .click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Create worktree" }).click();
+
+    await expect(
+      page.getByText("Worktree created. payments is now on main."),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "payments, branch topic" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: /^Changes/ }).click();
+    await expect(page.getByText("notes.md").first()).toBeVisible();
+    expect(await git(repository, "status", "--porcelain", "--branch")).toBe(
+      "## main",
+    );
   } finally {
     await server.stop();
     await removeTemporaryDirectory(home);
@@ -235,7 +272,7 @@ test("finds a linked rebase after reload and opens its conflicts from another pr
       page.getByRole("region", { name: "Working file" }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Worktree refunds" }),
+      page.getByRole("button", { name: /^payments, branch topic/ }),
     ).toBeVisible();
     await git(linked, "rebase", "--abort");
     await expect(recovery).toHaveCount(0);

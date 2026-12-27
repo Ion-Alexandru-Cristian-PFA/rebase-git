@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
+import { EnvironmentFilesystemApi } from "#contracts/environment-filesystem/environment-filesystem.contract.ts";
+import { RepositoryCatalogApi } from "#contracts/repository-catalog/repository-catalog.contract.ts";
+import {
+  type WorktreeLocation,
+  WorktreeLocationApi,
+} from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
 import {
   type BitbucketToken,
   SourceControlApi,
@@ -71,6 +77,60 @@ describe("source control settings", () => {
 
     await expect.element(github).not.toBeChecked();
     expect(saved).toEqual([{ kind: "github", enabled: false }]);
+  });
+
+  it("keeps worktrees next to each project or in a chosen folder", async () => {
+    let location: WorktreeLocation = { _tag: "Rebase" };
+    await render(<SourceControlSettings />, {
+      environment: {
+        requests: fakeRequests(
+          respond(SourceControlApi.discover, async () =>
+            sourceControlDiscovery({}),
+          ),
+          respond(RepositoryCatalogApi.list, async () => ({
+            homeFolder: "/home/alex",
+            repositories: [],
+          })),
+          respond(WorktreeLocationApi.read, async () => location),
+          respond(WorktreeLocationApi.save, async ({ value }) => {
+            location = value;
+            return location;
+          }),
+          respond(EnvironmentFilesystemApi.listDirectory, async () => ({
+            path: "/home/alex/trees",
+            breadcrumbs: [],
+            entries: [],
+            truncated: false,
+          })),
+        ),
+      },
+    });
+    const folder = page.getByRole("combobox", { name: "Worktree folder" });
+    const choose = async (option: string) => {
+      await folder.click();
+      await page.getByRole("option", { name: option }).click();
+    };
+    const shown = (path: string) =>
+      expect
+        .element(page.getByText(path, { exact: true }).first())
+        .toBeInTheDocument();
+    await expect.element(folder).toHaveTextContent("Rebase folder");
+    await shown("~/.rebase/worktrees");
+
+    await choose("Next to project");
+    await expect.element(folder).toHaveTextContent("Next to project");
+    expect(location).toEqual({ _tag: "NextToProject" });
+
+    await choose("Custom folder…");
+    await page.getByRole("button", { name: "Choose trees" }).click();
+    await expect.element(folder).toHaveTextContent("Custom folder");
+    await shown("~/trees");
+    expect(location).toEqual({ _tag: "Folder", path: "/home/alex/trees" });
+
+    await choose("Custom folder…");
+    await expect
+      .element(page.getByRole("dialog", { name: "Worktree folder" }))
+      .toBeVisible();
   });
 
   it("links to Git, Git LFS and the GitHub CLI and offers no GitHub switch until then", async () => {

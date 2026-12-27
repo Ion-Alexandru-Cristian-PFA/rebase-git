@@ -39,7 +39,7 @@ const everywhere = {
     command: { group: "view", label: "Go to commits", also: "commits history" },
   },
   switchBranch: {
-    name: "Checkout branch",
+    name: "Switch branch",
     keys: ["Mod+K"],
     whileTyping: true,
   },
@@ -217,7 +217,11 @@ const commits = {
 } satisfies Record<string, Shortcut>;
 
 const branches = {
-  checkout: { name: "Checkout", keys: ["Enter"] },
+  checkout: { name: "Switch", keys: ["Enter"] },
+  newWorktree: {
+    name: "Create worktree",
+    keys: ["Mod+Enter", "Ctrl+Enter"],
+  },
   toggleHistory: { name: "Toggle in graph", keys: [" "] },
   copyName: { name: "Copy name", keys: ["Mod+C"] },
   rename: { name: "Rename", keys: ["F2"] },

@@ -1,3 +1,4 @@
+import { IconSelector } from "@tabler/icons-react";
 import { type ComponentProps, useId, useState } from "react";
 import { Input } from "#web/components/ui/input.tsx";
 import {
@@ -7,9 +8,12 @@ import {
   refMatcher,
   shownBranches,
 } from "#web/features/branch-picker/branch-choices.tsx";
+import { cn } from "#web/lib/utils.ts";
 
 export function BranchNameInput({
   choices,
+  className,
+  floating = false,
   onKeyDown,
   onPick,
   onValueChange,
@@ -17,12 +21,13 @@ export function BranchNameInput({
   ...props
 }: Omit<ComponentProps<typeof Input>, "onChange" | "value"> & {
   readonly choices: readonly BranchChoice[];
+  readonly floating?: boolean;
   readonly onPick: (choice: BranchChoice) => void;
   readonly onValueChange: (value: string) => void;
   readonly value: string;
 }) {
   const id = useId();
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(!floating);
   const [typed, setTyped] = useState(false);
   const [highlighted, setHighlighted] = useState<string>();
   const matching = refMatcher(typed ? value : "");
@@ -43,13 +48,20 @@ export function BranchNameInput({
       ?.scrollIntoView({ block: "nearest" });
   };
   return (
-    <>
+    <div className={floating ? "relative" : "contents"}>
       <Input
         aria-activedescendant={at < 0 ? undefined : optionId(at)}
         aria-autocomplete="list"
         aria-controls={`${id}-list`}
         aria-expanded={shown.length > 0}
         autoComplete="off"
+        className={cn(floating && "pr-8", className)}
+        onBlur={() => {
+          if (floating) setOpen(false);
+        }}
+        onClick={() => {
+          if (floating) setOpen(true);
+        }}
         onChange={(event) => {
           setOpen(true);
           setTyped(true);
@@ -63,7 +75,10 @@ export function BranchNameInput({
             setOpen(true);
             move(Math.min(at + 1, shown.length - 1));
           } else if (event.key === "ArrowUp") move(Math.max(at - 1, -1));
-          else if (
+          else if (event.key === "Escape" && floating && shown.length > 0) {
+            event.stopPropagation();
+            setOpen(false);
+          } else if (
             event.key === "Enter" &&
             (highlighted !== undefined || event.repeat)
           ) {
@@ -80,10 +95,21 @@ export function BranchNameInput({
         value={value}
         {...props}
       />
+      {floating ? (
+        <IconSelector
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+        />
+      ) : null}
       {shown.length === 0 ? null : (
         <div
           aria-label="Branches"
-          className="flex max-h-40 flex-col overflow-y-auto"
+          className={cn(
+            "flex flex-col overflow-y-auto",
+            floating
+              ? "elevation-menu absolute inset-x-0 top-full z-10 mt-1 max-h-60 p-1"
+              : "max-h-40",
+          )}
           id={`${id}-list`}
           role="listbox"
         >
@@ -110,7 +136,7 @@ export function BranchNameInput({
           ) : null}
         </div>
       )}
-    </>
+    </div>
   );
 }
 

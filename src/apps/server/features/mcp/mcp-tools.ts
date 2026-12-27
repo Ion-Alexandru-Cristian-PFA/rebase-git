@@ -86,7 +86,7 @@ export const mcpTools: readonly McpTool[] = [
   writes(
     "create_branch",
     RepositoryBranchesApi.create,
-    "Creates a branch at a commit without checking it out.",
+    "Creates a branch at a commit. inWorktree true gives it its own folder, false only creates it; leave it out to follow the user's setting. When it got a folder, worktreePath is the place to work on it. What the user has open does not change.",
   ),
   writes(
     "rename_branch",
@@ -289,7 +289,7 @@ export const mcpTools: readonly McpTool[] = [
   writes(
     "create_worktree",
     RepositoryWorktreesApi.create,
-    "Checks out an existing or new branch in a new folder.",
+    "Gives an existing or new branch its own folder, with a copy of the ignored files, and returns the folder as worktreePath. Leave path out to use the repository's worktree folder. A branch that is checked out in the repository's main folder moves with its uncommitted changes, and the main folder goes to the default branch, returned as mainBranch. stash is returned when the changes could not be applied and are kept there.",
   ),
   destroys(
     "remove_worktree",

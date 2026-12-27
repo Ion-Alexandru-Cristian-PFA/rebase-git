@@ -1,6 +1,6 @@
 import type { RepositoryBranchDetails } from "#contracts/branch-details/branch-details.contract.ts";
 import type { RowHierarchy } from "#web/features/branches-sidebar/branch-tree.ts";
-import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
+import { worktreeName } from "#web/features/worktrees/worktree-names.ts";
 
 export interface DetailOptions {
   readonly data: RepositoryBranchDetails;

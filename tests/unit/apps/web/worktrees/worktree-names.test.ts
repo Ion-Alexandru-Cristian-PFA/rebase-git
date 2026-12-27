@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { worktreeNames } from "#web/features/worktrees/worktree-draft.ts";
+import { worktreeNames } from "#web/features/worktrees/worktree-names.ts";
 
 it("adds parent folders only to worktrees that share a folder name", () => {
   expect([

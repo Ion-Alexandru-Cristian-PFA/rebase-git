@@ -13,16 +13,12 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { WorktreeChanged } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
 import { createLocalGitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
 import { readChanges } from "#server/features/repository-changes/git/read-changes.ts";
+import { openWorktree } from "#server/features/repository-worktrees/create-worktree.ts";
 import {
-  createWorktree,
   readWorktreeStatus,
   removeWorktree,
   unlockWorktree,
 } from "#server/features/repository-worktrees/repository-worktrees.ts";
-import {
-  readWorktreeFolder,
-  setWorktreeFolder,
-} from "#server/features/repository-worktrees/worktree-folder.ts";
 import {
   createWorktreeLocations,
   readWorktrees,
@@ -47,33 +43,45 @@ afterEach(async () => {
 
 describe("repository worktrees", () => {
   it("creates worktrees for new and existing branches and refuses a held branch or a used folder", async () => {
-    const { root, main } = await fixture({ branches: ["topic"] });
+    const { root, main, paths } = await fixture({ branches: ["topic"] });
     const head = await git(main, "rev-parse", "HEAD");
     const scope = { repositoryId, worktreePath: main };
     const fresh = join(root, "main.worktrees", "feature-new");
     const topic = join(root, "main.worktrees", "topic");
 
-    const created = await createWorktree(runner, {
-      ...scope,
-      path: fresh,
-      start: { _tag: "NewBranch", name: "feature/new", startPoint: head },
-    });
-    await createWorktree(runner, {
-      ...scope,
-      path: topic,
-      start: { _tag: "Branch", name: "topic" },
-    });
+    const created = await openWorktree(
+      runner,
+      { coordination, paths },
+      {
+        ...scope,
+        path: fresh,
+        start: { _tag: "NewBranch", name: "feature/new", startPoint: head },
+      },
+    );
+    await openWorktree(
+      runner,
+      { coordination, paths },
+      {
+        ...scope,
+        path: topic,
+        start: { _tag: "Branch", name: "topic" },
+      },
+    );
 
     expect(created.worktreePath).toBe(fresh);
     expect(await git(fresh, "branch", "--show-current")).toBe("feature/new");
     expect(await git(topic, "branch", "--show-current")).toBe("topic");
     await expect(
       fail(
-        createWorktree(runner, {
-          ...scope,
-          path: join(root, "again"),
-          start: { _tag: "Branch", name: "topic" },
-        }),
+        openWorktree(
+          runner,
+          { coordination, paths },
+          {
+            ...scope,
+            path: join(root, "again"),
+            start: { _tag: "Branch", name: "topic" },
+          },
+        ),
       ),
     ).resolves.toMatchObject({
       _tag: "BranchCheckedOutElsewhere",
@@ -81,14 +89,51 @@ describe("repository worktrees", () => {
     });
     await expect(
       fail(
-        createWorktree(runner, {
-          ...scope,
-          path: fresh,
-          start: { _tag: "NewBranch", name: "other", startPoint: head },
-        }),
+        openWorktree(
+          runner,
+          { coordination, paths },
+          {
+            ...scope,
+            path: fresh,
+            start: { _tag: "NewBranch", name: "other", startPoint: head },
+          },
+        ),
       ),
     ).resolves.toEqual({ _tag: "WorktreeRejected", reason: "FolderExists" });
+    await writeFile(join(root, "file"), "not a folder");
+    await expect(
+      openWorktree(
+        runner,
+        { coordination, paths: { worktreesDirectory: join(root, "file") } },
+        {
+          ...scope,
+          start: { _tag: "NewBranch", name: "other", startPoint: head },
+        },
+      ),
+    ).rejects.toMatchObject({ _tag: expect.any(String) });
     expect(await git(main, "branch", "--list", "other")).toBe("");
+  });
+
+  it("picks a free folder named after the branch when none is given", async () => {
+    const { main, paths } = await fixture({ branches: ["feature/x"] });
+    const trees = join(paths.worktreesDirectory, "main");
+    await mkdir(join(trees, "feature-x"), { recursive: true });
+    await writeFile(join(trees, "feature-x", "notes.md"), "kept");
+
+    const { worktreePath } = await openWorktree(
+      runner,
+      { coordination, paths },
+      {
+        repositoryId,
+        worktreePath: main,
+        start: { _tag: "Branch", name: "feature/x" },
+      },
+    );
+
+    expect(worktreePath).toBe(join(trees, "feature-x-2"));
+    expect(await git(worktreePath, "branch", "--show-current")).toBe(
+      "feature/x",
+    );
   });
 
   it("counts a staged rename as one file, an unstaged one as two and every file of a new folder, as Changes does", async () => {
@@ -249,7 +294,7 @@ describe("repository worktrees", () => {
     await expect(access(target)).rejects.toThrow();
   });
 
-  it("keeps a locked worktree on an unplugged drive, prunes it once unlocked, and keeps the folder setting in Git", async () => {
+  it("keeps a locked worktree on an unplugged drive, prunes it once unlocked", async () => {
     const { root, main } = await fixture();
     const usb = join(root, "usb");
     await git(main, "worktree", "add", "-b", "usb", usb);
@@ -279,19 +324,6 @@ describe("repository worktrees", () => {
     });
 
     expect(await readWorktrees(runner, main)).toHaveLength(1);
-    expect(await readWorktreeFolder(runner, main)).toMatchObject({
-      folder: join(root, "main.worktrees"),
-      configured: false,
-    });
-    await setWorktreeFolder(runner, {
-      repositoryId,
-      worktreePath: main,
-      folder: join(root, "trees"),
-    });
-    expect(await readWorktreeFolder(runner, main)).toMatchObject({
-      folder: join(root, "trees"),
-      configured: true,
-    });
   });
 });
 
@@ -300,7 +332,7 @@ async function fixture(options?: { readonly branches?: readonly string[] }) {
   directories.push(root);
   const main = join(root, "main");
   await createRepository(main, options);
-  return { root, main };
+  return { root, main, paths: { worktreesDirectory: join(root, "trees") } };
 }
 
 function fail(promise: Promise<unknown>) {

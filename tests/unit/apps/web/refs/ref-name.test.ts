@@ -30,13 +30,13 @@ describe("ref name", () => {
       "back\\slash",
     ])
       expect(refNameProblem("branch", name, branches)).toBe(
-        `${name} is not a valid branch name.`,
+        "Invalid branch name",
       );
   });
 
   it("explains names that clash with an existing branch or folder", () => {
     expect(refNameProblem("branch", "main", branches)).toBe(
-      "main already exists.",
+      "Branch already exists",
     );
     expect(refNameProblem("branch", "fix/refs-watcher/v2", branches)).toBe(
       "fix/refs-watcher is a branch, not a folder.",

@@ -5,10 +5,7 @@ import type {
   RepositoryRefTarget,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { refNameFrom } from "#web/features/refs/ref-kinds.ts";
-import {
-  worktreeName,
-  worktreeNames,
-} from "#web/features/worktrees/worktree-draft.ts";
+import { mainWorktreePath } from "#web/features/refs/repository-refs.ts";
 import { cn } from "#web/lib/utils.ts";
 
 export const shownBranches = 100;
@@ -17,7 +14,7 @@ export interface BranchChoice {
   readonly id: string;
   readonly target: Exclude<RepositoryRefTarget, { readonly _tag: "Tag" }>;
   readonly tip: string | undefined;
-  readonly worktree?: string;
+  readonly linked?: boolean;
   readonly worktreePath?: string;
 }
 
@@ -30,22 +27,18 @@ export function isCurrent(
 
 export function branchChoices(
   refs: RepositoryRefs,
-  worktreePath: string,
   active: string | undefined,
   everyRemote = false,
 ): readonly BranchChoice[] {
-  const folders = worktreeNames(refs.worktrees);
+  const main = mainWorktreePath(refs);
   const local = refs.branches.map(
-    ({ name, target: tip, worktreePath: checkedOut }): BranchChoice => ({
+    ({ name, target: tip, worktreePath }): BranchChoice => ({
       id: name,
       target: { _tag: "LocalBranch", name },
       tip,
-      ...(checkedOut === undefined || checkedOut === worktreePath
+      ...(worktreePath === undefined
         ? {}
-        : {
-            worktree: folders.get(checkedOut) ?? worktreeName(checkedOut),
-            worktreePath: checkedOut,
-          }),
+        : { worktreePath, linked: worktreePath !== main }),
     }),
   );
   const upstreams = new Map(
@@ -161,17 +154,18 @@ export function BranchChoiceLabel({
           {moved}
         </span>
       )}
-      {choice.worktree === undefined || moved !== undefined ? null : (
-        <span className="flex min-w-0 max-w-2/5 items-center gap-1 text-meta text-muted-foreground">
-          <IconFolder aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="truncate">{choice.worktree}</span>
-        </span>
-      )}
+      {choice.linked && moved === undefined ? (
+        <IconFolder
+          aria-label="Worktree"
+          className="size-3.5 shrink-0 text-muted-foreground"
+          role="img"
+        />
+      ) : null}
       {age === undefined || moved !== undefined ? null : (
         <span
           className={cn(
             "shrink-0 text-right text-meta text-muted-foreground tabular-nums",
-            choice.worktree !== undefined && "min-w-16",
+            choice.linked && "min-w-16",
           )}
         >
           {age}

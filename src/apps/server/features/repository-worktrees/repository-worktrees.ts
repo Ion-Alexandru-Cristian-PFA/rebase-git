@@ -1,60 +1,47 @@
-import { readdir, realpath } from "node:fs/promises";
-import { isAbsolute } from "node:path";
 import type { RepositoryWorktree } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
-  type CreateWorktree,
   type RemoveWorktree,
   type RepositoryWorktreeStatus,
   RepositoryWorktreesApi,
   type WorktreeRejected,
   type WorktreeTarget,
 } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
+import type { EnvironmentEventPublisher } from "#server/adapters/environment-transport/environment-event-publisher.ts";
 import {
   type EnvironmentFeature,
   type RepositoryDependencies,
   repositoryRoutes,
-  uninterruptible,
 } from "#server/adapters/environment-transport/environment-routes.ts";
 import {
   type GitCommandRunner,
-  type GitFailed,
-  isGitFailed,
   runRepositoryGit,
-  worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
-import { branchWriteFailed } from "#server/features/repository-refs/git/branches/branch-failures.ts";
-import {
-  readBranchTarget,
-  requireRemoteBranch,
-  requireValidBranchName,
-  setUpstreamArguments,
-} from "#server/features/repository-refs/git/branches/branch-git.ts";
+import { gitConfigSettingRoutes } from "#server/features/git-config-settings/git-config-setting.ts";
 import { refCommand } from "#server/features/repository-refs/git/ref-git.ts";
+import {
+  deleteWorktree,
+  openWorktree,
+  worktreePolicy,
+} from "#server/features/repository-worktrees/create-worktree.ts";
 import {
   confirmRemoval,
   countChanges,
 } from "#server/features/repository-worktrees/worktree-changes.ts";
 import {
   readWorktreeFolder,
-  setWorktreeFolder,
-} from "#server/features/repository-worktrees/worktree-folder.ts";
+  type WorktreePaths,
+  worktreeLocationSetting,
+} from "#server/features/repository-worktrees/worktree-location.ts";
+import {
+  newBranchWorktreeSetting,
+  switchToNewBranchSetting,
+} from "#server/features/repository-worktrees/worktree-settings.ts";
 import { readWorktrees } from "#server/repository/repository-access.ts";
 import {
   type RepositoryCoordination,
   type RepositoryWritePolicy,
   withRemoteLock,
 } from "#server/repository/repository-coordination.ts";
-
-const worktreeCommand = {
-  ...refCommand,
-  timeoutMilliseconds: worktreeTimeoutMilliseconds,
-};
-
-const worktreePolicy: RepositoryWritePolicy = {
-  name: "change worktrees",
-  locks: ["refs"],
-  duringOperation: "proceed",
-};
 
 const removedWorktreePolicy: RepositoryWritePolicy = {
   name: "remove the worktree",
@@ -64,36 +51,39 @@ const removedWorktreePolicy: RepositoryWritePolicy = {
 };
 
 export function repositoryWorktreesFeature(
-  dependencies: RepositoryDependencies,
+  dependencies: RepositoryDependencies & {
+    readonly events: EnvironmentEventPublisher;
+    readonly paths: WorktreePaths;
+  },
 ): EnvironmentFeature {
   const { command, query } = repositoryRoutes(dependencies);
   const { coordination } = dependencies;
   const api = RepositoryWorktreesApi;
   return {
     routes: [
+      ...gitConfigSettingRoutes(worktreeLocationSetting, dependencies),
+      ...gitConfigSettingRoutes(newBranchWorktreeSetting, dependencies),
+      ...gitConfigSettingRoutes(switchToNewBranchSetting, dependencies),
       query(api.status, (input, git) =>
         readWorktreeStatus(git, input.worktreePath),
       ),
-      query(api.folder, (input, git) =>
-        readWorktreeFolder(git, input.worktreePath),
-      ),
+      query(api.folder, async (input, git) => ({
+        path: await readWorktreeFolder(
+          git,
+          dependencies.paths,
+          input.worktreePath,
+        ),
+      })),
       command(
         api.create,
-        (input) =>
-          withRemoteLock(
-            worktreePolicy,
-            input.start._tag === "NewBranch" && input.start.track !== undefined,
-          ),
-        (input, git) => createWorktree(git, input),
+        { name: "create a worktree", locks: [], duringOperation: "proceed" },
+        (input, git) => openWorktree(git, dependencies, input),
       ),
       command(api.remove, withRemoteLock(worktreePolicy, true), (input, git) =>
         removeWorktree(git, coordination, input),
       ),
       command(api.unlock, worktreePolicy, (input, git) =>
         unlockWorktree(git, input),
-      ),
-      command(api.setFolder, worktreePolicy, (input, git) =>
-        setWorktreeFolder(git, input),
       ),
     ],
   };
@@ -114,65 +104,16 @@ export async function readWorktreeStatus(
   };
 }
 
-export async function createWorktree(
-  git: GitCommandRunner,
-  command: CreateWorktree,
-) {
-  const { start, worktreePath: directory } = command;
-  if (!isAbsolute(command.path)) throw rejected("NotAbsolute");
-  if (!(await folderIsFree(command.path))) throw rejected("FolderExists");
-  if (start._tag === "Branch") {
-    if ((await readBranchTarget(git, directory, start.name)) === undefined)
-      throw { _tag: "RefMissing" as const, name: start.name };
-    await addWorktree(git, directory, start.name, [command.path, start.name]);
-  } else {
-    const { name, startPoint, track } = start;
-    await requireValidBranchName(git, directory, name);
-    if (track !== undefined) await requireRemoteBranch(git, directory, track);
-    try {
-      await runRepositoryGit(
-        git,
-        directory,
-        ["branch", "--no-track", name, startPoint],
-        refCommand,
-      );
-    } catch (error) {
-      if (!isGitFailed(error)) throw error;
-      throw /not a valid object name/i.test(error.detail)
-        ? { _tag: "RefMissing" as const, name: startPoint }
-        : branchWriteFailed(error, name);
-    }
-    try {
-      if (track !== undefined)
-        await runRepositoryGit(
-          git,
-          directory,
-          setUpstreamArguments(name, track),
-          refCommand,
-        ).catch((error: unknown) => {
-          throw isGitFailed(error) ? branchWriteFailed(error, name) : error;
-        });
-      await addWorktree(git, directory, name, [command.path, name]);
-    } catch (error) {
-      await runRepositoryGit(git, directory, ["branch", "-D", name], {
-        ...refCommand,
-        signal: new AbortController().signal,
-      }).catch(() => undefined);
-      throw error;
-    }
-  }
-  const worktreePath = await realpath(command.path).catch(() => command.path);
-  return { worktreePath };
-}
-
 export async function removeWorktree(
   git: GitCommandRunner,
   coordination: Pick<RepositoryCoordination, "run">,
   command: Omit<RemoveWorktree, "repositoryId">,
 ) {
-  const worktree = await findRemovable(git, command);
+  const worktrees = await readWorktrees(git, command.worktreePath);
+  const worktree = findRemovable(worktrees, command);
   if (worktree === undefined) return {};
-  const remove = () => removeFound(git, command, worktree);
+  const main = worktrees.find((candidate) => candidate.main)?.path;
+  const remove = () => removeFound(git, command, worktree, main);
   return worktree.missing
     ? remove()
     : coordination.run(worktree.path, removedWorktreePolicy, remove);
@@ -182,21 +123,20 @@ async function removeFound(
   git: GitCommandRunner,
   command: Omit<RemoveWorktree, "repositoryId">,
   worktree: RepositoryWorktree,
+  main: string | undefined,
 ) {
   if (
     worktree.head.branch === undefined &&
     (await commitsOnNoBranch(git, command.worktreePath, worktree.head.commit))
   )
     throw rejected("Unsaved");
-  const { force } = await confirmRemoval(git, worktree, command.confirmation);
-  await uninterruptible(() =>
-    runRepositoryGit(
-      git,
-      command.worktreePath,
-      ["worktree", "remove", ...(force ? ["--force"] : []), worktree.path],
-      worktreeCommand,
-    ),
+  const { force } = await confirmRemoval(
+    git,
+    worktree,
+    main,
+    command.confirmation,
   );
+  await deleteWorktree(git, command.worktreePath, worktree, force);
   return {};
 }
 
@@ -204,7 +144,10 @@ export async function unlockWorktree(
   git: GitCommandRunner,
   command: WorktreeTarget,
 ) {
-  const worktree = await findTarget(git, command);
+  const worktree = findTarget(
+    await readWorktrees(git, command.worktreePath),
+    command,
+  );
   if (worktree?.locked === undefined) return {};
   await runRepositoryGit(
     git,
@@ -215,51 +158,11 @@ export async function unlockWorktree(
   return {};
 }
 
-async function addWorktree(
-  git: GitCommandRunner,
-  directory: string,
-  branch: string,
-  arguments_: readonly string[],
-) {
-  try {
-    await runRepositoryGit(
-      git,
-      directory,
-      ["worktree", "add", ...arguments_],
-      worktreeCommand,
-    );
-  } catch (error) {
-    throw isGitFailed(error) ? addFailed(error, branch) : error;
-  }
-}
-
-function addFailed(error: GitFailed, branch: string) {
-  if (/^fatal: '.*' already exists$/m.test(error.detail))
-    return rejected("FolderExists");
-  const holder = /already (?:checked out|used by worktree) at '([^']+)'/.exec(
-    error.detail,
-  )?.[1];
-  if (holder !== undefined)
-    return {
-      _tag: "BranchCheckedOutElsewhere" as const,
-      name: branch,
-      worktreePath: holder,
-    };
-  return branchWriteFailed(error, branch);
-}
-
-function folderIsFree(path: string) {
-  return readdir(path).then(
-    (entries) => entries.length === 0,
-    (error: NodeJS.ErrnoException) => error.code === "ENOENT",
-  );
-}
-
-async function findRemovable(
-  git: GitCommandRunner,
+function findRemovable(
+  worktrees: readonly RepositoryWorktree[],
   command: Omit<WorktreeTarget, "repositoryId">,
 ) {
-  const worktree = await findTarget(git, command);
+  const worktree = findTarget(worktrees, command);
   if (worktree === undefined) return undefined;
   if (worktree.main) throw rejected("Main");
   if (worktree.path === command.worktreePath) throw rejected("Current");
@@ -267,12 +170,11 @@ async function findRemovable(
   return worktree;
 }
 
-async function findTarget(
-  git: GitCommandRunner,
-  command: Omit<WorktreeTarget, "repositoryId">,
+function findTarget(
+  worktrees: readonly RepositoryWorktree[],
+  { target }: Omit<WorktreeTarget, "repositoryId">,
 ) {
-  const worktrees = await readWorktrees(git, command.worktreePath);
-  return worktrees.find((worktree) => worktree.path === command.target);
+  return worktrees.find((worktree) => worktree.path === target);
 }
 
 async function commitsOnNoBranch(

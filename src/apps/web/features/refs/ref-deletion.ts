@@ -27,6 +27,8 @@ import {
   refFailureMessages,
   refKinds,
 } from "#web/features/refs/ref-kinds.ts";
+import { mainWorktreePath } from "#web/features/refs/repository-refs.ts";
+import type { WorktreeRemoval } from "#web/features/worktrees/worktree-removal.tsx";
 import { focusWasLost } from "#web/lib/focus.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { useRepositoryScope } from "#web/platform/query/repository-scope.tsx";
@@ -65,20 +67,28 @@ type DeletedBranch = RestoreRepositoryBranches["branches"][number];
 const useDeletedBranches = undoStack<readonly DeletedBranch[]>("restoreBranch");
 
 export function useRefDeletion({
+  refs,
   focusTree,
   reveal,
+  removeWorktree,
 }: {
+  readonly refs: RepositoryRefs | undefined;
+  readonly removeWorktree: WorktreeRemoval["remove"];
   readonly focusTree: () => void;
   readonly reveal: (kind: RefKind, name: string) => void;
 }) {
-  const restore = useCommand(RepositoryBranchesApi.restore);
+  const scope = useRepositoryScope();
+  const target = scope && {
+    repositoryId: scope.repositoryId,
+    worktreePath: (refs && mainWorktreePath(refs)) ?? scope.worktreePath,
+  };
+  const restore = useCommand(RepositoryBranchesApi.restore, { target });
   const deletes = {
-    branch: useCommand(RepositoryBranchesApi.delete),
-    tag: useCommand(RepositoryTagsApi.delete),
+    branch: useCommand(RepositoryBranchesApi.delete, { target }),
+    tag: useCommand(RepositoryTagsApi.delete, { target }),
   };
   const errorToast = useErrorToast();
   const statusToast = useStatusToast();
-  const scope = useRepositoryScope();
   const [pending, setPendingState] = useState<PendingDeletion>();
   const asked =
     pending?.deletion.kind === "branch" && pending.unmerged === undefined
@@ -86,11 +96,10 @@ export function useRefDeletion({
       : undefined;
   const preview = useEnvironmentQuery(
     RepositoryBranchesApi.unmerged,
-    asked === undefined || scope === undefined
+    asked === undefined || target === undefined
       ? skipToken
       : {
-          repositoryId: scope.repositoryId,
-          worktreePath: scope.worktreePath,
+          ...target,
           branches: asked.branches.map(branchDeletionInput),
         },
     { changes: "refs", enabled: pending?.busy !== true },
@@ -129,6 +138,21 @@ export function useRefDeletion({
     const current = latestPending.current;
     if (current !== undefined && current.deletion !== deletion) return;
     settle();
+  };
+
+  const removeWithWorktree = (
+    deletion: RefDeletion,
+    reviewed?: readonly UnmergedBranch[],
+  ) => {
+    const worktree = refs && linkedWorktree(refs, deletion);
+    if (worktree === undefined) {
+      if (pending?.deletion === deletion)
+        setPending({ ...pending, busy: true });
+      void remove(deletion, reviewed);
+      return;
+    }
+    settle();
+    removeWorktree(worktree, () => void remove(deletion, reviewed));
   };
 
   const removeTags = async ({
@@ -248,7 +272,7 @@ export function useRefDeletion({
     cancel: settle,
     request: (deletion: RefDeletion) => {
       if (confirmsFirst(deletion)) setPending({ deletion, busy: false });
-      else if (deletes[deletion.kind].canRun) void remove(deletion);
+      else if (deletes[deletion.kind].canRun) removeWithWorktree(deletion);
     },
     confirm: () => {
       if (pending === undefined || pending.busy) return;
@@ -256,10 +280,20 @@ export function useRefDeletion({
         settle();
         return;
       }
-      setPending({ ...pending, busy: true });
-      void remove(pending.deletion, unmerged);
+      removeWithWorktree(pending.deletion, unmerged);
     },
   };
+}
+
+function linkedWorktree(refs: RepositoryRefs, deletion: RefDeletion) {
+  if (deletion.kind === "tag") return undefined;
+  const names = new Set(deletion.branches.map(({ local }) => local?.name));
+  const held = refs.branches.find(
+    ({ name, worktreePath }) => worktreePath !== undefined && names.has(name),
+  );
+  return refs.worktrees.find(
+    ({ main, path }) => !main && path === held?.worktreePath,
+  );
 }
 
 function deletedTitle(names: readonly string[]) {

@@ -1,3 +1,4 @@
+import { type ReactNode, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { RepositoryOperationsApi } from "#contracts/repository-operations/repository-operations.contract.ts";
@@ -10,6 +11,12 @@ import {
   type RepositoryRefs,
   RepositoryRefsApi,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
+import {
+  NewBranchWorktreeApi,
+  RepositoryWorktreesApi,
+  SwitchToNewBranchApi,
+  type WorktreeStart,
+} from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
 import {
   type FakeRoute,
   fakeRequests,
@@ -348,7 +355,7 @@ describe("branch picker", () => {
     });
     await topic.click();
 
-    await expect.element(topic).toMatchTextContent(/Now checks out here/);
+    await expect.element(topic).toMatchTextContent(/No longer in a worktree/);
     expect(f.checkedOut).not.toHaveBeenCalled();
     await topic.click();
     expect(f.checkedOut).toHaveBeenCalledWith("topic");
@@ -705,6 +712,66 @@ describe("branch picker", () => {
     await expect.element(f.search).not.toBeInTheDocument();
   });
 
+  it("leaves another worktree on its branch and checks out in the main one", async () => {
+    const f = await fixture({
+      worktreePath: topicPath,
+      shown: "branch topic",
+    });
+
+    await f.search.fill("feature");
+    await userEvent.keyboard("{Enter}");
+
+    await expect
+      .poll(() => f.checkedOutIn)
+      .toHaveBeenCalledExactlyOnceWith(mainPath);
+    expect(f.switched.mock.calls).toEqual([[mainPath]]);
+  });
+
+  it("opens a branch in its own worktree on Ctrl+Enter", async () => {
+    const f = await fixture();
+
+    await f.search.fill("feature");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+
+    await expect.poll(() => f.switched).toHaveBeenCalledWith("/trees/feature");
+    expect(f.worktreesCreated.mock.calls).toEqual([
+      [{ _tag: "Branch", name: "feature" }],
+    ]);
+    expect(f.checkedOut).not.toHaveBeenCalled();
+  });
+
+  it("creates a branch in its own worktree from the button on its row", async () => {
+    const f = await fixture();
+
+    await f.search.fill("hotfix");
+    await userEvent.keyboard("{ArrowDown}");
+    await page.getByText("Create worktree").click();
+
+    await expect.poll(() => f.switched).toHaveBeenCalledWith("/trees/hotfix");
+    expect(f.worktreesCreated.mock.calls).toEqual([
+      [{ _tag: "NewBranch", name: "hotfix", startPoint: commitId }],
+    ]);
+    expect(f.created).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    "creates a branch without switching when the settings say so (in a worktree: %s)",
+    async (inWorktree) => {
+      const f = await fixture({ inWorktree, follow: false });
+
+      await f.search.fill("hotfix");
+      await userEvent.keyboard("{ArrowDown}{Enter}");
+
+      await expect
+        .poll(() => (inWorktree ? f.worktreesCreated : f.created))
+        .toHaveBeenCalledOnce();
+      expect(inWorktree ? f.created : f.worktreesCreated).not.toBeCalled();
+      await expect.element(f.search).not.toBeInTheDocument();
+      expect(f.checkedOut).not.toHaveBeenCalled();
+      expect(f.switched).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(["stops", "is down after a reload"] as const)(
     "switches worktrees but checks nothing out when the server %s",
     async (server) => {
@@ -758,7 +825,9 @@ describe("branch picker", () => {
 
     await f.search.fill("origin/feature");
 
-    await expect.element(page.getByRole("option")).toHaveTextContent("feature");
+    await expect
+      .element(page.getByRole("option", { name: "feature", exact: true }))
+      .toBeVisible();
     await userEvent.keyboard("{Enter}");
     await expect
       .poll(() => f.checkedOut)
@@ -868,29 +937,70 @@ describe("branch picker", () => {
   });
 });
 
+function SwitchableScope({
+  children,
+  connected,
+  onSwitch,
+  worktreePath: initial,
+}: {
+  readonly children: ReactNode;
+  readonly connected: boolean;
+  readonly onSwitch: (path: string) => void;
+  readonly worktreePath: string;
+}) {
+  const [worktreePath, setWorktreePath] = useState(initial);
+  return (
+    <RepositoryScopeProvider
+      scope={repositoryScope({
+        connected,
+        worktreePath,
+        switchWorktree: (path) => {
+          onSwitch(path);
+          setWorktreePath(path);
+        },
+      })}
+    >
+      {children}
+    </RepositoryScopeProvider>
+  );
+}
+
 async function fixture({
   refs = branchScenarioRefs(),
   operation = idleOperation,
   switching,
   server,
   shown = "Branch main",
+  worktreePath = mainPath,
   history,
+  inWorktree = false,
+  follow = true,
 }: {
+  readonly inWorktree?: boolean;
+  readonly follow?: boolean;
   readonly history?: FakeRepositoryHistory;
   readonly refs?: RepositoryRefs;
   readonly operation?: FakeRoute;
   readonly switching?: Promise<void>;
   readonly server?: "stops" | "is down after a reload";
   readonly shown?: string;
+  readonly worktreePath?: string;
 } = {}) {
   const created = vi.fn<(command: CreateRepositoryBranch) => void>();
   const checkedOut = vi.fn<(branch: string) => void>();
+  const checkedOutIn = vi.fn<(worktreePath: string) => void>();
+  const worktreesCreated = vi.fn<(start: WorktreeStart) => void>();
   const merged = vi.fn<MergeActions["inspect"]>();
   const inspected = vi.fn<MergeActions["inspect"]>();
   const compared = vi.fn<CompareActions["actionFor"]>();
   const switched = vi.fn<(path: string) => void>();
+  const setting = (server: boolean) => ({ repository: null, server });
   const requests = fakeRequests(
     operation,
+    respond(NewBranchWorktreeApi.readRepository, async () =>
+      setting(inWorktree),
+    ),
+    respond(SwitchToNewBranchApi.readRepository, async () => setting(follow)),
     respond(RepositoryRefsApi.read, async () => shownRefs),
     respond(RepositoryBranchesApi.create, async (command) => {
       created(command);
@@ -898,7 +1008,8 @@ async function fixture({
     }),
     respond(
       RepositoryRefsApi.checkout,
-      async ({ target }): Promise<RepositoryCheckedOut> => {
+      async ({ target, worktreePath }): Promise<RepositoryCheckedOut> => {
+        checkedOutIn(worktreePath);
         checkedOut(
           target._tag === "Commit" ? target.oid : refTargetName(target),
         );
@@ -906,18 +1017,24 @@ async function fixture({
         return {
           head: { branch: revisionName(target), commit: commitId },
           stash: "none",
-          worktreePath: mainPath,
+          worktreePath,
         };
       },
     ),
+    respond(RepositoryWorktreesApi.create, async ({ start }) => {
+      worktreesCreated(start);
+      return { worktreePath: `/trees/${start.name}` };
+    }),
   );
   let shownRefs = refs;
   const queryClient = createEnvironmentQueryClient();
   const environmentId = crypto.randomUUID();
   const renderPicker = (connected: boolean) =>
     render(
-      <RepositoryScopeProvider
-        scope={repositoryScope({ switchWorktree: switched, connected })}
+      <SwitchableScope
+        connected={connected}
+        onSwitch={switched}
+        worktreePath={worktreePath}
       >
         <BranchPicker
           history={history}
@@ -942,7 +1059,7 @@ async function fixture({
           }}
           repositoryName="rebase-test"
         />
-      </RepositoryScopeProvider>,
+      </SwitchableScope>,
       { queryClient, environment: { environmentId, requests, connected } },
     );
   const screen = await renderPicker(true);
@@ -969,6 +1086,8 @@ async function fixture({
   return {
     created,
     checkedOut,
+    checkedOutIn,
+    worktreesCreated,
     compared,
     inspected,
     merged,

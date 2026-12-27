@@ -14,6 +14,10 @@ import {
 } from "#server/features/repository-changes/git/change-files.ts";
 import { conflicted } from "#server/features/repository-changes/git/read-changes.ts";
 import {
+  filesUnlike,
+  listIgnoredFiles,
+} from "#server/features/repository-worktrees/ignored-files.ts";
+import {
   contentIdentity,
   fingerprint,
 } from "#server/repository/comparison/fingerprint.ts";
@@ -66,38 +70,16 @@ function statusCodeReader() {
   };
 }
 
-async function hasChanges(git: GitCommandRunner, directory: string) {
-  const output = streamRepositoryGit(
-    git,
-    directory,
-    [
-      "status",
-      "--porcelain",
-      "-z",
-      "--no-renames",
-      "--untracked-files=normal",
-      "--ignored=matching",
-    ],
-    { timeoutMilliseconds: fullListing.timeoutMilliseconds },
-  );
-  for await (const _ of output) return true;
-  return false;
-}
-
 export async function confirmRemoval(
   git: GitCommandRunner,
   worktree: RepositoryWorktree,
+  main: string | undefined,
   confirmation: string | undefined,
 ) {
   const { path, head } = worktree;
   if (worktree.missing) {
     if (confirmation === undefined)
       throw repositoryRejected("GitFailed", "The worktree folder is missing.");
-    return { force: false };
-  }
-  if (confirmation === "automatic") {
-    if (await hasChanges(git, path))
-      throw repositoryRejected("Busy", "The worktree has local changes.");
     return { force: false };
   }
   const status = await runRepositoryGit(git, path, [
@@ -112,7 +94,6 @@ export async function confirmRemoval(
   const paths = new Set(
     parseWorktreeStatus(status).status.map((entry) => entry.slice(3)),
   );
-  const ignored: string[] = [];
   for (const entry of status.split("\0")) {
     if (
       ((entry.startsWith("? ") || entry.startsWith("! ")) &&
@@ -124,10 +105,17 @@ export async function confirmRemoval(
         "Move or save changes in the nested repository first.",
       );
     if (entry.startsWith("? ")) paths.add(entry.slice(2));
-    if (entry.startsWith("! ")) ignored.push(entry.slice(2));
   }
   const files = [...paths];
-  const ignoredFiles = await worktreeIdentities(path, ignored);
+  const ignored = await listIgnoredFiles(git, path);
+  const unlike =
+    main === undefined ? ignored : await filesUnlike(git, main, path, ignored);
+  if (confirmation === "automatic") {
+    if (files.length + unlike.length > 0)
+      throw repositoryRejected("Busy", "The worktree has local changes.");
+    return { force: false };
+  }
+  const ignoredFiles = await worktreeIdentities(path, unlike);
   const contents = await changeIo(() =>
     mapConcurrently(files, (file) => contentIdentity(path, file)),
   );
@@ -143,19 +131,17 @@ export async function confirmRemoval(
     throw {
       _tag: "WorktreeChanged",
       uncommitted: filesToLose(files),
-      ignored: filesToLose(await ignoredEntries(git, path)),
+      ignored: filesToLose(await groupIgnored(git, path, unlike)),
       fingerprint: current,
     } satisfies WorktreeChanged;
   return { force: files.length > 0 };
 }
 
-const listedLosses = 1_000;
-
-function filesToLose(files: readonly string[]) {
-  return { paths: files.slice(0, listedLosses), count: files.length };
-}
-
-async function ignoredEntries(git: GitCommandRunner, directory: string) {
+async function groupIgnored(
+  git: GitCommandRunner,
+  directory: string,
+  files: readonly string[],
+) {
   const output = await runRepositoryGit(git, directory, [
     "ls-files",
     "-z",
@@ -163,7 +149,22 @@ async function ignoredEntries(git: GitCommandRunner, directory: string) {
     "--ignored",
     "--exclude-standard",
     "--directory",
-    "--no-empty-directory",
   ]);
-  return output.split("\0").filter((entry) => entry !== "");
+  const folders = new Set(output.split("\0"));
+  const groupOf = (file: string) => {
+    for (
+      let end = file.indexOf("/");
+      end >= 0;
+      end = file.indexOf("/", end + 1)
+    )
+      if (folders.has(file.slice(0, end + 1))) return file.slice(0, end + 1);
+    return file;
+  };
+  return [...new Set(files.map(groupOf))];
+}
+
+const listedLosses = 1_000;
+
+function filesToLose(files: readonly string[]) {
+  return { paths: files.slice(0, listedLosses), count: files.length };
 }

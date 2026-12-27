@@ -372,7 +372,6 @@ function otherUpstream({ name, upstream }: BranchesSidebarRefRow) {
 }
 
 function RowMarks({ row }: { readonly row: BranchesSidebarRefRow }) {
-  const elsewhere = row.checkout !== undefined && !row.current;
   const Remote = row.upstream?.gone
     ? IconCloudOff
     : row.unpushed
@@ -380,7 +379,7 @@ function RowMarks({ row }: { readonly row: BranchesSidebarRefRow }) {
       : undefined;
   return (
     <span className="ml-auto flex shrink-0 items-center gap-1.5 text-meta font-normal text-muted-foreground">
-      {elsewhere ? (
+      {row.checkout?.kind === "worktree" ? (
         <IconFolder aria-hidden="true" className="size-3.5 shrink-0" />
       ) : null}
       {Remote === undefined ? null : (

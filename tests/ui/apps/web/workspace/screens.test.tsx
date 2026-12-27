@@ -132,16 +132,16 @@ describe("screens", () => {
     await changes.click();
     await expect.element(editor).toBeVisible();
 
-    await switchWorktree("topic");
+    await switchBranch("topic");
     await expect
-      .element(page.getByRole("button", { name: "Worktree topic" }))
+      .element(page.getByRole("button", { name: /, branch topic$/ }))
       .toBeVisible();
     await expect.element(editor).toBeVisible();
 
     await userEvent.keyboard(withMod("g"));
-    await switchWorktree("Main worktree");
+    await switchBranch("main");
     await expect
-      .element(page.getByRole("button", { name: "Main worktree" }))
+      .element(page.getByRole("button", { name: /[^,]+, branch main$/ }))
       .toBeVisible();
     await expect.element(graph).toBeVisible();
     await expect.element(details).toMatchTextContent(/Inspected \d/);
@@ -647,9 +647,9 @@ async function showBranches() {
   await expect.element(branches).toBeVisible();
 }
 
-async function switchWorktree(name: string) {
-  await page.getByRole("button", { name: /^(Main w|W)orktree/ }).click();
-  await page.getByRole("option", { name: new RegExp(`^${name},`) }).click();
+async function switchBranch(name: string) {
+  await page.getByRole("button", { name: /, branch / }).click();
+  await page.getByRole("option", { name: new RegExp(`^${name}`) }).click();
 }
 
 function WorktreeScope({
@@ -725,6 +725,7 @@ async function renderWorkspace({
                 upstream: upstream("origin/main", { ahead: 2 }),
                 worktreePath: mainPath,
               },
+              { name: "topic", target: oid, worktreePath: topicPath },
             ],
         remoteProviders: [{ remote: "origin", provider: "git" }],
         worktrees: [

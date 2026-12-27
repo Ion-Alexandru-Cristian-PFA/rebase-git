@@ -13,7 +13,7 @@ import {
 } from "#web/components/ui/popover.tsx";
 import { pausedLabel } from "#web/features/operation-recovery/operation-messages.ts";
 import { useOpenWorktreePanel } from "#web/features/workspace-panel/api.ts";
-import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
+import { worktreeName } from "#web/features/worktrees/worktree-names.ts";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 

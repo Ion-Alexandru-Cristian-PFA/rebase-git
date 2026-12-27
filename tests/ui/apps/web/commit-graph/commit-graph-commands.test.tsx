@@ -180,7 +180,7 @@ describe("commit graph commands", () => {
       .element(screen.getByRole("menuitem", { name: "Open details" }))
       .toBeVisible();
     await expect
-      .element(screen.getByRole("menuitem", { name: "Checkout" }))
+      .element(screen.getByRole("menuitem", { name: "Switch to commit" }))
       .not.toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
 
@@ -189,7 +189,7 @@ describe("commit graph commands", () => {
     await grid
       .getByRole("row", { name: /^Commit 2,/ })
       .click({ button: "right" });
-    await screen.getByRole("menuitem", { name: "Checkout" }).click();
+    await screen.getByRole("menuitem", { name: "Switch to commit" }).click();
     stop();
     expect(intents).toHaveBeenCalledExactlyOnceWith({
       _tag: "Checkout",

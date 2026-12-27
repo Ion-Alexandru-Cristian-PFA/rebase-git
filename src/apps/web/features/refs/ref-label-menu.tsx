@@ -124,6 +124,12 @@ function RefLabelActions({
         pushTags: { pushing: false, run: ignored },
         settle: ignored,
         copyNames: ignored,
+        worktrees: {
+          open: ignored,
+          ask: ignored,
+          remove: ignored,
+          unlock: ignored,
+        },
         editing: {
           draft: ignored,
           startRename: ignored,
