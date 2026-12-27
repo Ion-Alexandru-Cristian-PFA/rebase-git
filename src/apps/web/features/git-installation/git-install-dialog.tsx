@@ -65,7 +65,7 @@ function GitInstallForm({
   const { passwordFor, source } = offer.installer;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (install.running) return;
+    if (!install.canRun) return;
     setPassword("");
     void install.run(passwordFor === null ? null : password);
   };
@@ -129,7 +129,7 @@ function GitInstallForm({
         </Button>
         <Button
           disabled={
-            install.running || (passwordFor !== null && password === "")
+            !install.canRun || (passwordFor !== null && password === "")
           }
           size="sm"
           type="submit"

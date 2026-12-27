@@ -85,7 +85,7 @@ export function GitInstallAction({
         <InstallRing install={install} />
       ) : offer === undefined ? null : (
         <Button
-          disabled={install.running}
+          disabled={!install.canRun}
           onClick={install.begin}
           size="sm"
           variant={variant}
@@ -116,7 +116,7 @@ export function GitUpdateButton({
         <button
           aria-label={offer.action}
           className="relative mx-auto grid size-10 shrink-0 place-items-center rounded-control text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-ring"
-          disabled={install.running}
+          disabled={!install.canRun}
           onClick={install.begin}
           type="button"
         >

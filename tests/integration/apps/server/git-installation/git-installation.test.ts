@@ -70,6 +70,7 @@ async function computerWithoutGit() {
       "chmod +x git",
     ].join("\n"),
   );
+  await program("add-apt-repository", "exit 0");
   vi.spyOn(process, "getuid").mockReturnValue(1_000);
   vi.stubEnv("PATH", programs);
   vi.stubEnv("WSL_DISTRO_NAME", undefined);

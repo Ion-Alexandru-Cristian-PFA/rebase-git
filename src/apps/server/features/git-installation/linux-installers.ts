@@ -67,7 +67,7 @@ const dnfInstaller: GitInstaller = {
     ),
   install: async ({ root, report }) => {
     await root(
-      "export LC_ALL=C\nif rpm -q git >/dev/null; then dnf -y upgrade git; else dnf -y install git; fi",
+      "export LC_ALL=C\nif rpm -q git >/dev/null; then dnf -y --refresh upgrade git; else dnf -y --refresh install git; fi",
       readDnfProgress(report),
     );
   },

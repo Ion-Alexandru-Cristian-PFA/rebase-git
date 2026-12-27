@@ -53,7 +53,7 @@ export function useGitInstall() {
     if (reason === "PasswordNeeded") await query.refetch();
     setRefused(reason);
     setAsking(reason !== undefined && reason !== "Failed");
-    if (reason === "Failed")
+    if (reason === undefined || reason === "Failed")
       errorToast.failure(
         offer?.action === "Update Git" ? "updateGit" : "installGit",
         result,
@@ -78,6 +78,7 @@ export function useGitInstall() {
     cancel: () => setAsking(false),
     run,
     running: command.running,
+    canRun: command.canRun && !command.running,
     refused,
   };
 }

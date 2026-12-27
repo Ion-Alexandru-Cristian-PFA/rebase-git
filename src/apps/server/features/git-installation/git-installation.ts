@@ -113,6 +113,7 @@ export function gitInstallationFeature({
       if (checked?.update)
         checked = {
           ...checked,
+          nextAt: 0,
           update: {
             ...checked.update,
             installer: {
