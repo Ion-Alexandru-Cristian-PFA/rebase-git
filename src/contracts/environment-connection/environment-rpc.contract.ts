@@ -37,7 +37,12 @@ import { RepositoryBranchesApi } from "#contracts/repository-refs/repository-bra
 import { RepositoryRefsApi } from "#contracts/repository-refs/repository-refs.contract.ts";
 import { RepositoryTagsApi } from "#contracts/repository-refs/repository-tags.contract.ts";
 import { RepositoryStashesApi } from "#contracts/repository-stashes/repository-stashes.contract.ts";
-import { RepositoryWorktreesApi } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
+import {
+  NewBranchWorktreeApi,
+  RepositoryWorktreesApi,
+  SwitchToNewBranchApi,
+  WorktreeLocationApi,
+} from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
 import { SignatureVerificationApi } from "#contracts/signature-verification/signature-verification.contract.ts";
 import { SourceControlApi } from "#contracts/source-control/source-control.contract.ts";
 import { TerminalsApi } from "#contracts/terminal/terminal.contract.ts";
@@ -122,6 +127,9 @@ export const environmentRoutes: readonly AnyEnvironmentRoute[] = [
   RepositoryTagsApi,
   RepositoryStashesApi,
   RepositoryWorktreesApi,
+  NewBranchWorktreeApi,
+  SwitchToNewBranchApi,
+  WorktreeLocationApi,
   SourceControlApi,
   GitIdentityApi,
   SignatureVerificationApi,

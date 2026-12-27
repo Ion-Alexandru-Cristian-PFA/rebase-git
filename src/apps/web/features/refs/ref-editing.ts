@@ -20,10 +20,19 @@ import {
   type StartPoint,
 } from "#web/features/refs/ref-kinds.ts";
 import { upstreamLabel } from "#web/features/refs/repository-refs.ts";
+import type { WorktreeRemoval } from "#web/features/worktrees/worktree-removal.tsx";
+import { useNewWorktree } from "#web/features/worktrees/worktrees.ts";
 import {
   type CommandFailure,
   useCommand,
 } from "#web/platform/query/use-command.ts";
+
+export interface NewBranch {
+  readonly name: string;
+  readonly from: StartPoint;
+  readonly inWorktree: boolean;
+  readonly follow: boolean;
+}
 
 type RefEdit =
   | {
@@ -45,9 +54,11 @@ export function useRefEditing({
   reveal,
   onCreated,
   onRenamed,
+  removeWorktree,
 }: {
   readonly refs: RepositoryRefs | undefined;
   readonly focusTree: () => void;
+  readonly removeWorktree: WorktreeRemoval["remove"];
   readonly reveal: (
     kind: RefKind,
     name: string,
@@ -63,6 +74,7 @@ export function useRefEditing({
     branch: useCommand(RepositoryBranchesApi.create),
     tag: useCommand(RepositoryTagsApi.create),
   };
+  const newWorktree = useNewWorktree();
   const renameBranch = useCommand(RepositoryBranchesApi.rename);
   const changeUpstream = useCommand(RepositoryBranchesApi.setUpstream);
   const errorToast = useErrorToast();
@@ -92,41 +104,38 @@ export function useRefEditing({
     reveal(kind, name, replacedRowId);
   };
 
-  const create = async (
-    name: string,
-    {
-      message,
-      checkout,
-    }: { readonly message?: string; readonly checkout: boolean },
-  ) => {
+  const createBranch = async ({
+    name,
+    from,
+    inWorktree,
+    follow,
+  }: NewBranch) => {
+    const start = { name, startPoint: from.oid, track: from.track };
+    if (inWorktree) {
+      cancel();
+      void newWorktree.open({ _tag: "NewBranch", ...start }, follow);
+      return undefined;
+    }
+    const created = await creates.branch.run({ ...start, inWorktree });
+    if (created._tag !== "Ok") return refused("createBranch", name, created);
+    finish("branch", name);
+    if (follow) onCreated(name);
+    return undefined;
+  };
+
+  const createTag = async (name: string, message: string | undefined) => {
     if (edit?.kind !== "create") return undefined;
-    const { ref, startPoint } = edit;
-    if (!creates[ref].canRun) {
+    if (!creates.tag.canRun) {
       cancel();
       return undefined;
     }
-    const created =
-      ref === "branch"
-        ? await creates.branch.run({
-            name,
-            startPoint: startPoint.oid,
-            ...(startPoint.track === undefined
-              ? {}
-              : { track: startPoint.track }),
-          })
-        : await creates.tag.run({
-            name,
-            target: startPoint.oid,
-            ...(message === undefined ? {} : { message }),
-          });
-    if (created._tag !== "Ok")
-      return refused(
-        ref === "branch" ? "createBranch" : "createTag",
-        name,
-        created,
-      );
-    finish(ref, name);
-    if (ref === "branch" && checkout) onCreated(name);
+    const created = await creates.tag.run({
+      name,
+      target: edit.startPoint.oid,
+      ...(message === undefined ? {} : { message }),
+    });
+    if (created._tag !== "Ok") return refused("createTag", name, created);
+    finish("tag", name);
     return undefined;
   };
 
@@ -188,7 +197,8 @@ export function useRefEditing({
     edit,
     writable: creates.branch.canRun,
     cancel,
-    create,
+    createBranch,
+    createTag,
     rename,
     chooseUpstream,
     draft: (kind: RefKind, startPoint: StartPoint) =>
@@ -197,6 +207,6 @@ export function useRefEditing({
       begin({ kind: "rename", branch, rowId }),
     startUpstream: (branch: LocalBranch, rowId: string) =>
       begin({ kind: "upstream", branch, rowId }),
-    deletion: useRefDeletion({ focusTree, reveal }),
+    deletion: useRefDeletion({ refs, focusTree, reveal, removeWorktree }),
   };
 }

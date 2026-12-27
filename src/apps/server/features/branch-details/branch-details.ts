@@ -25,6 +25,10 @@ import {
   writeBranchSetting,
 } from "#server/features/branch-settling/branch-settling.ts";
 import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
+import {
+  defaultBranchIn,
+  remoteHeads,
+} from "#server/features/repository-refs/git/branches/default-branch.ts";
 import { parseForEachRef } from "#server/features/repository-refs/git/parse-for-each-ref.ts";
 
 const branchPrefix = "refs/heads/";
@@ -130,7 +134,7 @@ async function listBranches(git: GitCommandRunner, directory: string) {
         "--format=%(refname)%00%(committerdate:unix)%00%(symref)",
         "--sort=-committerdate",
         branchPrefix,
-        "refs/remotes/**/HEAD",
+        remoteHeads,
       ],
       largeOutput,
     ),
@@ -147,18 +151,9 @@ async function listBranches(git: GitCommandRunner, directory: string) {
         : [],
     )
     .slice(0, maximumBranches);
-  const defaults = refs.flatMap(([ref = "", , target = ""]) => {
-    const remote = ref.slice(0, -"HEAD".length);
-    return ref.startsWith("refs/remotes/") && target.startsWith(remote)
-      ? [{ remote, name: target.slice(remote.length) }]
-      : [];
-  });
-  const trunk = (
-    defaults.find(({ remote }) => remote === "refs/remotes/origin/") ??
-    defaults[0] ??
-    branches.find(({ name }) => name === "main") ??
-    branches.find(({ name }) => name === "master")
-  )?.name;
+  const trunk = defaultBranchIn(
+    refs.map(([ref = "", , symref = ""]) => ({ ref, symref })),
+  );
   return { branches, trunk };
 }
 

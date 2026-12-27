@@ -14,6 +14,10 @@ import {
 } from "#server/features/repository-changes/git/change-files.ts";
 import { conflicted } from "#server/features/repository-changes/git/read-changes.ts";
 import {
+  filesUnlike,
+  ignoredEntries,
+} from "#server/features/repository-worktrees/ignored-files.ts";
+import {
   contentIdentity,
   fingerprint,
 } from "#server/repository/comparison/fingerprint.ts";
@@ -66,38 +70,16 @@ function statusCodeReader() {
   };
 }
 
-async function hasChanges(git: GitCommandRunner, directory: string) {
-  const output = streamRepositoryGit(
-    git,
-    directory,
-    [
-      "status",
-      "--porcelain",
-      "-z",
-      "--no-renames",
-      "--untracked-files=normal",
-      "--ignored=matching",
-    ],
-    { timeoutMilliseconds: fullListing.timeoutMilliseconds },
-  );
-  for await (const _ of output) return true;
-  return false;
-}
-
 export async function confirmRemoval(
   git: GitCommandRunner,
   worktree: RepositoryWorktree,
+  main: string | undefined,
   confirmation: string | undefined,
 ) {
   const { path, head } = worktree;
   if (worktree.missing) {
     if (confirmation === undefined)
       throw repositoryRejected("GitFailed", "The worktree folder is missing.");
-    return { force: false };
-  }
-  if (confirmation === "automatic") {
-    if (await hasChanges(git, path))
-      throw repositoryRejected("Busy", "The worktree has local changes.");
     return { force: false };
   }
   const status = await runRepositoryGit(git, path, [
@@ -127,7 +109,14 @@ export async function confirmRemoval(
     if (entry.startsWith("! ")) ignored.push(entry.slice(2));
   }
   const files = [...paths];
-  const ignoredFiles = await worktreeIdentities(path, ignored);
+  const unlike =
+    main === undefined ? ignored : await filesUnlike(main, path, ignored);
+  if (confirmation === "automatic") {
+    if (files.length + unlike.length > 0)
+      throw repositoryRejected("Busy", "The worktree has local changes.");
+    return { force: false };
+  }
+  const ignoredFiles = await worktreeIdentities(path, unlike);
   const contents = await changeIo(() =>
     mapConcurrently(files, (file) => contentIdentity(path, file)),
   );
@@ -143,7 +132,13 @@ export async function confirmRemoval(
     throw {
       _tag: "WorktreeChanged",
       uncommitted: filesToLose(files),
-      ignored: filesToLose(await ignoredEntries(git, path)),
+      ignored: filesToLose(
+        (await ignoredEntries(git, path)).filter((entry) =>
+          unlike.some((file) =>
+            entry.endsWith("/") ? file.startsWith(entry) : file === entry,
+          ),
+        ),
+      ),
       fingerprint: current,
     } satisfies WorktreeChanged;
   return { force: files.length > 0 };
@@ -153,17 +148,4 @@ const listedLosses = 1_000;
 
 function filesToLose(files: readonly string[]) {
   return { paths: files.slice(0, listedLosses), count: files.length };
-}
-
-async function ignoredEntries(git: GitCommandRunner, directory: string) {
-  const output = await runRepositoryGit(git, directory, [
-    "ls-files",
-    "-z",
-    "--others",
-    "--ignored",
-    "--exclude-standard",
-    "--directory",
-    "--no-empty-directory",
-  ]);
-  return output.split("\0").filter((entry) => entry !== "");
 }

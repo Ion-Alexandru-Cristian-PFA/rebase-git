@@ -16,6 +16,12 @@ export type SettingFailed = z.infer<typeof SettingFailed>;
 
 const RepositoryTarget = z.object({ repositoryId: RepositoryId });
 
+const RepositoryBoolean = z.object({
+  repository: z.boolean().nullable(),
+  server: z.boolean(),
+});
+export type RepositoryBoolean = z.infer<typeof RepositoryBoolean>;
+
 type Scoped<Input, Value, Failure> = EnvironmentRoute<
   string,
   z.ZodType<Input>,
@@ -71,4 +77,12 @@ export function settingRoutes<
       success: repository,
     }),
   };
+}
+
+export function booleanSettingRoutes<const Name extends string>(name: Name) {
+  return settingRoutes(name, {
+    value: z.boolean(),
+    choice: z.boolean(),
+    repository: RepositoryBoolean,
+  });
 }

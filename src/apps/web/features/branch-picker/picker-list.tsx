@@ -12,6 +12,11 @@ import {
 import { FilterInput } from "#web/components/ui/input.tsx";
 import { branchOptionClass } from "#web/features/branch-picker/branch-choices.tsx";
 import { commandPrefix } from "#web/features/commands/commands.ts";
+import {
+  isShortcut,
+  shortcutAria,
+  shortcutLabel,
+} from "#web/features/shortcuts/shortcuts.tsx";
 import { isPressed } from "#web/lib/keys.ts";
 import { revealHiddenOption } from "#web/lib/reveal-option.ts";
 
@@ -25,6 +30,7 @@ export interface PickerOption {
   readonly problem?: string | undefined;
   readonly inspect?: () => void;
   readonly run: () => void;
+  readonly inWorktree?: (() => void) | undefined;
 }
 
 export interface PickerOptions {
@@ -158,9 +164,11 @@ export function PickerList({
     const wrapped = (found - inside) * offset < 0;
     goTo(wrapped ? enabledFrom(inside, -offset) : found);
   };
-  const activate = (index: number) => {
+  const activate = (index: number, inWorktree = false) => {
     const option = options[index];
-    if (option !== undefined && !option.disabled) option.run();
+    if (option === undefined || option.disabled) return;
+    if (inWorktree) option.inWorktree?.();
+    else option.run();
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
@@ -169,12 +177,13 @@ export function PickerList({
     else if (event.key === "PageDown") page(1);
     else if (event.key === "PageUp") page(-1);
     else if (event.key === "Enter") {
-      if (!event.repeat && isPressed("Enter", event)) {
+      const inWorktree = isShortcut("newWorktree", event);
+      if (!event.repeat && (inWorktree || isPressed("Enter", event))) {
         if (highlighted < 0) step(1);
         else if (
           !revealHiddenOption(document.getElementById(optionId(highlighted)))
         )
-          activate(highlighted);
+          activate(highlighted, inWorktree);
       }
     } else return;
     event.preventDefault();
@@ -233,13 +242,20 @@ export function PickerList({
             aria-describedby={
               option.problem === undefined ? undefined : `${id}-problem`
             }
+            aria-keyshortcuts={option.inWorktree && shortcutAria("newWorktree")}
             aria-selected={index === highlighted}
             className={`${branchOptionClass(index === highlighted)} ${option.apart ? gap : ""}`}
             aria-disabled={option.pending && option.disabled ? true : undefined}
             disabled={option.disabled && !option.pending}
             id={optionId(index)}
             key={option.id}
-            onClick={() => activate(index)}
+            onClick={({ target }) =>
+              activate(
+                index,
+                target instanceof Element &&
+                  target.closest("[data-in-worktree]") !== null,
+              )
+            }
             onMouseDown={(event) => event.preventDefault()}
             onPointerMove={() => choose(index)}
             role="option"
@@ -247,6 +263,18 @@ export function PickerList({
             type="button"
           >
             {option.content}
+            {option.inWorktree !== undefined && index === highlighted ? (
+              <span
+                aria-hidden="true"
+                className="flex shrink-0 gap-1.5 rounded-control bg-foreground/10 px-1.5 text-meta leading-5 hover:bg-foreground/20"
+                data-in-worktree
+              >
+                Create worktree
+                <span className="text-muted-foreground">
+                  {shortcutLabel("newWorktree")}
+                </span>
+              </span>
+            ) : null}
           </button>
         ))}
       </div>

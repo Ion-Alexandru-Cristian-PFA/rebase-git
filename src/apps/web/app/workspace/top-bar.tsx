@@ -20,7 +20,6 @@ import type { RebaseActions } from "#web/features/rebase/rebase-actions.ts";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
 import { TerminalToggle } from "#web/features/terminal/terminal-panel.tsx";
 import type { Terminals } from "#web/features/terminal/use-terminals.ts";
-import { WorktreeSwitcher } from "#web/features/worktrees/worktree-switcher.tsx";
 import type { RepositoryScope } from "#web/platform/query/repository-scope.tsx";
 import { useStore } from "#web/platform/store/use-store.ts";
 
@@ -72,7 +71,6 @@ export function TopBar({
         minWidth={`${sidebar.width - 3.25}rem`}
         repositoryName={repositoryName}
       />
-      <WorktreeSwitcher />
       <CurrentPullRequest pullRequests={pullRequests} />
       <OperationBadge />
       <span className="flex-1" />

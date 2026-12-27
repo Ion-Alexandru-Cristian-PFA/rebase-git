@@ -30,7 +30,11 @@ export interface RepositoryRefsRead {
 
 export type RepositoryRefActivation =
   | { readonly _tag: "AlreadyCurrent" }
-  | { readonly _tag: "Checkout"; readonly target: RevisionTarget }
+  | {
+      readonly _tag: "Checkout";
+      readonly target: RevisionTarget;
+      readonly worktreePath: string;
+    }
   | { readonly _tag: "SwitchWorktree"; readonly worktreePath: string };
 
 export function useRepositoryRefs(
@@ -133,10 +137,15 @@ export function resolveRefActivation(
   activeWorktreePath: string,
   target: RevisionTarget,
 ): RepositoryRefActivation {
+  const checkout: RepositoryRefActivation = {
+    _tag: "Checkout",
+    target,
+    worktreePath: mainWorktreePath(refs) ?? activeWorktreePath,
+  };
   if (target._tag === "Commit")
     return activeHead(refs, activeWorktreePath)?.commit === target.oid
       ? { _tag: "AlreadyCurrent" }
-      : { _tag: "Checkout", target };
+      : checkout;
   if (target._tag === "RemoteBranch") {
     return refs.branches.some(
       (branch) =>
@@ -148,9 +157,9 @@ export function resolveRefActivation(
           _tag: "LocalBranch",
           name: target.name,
         })
-      : { _tag: "Checkout", target };
+      : checkout;
   }
-  if (target._tag === "Tag") return { _tag: "Checkout", target };
+  if (target._tag === "Tag") return checkout;
 
   const branch = refs.branches.find(
     (candidate) => candidate.name === target.name,
@@ -163,7 +172,25 @@ export function resolveRefActivation(
   }
   return activeHead(refs, activeWorktreePath)?.branch === target.name
     ? { _tag: "AlreadyCurrent" }
-    : { _tag: "Checkout", target };
+    : checkout;
+}
+
+export function defaultBranchName({
+  branches,
+  remoteDefaultBranches: remotes = [],
+}: RepositoryRefs) {
+  const local = (name: string) =>
+    branches.some((branch) => branch.name === name) ? name : undefined;
+  return (
+    remotes.find(({ remote }) => remote === "origin")?.name ??
+    remotes[0]?.name ??
+    local("main") ??
+    local("master")
+  );
+}
+
+export function mainWorktreePath({ worktrees }: RepositoryRefs) {
+  return worktrees.find(({ main, missing }) => main && missing !== true)?.path;
 }
 
 export function activeHead(refs: RepositoryRefs, activeWorktreePath: string) {
@@ -258,6 +285,22 @@ export function refSource(
         : { label: target.name, ref: target.name, commit };
     }
   }
+}
+
+export function refStartPoint(
+  target: RepositoryRefTarget,
+  refs: RepositoryRefs,
+): StartPoint | undefined {
+  const source = refSource(refs, target);
+  if (source === undefined) return undefined;
+  if (target._tag !== "RemoteBranch")
+    return { label: source.label, name: "", oid: source.commit };
+  return {
+    label: source.label,
+    name: target.name,
+    oid: source.commit,
+    track: { name: target.name, remote: target.remote },
+  };
 }
 
 function remoteSource(remote: string, name: string, commit: string) {

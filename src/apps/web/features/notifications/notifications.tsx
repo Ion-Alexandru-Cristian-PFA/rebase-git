@@ -82,6 +82,7 @@ const errorTitles = {
   applyStash: "Couldn't apply the stash",
   dropStash: "Couldn't drop the stash",
   restoreStash: "Couldn't restore the stash",
+  createWorktree: "Couldn't create the worktree",
   removeWorktree: "Couldn't remove the worktree",
   unlockWorktree: "Couldn't unlock the worktree",
   resolveConflict: "Couldn't resolve the conflict",

@@ -21,7 +21,7 @@ import {
   type PullRequests,
 } from "#web/features/pull-requests/pull-requests.tsx";
 import type { RepositoryHistory } from "#web/features/repository-history/repository-history.ts";
-import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
+import { worktreeName } from "#web/features/worktrees/worktree-names.ts";
 import { ageLabel, useNow } from "#web/lib/age-label.ts";
 
 export interface BranchCardBranch {

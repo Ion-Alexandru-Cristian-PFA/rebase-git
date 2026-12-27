@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import type {
+  RepositoryBoolean,
   SettingApi,
   SettingFailed,
 } from "#contracts/settings/setting-routes.contract.ts";
@@ -12,9 +13,11 @@ import {
 import { isGitFailed } from "#server/adapters/local-git/git-commands.ts";
 import {
   type ConfigKeys,
+  type ConfigScope,
   readScopedConfig,
   type ScopedConfig,
   saveScopedConfig,
+  scopedValue,
 } from "#server/adapters/local-git/git-config-scopes.ts";
 
 export interface GitConfigSetting<Key extends string, Value, Choice, Repository>
@@ -25,6 +28,34 @@ export interface GitConfigSetting<Key extends string, Value, Choice, Repository>
   readonly writes: (
     choice: Choice | null,
   ) => Partial<Record<Key, string | null>>;
+}
+
+export function booleanSetting<Key extends string>(
+  api: SettingApi<boolean, boolean, RepositoryBoolean>,
+  key: Key,
+  byDefault: boolean,
+) {
+  const read = (values: ScopedConfig<Key>, scope: ConfigScope) => {
+    const value = scopedValue(values, scope, key);
+    return value === undefined ? null : value === "true";
+  };
+  const server = (values: ScopedConfig<Key>) =>
+    read(values, "--global") ?? byDefault;
+  return {
+    api,
+    keys: [key],
+    type: "bool",
+    server,
+    repository: (values) => ({
+      repository: read(values, "--local"),
+      server: server(values),
+    }),
+    writes: (value) =>
+      ({ [key]: value === null ? null : String(value) }) as Record<
+        Key,
+        string | null
+      >,
+  } satisfies GitConfigSetting<Key, boolean, boolean, RepositoryBoolean>;
 }
 
 export function gitConfigSettingRoutes<

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   type KeptCheckoutStash,
   type RepositoryCheckedOut,
@@ -105,7 +105,7 @@ export function useRefActivation({
     if (typeof stash === "object")
       statusToast.warning(
         "checkout",
-        `Checked out ${branch}`,
+        `Switched to ${branch}`,
         checkoutStashMessage(stash),
         reviewKept(stash),
       );
@@ -124,7 +124,7 @@ export function useRefActivation({
     const show = { label: "Show stash", run: () => showStash(stash.oid) };
     statusToast.choose(
       "keptChanges",
-      `Checked out ${name} without your changes`,
+      `Switched to ${name}. Uncommitted changes were not moved.`,
       from === undefined
         ? [show]
         : [
@@ -186,6 +186,10 @@ export function useRefActivation({
     scope !== undefined &&
     refs !== undefined &&
     resolveRefActivation(refs, scope.worktreePath, target)._tag === "Checkout";
+  const [queued, setQueued] = useState<{
+    readonly target: RevisionTarget;
+    readonly worktreePath: string;
+  }>();
   const select = (target: RevisionTarget) => {
     if (
       scope === undefined ||
@@ -200,6 +204,11 @@ export function useRefActivation({
       switchWorktree(activation.worktreePath);
     else if (activation._tag === "Checkout" && !restored) {
       const { worktreePath } = scope;
+      if (activation.worktreePath !== worktreePath) {
+        setQueued({ target, worktreePath: activation.worktreePath });
+        switchWorktree(activation.worktreePath);
+        return;
+      }
       const name = revisionName(target);
       const from = activeHead(refs, worktreePath)?.branch;
       checkingOutIn.current = worktreePath;
@@ -214,7 +223,7 @@ export function useRefActivation({
             } else if (typeof stash === "object")
               statusToast.warning(
                 "checkout",
-                detached ? `HEAD detached at ${name}` : `Checked out ${name}`,
+                detached ? `HEAD detached at ${name}` : `Switched to ${name}`,
                 checkoutStashMessage(stash),
                 reviewKept(stash),
               );
@@ -251,7 +260,7 @@ export function useRefActivation({
               CheckoutRejected: ({ reason }) =>
                 reason === "StashFailed"
                   ? "Local changes could not be stashed."
-                  : "Local changes would be overwritten.",
+                  : "Uncommitted changes would be overwritten.",
             });
         })
         .finally(() => {
@@ -260,6 +269,15 @@ export function useRefActivation({
         });
     }
   };
+  const checkOutQueued = useEffectEvent(() => {
+    if (queued === undefined || queued.worktreePath !== scope?.worktreePath)
+      return;
+    setQueued(undefined);
+    select(queued.target);
+  });
+  useEffect(() => {
+    if (queued?.worktreePath === scope?.worktreePath) checkOutQueued();
+  }, [queued, scope?.worktreePath]);
   return {
     select,
     offline,

@@ -2,6 +2,7 @@ import { IconPlus } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { RepositoryBranchesApi } from "#contracts/repository-refs/repository-branches.contract.ts";
 import type { RepositoryRefs } from "#contracts/repository-refs/repository-refs.contract.ts";
+import type { WorktreeStart } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
 import type { Action } from "#web/components/ui/action-menu.tsx";
 import { NamePhrase } from "#web/components/ui/middle-cut-name.tsx";
 import {
@@ -30,7 +31,12 @@ import {
   unbornProblem,
 } from "#web/features/refs/ref-kinds.ts";
 import { resolveRefActivation } from "#web/features/refs/repository-refs.ts";
-import { worktreeNames } from "#web/features/worktrees/worktree-draft.ts";
+import { worktreeNames } from "#web/features/worktrees/worktree-names.ts";
+import { useNewBranchDefaults } from "#web/features/worktrees/worktree-settings.ts";
+import {
+  newWorktreeStart,
+  useNewWorktree,
+} from "#web/features/worktrees/worktrees.ts";
 import { ageLabel, useNow } from "#web/lib/age-label.ts";
 import { useCommand } from "#web/platform/query/use-command.ts";
 
@@ -67,27 +73,26 @@ export function useBranchOptions({
 } {
   const errorToast = useErrorToast();
   const create = useCommand(RepositoryBranchesApi.create);
+  const newWorktree = useNewWorktree();
+  const { inWorktree: inWorktreeByDefault } = useNewBranchDefaults();
   const blocked = useOperationInProgress();
   const newName = refNameFrom(query);
   const active = useCurrentBranch().name;
   const longestName = useMemo(
     () =>
-      Math.max(
-        ...branchChoices(refs, worktreePath, active).map(({ id }) => id.length),
-        0,
-      ),
-    [active, refs, worktreePath],
+      Math.max(...branchChoices(refs, active).map(({ id }) => id.length), 0),
+    [active, refs],
   );
   const everyRemote = operation !== undefined;
   const ordered = useMemo(
     () =>
       newestFirst(
-        branchChoices(refs, worktreePath, active, everyRemote),
+        branchChoices(refs, active, everyRemote),
         active,
         everyRemote ? [] : recent,
         dates,
       ),
-    [active, dates, everyRemote, recent, refs, worktreePath],
+    [active, dates, everyRemote, recent, refs],
   );
   const matches = query.startsWith(commandPrefix)
     ? []
@@ -112,10 +117,15 @@ export function useBranchOptions({
   const searching = nameProblem !== undefined && choices.length > 0;
   const problem = searching ? undefined : nameProblem;
   const creatable = missing && start !== undefined && !searching;
-  const canSwitch = ({ target }: BranchChoice) =>
-    !activation.offline(target) &&
-    (blocked === undefined ||
-      resolveRefActivation(refs, worktreePath, target)._tag !== "Checkout");
+  const canSwitch = ({ target }: BranchChoice) => {
+    if (activation.offline(target)) return false;
+    const opens = resolveRefActivation(refs, worktreePath, target);
+    return (
+      blocked === undefined ||
+      opens._tag !== "Checkout" ||
+      opens.worktreePath !== worktreePath
+    );
+  };
   const canCreate =
     creatable &&
     problem === undefined &&
@@ -137,11 +147,12 @@ export function useBranchOptions({
   const before = useMemo(
     () =>
       new Map(
-        branchChoices(opened.refs, worktreePath, undefined, true).map(
-          (choice) => [optionId(choice), choice],
-        ),
+        branchChoices(opened.refs, undefined, true).map((choice) => [
+          optionId(choice),
+          choice,
+        ]),
       ),
-    [opened, worktreePath],
+    [opened],
   );
   const [accepted, setAccepted] = useState<ReadonlyMap<string, string>>(
     new Map(),
@@ -168,8 +179,10 @@ export function useBranchOptions({
           : `${start?.label} is now at ${start?.oid.slice(0, 8)}`,
   });
   const place = (choice: BranchChoice) => {
-    const { worktreePath: path } = choice;
-    const last = (before.get(optionId(choice)) ?? choice).worktreePath;
+    const elsewhere = ({ worktreePath: path }: BranchChoice) =>
+      path === worktreePath ? undefined : path;
+    const path = elsewhere(choice);
+    const last = elsewhere(before.get(optionId(choice)) ?? choice);
     const names =
       path === last
         ? undefined
@@ -182,7 +195,7 @@ export function useBranchOptions({
       is: path ?? "",
       change:
         path === undefined
-          ? "Now checks out here"
+          ? "No longer in a worktree"
           : `Now opens ${names?.get(path)}`,
     };
   };
@@ -192,12 +205,31 @@ export function useBranchOptions({
     const created = await create.run({
       name: newName,
       startPoint: start.oid,
+      inWorktree: false,
     });
     errorToast.failure("createBranch", created, refFailureMessages(newName));
     if (created._tag === "Ok")
       activation.select({ _tag: "LocalBranch", name: newName });
   };
-  const creation = checked("create", fromStart(), () => void createBranch());
+  const openWorktree = (opened: WorktreeStart) => {
+    onClose();
+    void newWorktree.open(opened);
+  };
+  const createInWorktree = () => {
+    if (start !== undefined)
+      openWorktree({ _tag: "NewBranch", name: newName, startPoint: start.oid });
+  };
+  const creation = checked("create", fromStart(), () => {
+    if (inWorktreeByDefault) createInWorktree();
+    else void createBranch();
+  });
+  const creationInWorktree = checked("create", fromStart(), createInWorktree);
+  const inWorktree = (choice: BranchChoice) => {
+    const opened = newWorktreeStart(refs, checkoutTarget(refs, choice, query));
+    return opened === undefined || !newWorktree.canRun
+      ? undefined
+      : () => openWorktree(opened);
+  };
   const groupStarts = (list: readonly BranchChoice[], index: number) =>
     index > 0 &&
     list[index]?.target._tag === "RemoteBranch" &&
@@ -280,6 +312,7 @@ export function useBranchOptions({
             />
           ),
           run,
+          inWorktree: inWorktree(choice),
         };
       }),
       ...(creatable
@@ -303,6 +336,10 @@ export function useBranchOptions({
                 </>
               ),
               run: creation.run,
+              inWorktree:
+                newWorktree.canRun && !inWorktreeByDefault
+                  ? creationInWorktree.run
+                  : undefined,
             },
           ]
         : []),

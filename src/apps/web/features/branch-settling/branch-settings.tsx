@@ -10,7 +10,15 @@ import {
 } from "#web/components/ui/settings-layout.tsx";
 import { Switch } from "#web/components/ui/switch.tsx";
 import { useErrorToast } from "#web/features/notifications/notifications.tsx";
-import { useSettingDraft } from "#web/features/settings/setting-rows.tsx";
+import {
+  RepositorySettingSelect,
+  useSettingDraft,
+} from "#web/features/settings/setting-rows.tsx";
+import { RepositoryWorktreeLocationRow } from "#web/features/worktrees/worktree-location-row.tsx";
+import {
+  newBranchWorktreeSetting,
+  switchToNewBranchSetting,
+} from "#web/features/worktrees/worktree-settings.ts";
 import { useEnvironmentQuery } from "#web/platform/query/environment-query.ts";
 import { describeFailure } from "#web/platform/query/request-failure.ts";
 import { answer, useCommand } from "#web/platform/query/use-command.ts";
@@ -47,6 +55,18 @@ export function BranchSettings({
   };
   return (
     <SettingsSection title="Branches">
+      <RepositorySettingSelect
+        repositoryId={repositoryId}
+        setting={newBranchWorktreeSetting}
+      />
+      <RepositorySettingSelect
+        repositoryId={repositoryId}
+        setting={switchToNewBranchSetting}
+      />
+      <RepositoryWorktreeLocationRow
+        repositoryId={repositoryId}
+        worktreePath={path}
+      />
       <SettingsRow
         title="Settle merged branches"
         {...(settings.error === null

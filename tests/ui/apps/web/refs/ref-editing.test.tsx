@@ -88,15 +88,13 @@ describe("ref editing", () => {
       .click({ button: "right" });
     await screen.getByRole("menuitem", { name: "Create" }).click();
     await screen.getByRole("menuitem", { name: "Branch…" }).click();
-    const name = screen.getByRole("textbox", {
-      name: `New branch from ${spike.slice(0, 8)}`,
-    });
+    const name = screen.getByRole("textbox", { name: "Name" });
     await expect.element(name).toHaveFocus();
 
     await userEvent.keyboard("feature/spike{Enter}");
     await expect
       .element(screen.getByRole("alert"))
-      .toHaveTextContent("feature/spike already exists.");
+      .toHaveTextContent("Branch already exists");
     expect(environment.requested).not.toHaveBeenCalled();
 
     await name.fill("feature/next");
@@ -106,6 +104,7 @@ describe("ref editing", () => {
       ...scope,
       name: "feature/next",
       startPoint: spike,
+      inWorktree: false,
     });
     await expect
       .poll(() => environment.requested)
@@ -120,7 +119,7 @@ describe("ref editing", () => {
       .toBeVisible();
   });
 
-  it("creates a branch without switching to it, and keeps the typed name while looking elsewhere", async () => {
+  it("creates a branch without switching to it from another base", async () => {
     const environment = await refsEnvironment();
     const screen = await renderBranches(environment, spike);
     await screen
@@ -128,14 +127,25 @@ describe("ref editing", () => {
       .click({ button: "right" });
     await screen.getByRole("menuitem", { name: "Create" }).click();
     await screen.getByRole("menuitem", { name: "Branch…" }).click();
-    const name = screen.getByRole("textbox", {
-      name: `New branch from ${spike.slice(0, 8)}`,
-    });
+    const name = screen.getByRole("textbox", { name: "Name" });
     await name.fill("feature/my next");
-    await screen.getByRole("textbox", { name: "Filter branches" }).click();
-    await expect.element(name).toHaveValue("feature/my next");
+    await expect.element(name).toHaveValue("feature/my-next");
+    const base = screen.getByRole("combobox", { name: "Base branch" });
+    await expect.element(base).toHaveValue(spike.slice(0, 8));
+    await base.fill("mai");
+    await expect
+      .element(screen.getByRole("button", { name: "Create branch" }))
+      .toBeDisabled();
+    await screen
+      .getByRole("dialog")
+      .getByRole("option", { name: "main", exact: true })
+      .click();
+    await expect.element(base).toHaveValue("main");
+    await screen
+      .getByRole("checkbox", { name: "Switch after creating" })
+      .click();
 
-    await screen.getByRole("button", { name: "Create", exact: true }).click();
+    await screen.getByRole("button", { name: "Create branch" }).click();
 
     await expect
       .element(
@@ -145,7 +155,8 @@ describe("ref editing", () => {
     expect(environment.requested).toHaveBeenCalledExactlyOnceWith("create", {
       ...scope,
       name: "feature/my-next",
-      startPoint: spike,
+      startPoint: main,
+      inWorktree: false,
     });
   });
 
@@ -157,11 +168,14 @@ describe("ref editing", () => {
       .click({ button: "right" });
     await screen.getByRole("menuitem", { name: "Create" }).click();
     await screen.getByRole("menuitem", { name: "Branch…" }).click();
-    const field = screen.getByRole("textbox", {
-      name: `New branch from ${spike.slice(0, 8)}`,
-    });
+    const field = screen.getByRole("textbox", { name: "Name" });
     await field.fill("feature/next");
 
+    field
+      .element()
+      .dispatchEvent(
+        new CompositionEvent("compositionstart", { bubbles: true }),
+      );
     for (const key of ["Enter", "Escape"])
       field.element().dispatchEvent(
         new KeyboardEvent("keydown", {
@@ -183,16 +197,18 @@ describe("ref editing", () => {
       .click({ button: "right" });
     await screen.getByRole("menuitem", { name: "Create" }).click();
     await screen.getByRole("menuitem", { name: "Branch…" }).click();
-    const name = screen.getByRole("textbox", {
-      name: `New branch from ${spike.slice(0, 8)}`,
-    });
+    const name = screen.getByRole("textbox", { name: "Name" });
 
     await name.fill("feature/next");
     const reread = environment.holdStashesRead();
     await userEvent.keyboard("{Enter}");
-    const tree = screen.getByRole("tree", { name: "Branches" });
     await expect
-      .element(tree.getByRole("treeitem", { name: "feature/next" }))
+      .element(
+        screen.getByRole("treeitem", {
+          name: "feature/next",
+          includeHidden: true,
+        }),
+      )
       .toBeVisible();
     await expect.element(name).toBeInTheDocument();
     await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
@@ -218,7 +234,7 @@ describe("ref editing", () => {
     const shown = docked();
     await name.fill("main");
     await expect
-      .element(screen.getByText("main already exists."))
+      .element(screen.getByText("Branch already exists"))
       .toBeVisible();
     await expect.poll(docked).toBe(shown);
     await userEvent.keyboard("{Escape}");
@@ -708,7 +724,7 @@ describe("ref editing", () => {
       .not.toBeInTheDocument();
   });
 
-  it("opens the branch menu from the keyboard and shows why checked-out branches cannot change", async () => {
+  it("opens the branch menu from the keyboard and shows why a branch in another worktree cannot be renamed", async () => {
     const screen = await renderBranches(await refsEnvironment());
     await screen
       .getByRole("treeitem", { name: "topic, linked worktree" })
@@ -717,10 +733,7 @@ describe("ref editing", () => {
 
     await expect
       .element(screen.getByRole("menuitem", { name: /Rename/ }))
-      .toHaveAttribute("aria-disabled", "true");
-    await expect
-      .element(screen.getByRole("menuitem", { name: /Delete/ }))
-      .toHaveTextContent("DeleteIn another worktree");
+      .toMatchTextContent(/In another worktree/);
   });
 
   it("creates a lightweight tag from the graph menu and deletes it from the sidebar", async () => {
@@ -931,7 +944,7 @@ describe("ref editing", () => {
       .first()
       .click({ button: "right" });
     await expect
-      .element(screen.getByRole("menuitem", { name: "Checkout" }))
+      .element(screen.getByRole("menuitem", { name: "Switch" }))
       .toBeVisible();
     await screen.getByRole("menuitem", { name: /^Rename/ }).click();
     const field = screen.getByRole("textbox", { name: "Rename feature/wip" });

@@ -171,11 +171,16 @@ export const CheckoutRejected = z.object({
   reason: z.enum(["LocalChanges", "StashFailed", "Conflicts"]),
 });
 
+export const CheckoutStashKept = z.object({
+  _tag: z.literal("CheckoutStashKept"),
+  stash: KeptCheckoutStash,
+});
+
 export const RepositoryCheckoutFailure = z.discriminatedUnion("_tag", [
   RefMissing,
   BranchCheckedOutElsewhere,
   CheckoutRejected,
-  z.object({ _tag: z.literal("CheckoutStashKept"), stash: KeptCheckoutStash }),
+  CheckoutStashKept,
 ]);
 export type RepositoryCheckoutFailure = z.infer<
   typeof RepositoryCheckoutFailure

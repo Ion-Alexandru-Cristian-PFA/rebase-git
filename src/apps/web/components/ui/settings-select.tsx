@@ -3,6 +3,7 @@ import { IconChevronDown } from "@tabler/icons-react";
 
 export interface SettingsSelectOption<Value extends string> {
   readonly label: string;
+  readonly menuLabel?: string;
   readonly value: Value;
 }
 
@@ -58,7 +59,9 @@ export function SettingsSelect<Value extends string>({
                   key={option.value}
                   value={option.value}
                 >
-                  <Select.ItemText>{option.label}</Select.ItemText>
+                  <Select.ItemText>
+                    {option.menuLabel ?? option.label}
+                  </Select.ItemText>
                 </Select.Item>
               ))}
             </Select.List>

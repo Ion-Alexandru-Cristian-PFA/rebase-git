@@ -15,7 +15,10 @@ import {
   MovedHead,
   RepositoryOperation,
 } from "#contracts/repository-operations/repository-operations.contract.ts";
-import { settingRoutes } from "#contracts/settings/setting-routes.contract.ts";
+import {
+  booleanSettingRoutes,
+  settingRoutes,
+} from "#contracts/settings/setting-routes.contract.ts";
 
 export const DivergedPull = z.enum(["rebase", "merge"]);
 export type DivergedPull = z.infer<typeof DivergedPull>;
@@ -108,12 +111,6 @@ export const RepositoryFetchStatus = z.object({
 });
 export type RepositoryFetchStatus = z.infer<typeof RepositoryFetchStatus>;
 
-export const FetchPrune = z.object({
-  repository: z.boolean().nullable(),
-  server: z.boolean(),
-});
-export type FetchPrune = z.infer<typeof FetchPrune>;
-
 export const PullStrategy = z.enum(["ask", ...DivergedPull.options]);
 export type PullStrategy = z.infer<typeof PullStrategy>;
 
@@ -153,11 +150,7 @@ export const RepositoryPullApi = {
   }),
 };
 
-export const FetchPruneApi = settingRoutes("fetch-prune", {
-  value: z.boolean(),
-  choice: z.boolean(),
-  repository: FetchPrune,
-});
+export const FetchPruneApi = booleanSettingRoutes("fetch-prune");
 
 export const PullStrategyApi = settingRoutes("pull-strategy", {
   value: PullStrategy,

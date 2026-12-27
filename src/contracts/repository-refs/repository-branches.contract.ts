@@ -27,6 +27,7 @@ export const CreateRepositoryBranch = z.object({
   name: RefName,
   startPoint: ObjectId,
   track: BranchUpstreamTarget.optional(),
+  inWorktree: z.boolean().optional(),
 });
 export type CreateRepositoryBranch = z.infer<typeof CreateRepositoryBranch>;
 

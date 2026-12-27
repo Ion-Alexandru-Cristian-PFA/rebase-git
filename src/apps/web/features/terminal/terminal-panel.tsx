@@ -33,7 +33,7 @@ import {
   useShortcut,
 } from "#web/features/shortcuts/shortcuts.tsx";
 import type { Terminals } from "#web/features/terminal/use-terminals.ts";
-import { worktreeName } from "#web/features/worktrees/worktree-draft.ts";
+import { worktreeName } from "#web/features/worktrees/worktree-names.ts";
 import { distinctLabels } from "#web/lib/distinct-labels.ts";
 import { useRefocus } from "#web/lib/focus.ts";
 import { cn } from "#web/lib/utils.ts";

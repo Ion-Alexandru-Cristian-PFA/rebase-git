@@ -4,7 +4,9 @@ import type {
   LocalBranch,
   RepositoryRefs,
   RepositoryRefTarget,
+  RepositoryWorktree,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
+import type { WorktreeStart } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
 import { type Action, submenu } from "#web/components/ui/action-menu.tsx";
 import type { RebaseActionId } from "#web/features/rebase/rebase-actions.ts";
 import {
@@ -16,14 +18,10 @@ import {
 } from "#web/features/refs/ref-delete-actions.ts";
 import type { RefEditing } from "#web/features/refs/ref-editing.ts";
 import { refIntents } from "#web/features/refs/ref-intents.ts";
-import {
-  commitStartPoint,
-  type RefKind,
-  type StartPoint,
-} from "#web/features/refs/ref-kinds.ts";
+import type { RefKind } from "#web/features/refs/ref-kinds.ts";
 import {
   activeHead,
-  refSource,
+  refStartPoint,
   refTargetName,
   resolveRefActivation,
 } from "#web/features/refs/repository-refs.ts";
@@ -35,10 +33,7 @@ import {
 } from "#web/features/remote-sync/push-target.ts";
 import type { ResetActionId } from "#web/features/reset/reset-actions.tsx";
 import { shortcutKeys } from "#web/features/shortcuts/shortcuts.tsx";
-import {
-  worktreeDrafts,
-  worktreeName,
-} from "#web/features/worktrees/worktree-draft.ts";
+import { newWorktreeStart } from "#web/features/worktrees/worktrees.ts";
 
 export interface RefActionRow {
   readonly id: string;
@@ -66,6 +61,8 @@ export type RefAction = Action<
   | "linkPullRequest"
   | "newBranch"
   | "newWorktree"
+  | "removeWorktree"
+  | "unlockWorktree"
   | "copyName"
   | "rename"
   | "setUpstream"
@@ -102,6 +99,12 @@ export interface RefActionHandlers {
   readonly pushTags: TagPushHandler | undefined;
   readonly settle: (names: readonly string[], settled: boolean) => void;
   readonly copyNames: (names: readonly string[]) => void;
+  readonly worktrees: {
+    readonly open: (start: WorktreeStart) => void;
+    readonly ask: (start: WorktreeStart) => void;
+    readonly remove: (worktree: RepositoryWorktree) => void;
+    readonly unlock: (worktree: RepositoryWorktree) => void;
+  };
   readonly editing: Pick<
     RefEditing,
     "draft" | "startRename" | "startUpstream"
@@ -138,6 +141,7 @@ export function refActions(
     pullRequests,
     copyNames,
     settle,
+    worktrees,
     editing,
   }: RefActionHandlers,
 ): readonly RefAction[] {
@@ -157,24 +161,38 @@ export function refActions(
       : undefined;
   const holder = branch?.worktreePath;
   const activation = resolveRefActivation(refs, activeWorktreePath, target);
+  const here = activation._tag === "AlreadyCurrent";
+  const newWorktree = newWorktreeStart(refs, target);
+  const linked = refs.worktrees.find(
+    ({ main, path }) => !main && path === holder,
+  );
   const common: readonly RefAction[] = [
-    ...(activation._tag === "AlreadyCurrent"
+    ...(here
       ? []
       : [
           action({
             id: "checkout",
-            label:
-              activation._tag === "Checkout"
-                ? activation.target._tag === target._tag
-                  ? "Checkout"
-                  : "Checkout local branch"
-                : `Switch to ${worktreeName(activation.worktreePath)}`,
+            label: "Switch",
             reason:
-              activation._tag === "Checkout"
-                ? (readOnly ?? checkoutBlocked)
-                : undefined,
+              activation._tag !== "Checkout"
+                ? undefined
+                : (readOnly ??
+                  (activation.worktreePath === activeWorktreePath
+                    ? checkoutBlocked
+                    : undefined)),
             keys: shortcutKeys("checkout"),
             run: () => checkout(target),
+          }),
+        ]),
+    ...(newWorktree === undefined
+      ? []
+      : [
+          action({
+            id: "newWorktree",
+            label: here ? "Create worktree" : "Create worktree…",
+            reason: readOnly ?? (here ? checkoutBlocked : undefined),
+            keys: shortcutKeys("newWorktree"),
+            run: () => (here ? worktrees.open : worktrees.ask)(newWorktree),
           }),
         ]),
     ...(historyAction === undefined ? [] : [historyAction]),
@@ -211,20 +229,6 @@ export function refActions(
           if (startPoint !== undefined) editing.draft("branch", startPoint);
         },
       }),
-      ...(holder !== undefined ||
-      target._tag === "Tag" ||
-      startPoint === undefined
-        ? []
-        : [
-            action({
-              id: "newWorktree",
-              label: "Worktree…",
-              group: "edit",
-              reason: readOnly,
-              run: () =>
-                worktreeDrafts.emit({ name: target.name, start: startPoint }),
-            }),
-          ]),
     ]),
     copyNameAction([target], copyNames),
   ];
@@ -244,10 +248,16 @@ export function refActions(
     branch.worktreePath !== activeWorktreePath
       ? "In another worktree"
       : undefined;
+  const lockReason =
+    linked?.locked === undefined
+      ? undefined
+      : linked.locked === ""
+        ? "Worktree locked"
+        : `Worktree locked: ${linked.locked}`;
   const checkedOut =
     readOnly ??
-    elsewhere ??
-    (branch.worktreePath === undefined ? undefined : "Checked out");
+    lockReason ??
+    (holder === undefined || linked !== undefined ? undefined : "Checked out");
   return [
     ...common,
     action({
@@ -270,6 +280,28 @@ export function refActions(
           }),
         ]),
     ...settleActions([branch], refs, activeWorktreePath, readOnly, settle),
+    ...(linked === undefined
+      ? []
+      : [
+          ...(linked.locked === undefined
+            ? []
+            : [
+                action({
+                  id: "unlockWorktree",
+                  label: "Unlock worktree",
+                  group: "edit",
+                  reason: readOnly,
+                  run: () => worktrees.unlock(linked),
+                }),
+              ]),
+          action({
+            id: "removeWorktree",
+            label: "Remove worktree",
+            group: "delete",
+            reason: readOnly ?? lockReason,
+            run: () => worktrees.remove(linked),
+          }),
+        ]),
     ...branchDeleteMenu([branch], refs, { checkedOut, readOnly }, request),
   ];
 }
@@ -497,7 +529,7 @@ export function checkoutCommitAction(
 ): Action {
   return {
     id: "checkout",
-    label: "Checkout commit",
+    label: "Switch to commit",
     enabled: connected && blocked === undefined,
     ...(blocked === undefined ? {} : { reason: blocked }),
     run: () =>
@@ -522,18 +554,7 @@ export function createRefMenu(
     run: () => refIntents.emit({ _tag: "DraftRef", kind, oid }),
   });
   const branch = draft("branch", "Branch…");
-  if (branchOnly) return createMenu([branch]);
-  return createMenu([
-    branch,
-    {
-      ...here,
-      id: "worktree.createHere",
-      label: "Worktree…",
-      run: () =>
-        worktreeDrafts.emit({ name: "", start: commitStartPoint(oid) }),
-    },
-    draft("tag", "Tag…"),
-  ]);
+  return createMenu(branchOnly ? [branch] : [branch, draft("tag", "Tag…")]);
 }
 
 function createMenu<Id extends string>(
@@ -541,7 +562,7 @@ function createMenu<Id extends string>(
 ): Action<Id | "create"> {
   const [first, ...others] = choices;
   return others.length === 0
-    ? { ...first, label: `Create ${first.label.toLowerCase()}` }
+    ? { ...first, label: `New ${first.label.toLowerCase()}` }
     : submenu<Id | "create">(
         { id: "create", label: "Create", group: "edit" },
         choices,
@@ -549,19 +570,3 @@ function createMenu<Id extends string>(
 }
 
 const maxRefsPerCommand = 1_000;
-
-function refStartPoint(
-  target: RepositoryRefTarget,
-  refs: RepositoryRefs,
-): StartPoint | undefined {
-  const source = refSource(refs, target);
-  if (source === undefined) return undefined;
-  if (target._tag !== "RemoteBranch")
-    return { label: source.label, name: "", oid: source.commit };
-  return {
-    label: source.label,
-    name: target.name,
-    oid: source.commit,
-    track: { name: target.name, remote: target.remote },
-  };
-}

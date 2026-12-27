@@ -140,11 +140,27 @@ async function checkoutWithAutoStash(
     if (CheckoutRejected.safeParse(error).data?.reason !== "LocalChanges")
       throw error;
   }
-  const stash = await stashLocalChanges(git, directory, target);
+  return carryingChanges(
+    git,
+    { from: directory, to: directory, target: targetName(target) },
+    () => runCheckout(git, directory, target),
+  );
+}
+
+export async function carryingChanges(
+  git: GitCommandRunner,
+  {
+    from,
+    to,
+    target,
+  }: { readonly from: string; readonly to: string; readonly target: string },
+  move: () => Promise<void>,
+) {
+  const stash = await stashLocalChanges(git, from, target);
   try {
-    await runCheckout(git, directory, target);
+    await move();
   } catch (error) {
-    const kept = await restoreStash(git, directory, stash);
+    const kept = await restoreStash(git, from, stash);
     if (kept !== "restored")
       throw {
         _tag: "CheckoutStashKept",
@@ -152,7 +168,15 @@ async function checkoutWithAutoStash(
       } satisfies RepositoryCheckoutFailure;
     throw error;
   }
-  return restoreStash(git, directory, stash);
+  return restoreStash(git, to, stash);
+}
+
+export function switchTo(
+  git: GitCommandRunner,
+  directory: string,
+  branch: string,
+) {
+  return runCheckout(git, directory, { _tag: "LocalBranch", name: branch });
 }
 
 function requireWorktree(
@@ -230,7 +254,7 @@ function rejectBranchCheckedOutElsewhere(
 async function stashLocalChanges(
   git: GitCommandRunner,
   directory: string,
-  target: CheckoutTarget,
+  target: string,
 ) {
   const token = `rebase-auto-stash:${randomUUID()}`;
   const stashed = await runRepositoryGit(
@@ -241,7 +265,7 @@ async function stashLocalChanges(
       "push",
       "--include-untracked",
       "--message",
-      `${token} before checking out ${targetName(target)}`,
+      `${token} before checking out ${target}`,
     ],
     checkoutCommand,
   ).then(

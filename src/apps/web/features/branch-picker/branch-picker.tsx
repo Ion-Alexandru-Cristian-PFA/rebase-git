@@ -148,8 +148,8 @@ export function BranchPicker({
     if (refs === undefined || scope?.writable !== true) return [];
     const checkout: Listed = {
       id: "branch.checkout",
-      label: "Checkout branch…",
-      also: "switch",
+      label: "Switch branch…",
+      also: "checkout",
       enabled: true,
       keys: shortcutKeys("switchBranch"),
       run: () => openWith(""),
@@ -211,7 +211,7 @@ export function BranchPicker({
           className="size-4 shrink-0 text-muted-foreground"
         />
         <span className="flex min-w-0 flex-col">
-          <span className="text-meta leading-4 font-medium text-muted-foreground">
+          <span className="flex text-meta leading-4 font-medium text-muted-foreground">
             <RepositoryLabel label={repositoryName} />
           </span>
           <span className="flex h-4 min-w-0 items-baseline gap-1.5 text-body leading-4">

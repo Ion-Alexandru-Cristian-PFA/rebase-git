@@ -10,6 +10,7 @@ export interface EnvironmentPaths {
   readonly serverSecret: string;
   readonly stateDatabase: string;
   readonly stateDirectory: string;
+  readonly worktreesDirectory: string;
 }
 
 export function environmentPaths(root: string): EnvironmentPaths {
@@ -25,6 +26,7 @@ export function environmentPaths(root: string): EnvironmentPaths {
     serverSecret: join(secretsDirectory, "server.key"),
     stateDatabase: join(stateDirectory, "state.sqlite"),
     stateDirectory,
+    worktreesDirectory: join(root, "worktrees"),
   };
 }
 

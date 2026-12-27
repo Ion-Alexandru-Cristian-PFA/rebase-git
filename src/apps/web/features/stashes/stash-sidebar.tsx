@@ -84,7 +84,7 @@ export function StashRow({
 function stashLabel(stash: RepositoryStash) {
   return [
     stash.name,
-    ...(stash.auto ? ["saved by checkout"] : []),
+    ...(stash.auto ? ["saved when switching"] : []),
     ...(stash.branch === null ? [] : [`on ${stash.branch}`]),
   ].join(", ");
 }

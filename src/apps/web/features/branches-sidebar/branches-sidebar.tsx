@@ -15,6 +15,7 @@ import { flushSync } from "react-dom";
 import { BranchSettlingApi } from "#contracts/branch-settling/branch-settling.contract.ts";
 import type { PullRequest } from "#contracts/pull-requests/pull-requests.contract.ts";
 import type { RepositoryRefTarget } from "#contracts/repository-refs/repository-refs.contract.ts";
+import type { WorktreeStart } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
 import {
   type Action,
   everyAction,
@@ -108,6 +109,7 @@ import {
 } from "#web/features/operation-recovery/use-operation.ts";
 import type { PullRequests } from "#web/features/pull-requests/pull-requests.tsx";
 import type { RebaseActions } from "#web/features/rebase/rebase-actions.ts";
+import { NewBranchDialog } from "#web/features/refs/new-branch-dialog.tsx";
 import {
   type RefAction,
   type RefActionRow,
@@ -129,6 +131,7 @@ import {
   activeHead,
   headLabel,
   headStartPoint,
+  mainWorktreePath,
   refSource,
   useScopedRepositoryRefs,
 } from "#web/features/refs/repository-refs.ts";
@@ -149,7 +152,15 @@ import {
   useStashes,
 } from "#web/features/stashes/stashes.ts";
 import { useChangedFileCount } from "#web/features/working-changes/hooks/use-working-changes.ts";
-import { useWorktreeStatus } from "#web/features/worktrees/worktrees.ts";
+import { NewWorktreeDialog } from "#web/features/worktrees/new-worktree-dialog.tsx";
+import {
+  useWorktreeRemoval,
+  WorktreeRemovalConfirmation,
+} from "#web/features/worktrees/worktree-removal.tsx";
+import {
+  useNewWorktree,
+  useWorktreeStatus,
+} from "#web/features/worktrees/worktrees.ts";
 import { isPressed } from "#web/lib/keys.ts";
 import { useListener } from "#web/lib/listener-bus.ts";
 import { cn } from "#web/lib/utils.ts";
@@ -333,23 +344,30 @@ export function BranchesSidebar({
     setChosenRowId(refRowId(sectionId, name));
     treeRef.current?.focus();
   };
+  const worktreeRemoval = useWorktreeRemoval(refs, focusTree);
   const refEditing = useRefEditing({
+    removeWorktree: worktreeRemoval.remove,
     refs,
     focusTree,
     reveal,
     onCreated: (name) => {
-      onSelectRef({ _tag: "LocalBranch", name });
+      activation.select({ _tag: "LocalBranch", name });
     },
     onRenamed: onBranchRenamed,
   });
+  const newWorktree = useNewWorktree();
+  const [askedWorktree, setAskedWorktree] = useState<WorktreeStart>();
+  const closeWorktreeDialog = () => {
+    setAskedWorktree(undefined);
+    focusTree();
+  };
   const deletion = refEditing.deletion.pending?.deletion;
   const deleting = (target: RepositoryRefTarget) =>
     deletion !== undefined && isBeingDeleted(deletion, target);
   const editing = {
     ...refEditing,
     draft: (kind: RefKind, startPoint: StartPoint) => {
-      const sectionId = refSectionId(kind);
-      openRows.setSection(sectionId, true);
+      openRows.setSection(refSectionId(kind), true);
       refEditing.draft(kind, startPoint);
     },
   };
@@ -364,8 +382,12 @@ export function BranchesSidebar({
   const editedRowId =
     grouping.edit?.rowId ??
     (edit === undefined || edit.kind === "create" ? undefined : edit.rowId);
+  const newBranch =
+    edit?.kind === "create" && edit.ref === "branch" ? edit : undefined;
   const draftSectionId =
-    edit?.kind === "create" ? refSectionId(edit.ref) : undefined;
+    edit?.kind === "create" && edit.ref === "tag"
+      ? refSectionId("tag")
+      : undefined;
   const detailsRowId = rows.find(
     (row) =>
       row.id === chosenRowId && row.kind === "ref" && row.target._tag === "Tag",
@@ -452,6 +474,12 @@ export function BranchesSidebar({
             pushTags: tagPush.handler,
             copyNames,
             settle,
+            worktrees: {
+              open: (start) => void newWorktree.open(start),
+              ask: setAskedWorktree,
+              remove: worktreeRemoval.remove,
+              unlock: (worktree) => void worktreeRemoval.unlock(worktree),
+            },
             editing,
           },
         );
@@ -800,7 +828,6 @@ export function BranchesSidebar({
     )
       return (
         <RefEditField
-          canSwitch={checkoutBlocked === undefined}
           editing={editing}
           indent={item.kind === "row" ? rowIndent(item.row.level) : undefined}
           refs={refs}
@@ -978,6 +1005,29 @@ export function BranchesSidebar({
       />
       <RefEditingStatus editing={editing} onOpenCommit={onOpenCommit} />
       <TagPushConfirmation push={tagPush} />
+      <WorktreeRemovalConfirmation removal={worktreeRemoval} />
+      {newBranch === undefined || refs === undefined ? null : (
+        <NewBranchDialog
+          canSwitch={
+            checkoutBlocked === undefined ||
+            activeWorktreePath !== mainWorktreePath(refs)
+          }
+          refs={refs}
+          startPoint={newBranch.startPoint}
+          onCancel={refEditing.cancel}
+          onCreate={refEditing.createBranch}
+        />
+      )}
+      {askedWorktree === undefined ? null : (
+        <NewWorktreeDialog
+          start={askedWorktree}
+          onCancel={closeWorktreeDialog}
+          onCreate={(follow) => {
+            closeWorktreeDialog();
+            void newWorktree.open(askedWorktree, follow);
+          }}
+        />
+      )}
     </nav>
   );
 }

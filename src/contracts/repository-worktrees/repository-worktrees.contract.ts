@@ -13,6 +13,14 @@ import {
   BranchUpstreamTarget,
   RepositoryBranchesOperationFailure,
 } from "#contracts/repository-refs/repository-branches.contract.ts";
+import {
+  CheckoutRejected,
+  CheckoutStashKept,
+} from "#contracts/repository-refs/repository-refs.contract.ts";
+import {
+  booleanSettingRoutes,
+  settingRoutes,
+} from "#contracts/settings/setting-routes.contract.ts";
 
 export const WorktreeChanges = z.object({
   path: RepositoryPath,
@@ -26,12 +34,20 @@ export const RepositoryWorktreeStatus = z.object({
 });
 export type RepositoryWorktreeStatus = z.infer<typeof RepositoryWorktreeStatus>;
 
-export const WorktreeFolder = z.object({
-  folder: RepositoryPath,
-  configured: z.boolean(),
-  separator: z.enum(["/", "\\"]),
+export const WorktreeLocation = z.discriminatedUnion("_tag", [
+  z.object({ _tag: z.literal("Rebase") }),
+  z.object({ _tag: z.literal("NextToProject") }),
+  z.object({ _tag: z.literal("Folder"), path: RepositoryPath }),
+]);
+export type WorktreeLocation = z.infer<typeof WorktreeLocation>;
+
+const RepositoryWorktreeLocation = z.object({
+  repository: WorktreeLocation.nullable(),
+  server: WorktreeLocation,
 });
-export type WorktreeFolder = z.infer<typeof WorktreeFolder>;
+export type RepositoryWorktreeLocation = z.infer<
+  typeof RepositoryWorktreeLocation
+>;
 
 export const WorktreeStart = z.discriminatedUnion("_tag", [
   z.object({ _tag: z.literal("Branch"), name: RefName }),
@@ -46,10 +62,18 @@ export type WorktreeStart = z.infer<typeof WorktreeStart>;
 
 export const CreateWorktree = z.object({
   ...WorktreeScope.shape,
-  path: RepositoryPath,
+  path: RepositoryPath.optional(),
   start: WorktreeStart,
 });
 export type CreateWorktree = z.infer<typeof CreateWorktree>;
+
+export const WorktreeCreated = z.object({
+  worktreePath: RepositoryPath,
+  mainBranch: RefName.exactOptional(),
+  stash: ObjectId.exactOptional(),
+  skippedFiles: z.int().positive().exactOptional(),
+});
+export type WorktreeCreated = z.infer<typeof WorktreeCreated>;
 
 export const WorktreeTarget = z.object({
   ...WorktreeScope.shape,
@@ -63,12 +87,6 @@ export const RemoveWorktree = z.object({
 });
 export type RemoveWorktree = z.infer<typeof RemoveWorktree>;
 
-export const SetWorktreeFolder = z.object({
-  ...WorktreeScope.shape,
-  folder: RepositoryPath.nullable(),
-});
-export type SetWorktreeFolder = z.infer<typeof SetWorktreeFolder>;
-
 export const WorktreeRejected = z.object({
   _tag: z.literal("WorktreeRejected"),
   reason: z.enum([
@@ -78,6 +96,7 @@ export const WorktreeRejected = z.object({
     "Main",
     "Current",
     "Unsaved",
+    "NoDefaultBranch",
   ]),
 });
 export type WorktreeRejected = z.infer<typeof WorktreeRejected>;
@@ -102,13 +121,15 @@ export const RepositoryWorktreesApi = {
   }),
   folder: repositoryQuery("repositories/worktrees/folder", {
     request: WorktreeScope,
-    success: WorktreeFolder,
+    success: z.object({ path: RepositoryPath }),
   }),
   create: repositoryCommand("repositories/worktrees/create", {
     request: CreateWorktree,
-    success: z.object({ worktreePath: RepositoryPath }),
+    success: WorktreeCreated,
     failure: z.discriminatedUnion("_tag", [
       WorktreeRejected,
+      CheckoutRejected,
+      CheckoutStashKept,
       RepositoryBranchesOperationFailure,
     ]),
   }),
@@ -121,9 +142,16 @@ export const RepositoryWorktreesApi = {
     request: WorktreeTarget,
     success: z.object({}),
   }),
-  setFolder: repositoryCommand("repositories/worktrees/set-folder", {
-    request: SetWorktreeFolder,
-    success: z.object({}),
-    failure: WorktreeRejected,
-  }),
 };
+
+export const WorktreeLocationApi = settingRoutes("worktree-location", {
+  value: WorktreeLocation,
+  choice: WorktreeLocation,
+  repository: RepositoryWorktreeLocation,
+});
+
+export const NewBranchWorktreeApi = booleanSettingRoutes("new-branch-worktree");
+
+export const SwitchToNewBranchApi = booleanSettingRoutes(
+  "switch-to-new-branch",
+);

@@ -11,7 +11,7 @@ import {
 } from "#web/features/refs/repository-refs.ts";
 
 describe("repository ref activation", () => {
-  it("switches worktrees for branches held elsewhere and checks out the rest", () => {
+  it("switches worktrees for branches held elsewhere and checks out the rest in the main one", () => {
     const current = branchScenarioRefs();
 
     expect(
@@ -42,6 +42,7 @@ describe("repository ref activation", () => {
     ).toEqual({
       _tag: "Checkout",
       target: { _tag: "RemoteBranch", name: "main", remote: "upstream" },
+      worktreePath: mainPath,
     });
     expect(
       resolveRefActivation(current, mainPath, {
@@ -52,10 +53,15 @@ describe("repository ref activation", () => {
     ).toEqual({
       _tag: "Checkout",
       target: { _tag: "RemoteBranch", name: "release", remote: "upstream" },
+      worktreePath: mainPath,
     });
     expect(
       resolveRefActivation(current, topicPath, { _tag: "Tag", name: "v1.0.0" }),
-    ).toEqual({ _tag: "Checkout", target: { _tag: "Tag", name: "v1.0.0" } });
+    ).toEqual({
+      _tag: "Checkout",
+      target: { _tag: "Tag", name: "v1.0.0" },
+      worktreePath: mainPath,
+    });
     expect(
       resolveRefActivation(current, mainPath, {
         _tag: "Commit",

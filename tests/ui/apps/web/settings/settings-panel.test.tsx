@@ -88,7 +88,7 @@ describe("settings panel", () => {
     await page.getByRole("button", { name: "Shortcuts" }).click();
     await expect.element(page.getByText("Search history")).toBeVisible();
     await expect.element(page.getByText("Stage or unstage")).toBeVisible();
-    await expect.element(page.getByText("Checkout branch")).toBeVisible();
+    await expect.element(page.getByText("Switch branch")).toBeVisible();
   });
 
   it("shows a failed update check as a notification and keeps the update state", async () => {

@@ -30,7 +30,6 @@ import type { RepositoryHistory } from "#web/features/repository-history/reposit
 import { RepositoryCacheSettings } from "#web/features/repository-settings/repository-cache-settings.tsx";
 import { RepositoryDetailsSettings } from "#web/features/repository-settings/repository-details-settings.tsx";
 import { RepositorySettingSelect } from "#web/features/settings/setting-rows.tsx";
-import { WorktreeFolderSettings } from "#web/features/worktrees/worktree-folder-settings.tsx";
 import { useEnvironment } from "#web/platform/query/environment-context.tsx";
 
 export function RepositorySettingsPage({
@@ -145,11 +144,6 @@ function RepositoryHistorySettings({
         <RepositorySettingSelect
           repositoryId={repositoryId}
           setting={fetchPruneSetting}
-        />
-        <WorktreeFolderSettings
-          repositoryId={repositoryId}
-          path={path}
-          canConfigure={canConfigure}
         />
         <RepositorySettingSelect
           repositoryId={repositoryId}
