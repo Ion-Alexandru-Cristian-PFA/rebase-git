@@ -83,6 +83,25 @@ describe("opening a branch in a worktree", () => {
     ).toHaveLength(1);
   });
 
+  it("moves the branch even when the repository's checkout hook fails", async () => {
+    const { main, open } = await onTopic();
+    await writeFile(
+      join(main, ".git", "hooks", "post-checkout"),
+      "#!/bin/sh\nexit 1\n",
+      { mode: 0o755 },
+    );
+    await writeFile(join(main, "README.md"), "edited\n");
+
+    const { worktreePath, mainBranch } = await open();
+
+    expect(mainBranch).toBe("main");
+    expect(await git(main, "status", "--porcelain")).toBe("");
+    expect(await git(worktreePath, "branch", "--show-current")).toBe("topic");
+    expect(await git(worktreePath, "status", "--porcelain")).toBe(
+      "M README.md",
+    );
+  });
+
   it("refuses to move a branch when main has nowhere to go", async () => {
     const { root, main, open } = await onTopic();
     const other = join(root, "other");

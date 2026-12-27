@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { WorktreeChanged } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
 import { createLocalGitCommandRunner } from "#server/adapters/local-git/git-commands.ts";
 import { readChanges } from "#server/features/repository-changes/git/read-changes.ts";
-import { createWorktree } from "#server/features/repository-worktrees/create-worktree.ts";
+import { openWorktree } from "#server/features/repository-worktrees/create-worktree.ts";
 import {
   readWorktreeStatus,
   removeWorktree,
@@ -49,27 +49,39 @@ describe("repository worktrees", () => {
     const fresh = join(root, "main.worktrees", "feature-new");
     const topic = join(root, "main.worktrees", "topic");
 
-    const created = await createWorktree(runner, paths, {
-      ...scope,
-      path: fresh,
-      start: { _tag: "NewBranch", name: "feature/new", startPoint: head },
-    });
-    await createWorktree(runner, paths, {
-      ...scope,
-      path: topic,
-      start: { _tag: "Branch", name: "topic" },
-    });
+    const created = await openWorktree(
+      runner,
+      { coordination, paths },
+      {
+        ...scope,
+        path: fresh,
+        start: { _tag: "NewBranch", name: "feature/new", startPoint: head },
+      },
+    );
+    await openWorktree(
+      runner,
+      { coordination, paths },
+      {
+        ...scope,
+        path: topic,
+        start: { _tag: "Branch", name: "topic" },
+      },
+    );
 
     expect(created.worktreePath).toBe(fresh);
     expect(await git(fresh, "branch", "--show-current")).toBe("feature/new");
     expect(await git(topic, "branch", "--show-current")).toBe("topic");
     await expect(
       fail(
-        createWorktree(runner, paths, {
-          ...scope,
-          path: join(root, "again"),
-          start: { _tag: "Branch", name: "topic" },
-        }),
+        openWorktree(
+          runner,
+          { coordination, paths },
+          {
+            ...scope,
+            path: join(root, "again"),
+            start: { _tag: "Branch", name: "topic" },
+          },
+        ),
       ),
     ).resolves.toMatchObject({
       _tag: "BranchCheckedOutElsewhere",
@@ -77,13 +89,28 @@ describe("repository worktrees", () => {
     });
     await expect(
       fail(
-        createWorktree(runner, paths, {
-          ...scope,
-          path: fresh,
-          start: { _tag: "NewBranch", name: "other", startPoint: head },
-        }),
+        openWorktree(
+          runner,
+          { coordination, paths },
+          {
+            ...scope,
+            path: fresh,
+            start: { _tag: "NewBranch", name: "other", startPoint: head },
+          },
+        ),
       ),
     ).resolves.toEqual({ _tag: "WorktreeRejected", reason: "FolderExists" });
+    await writeFile(join(root, "file"), "not a folder");
+    await expect(
+      openWorktree(
+        runner,
+        { coordination, paths: { worktreesDirectory: join(root, "file") } },
+        {
+          ...scope,
+          start: { _tag: "NewBranch", name: "other", startPoint: head },
+        },
+      ),
+    ).rejects.toMatchObject({ _tag: expect.any(String) });
     expect(await git(main, "branch", "--list", "other")).toBe("");
   });
 
@@ -93,11 +120,15 @@ describe("repository worktrees", () => {
     await mkdir(join(trees, "feature-x"), { recursive: true });
     await writeFile(join(trees, "feature-x", "notes.md"), "kept");
 
-    const { worktreePath } = await createWorktree(runner, paths, {
-      repositoryId,
-      worktreePath: main,
-      start: { _tag: "Branch", name: "feature/x" },
-    });
+    const { worktreePath } = await openWorktree(
+      runner,
+      { coordination, paths },
+      {
+        repositoryId,
+        worktreePath: main,
+        start: { _tag: "Branch", name: "feature/x" },
+      },
+    );
 
     expect(worktreePath).toBe(join(trees, "feature-x-2"));
     expect(await git(worktreePath, "branch", "--show-current")).toBe(

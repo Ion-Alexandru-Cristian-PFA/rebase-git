@@ -74,7 +74,7 @@ export function useBranchOptions({
   const errorToast = useErrorToast();
   const create = useCommand(RepositoryBranchesApi.create);
   const newWorktree = useNewWorktree();
-  const { inWorktree: inWorktreeByDefault } = useNewBranchDefaults();
+  const defaults = useNewBranchDefaults();
   const blocked = useOperationInProgress();
   const newName = refNameFrom(query);
   const active = useCurrentBranch().name;
@@ -130,6 +130,7 @@ export function useBranchOptions({
     creatable &&
     problem === undefined &&
     blocked === undefined &&
+    !defaults.loading &&
     create.canRun;
   const eligible = choices.findIndex(
     (choice) => !isCurrent(choice, active) && canSwitch(choice),
@@ -208,19 +209,19 @@ export function useBranchOptions({
       inWorktree: false,
     });
     errorToast.failure("createBranch", created, refFailureMessages(newName));
-    if (created._tag === "Ok")
+    if (created._tag === "Ok" && defaults.follow)
       activation.select({ _tag: "LocalBranch", name: newName });
   };
   const openWorktree = (opened: WorktreeStart) => {
     onClose();
-    void newWorktree.open(opened);
+    void newWorktree.open(opened, defaults.follow || opened.name === active);
   };
   const createInWorktree = () => {
     if (start !== undefined)
       openWorktree({ _tag: "NewBranch", name: newName, startPoint: start.oid });
   };
   const creation = checked("create", fromStart(), () => {
-    if (inWorktreeByDefault) createInWorktree();
+    if (defaults.inWorktree) createInWorktree();
     else void createBranch();
   });
   const creationInWorktree = checked("create", fromStart(), createInWorktree);
@@ -336,10 +337,9 @@ export function useBranchOptions({
                 </>
               ),
               run: creation.run,
-              inWorktree:
-                newWorktree.canRun && !inWorktreeByDefault
-                  ? creationInWorktree.run
-                  : undefined,
+              inWorktree: newWorktree.canRun
+                ? creationInWorktree.run
+                : undefined,
             },
           ]
         : []),

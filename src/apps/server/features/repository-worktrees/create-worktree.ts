@@ -1,4 +1,4 @@
-import { readdir, realpath } from "node:fs/promises";
+import { lstat, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { RepositoryWorktree } from "#contracts/repository-refs/repository-refs.contract.ts";
 import type {
@@ -14,6 +14,7 @@ import {
   runRepositoryGit,
   worktreeTimeoutMilliseconds,
 } from "#server/adapters/local-git/git-commands.ts";
+import { changeIo } from "#server/features/repository-changes/git/change-failures.ts";
 import { branchWriteFailed } from "#server/features/repository-refs/git/branches/branch-failures.ts";
 import {
   readBranchTarget,
@@ -100,11 +101,11 @@ async function moveBranch(
   const { mainBranch, worktreePath } = await inMain(async () => {
     const mainBranch = await freeDefaultBranch(git, main, name);
     const path = await folderFor(git, paths, command);
-    await addWorktree(git, main, name, ["--detach", path, name]);
+    await addWorktree(git, main, name, path, ["--detach"]);
     return { mainBranch, worktreePath: await realpath(path) };
   });
-  const copied = await copyIgnored(git, main, worktreePath);
   try {
+    const copied = await copyIgnored(git, main, worktreePath);
     const stash = await inMain(() =>
       uninterruptible(() =>
         handOver(git, { main, mainBranch, name, worktreePath }),
@@ -112,12 +113,10 @@ async function moveBranch(
     );
     return { worktreePath, mainBranch, ...stash, ...copied };
   } catch (error) {
-    await runRepositoryGit(
-      git,
-      main,
-      ["worktree", "remove", "--force", worktreePath],
-      { ...worktreeCommand, signal: new AbortController().signal },
-    ).catch(() => undefined);
+    await runRepositoryGit(git, main, ["worktree", "remove", worktreePath], {
+      ...worktreeCommand,
+      signal: new AbortController().signal,
+    }).catch(() => undefined);
     throw error;
   }
 }
@@ -184,7 +183,7 @@ async function copyIgnored(git: GitCommandRunner, from: string, to: string) {
   return skippedFiles === 0 ? {} : { skippedFiles };
 }
 
-export async function createWorktree(
+async function createWorktree(
   git: GitCommandRunner,
   paths: WorktreePaths,
   command: CreateWorktree,
@@ -194,7 +193,7 @@ export async function createWorktree(
   if (start._tag === "Branch") {
     if ((await readBranchTarget(git, directory, start.name)) === undefined)
       throw { _tag: "RefMissing" as const, name: start.name };
-    await addWorktree(git, directory, start.name, [path, start.name]);
+    await addWorktree(git, directory, start.name, path);
   } else {
     const { name, startPoint, track } = start;
     await requireValidBranchName(git, directory, name);
@@ -222,7 +221,7 @@ export async function createWorktree(
         ).catch((error: unknown) => {
           throw isGitFailed(error) ? branchWriteFailed(error, name) : error;
         });
-      await addWorktree(git, directory, name, [path, name]);
+      await addWorktree(git, directory, name, path);
     } catch (error) {
       await runRepositoryGit(git, directory, ["branch", "-D", name], {
         ...refCommand,
@@ -238,18 +237,30 @@ async function addWorktree(
   git: GitCommandRunner,
   directory: string,
   branch: string,
-  arguments_: readonly string[],
+  path: string,
+  options: readonly string[] = [],
 ) {
   try {
     await runRepositoryGit(
       git,
       directory,
-      ["worktree", "add", ...arguments_],
+      ["worktree", "add", ...options, path, branch],
       worktreeCommand,
     );
   } catch (error) {
-    throw isGitFailed(error) ? addFailed(error, branch) : error;
+    if (!isGitFailed(error)) throw error;
+    if (!(await isReady(git, directory, path))) throw addFailed(error, branch);
   }
+}
+
+async function isReady(git: GitCommandRunner, directory: string, path: string) {
+  const added = await realpath(path).catch(() => path);
+  return (await readWorktrees(git, directory)).some(
+    (worktree) =>
+      worktree.path === added &&
+      worktree.missing !== true &&
+      worktree.locked === undefined,
+  );
 }
 
 function addFailed(error: GitFailed, branch: string) {
@@ -298,11 +309,14 @@ async function freeFolder(
   return path;
 }
 
-function folderIsFree(path: string) {
-  return readdir(path).then(
-    (entries) => entries.length === 0,
-    (error: NodeJS.ErrnoException) => error.code === "ENOENT",
-  );
+async function folderIsFree(path: string) {
+  try {
+    return (await readdir(path)).length === 0;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
+    await changeIo(() => lstat(path));
+    return false;
+  }
 }
 
 function rejected(reason: WorktreeRejected["reason"]): WorktreeRejected {

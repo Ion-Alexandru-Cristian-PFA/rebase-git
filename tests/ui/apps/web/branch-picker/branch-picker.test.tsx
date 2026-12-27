@@ -12,7 +12,9 @@ import {
   RepositoryRefsApi,
 } from "#contracts/repository-refs/repository-refs.contract.ts";
 import {
+  NewBranchWorktreeApi,
   RepositoryWorktreesApi,
+  SwitchToNewBranchApi,
   type WorktreeStart,
 } from "#contracts/repository-worktrees/repository-worktrees.contract.ts";
 import {
@@ -752,6 +754,24 @@ describe("branch picker", () => {
     expect(f.created).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])(
+    "creates a branch without switching when the settings say so (in a worktree: %s)",
+    async (inWorktree) => {
+      const f = await fixture({ inWorktree, follow: false });
+
+      await f.search.fill("hotfix");
+      await userEvent.keyboard("{ArrowDown}{Enter}");
+
+      await expect
+        .poll(() => (inWorktree ? f.worktreesCreated : f.created))
+        .toHaveBeenCalledOnce();
+      expect(inWorktree ? f.created : f.worktreesCreated).not.toBeCalled();
+      await expect.element(f.search).not.toBeInTheDocument();
+      expect(f.checkedOut).not.toHaveBeenCalled();
+      expect(f.switched).not.toHaveBeenCalled();
+    },
+  );
+
   it.each(["stops", "is down after a reload"] as const)(
     "switches worktrees but checks nothing out when the server %s",
     async (server) => {
@@ -953,7 +973,11 @@ async function fixture({
   shown = "Branch main",
   worktreePath = mainPath,
   history,
+  inWorktree = false,
+  follow = true,
 }: {
+  readonly inWorktree?: boolean;
+  readonly follow?: boolean;
   readonly history?: FakeRepositoryHistory;
   readonly refs?: RepositoryRefs;
   readonly operation?: FakeRoute;
@@ -970,8 +994,13 @@ async function fixture({
   const inspected = vi.fn<MergeActions["inspect"]>();
   const compared = vi.fn<CompareActions["actionFor"]>();
   const switched = vi.fn<(path: string) => void>();
+  const setting = (server: boolean) => ({ repository: null, server });
   const requests = fakeRequests(
     operation,
+    respond(NewBranchWorktreeApi.readRepository, async () =>
+      setting(inWorktree),
+    ),
+    respond(SwitchToNewBranchApi.readRepository, async () => setting(follow)),
     respond(RepositoryRefsApi.read, async () => shownRefs),
     respond(RepositoryBranchesApi.create, async (command) => {
       created(command);

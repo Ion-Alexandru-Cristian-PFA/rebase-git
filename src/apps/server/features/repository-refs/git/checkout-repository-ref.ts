@@ -28,6 +28,7 @@ import {
 import { parseForEachRef } from "#server/features/repository-refs/git/parse-for-each-ref.ts";
 import { isGitRejected } from "#server/features/repository-refs/git/ref-git.ts";
 import { countConflicts } from "#server/features/repository-stashes/repository-stashes.ts";
+import { readCheckout } from "#server/repository/read-head.ts";
 import type { RepositoryAccess } from "#server/repository/repository-access.ts";
 
 const checkoutCommand = {
@@ -171,12 +172,17 @@ export async function carryingChanges(
   return restoreStash(git, to, stash);
 }
 
-export function switchTo(
+export async function switchTo(
   git: GitCommandRunner,
   directory: string,
   branch: string,
 ) {
-  return runCheckout(git, directory, { _tag: "LocalBranch", name: branch });
+  try {
+    await runCheckout(git, directory, { _tag: "LocalBranch", name: branch });
+  } catch (error) {
+    if ((await readCheckout(git, directory)) !== `refs/heads/${branch}`)
+      throw error;
+  }
 }
 
 function requireWorktree(

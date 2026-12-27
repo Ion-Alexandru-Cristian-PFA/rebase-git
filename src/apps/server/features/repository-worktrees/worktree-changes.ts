@@ -13,10 +13,7 @@ import {
   worktreeIdentities,
 } from "#server/features/repository-changes/git/change-files.ts";
 import { conflicted } from "#server/features/repository-changes/git/read-changes.ts";
-import {
-  filesUnlike,
-  ignoredEntries,
-} from "#server/features/repository-worktrees/ignored-files.ts";
+import { filesUnlike } from "#server/features/repository-worktrees/ignored-files.ts";
 import {
   contentIdentity,
   fingerprint,
@@ -132,16 +129,36 @@ export async function confirmRemoval(
     throw {
       _tag: "WorktreeChanged",
       uncommitted: filesToLose(files),
-      ignored: filesToLose(
-        (await ignoredEntries(git, path)).filter((entry) =>
-          unlike.some((file) =>
-            entry.endsWith("/") ? file.startsWith(entry) : file === entry,
-          ),
-        ),
-      ),
+      ignored: filesToLose(await groupIgnored(git, path, unlike)),
       fingerprint: current,
     } satisfies WorktreeChanged;
   return { force: files.length > 0 };
+}
+
+async function groupIgnored(
+  git: GitCommandRunner,
+  directory: string,
+  files: readonly string[],
+) {
+  const output = await runRepositoryGit(git, directory, [
+    "ls-files",
+    "-z",
+    "--others",
+    "--ignored",
+    "--exclude-standard",
+    "--directory",
+  ]);
+  const folders = new Set(output.split("\0"));
+  const groupOf = (file: string) => {
+    for (
+      let end = file.indexOf("/");
+      end >= 0;
+      end = file.indexOf("/", end + 1)
+    )
+      if (folders.has(file.slice(0, end + 1))) return file.slice(0, end + 1);
+    return file;
+  };
+  return [...new Set(files.map(groupOf))];
 }
 
 const listedLosses = 1_000;

@@ -1,69 +1,66 @@
-import { constants, type Dirent } from "node:fs";
+import { constants } from "node:fs";
 import {
   copyFile,
   lstat,
   mkdir,
-  readdir,
   readlink,
+  stat,
   symlink,
   utimes,
 } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
+  fullListing,
   type GitCommandRunner,
   runRepositoryGit,
 } from "#server/adapters/local-git/git-commands.ts";
 import { mapConcurrently } from "#server/features/repository-changes/git/change-files.ts";
-
-export async function ignoredEntries(git: GitCommandRunner, directory: string) {
-  const output = await runRepositoryGit(git, directory, [
-    "ls-files",
-    "-z",
-    "--others",
-    "--ignored",
-    "--exclude-standard",
-    "--directory",
-    "--no-empty-directory",
-  ]);
-  return output.split("\0").filter((entry) => entry !== "");
-}
 
 export async function copyIgnoredFiles(
   git: GitCommandRunner,
   from: string,
   to: string,
 ) {
-  let skipped = 0;
-  const attempt = <Value>(copy: Promise<Value>) =>
-    copy.catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "EEXIST") skipped++;
-      return undefined;
-    });
-  const copyFolder = async (folder: string) => {
-    const children = await readdir(join(from, folder), { withFileTypes: true });
-    if (children.some(({ name }) => name === ".git")) return [];
-    await mkdir(join(to, folder));
-    return children.map((child) => ({ path: join(folder, child.name), child }));
+  const folders = new Map([[".", Promise.resolve(true)]]);
+  const openFolder = (folder: string): Promise<boolean> => {
+    const opened = folders.get(folder) ?? createFolder(folder);
+    folders.set(folder, opened);
+    return opened;
   };
-  const entries = await ignoredEntries(git, from);
-  const parents = new Set(entries.map((entry) => dirname(join(to, entry))));
-  await mapConcurrently([...parents], (parent) =>
-    attempt(mkdir(parent, { recursive: true })),
-  );
-  const files = entries.filter((entry) => !entry.endsWith("/"));
-  let folders = entries.filter((entry) => entry.endsWith("/"));
-  while (folders.length > 0) {
-    const found = await mapConcurrently(folders, (folder) =>
-      attempt(copyFolder(folder)),
+  const createFolder = async (folder: string) => {
+    if (!(await openFolder(dirname(folder)))) return false;
+    const path = join(to, folder);
+    return mkdir(path).then(
+      () => true,
+      () =>
+        lstat(path).then(
+          (found) => found.isDirectory(),
+          () => false,
+        ),
     );
-    const isFolder = ({ child }: { readonly child: Dirent }) =>
-      child.isDirectory();
-    const children = found.flatMap((listed) => listed ?? []);
-    folders = children.filter(isFolder).map(({ path }) => path);
-    for (const entry of children) if (!isFolder(entry)) files.push(entry.path);
-  }
-  await mapConcurrently(files, (file) => attempt(copyEntry(from, to, file)));
-  return skipped;
+  };
+  const copied = await mapConcurrently(
+    await listIgnoredFiles(git, from),
+    async (file) =>
+      (await openFolder(dirname(file))) &&
+      copyEntry(from, to, file).then(
+        () => true,
+        (error: NodeJS.ErrnoException) => error.code === "EEXIST",
+      ),
+  );
+  return copied.filter((done) => !done).length;
+}
+
+async function listIgnoredFiles(git: GitCommandRunner, directory: string) {
+  const output = await runRepositoryGit(
+    git,
+    directory,
+    ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"],
+    fullListing,
+  );
+  return output
+    .split("\0")
+    .filter((entry) => entry !== "" && !entry.endsWith("/"));
 }
 
 export async function filesUnlike(
@@ -71,23 +68,33 @@ export async function filesUnlike(
   copy: string,
   files: readonly string[],
 ) {
-  const unlike = await mapConcurrently(files, async (file) => {
-    const [before, now] = await Promise.all(
-      [original, copy].map((folder) =>
-        lstat(join(folder, file)).catch(() => undefined),
-      ),
-    );
-    return before !== undefined &&
-      now !== undefined &&
-      (now.isSymbolicLink()
-        ? before.isSymbolicLink()
-        : before.isFile() &&
-          before.size === now.size &&
-          Math.abs(before.mtimeMs - now.mtimeMs) < 1)
-      ? []
-      : [file];
-  });
+  const unlike = await mapConcurrently(files, async (file) =>
+    (await isCopy(original, copy, file).catch(() => false)) ? [] : [file],
+  );
   return unlike.flat();
+}
+
+async function isCopy(original: string, copy: string, file: string) {
+  const [before, now] = await Promise.all([
+    lstat(join(original, file)),
+    lstat(join(copy, file)),
+  ]);
+  if (before.isSymbolicLink() && now.isSymbolicLink()) {
+    const [linked, target] = await Promise.all([
+      readlink(join(original, file)),
+      readlink(join(copy, file)),
+    ]);
+    const expected = copiedLink(original, copy, linked);
+    return isAbsolute(expected)
+      ? resolve(expected) === resolve(target)
+      : expected === target;
+  }
+  return (
+    before.isFile() &&
+    now.isFile() &&
+    before.size === now.size &&
+    Math.abs(before.mtimeMs - now.mtimeMs) < 1
+  );
 }
 
 async function copyEntry(from: string, to: string, file: string) {
@@ -95,17 +102,13 @@ async function copyEntry(from: string, to: string, file: string) {
   const target = join(to, file);
   const info = await lstat(source);
   if (info.isSymbolicLink()) {
-    const linked = await readlink(source);
-    const inside = isAbsolute(linked) ? relative(from, linked) : "..";
-    await (isAbsolute(linked)
-      ? symlink(
-          inside.startsWith("..") || isAbsolute(inside)
-            ? linked
-            : join(to, inside),
-          target,
-          "junction",
-        )
-      : symlink(linked, target));
+    const linksFolder = await stat(source).then(
+      (linked) => linked.isDirectory(),
+      () => false,
+    );
+    const link = copiedLink(from, to, await readlink(source));
+    const folderLink = isAbsolute(link) ? "junction" : "dir";
+    await symlink(link, target, linksFolder ? folderLink : "file");
     return;
   }
   if (!info.isFile()) return;
@@ -115,4 +118,12 @@ async function copyEntry(from: string, to: string, file: string) {
     constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE,
   );
   await utimes(target, info.atime, info.mtime);
+}
+
+function copiedLink(from: string, to: string, link: string) {
+  if (!isAbsolute(link)) return link;
+  const inside = relative(from, link);
+  return inside.startsWith("..") || isAbsolute(inside)
+    ? link
+    : join(to, inside);
 }
